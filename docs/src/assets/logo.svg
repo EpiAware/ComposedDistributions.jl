@@ -1,5 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 440">
-  <polygon points="200,30 364.5,125 364.5,315 200,410 35.5,315 35.5,125" fill="none" stroke="#64748b" stroke-width="2" stroke-linejoin="round" opacity="0.4"/>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #e2e8f0; }
+      .ink-soft { fill: #cbd5e1; }
+      .edge { stroke: #cbd5e1; }
+    }
+  </style>
+  <polygon class="edge" points="200,30 364.5,125 364.5,315 200,410 35.5,315 35.5,125" fill="none" stroke="#64748b" stroke-width="2" stroke-linejoin="round" opacity="0.4"/>
 
   <path d="M 200,105 L 140,150" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="3 3"/>
   <path d="M 200,105 L 260,150" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="3 3"/>
@@ -30,6 +37,6 @@
   <path d="M 285,240 C 290,240 295,225 300,225 C 305,225 310,240 315,240" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round"/>
   <line x1="282" y1="240" x2="318" y2="240" stroke="#10b981" stroke-width="1.5" opacity="0.4"/>
 
-  <text x="200" y="335" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="600" fill="#64748b" text-anchor="middle">Composed</text>
-  <text x="200" y="360" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="400" fill="#94a3b8" text-anchor="middle">Distributions.jl</text>
+  <text class="ink" x="200" y="335" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="600" fill="#64748b" text-anchor="middle">Composed</text>
+  <text class="ink-soft" x="200" y="360" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="400" fill="#94a3b8" text-anchor="middle">Distributions.jl</text>
 </svg>
