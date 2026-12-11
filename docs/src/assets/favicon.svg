@@ -1,0 +1,25 @@
+<!-- ComposedDistributions.jl favicon: hierarchical composition tree from a
+     violet root curve through sky-blue nodes to emerald leaves, drawn for 16 to 48 px.
+     Regenerate favicon.ico after editing:
+       for s in 16 32 48; do rsvg-convert -w $s favicon.svg -o $s.png; done
+       convert 16.png 32.png 48.png favicon.ico && rm 16.png 32.png 48.png -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="ComposedDistributions.jl favicon">
+  <title>ComposedDistributions.jl favicon</title>
+  <g fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round">
+    <path d="M 14.5,10 L 9.5,13"/>
+    <path d="M 17.5,10 L 22.5,13"/>
+    <path d="M 7,20 L 4.5,23.5"/>
+    <path d="M 10,20 L 11.5,23.5"/>
+    <path d="M 22,20 L 20.5,23.5"/>
+    <path d="M 25,20 L 27.5,23.5"/>
+  </g>
+  <path d="M 11,9 C 13,9 14,3 16,3 C 18,3 19,9 21,9" fill="none" stroke="#8b5cf6" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M 3.5,19 C 5.5,19 6.5,13.5 8.5,13.5 C 10.5,13.5 11.5,19 13.5,19" fill="none" stroke="#0ea5e9" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M 18.5,19 C 20.5,19 21.5,13.5 23.5,13.5 C 25.5,13.5 26.5,19 28.5,19" fill="none" stroke="#0ea5e9" stroke-width="2.4" stroke-linecap="round"/>
+  <g fill="none" stroke="#10b981" stroke-width="2.1" stroke-linecap="round">
+    <path d="M 1.5,28.5 C 2.5,28.5 3.2,24.5 4,24.5 C 4.8,24.5 5.5,28.5 6.5,28.5"/>
+    <path d="M 9.5,28.5 C 10.5,28.5 11.2,24.5 12,24.5 C 12.8,24.5 13.5,28.5 14.5,28.5"/>
+    <path d="M 17.5,28.5 C 18.5,28.5 19.2,24.5 20,24.5 C 20.8,24.5 21.5,28.5 22.5,28.5"/>
+    <path d="M 25.5,28.5 C 26.5,28.5 27.2,24.5 28,24.5 C 28.8,24.5 29.5,28.5 30.5,28.5"/>
+  </g>
+</svg>
