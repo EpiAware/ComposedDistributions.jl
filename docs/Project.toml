@@ -20,7 +20,7 @@ ADFixtures = {path = "../test/ADFixtures"}
 
 [compat]
 ConvolvedDistributions = "0.4, 1"
-EpiAwarePackageTools = "0.3, 0.4"
+EpiAwarePackageTools = "0.3, 0.4, 0.5"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"
 Markdown = "1"
 Statistics = "1"
