@@ -41,17 +41,23 @@ struct Compete{names, D <: Tuple} <: AbstractOneOf
     function Compete{names}(delays::D) where {names, D <: Tuple}
         length(names) >= 2 ||
             throw(ArgumentError("Compete needs at least two outcomes"))
-        length(names) == length(delays) || throw(ArgumentError(
-            "Compete names and delays must have equal length; got " *
-            "$(length(names)) and $(length(delays))"))
+        length(names) == length(delays) || throw(
+            ArgumentError(
+                "Compete names and delays must have equal length; got " *
+                    "$(length(names)) and $(length(delays))"
+            )
+        )
         all(n -> n isa Symbol, names) ||
             throw(ArgumentError("each one_of outcome name must be a Symbol"))
         allunique(names) ||
             throw(ArgumentError("Compete outcome names must be unique"))
-        any(_is_no_event, delays) && throw(ArgumentError(
-            "a racing-hazard one_of node has no no-event branch: the " *
-            "no-event probability is derived as the survival ∏ S_k(horizon). " *
-            "Use the fixed-probability `Resolve` for an explicit no-event mass"))
+        any(_is_no_event, delays) && throw(
+            ArgumentError(
+                "a racing-hazard one_of node has no no-event branch: the " *
+                    "no-event probability is derived as the survival ∏ S_k(horizon). " *
+                    "Use the fixed-probability `Resolve` for an explicit no-event mass"
+            )
+        )
         return new{names, D}(delays)
     end
 end
@@ -76,11 +82,15 @@ type over the fixed-probability mixture [`Resolve`](@ref)). At least two
 outcomes are required.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = Compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 probs(node)
+
+# output
+
+(death = 0.5247999998443356, recover = 0.4751999997734858)
 ```
 
 # See also
@@ -97,10 +107,13 @@ function Compete(outcomes::Pair...)
     # `Resolve`).
     names = map(o -> o.first, outcomes)
     delays = map(o -> o.second, outcomes)
-    all(_is_one_of_branch, delays) || throw(ArgumentError(
-        "each racing-hazard outcome payload must be a bare delay distribution " *
-        "or composer subtree (no branch probability); got a `(delay, prob)` " *
-        "tuple? use `Resolve`"))
+    all(_is_one_of_branch, delays) || throw(
+        ArgumentError(
+            "each racing-hazard outcome payload must be a bare delay distribution " *
+                "or composer subtree (no branch probability); got a `(delay, prob)` " *
+                "tuple? use `Resolve`"
+        )
+    )
     return Compete(names, delays)
 end
 
@@ -136,9 +149,12 @@ end
 function _hazard_cause_logpdf(c::Compete, j::Int, t::Real)
     n = _n_branches(c)
     return logpdf(c.delays[j], t) +
-           sum(ntuple(
-        k -> k == j ? zero(logccdf_ad_safe(c.delays[k], t)) :
-             logccdf_ad_safe(c.delays[k], t), n))
+        sum(
+        ntuple(
+            k -> k == j ? zero(logccdf_ad_safe(c.delays[k], t)) :
+                logccdf_ad_safe(c.delays[k], t), n
+        )
+    )
 end
 
 @doc "
@@ -193,7 +209,8 @@ function mean(c::Compete)
     hi = _hazard_marginal_window(c)
     lo = zero(hi)
     return _hazard_panelled_integrate(
-        t -> exp(_hazard_logsurvival(c, t)), lo, hi, c)
+        t -> exp(_hazard_logsurvival(c, t)), lo, hi, c
+    )
 end
 
 function var(c::Compete)
@@ -202,7 +219,8 @@ function var(c::Compete)
     lo = zero(hi)
     m = mean(c)
     e2 = _hazard_panelled_integrate(
-        t -> 2 * t * exp(_hazard_logsurvival(c, t)), lo, hi, c)
+        t -> 2 * t * exp(_hazard_logsurvival(c, t)), lo, hi, c
+    )
     # Two independent quadratures can leave `e2 - m^2` a tiny negative for a
     # near-degenerate node; clamp to keep the variance non-negative.
     diff = e2 - m^2
@@ -311,11 +329,15 @@ to less than one, the deficit being the never-resolved mass.
 - `c`: the [`Compete`](@ref) node whose derived per-cause winning split to read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 probs(node)
+
+# output
+
+(death = 0.5247999998443356, recover = 0.4751999997734858)
 ```
 
 See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
@@ -337,7 +359,8 @@ function probs(c::Compete)
     breaks = _hazard_panel_breaks(c, float(lo), float(hi))
     winning = ntuple(n) do j
         _hazard_integrate_over_breaks(
-            t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks)
+            t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks
+        )
     end
     # The winning split is mathematically sub-stochastic: it sums to
     # `1 - ∏ S_k(∞) ≤ 1`, the deficit being a defective cause's never-resolved
@@ -387,11 +410,14 @@ end
 # that window (however wide) is `_hazard_panelled_integrate`'s job, below.
 function _hazard_quad_window(c::Compete)
     windows = filter(isfinite, map(_component_quad_window, c.delays))
-    isempty(windows) && throw(ArgumentError(
-        "no cause of this Compete node has a usable quadrature window " *
-        "(a finite `quantile(cause, 0.9999)` and a finite `mean`/`std` are " *
-        "both unavailable for every cause); provide at least one cause " *
-        "with one of these"))
+    isempty(windows) && throw(
+        ArgumentError(
+            "no cause of this Compete node has a usable quadrature window " *
+                "(a finite `quantile(cause, 0.9999)` and a finite `mean`/`std` are " *
+                "both unavailable for every cause); provide at least one cause " *
+                "with one of these"
+        )
+    )
     return maximum(windows)
 end
 
@@ -439,8 +465,10 @@ const _HAZARD_PANEL_PROBS = (0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999
 
 function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     breaks = Float64[]
-    for bound in (_try_or(() -> float(minimum(d)), NaN),
-        _try_or(() -> float(maximum(d)), NaN))
+    for bound in (
+            _try_or(() -> float(minimum(d)), NaN),
+            _try_or(() -> float(maximum(d)), NaN),
+        )
         isfinite(bound) && lo < bound < hi && push!(breaks, bound)
     end
     got_quantile = false
@@ -524,11 +552,15 @@ branch mass.
 - `c`: the [`Compete`](@ref) node whose any-event probability to read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 occurrence_probability(node)
+
+# output
+
+0.9999999996178214
 ```
 
 # See also
@@ -579,7 +611,8 @@ function cdf(d::_HazardCauseDelay, t::Real)
     t <= lo && return zero(float(t))
     return _hazard_panelled_integrate(
         u -> exp(_hazard_cause_logpdf(d.node, d.cause, u)),
-        lo, float(t), d.node)
+        lo, float(t), d.node
+    )
 end
 
 @doc "

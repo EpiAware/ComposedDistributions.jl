@@ -8,9 +8,11 @@
     using Distributions
 
     # Events in order: origin, onset, admit, exit.
-    chain = sequential(:origin_onset => Gamma(2.0, 1.0),
+    chain = sequential(
+        :origin_onset => Gamma(2.0, 1.0),
         :onset_admit => LogNormal(0.5, 0.4),
-        :admit_exit => Gamma(1.5, 1.0))
+        :admit_exit => Gamma(1.5, 1.0)
+    )
     @test event_names(chain) == (:origin, :onset, :admit, :exit)
 
     # Between two named events: the convolution of the intervening steps — here
@@ -35,9 +37,11 @@ end
     using ComposedDistributions: update
     using Distributions
 
-    chain = sequential(:origin_onset => Gamma(2.0, 1.0),
+    chain = sequential(
+        :origin_onset => Gamma(2.0, 1.0),
         :onset_admit => LogNormal(0.5, 0.4),
-        :admit_exit => Gamma(1.5, 1.0))
+        :admit_exit => Gamma(1.5, 1.0)
+    )
 
     # `from` must come strictly before `to`.
     @test_throws ArgumentError elapsed_between(chain, :admit, :onset)
@@ -49,11 +53,13 @@ end
     # marginal).
     uncertain_chain = sequential(
         :a_b => (@uncertain Gamma(Normal(2.0, 0.3), 1.0)),
-        :b_c => Gamma(1.0, 1.0))
+        :b_c => Gamma(1.0, 1.0)
+    )
     @test_throws ArgumentError elapsed_between(uncertain_chain, :b, :c)
 
     # A non-chain operand has no single per-event elapsed layout.
     @test_throws ArgumentError elapsed_between(
-        parallel(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0)), :a)
+        parallel(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0)), :a
+    )
     @test_throws ArgumentError elapsed_between(Gamma(2.0, 1.0), :x)
 end

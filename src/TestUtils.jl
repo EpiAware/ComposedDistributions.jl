@@ -19,7 +19,7 @@ so a caller can assert on it. The package runs the same checklist over its
 fixture set in `test/interfaces.jl` (see [`example_fixtures`](@ref)).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 using ComposedDistributions.TestUtils
 
@@ -34,20 +34,20 @@ module TestUtils
 using Random: Random, AbstractRNG, Xoshiro
 using Test: Test, @testset, @test, @test_nowarn, @test_throws
 using Distributions: Distributions, mean, var, std, logpdf, cdf, params,
-                     UnivariateDistribution, Distribution, Multivariate
+    UnivariateDistribution, Distribution, Multivariate
 import Tables
 
 using ..ComposedDistributions: ComposedDistributions, Sequential, Parallel,
-                               Resolve, Compete, AbstractOneOf, Choose,
-                               compose, resolve, compete, choose,
-                               event, event_names, event_tree, params_table,
-                               observed_distribution, component_names,
-                               AbstractComposedDistribution, AbstractMultiChild,
-                               child_nleaves, child_logpdf, child_rand!
+    Resolve, Compete, AbstractOneOf, Choose,
+    compose, resolve, compete, choose,
+    event, event_names, event_tree, params_table,
+    observed_distribution, component_names,
+    AbstractComposedDistribution, AbstractMultiChild,
+    child_nleaves, child_logpdf, child_rand!
 
 export test_interface, example_fixtures, test_rejects_invalid,
-       test_node_interface, test_ad_safety, registry_types,
-       test_registry_coverage, test_composed_interface, test_abstract_membership
+    test_node_interface, test_ad_safety, registry_types,
+    test_registry_coverage, test_composed_interface, test_abstract_membership
 
 # --- per-fixture descriptor -------------------------------------------------
 #
@@ -128,15 +128,19 @@ test_interface(d; draw = [1.5, 0.8], path = (:onset_admit,),
 ```
 """ function test_interface end
 
-function test_interface(d; name::AbstractString = string(nameof(typeof(d))),
+function test_interface(
+        d; name::AbstractString = string(nameof(typeof(d))),
         draw = nothing, path::Union{Nothing, Tuple} = nothing,
         kind::Union{Nothing, Symbol} = nothing, univariate::Bool = false,
         overall::Symbol = :scalar, has_endpoint::Bool = true,
         ad::Union{Nothing, Tuple{Function, Vector{Float64}}} = nothing,
-        ad_gradient = nothing)
-    fix = InterfaceFixture(; name = name, dist = d, draw = draw, path = path,
+        ad_gradient = nothing
+    )
+    fix = InterfaceFixture(;
+        name = name, dist = d, draw = draw, path = path,
         kind = kind, univariate = univariate, overall = overall,
-        has_endpoint = has_endpoint, ad = ad)
+        has_endpoint = has_endpoint, ad = ad
+    )
     return test_interface(fix; ad_gradient = ad_gradient)
 end
 
@@ -170,7 +174,7 @@ function _check_choose(d::Choose, fix)
         @test_nowarn event(d, fix.kind)
         # The selected alternative round-trips through `event` and scores.
         @test fix.draw === nothing ||
-              isfinite(logpdf(d, fix.draw; kind = fix.kind))
+            isfinite(logpdf(d, fix.draw; kind = fix.kind))
     end
     return nothing
 end
@@ -245,7 +249,7 @@ function _check_cdf(d, fix)
     @testset "univariate cdf monotone in [0, 1]" begin
         xs = range(0.0, 30.0; length = 12)
         cs = [cdf(d, x) for x in xs]
-        @test all(c -> 0.0 - 1e-8 <= c <= 1.0 + 1e-8, cs)
+        @test all(c -> 0.0 - 1.0e-8 <= c <= 1.0 + 1.0e-8, cs)
         @test issorted(cs)
     end
     return nothing
@@ -283,11 +287,11 @@ function _check_event_names(d, fix)
             # A nested Choose collapses its alternatives to one shared flat slot,
             # so the flat count tracks the event layout, not the tree leaf count.
             @test length(ComposedDistributions._flat_event_names(d)) ==
-                  ComposedDistributions._event_nleaves(d.components) + 1
+                ComposedDistributions._event_nleaves(d.components) + 1
             @test !isempty(keys(tree))
         else
             @test length(ComposedDistributions._flat_event_names(d)) ==
-                  _tree_leaf_count(tree) + 1
+                _tree_leaf_count(tree) + 1
         end
     end
     return nothing
@@ -354,8 +358,10 @@ Assert a parameterised log density differentiates under an injected AD backend.
 `ForwardDiff.gradient`) on a closure `f(θ::Vector) -> Real` reconstructing a
 distribution from its parameter vector and returning a scalar log density, and
 asserts the gradient is finite. Returns the `@testset` object.
-""" function test_ad_safety(f::Function, θ::Vector{Float64}; ad_gradient,
-        name::AbstractString = "ad")
+""" function test_ad_safety(
+        f::Function, θ::Vector{Float64}; ad_gradient,
+        name::AbstractString = "ad"
+    )
     return @testset "AD-safety: $name" begin
         g = ad_gradient(f, θ)
         @test g isa AbstractVector
@@ -388,71 +394,106 @@ function example_fixtures()
     comp = resolve(:death => (G(2.0, 3.5), 0.4), :discharge => (G(1.0, 8.0), 0.6))
     cmp = compete(:death => G(2.0, 1.0), :recover => G(1.5, 2.0))
     sel = choose(:short => G(2.0, 1.0), :long => G(5.0, 1.0))
-    nested = compose((
-        admit_path = compose((onset_admit = G(1.2, 3.0),
-            admit_death = LN(0.5, 0.4))),
-        onset_recover = G(0.7, 20.0)))
+    nested = compose(
+        (
+            admit_path = compose(
+                (
+                    onset_admit = G(1.2, 3.0),
+                    admit_death = LN(0.5, 0.4),
+                )
+            ),
+            onset_recover = G(0.7, 20.0),
+        )
+    )
     # A Sequential whose first step is a Parallel: a chain that fans out.
     seq_of_par = Sequential(
-        (Parallel((G(2.0, 1.0), LN(1.5, 2.0)),
-                (:a, :b)), G(1.0, 3.0)), (:fanout, :tail))
+        (
+            Parallel(
+                (G(2.0, 1.0), LN(1.5, 2.0)),
+                (:a, :b)
+            ), G(1.0, 3.0),
+        ), (:fanout, :tail)
+    )
     # A Choose of Sequentials: each alternative is a two-step chain.
     choose_of_seq = choose(
         :fast => Sequential((G(1.0, 1.0), G(1.0, 1.0)), (:a, :b)),
-        :slow => Sequential((G(2.0, 2.0), G(2.0, 2.0)), (:c, :d)))
+        :slow => Sequential((G(2.0, 2.0), G(2.0, 2.0)), (:c, :d))
+    )
 
     # AD probes: reconstruct the node from a parameter vector, score a scalar
     # logpdf, and assert differentiability under an injected backend.
     leaf_ad = (θ -> logpdf(G(θ[1], θ[2]), 3.0), [2.0, 1.0])
     comp_ad = (
         θ -> logpdf(
-            resolve(:death => (G(θ[1], θ[2]), 0.4),
-                :discharge => (G(1.0, 8.0), 0.6)), 4.0),
-        [2.0, 3.5])
+            resolve(
+                :death => (G(θ[1], θ[2]), 0.4),
+                :discharge => (G(1.0, 8.0), 0.6)
+            ), 4.0
+        ),
+        [2.0, 3.5],
+    )
 
     return InterfaceFixture[
         # A plain leaf has the full univariate interface (scalar moment + cdf).
-        InterfaceFixture(; name = "bare plain leaf", dist = G(2.0, 1.0),
+        InterfaceFixture(;
+            name = "bare plain leaf", dist = G(2.0, 1.0),
             draw = 3.0, univariate = true, overall = :scalar,
-            has_endpoint = false, ad = leaf_ad),
+            has_endpoint = false, ad = leaf_ad
+        ),
         # A Sequential collapses to its overall scalar moment (the convolved
         # total) and has a single observed endpoint.
-        InterfaceFixture(; name = "Sequential", dist = seq,
-            draw = [1.5, 0.8], path = (:onset_admit,), overall = :scalar),
+        InterfaceFixture(;
+            name = "Sequential", dist = seq,
+            draw = [1.5, 0.8], path = (:onset_admit,), overall = :scalar
+        ),
         # A Parallel is genuinely multivariate: the overall moment is a
         # per-endpoint NamedTuple. It has several independent endpoints and so no
         # single observed scalar.
-        InterfaceFixture(; name = "Parallel", dist = par,
+        InterfaceFixture(;
+            name = "Parallel", dist = par,
             draw = [1.2, 2.3], path = (:admit,), overall = :vector,
-            has_endpoint = false),
+            has_endpoint = false
+        ),
         # A terminal `Resolve`: scalar marginal moments / cdf (via `as_mixture`)
         # and a scalar `rand`.
-        InterfaceFixture(; name = "Resolve", dist = comp, draw = 4.0,
+        InterfaceFixture(;
+            name = "Resolve", dist = comp, draw = 4.0,
             path = (:death,), univariate = true, overall = :scalar,
-            has_endpoint = false, ad = comp_ad),
+            has_endpoint = false, ad = comp_ad
+        ),
         # Compete (racing hazards): a univariate time-to-first-event marginal.
-        InterfaceFixture(; name = "Compete", dist = cmp, draw = 2.0,
+        InterfaceFixture(;
+            name = "Compete", dist = cmp, draw = 2.0,
             path = (:death,), univariate = true, overall = :scalar,
-            has_endpoint = false),
+            has_endpoint = false
+        ),
         # A data-selected disjunction: scored against a `kind` selection.
-        InterfaceFixture(; name = "choose", dist = sel, draw = 3.0,
+        InterfaceFixture(;
+            name = "choose", dist = sel, draw = 3.0,
             kind = :short, path = (:short,), overall = :none,
-            has_endpoint = false),
+            has_endpoint = false
+        ),
         # A nested tree branches off a shared origin (a Parallel at its root), so
         # its overall moment is a per-endpoint NamedTuple and it has no single
         # collapsed endpoint.
-        InterfaceFixture(; name = "nested mix", dist = nested,
+        InterfaceFixture(;
+            name = "nested mix", dist = nested,
             draw = flat_draw(nested), path = (:admit_path, :admit_death),
-            overall = :vector, has_endpoint = false),
+            overall = :vector, has_endpoint = false
+        ),
         # A Sequential whose step is a Parallel (a chain that fans out): no single
         # observed endpoint and no closed-form overall moment.
-        InterfaceFixture(; name = "deep: Sequential of Parallel",
+        InterfaceFixture(;
+            name = "deep: Sequential of Parallel",
             dist = seq_of_par, draw = flat_draw(seq_of_par),
-            path = (:fanout,), overall = :none, has_endpoint = false),
+            path = (:fanout,), overall = :none, has_endpoint = false
+        ),
         # A Choose of Sequentials (the selected alternative is a chain).
-        InterfaceFixture(; name = "deep: Choose of Sequentials",
+        InterfaceFixture(;
+            name = "deep: Choose of Sequentials",
             dist = choose_of_seq, draw = [1.0, 2.0], kind = :fast,
-            path = (:fast,), overall = :none, has_endpoint = false)
+            path = (:fast,), overall = :none, has_endpoint = false
+        ),
     ]
 end
 
@@ -534,8 +575,10 @@ object.
     G = Distributions.Gamma
     return @testset "construction rejects invalid input" begin
         # Resolve: branch probabilities out of range, and fewer than two outcomes.
-        @test_throws ArgumentError resolve(:a => (G(1.0, 1.0), 0.9),
-            :b => (G(1.0, 1.0), 0.9))
+        @test_throws ArgumentError resolve(
+            :a => (G(1.0, 1.0), 0.9),
+            :b => (G(1.0, 1.0), 0.9)
+        )
         @test_throws ArgumentError resolve(:only => (G(2.0, 1.0), 1.0))
         # Sequential: empty.
         @test_throws ArgumentError Sequential((), ())
@@ -574,10 +617,12 @@ test_node_interface(node)
 ```
 """ function test_node_interface end
 
-function test_node_interface(node; name::AbstractString =
-        string(nameof(typeof(node))),
+function test_node_interface(
+        node; name::AbstractString =
+            string(nameof(typeof(node))),
         offset::Int = 1, pad::Int = 1,
-        rng::AbstractRNG = Xoshiro(1))
+        rng::AbstractRNG = Xoshiro(1)
+    )
     return @testset "node interface: $name" begin
         # child_nleaves: a positive flat-slot count.
         n = child_nleaves(node)
@@ -622,9 +667,11 @@ checklist ([`test_interface`](@ref); pass the same fixture keyword arguments).
 Returns the `@testset` object.
 """ function test_composed_interface end
 
-function test_composed_interface(node; name::AbstractString =
-        string(nameof(typeof(node))),
-        ad_gradient = nothing, kwargs...)
+function test_composed_interface(
+        node; name::AbstractString =
+            string(nameof(typeof(node))),
+        ad_gradient = nothing, kwargs...
+    )
     return @testset "composed interface: $name" begin
         @test node isa AbstractComposedDistribution
         @test component_names(node) isa Tuple

@@ -3,7 +3,7 @@
 <!-- badges:start -->
 | **Documentation** | **Build Status** | **Code Quality** | **License & DOI** | **Downloads** |
 |:-----------------:|:----------------:|:----------------:|:-----------------:|:-------------:|
-| [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://composeddistributions.epiaware.org/stable/) [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://composeddistributions.epiaware.org/dev/) | [![Test](https://github.com/EpiAware/ComposedDistributions.jl/actions/workflows/test.yaml/badge.svg?branch=main)](https://github.com/EpiAware/ComposedDistributions.jl/actions/workflows/test.yaml) [![codecov](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg)](https://codecov.io/gh/EpiAware/ComposedDistributions.jl) [![AD](https://github.com/EpiAware/ComposedDistributions.jl/actions/workflows/ad.yaml/badge.svg?branch=main)](https://github.com/EpiAware/ComposedDistributions.jl/actions/workflows/ad.yaml) | [![SciML Code Style](https://img.shields.io/static/v1?label=code%20style&message=SciML&color=9558b2&labelColor=389826)](https://github.com/SciML/SciMLStyle) [![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl) [![JET](https://img.shields.io/badge/%E2%9C%88%EF%B8%8F%20tested%20with%20-%20JET.jl%20-%20red)](https://github.com/aviatesk/JET.jl) | [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) | [![Downloads](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Ftotal_downloads%2FComposedDistributions&query=total_requests&label=Downloads)](https://juliapkgstats.com/pkg/ComposedDistributions) [![Downloads](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Fmonthly_downloads%2FComposedDistributions&query=total_requests&suffix=%2Fmonth&label=Downloads)](https://juliapkgstats.com/pkg/ComposedDistributions) |
+| [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://composeddistributions.epiaware.org/stable/) [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://composeddistributions.epiaware.org/dev/) | [![Test](https://github.com/EpiAware/ComposedDistributions.jl/actions/workflows/test.yaml/badge.svg?branch=main)](https://github.com/EpiAware/ComposedDistributions.jl/actions/workflows/test.yaml) [![codecov](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg)](https://codecov.io/gh/EpiAware/ComposedDistributions.jl) [![AD](https://github.com/EpiAware/ComposedDistributions.jl/actions/workflows/ad.yaml/badge.svg?branch=main)](https://github.com/EpiAware/ComposedDistributions.jl/actions/workflows/ad.yaml) | [![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl) [![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl) [![JET](https://img.shields.io/badge/%E2%9C%88%EF%B8%8F%20tested%20with%20-%20JET.jl%20-%20red)](https://github.com/aviatesk/JET.jl) | [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) | [![Downloads](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Ftotal_downloads%2FComposedDistributions&query=total_requests&label=Downloads)](https://juliapkgstats.com/pkg/ComposedDistributions) [![Downloads](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Fmonthly_downloads%2FComposedDistributions&query=total_requests&suffix=%2Fmonth&label=Downloads)](https://juliapkgstats.com/pkg/ComposedDistributions) |
 
 | ForwardDiff | ReverseDiff (tape) | Enzyme forward | Enzyme reverse | Mooncake reverse | Mooncake forward |
 |:---:|:---:|:---:|:---:|:---:|:---:|
@@ -15,9 +15,8 @@ A verb grammar for n-ary composition over any `Distributions.jl` distribution.
 ## Why ComposedDistributions?
 
 - A natural history is usually a hand-rolled convolution or simulation loop
-  per project; ComposedDistributions gives it one small vocabulary — chains,
-  branches, and one_of outcomes — so the model is built by naming its
-  structure, not by re-deriving the maths.
+  per project, whereas ComposedDistributions gives chains, branches, and
+  one_of outcomes one vocabulary so models name their structure.
 - The same composed object scores an observed record and simulates a new one,
   so a model built once serves calibration and forward simulation alike.
 - Parameter uncertainty is an ordinary leaf, not a separate PPL-specific
@@ -37,12 +36,11 @@ A verb grammar for n-ary composition over any `Distributions.jl` distribution.
 
 See [documentation](https://composeddistributions.epiaware.org/stable/) for a full walkthrough.
 
-A hospital pathway: an admission delay with literature uncertainty, then a
-death-versus-discharge split where the death probability is the case-fatality
-ratio, alongside a reporting delay truncated at a 21-day cutoff (reports
-arriving later are excluded) and a referral delay censored at 14 days (a
-referral still pending at day 14 is recorded as arriving then) — both plain
-Distributions.jl wrappers used here as ordinary leaves.
+A hospital pathway with an uncertain admission delay, followed by a
+death-versus-discharge split governed by the case-fatality ratio.
+Alongside it sit a reporting delay truncated at 21 days (later reports
+excluded) and a referral delay censored at 14 days (pending referrals recorded
+at day 14), both using plain `Distributions.jl` wrappers as leaves.
 
 ```julia
 using ComposedDistributions, Distributions, Random
@@ -77,7 +75,7 @@ record = rand(Xoshiro(1), admission)
 logpdf(admission, record)
 ```
 
-The [getting started guide](https://composeddistributions.epiaware.org/stable/getting-started/)
+The [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/)
 carries this same tree further: reading its parameter table, editing a
 node, collapsing a chain to its observed total, and fitting it.
 
@@ -106,8 +104,8 @@ Wrapping a whole composed tree in `truncated()`/`censored()` is a different ques
 
 ## Where to learn more
 
-- Want to get started running code? See the [getting started guide](https://composeddistributions.epiaware.org/stable/getting-started/).
-- Want the right verb by intent? See the [Concepts](https://composeddistributions.epiaware.org/stable/getting-started/concepts) page.
+- Want to get started running code? See the [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/).
+- Want the right verb by intent? See the [Concepts](https://composeddistributions.epiaware.org/stable/explanation/concepts) page.
 - Want to understand the API? See the [API reference](https://composeddistributions.epiaware.org/stable/lib/public).
 - Want to see the code? Check out our [GitHub repository](https://github.com/EpiAware/ComposedDistributions.jl).
 

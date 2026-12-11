@@ -7,8 +7,10 @@
     using ComposedDistributions: update
     using Distributions
 
-    r = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7))
+    r = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3),
+        :disch => (Gamma(2.0, 1.5), 0.7)
+    )
     @test !has_uncertain(r)
 
     ur = update(r, (branch_probs = Dirichlet([1.0, 1.0]),))
@@ -20,7 +22,8 @@
 
     # A Dirichlet whose length does not match the outcome count is rejected.
     @test_throws "must have one weight per outcome" update(
-        r, (branch_probs = Dirichlet([1.0, 1.0, 1.0]),))
+        r, (branch_probs = Dirichlet([1.0, 1.0, 1.0]),)
+    )
 
     # Attaching also works on a named node inside a tree.
     tree = compose((resolution = r, tail = LogNormal(0.5, 0.4)))
@@ -36,9 +39,11 @@ end
     using ComposedDistributions: flat_dimension
 
     # probs = (0.2, 0.3, 0.5); K = 3 => two stick coordinates.
-    r = resolve(:death => (Gamma(1.5, 1.0), 0.2),
+    r = resolve(
+        :death => (Gamma(1.5, 1.0), 0.2),
         :disch => (Gamma(2.0, 1.5), 0.3),
-        :recover => Gamma(1.0, 1.0))
+        :recover => Gamma(1.0, 1.0)
+    )
     ur = update(r, (branch_probs = Dirichlet([1.0, 1.0, 1.0]),))
 
     tbl = params_table(ur)
@@ -69,9 +74,11 @@ end
     using Distributions
     using ComposedDistributions: flatten, unflatten, flat_dimension
 
-    r = resolve(:death => (Gamma(1.5, 1.0), 0.2),
+    r = resolve(
+        :death => (Gamma(1.5, 1.0), 0.2),
         :disch => (Gamma(2.0, 1.5), 0.3),
-        :recover => Gamma(1.0, 1.0))
+        :recover => Gamma(1.0, 1.0)
+    )
     ur = update(r, (branch_probs = Dirichlet([1.0, 1.0, 1.0]),))
 
     # Round-trip over the estimated (stick) subset.
@@ -92,8 +99,9 @@ end
     # delays' own densities, not just some finite number.
     @test logpdf(collapsed, 1.5) ≈ log(
         p[1] * pdf(Gamma(1.5, 1.0), 1.5) +
-        p[2] * pdf(Gamma(2.0, 1.5), 1.5) +
-        p[3] * pdf(Gamma(1.0, 1.0), 1.5))
+            p[2] * pdf(Gamma(2.0, 1.5), 1.5) +
+            p[3] * pdf(Gamma(1.0, 1.0), 1.5)
+    )
 end
 
 @testitem "branch_probs: stick Betas reproduce the Dirichlet" begin
@@ -102,10 +110,12 @@ end
     using ComposedDistributions: unflatten
 
     alpha = [2.0, 3.0, 1.5, 4.0]
-    r = resolve(:a => (Gamma(1.0, 1.0), 0.25),
+    r = resolve(
+        :a => (Gamma(1.0, 1.0), 0.25),
         :b => (Gamma(1.0, 1.0), 0.25),
         :c => (Gamma(1.0, 1.0), 0.25),
-        :d => Gamma(1.0, 1.0))
+        :d => Gamma(1.0, 1.0)
+    )
     ur = update(r, (branch_probs = Dirichlet(alpha),))
 
     tbl = params_table(ur)
@@ -131,8 +141,14 @@ end
     using Distributions
     using ComposedDistributions: flat_dimension
 
-    tree = compose((resolution = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7)),))
+    tree = compose(
+        (
+            resolution = resolve(
+                :death => (Gamma(1.5, 1.0), 0.3),
+                :disch => (Gamma(2.0, 1.5), 0.7)
+            ),
+        )
+    )
     promoted = update(tree, param_priors(tree))
 
     @test has_uncertain(promoted)
@@ -143,8 +159,10 @@ end
 
     # The attached branch-prob prior is the flat Dirichlet.
     tbl = params_table(promoted)
-    stick = findall(i -> tbl.edge[i] == Symbol("resolution.branch_probs"),
-        eachindex(tbl.edge))
+    stick = findall(
+        i -> tbl.edge[i] == Symbol("resolution.branch_probs"),
+        eachindex(tbl.edge)
+    )
     @test length(stick) == 1
     @test tbl.prior[stick[1]] == Beta(1.0, 1.0)
 end
@@ -188,10 +206,10 @@ end
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
     using ComposedDistributions: flat_dimension
 
     # A mixed tree: a Resolve (uncertain branch_probs via promote), a Convolved
@@ -199,11 +217,16 @@ end
     # Promote must make all three estimable together, descending past the
     # composite without disturbing the branch-probability injection.
     total = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
-    tree = compose((
-        resolution = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-            :disch => (Gamma(2.0, 1.5), 0.7)),
-        total = total,
-        report = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            resolution = resolve(
+                :death => (Gamma(1.5, 1.0), 0.3),
+                :disch => (Gamma(2.0, 1.5), 0.7)
+            ),
+            total = total,
+            report = LogNormal(0.5, 0.4),
+        )
+    )
     promoted = update(tree, param_priors(tree))
 
     @test has_uncertain(promoted)
@@ -222,17 +245,23 @@ end
     using ComposedDistributions: update
     using Distributions
 
-    r = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7))
+    r = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3),
+        :disch => (Gamma(2.0, 1.5), 0.7)
+    )
     # Merge mode (partial): a non-Dirichlet distribution at the branch_probs
     # slot errors.
     @test_throws "merge mode must be a `Dirichlet`" update(
-        r, (branch_probs = Beta(1.0, 1.0),))
+        r, (branch_probs = Beta(1.0, 1.0),)
+    )
     # A strict update covers every leaf; a non-NamedTuple branch_probs errors.
-    full = (death = (shape = 1.5, scale = 1.0),
-        disch = (shape = 2.0, scale = 1.5))
+    full = (
+        death = (shape = 1.5, scale = 1.0),
+        disch = (shape = 2.0, scale = 1.5),
+    )
     @test_throws "strict `branch_probs` update must be a NamedTuple" update(
-        r, merge(full, (branch_probs = 0.5,)))
+        r, merge(full, (branch_probs = 0.5,))
+    )
     # A fixed node accepts a concrete per-outcome replacement (strict).
     r2 = update(r, merge(full, (branch_probs = (death = 0.4, disch = 0.6),)))
     @test !has_uncertain(r2)
@@ -240,5 +269,6 @@ end
     # Direct construction with a non-Dirichlet prior is rejected.
     @test_throws "branch-probability prior must be a `Dirichlet`" Resolve(
         (:a, :b), (Gamma(1.0, 1.0), Gamma(1.0, 1.0)), (0.3, 0.7),
-        Normal(0.0, 1.0))
+        Normal(0.0, 1.0)
+    )
 end

@@ -40,23 +40,27 @@ wrong gradient.
 module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _ctor_has_check_args, _split_edge,
-                             _throw_unflatten_dimmismatch,
-                             _throw_as_named_dimmismatch,
-                             _throw_logpdf_dimmismatch
+    _throw_unflatten_dimmismatch,
+    _throw_as_named_dimmismatch,
+    _throw_logpdf_dimmismatch
 using Mooncake: Mooncake
 
 # Ahead of the DynamicPPL leaf rebuild that will call it (#9).
 Mooncake.@zero_adjoint Mooncake.DefaultCtx Tuple{
-    typeof(_ctor_has_check_args), Any, Tuple}
+    typeof(_ctor_has_check_args), Any, Tuple,
+}
 
 # The codec's string-machinery shields, fixing #146.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_throw_unflatten_dimmismatch), Any, Any, Any}
+    typeof(_throw_unflatten_dimmismatch), Any, Any, Any,
+}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_throw_as_named_dimmismatch), Any, Any}
+    typeof(_throw_as_named_dimmismatch), Any, Any,
+}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_throw_logpdf_dimmismatch), Any, Any, Any}
+    typeof(_throw_logpdf_dimmismatch), Any, Any, Any,
+}
 
 end # module

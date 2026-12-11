@@ -60,11 +60,13 @@ skeleton
 
 cfr = 0.12
 
-pathogen_a = update(skeleton;
+pathogen_a = update(
+    skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
     death = (Gamma(1.5, 1.0), cfr),
-    discharge = Gamma(2.0, 1.5))
+    discharge = Gamma(2.0, 1.5)
+)
 
 # The tree prints as the sequential-of-resolve it built; the nested one_of step
 # is auto-named from its branches (`death_or_discharge`), so a fill names only
@@ -91,11 +93,13 @@ probs(outcome)
 # The point of separating topology from fill: the same `skeleton` builds a
 # second pathogen's tree with no change to the diagram, only the numbers.
 
-pathogen_b = update(skeleton;
+pathogen_b = update(
+    skeleton;
     onset = Gamma(2.3, 0.9),
     admission = LogNormal(0.7, 0.3),
     death = (Gamma(1.7, 1.1), 0.28),
-    discharge = Gamma(2.2, 1.3))
+    discharge = Gamma(2.2, 1.3)
+)
 
 (pathogen_a = mean(pathogen_a), pathogen_b = mean(pathogen_b))
 
@@ -118,11 +122,13 @@ sprint(showerror, incomplete)
 # filled with a bare distribution, no probabilities: the split then follows
 # from which cause-specific delay fires first, not a fixed rate.
 
-racing = update(skeleton;
+racing = update(
+    skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
     death = Gamma(1.5, 1.0),
-    discharge = Gamma(2.0, 1.5))
+    discharge = Gamma(2.0, 1.5)
+)
 
 event(racing, :death_or_discharge)
 
@@ -136,10 +142,12 @@ parallel_skeleton = @events begin
     onset → (admission & notification)
 end
 
-parallel_tree = update(parallel_skeleton;
+parallel_tree = update(
+    parallel_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
-    notification = Gamma(1.0, 1.0))
+    notification = Gamma(1.0, 1.0)
+)
 
 parallel_tree
 
@@ -164,12 +172,14 @@ end
 # chain builds a [`Compete`](@ref), and the death arm contributes its own icu
 # and death steps.
 
-nested_tree = update(nested_skeleton;
+nested_tree = update(
+    nested_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
     icu = Gamma(1.2, 1.0),
     death = Gamma(1.5, 1.0),
-    discharge = Gamma(2.0, 1.5))
+    discharge = Gamma(2.0, 1.5)
+)
 
 event(nested_tree, :death_or_discharge, :death)
 
@@ -181,10 +191,12 @@ event(nested_tree, :death_or_discharge, :death)
 # [`params_table`](@ref) lists the `delay` group once rather than once per
 # branch.
 
-tied = update(parallel_skeleton;
+tied = update(
+    parallel_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = shared(:delay, Gamma(1.0, 1.0)),
-    notification = shared(:delay, Gamma(1.0, 1.0)))
+    notification = shared(:delay, Gamma(1.0, 1.0))
+)
 
 params_table(tied)
 
@@ -195,11 +207,13 @@ params_table(tied)
 # it fills a hole exactly like a bare distribution.
 # Here the onset delay's shape is uncertain rather than fixed at `2.0`.
 
-uncertain_tree = update(skeleton;
+uncertain_tree = update(
+    skeleton;
     onset = (@uncertain Gamma(Normal(2.0, 0.3), 1.0)),
     admission = LogNormal(0.5, 0.4),
     death = (Gamma(1.5, 1.0), cfr),
-    discharge = Gamma(2.0, 1.5))
+    discharge = Gamma(2.0, 1.5)
+)
 
 has_uncertain(uncertain_tree)
 
@@ -217,13 +231,16 @@ params_table(uncertain_tree)
 
 regional = varying(
     region -> region == :south ? Gamma(2.4, 1.0) : Gamma(2.0, 1.0);
-    covariate = :region, reference = Gamma(2.0, 1.0))
+    covariate = :region, reference = Gamma(2.0, 1.0)
+)
 
-varying_tree = update(skeleton;
+varying_tree = update(
+    skeleton;
     onset = regional,
     admission = LogNormal(0.5, 0.4),
     death = (Gamma(1.5, 1.0), cfr),
-    discharge = Gamma(2.0, 1.5))
+    discharge = Gamma(2.0, 1.5)
+)
 
 has_varying(varying_tree)
 
@@ -242,8 +259,10 @@ event(south, :onset)
 # [`splice`](@ref) inserts a step around a node, here a reporting delay after
 # admission.
 
-with_report = splice(pathogen_a, :admission;
-    after = :admission_report => Gamma(1.0, 2.0))
+with_report = splice(
+    pathogen_a, :admission;
+    after = :admission_report => Gamma(1.0, 2.0)
+)
 
 event(with_report, :admission, :admission_report)
 
@@ -263,12 +282,14 @@ triage_skeleton = @events begin
     onset → admission → (death | discharge | transfer)
 end
 
-triage = update(triage_skeleton;
+triage = update(
+    triage_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
     death = (Gamma(1.5, 1.0), 0.12),
     discharge = (Gamma(2.0, 1.5), 0.68),
-    transfer = (Gamma(1.0, 1.0), 0.20))
+    transfer = (Gamma(1.0, 1.0), 0.2)
+)
 
 dropped = prune(triage, :death_or_discharge_or_transfer, :transfer)
 

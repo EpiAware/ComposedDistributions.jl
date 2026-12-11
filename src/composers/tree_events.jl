@@ -23,7 +23,7 @@ end
 function _is_positional_edge_name(name::Symbol)
     s = string(name)
     return _has_positional_suffix(s, "step_") ||
-           _has_positional_suffix(s, "branch_")
+        _has_positional_suffix(s, "branch_")
 end
 
 # Split an underscore-joined edge name `:onset_admit` into its `(:onset, :admit)`
@@ -93,7 +93,8 @@ function _edge_origin_pair(edge_name::Symbol, child::UnivariateDistribution)
     return split === nothing ? nothing : split[1]
 end
 function _edge_origin_pair(
-        edge_name::Symbol, child::Union{Sequential, Parallel})
+        edge_name::Symbol, child::Union{Sequential, Parallel}
+    )
     return _root_origin_name_or_nothing(child)
 end
 # A nested `Choose` as a first edge derives its origin from the edge name split
@@ -132,16 +133,20 @@ end
 # (the second half of its split name, else positional); a nested composer
 # recurses and returns its terminal (its last leaf for a chain, the shared origin
 # for a parallel, mirroring `_terminal_offset`).
-function _walk_edge!(names, edge_name::Symbol, child::UnivariateDistribution,
-        origin::Symbol, counter)
+function _walk_edge!(
+        names, edge_name::Symbol, child::UnivariateDistribution,
+        origin::Symbol, counter
+    )
     split = _split_edge_name(edge_name)
     target = split === nothing ? _next_event_name(counter) : split[2]
     push!(names, target)
     return target
 end
 
-function _walk_edge!(names, edge_name::Symbol,
-        child::Union{Sequential, Parallel}, origin::Symbol, counter)
+function _walk_edge!(
+        names, edge_name::Symbol,
+        child::Union{Sequential, Parallel}, origin::Symbol, counter
+    )
     _walk_targets!(names, child, origin, counter)
     return _nested_terminal_name(child, names, origin)
 end
@@ -158,12 +163,16 @@ end
 # still belong to the Resolve outcomes, see `params_table`). A Resolve is a
 # terminal node for a following chain step (the chain does not continue through a
 # single outcome), so its terminal name is the shared origin it hangs off.
-function _walk_edge!(names, edge_name::Symbol, child::AbstractOneOf,
-        origin::Symbol, counter)
+function _walk_edge!(
+        names, edge_name::Symbol, child::AbstractOneOf,
+        origin::Symbol, counter
+    )
     cnames = component_names(child)
     for k in eachindex(cnames)
-        _walk_one_of_outcome!(names, cnames[k], child.delays[k],
-            origin, counter)
+        _walk_one_of_outcome!(
+            names, cnames[k], child.delays[k],
+            origin, counter
+        )
     end
     return origin
 end
@@ -174,30 +183,40 @@ end
 # a composer outcome: that name labels the resolution event, which is the parent
 # anchor shared into the subtree (no extra slot), so the subtree's own target
 # events fill the outcome's slice.
-function _walk_one_of_outcome!(names, oname::Symbol,
-        delay::UnivariateDistribution, origin::Symbol, counter)
+function _walk_one_of_outcome!(
+        names, oname::Symbol,
+        delay::UnivariateDistribution, origin::Symbol, counter
+    )
     push!(names, oname)
     return nothing
 end
 
-function _walk_one_of_outcome!(names, oname::Symbol,
-        delay::Union{Sequential, Parallel}, origin::Symbol, counter)
+function _walk_one_of_outcome!(
+        names, oname::Symbol,
+        delay::Union{Sequential, Parallel}, origin::Symbol, counter
+    )
     _walk_targets!(names, delay, oname, counter)
     return nothing
 end
 
 # A `Choose` outcome routes to one alternative of a shared event-slot width; its
 # default alternative names the slot(s), anchored at the outcome's resolution.
-function _walk_one_of_outcome!(names, oname::Symbol, delay::Choose,
-        origin::Symbol, counter)
-    return _walk_one_of_outcome!(names, oname,
-        _flat_select_alternative(delay), origin, counter)
+function _walk_one_of_outcome!(
+        names, oname::Symbol, delay::Choose,
+        origin::Symbol, counter
+    )
+    return _walk_one_of_outcome!(
+        names, oname,
+        _flat_select_alternative(delay), origin, counter
+    )
 end
 
 # A nested `Resolve` outcome (a one_of node as a one_of branch) recurses
 # through the one_of walk, anchored at the outcome's resolution event.
-function _walk_one_of_outcome!(names, oname::Symbol, delay::AbstractOneOf,
-        origin::Symbol, counter)
+function _walk_one_of_outcome!(
+        names, oname::Symbol, delay::AbstractOneOf,
+        origin::Symbol, counter
+    )
     _walk_edge!(names, oname, delay, oname, counter)
     return nothing
 end
@@ -208,10 +227,14 @@ end
 # / `rand`. A leaf alternative pushes the split target of the edge name (so a
 # `:admit_death` Choose edge still names its slot `:death`); a composer
 # alternative recurses through its own walk.
-function _walk_edge!(names, edge_name::Symbol, child::Choose,
-        origin::Symbol, counter)
-    return _walk_edge!(names, edge_name, _flat_select_alternative(child),
-        origin, counter)
+function _walk_edge!(
+        names, edge_name::Symbol, child::Choose,
+        origin::Symbol, counter
+    )
+    return _walk_edge!(
+        names, edge_name, _flat_select_alternative(child),
+        origin, counter
+    )
 end
 
 _nested_terminal_name(::Parallel, names, origin::Symbol) = origin
@@ -245,7 +268,8 @@ end
 # branch-probability override (`branch_probs`) that rides a nested-Resolve tree
 # row and is excluded from by-name event matching.
 const _RESERVED_ROW_FIELDS = (
-    :weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob)
+    :weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob,
+)
 
 @doc raw"
 The reserved per-record field names in a scoring row.
@@ -273,10 +297,14 @@ Covariate names are open (any `Symbol`), so they are not validated against a
 fixed registry the way these reserved row fields are.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions
 
 reserved_record_fields()
+
+# output
+
+(:weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob)
 ```
 
 # See also
@@ -292,7 +320,7 @@ function _edit_distance(a::AbstractString, b::AbstractString)
         prev, d[1] = d[1], i
         for (j, cb) in enumerate(b)
             prev, d[j + 1] = d[j + 1],
-            min(d[j + 1] + 1, d[j] + 1, prev + (ca == cb ? 0 : 1))
+                min(d[j + 1] + 1, d[j] + 1, prev + (ca == cb ? 0 : 1))
         end
     end
     return d[end]
@@ -344,18 +372,26 @@ function _row_event_vector_by_name(enames::Tuple, row::NamedTuple)
         k in _RESERVED_ROW_FIELDS && continue
         k in enames && continue
         near = _reserved_near_miss(k)
-        throw(ArgumentError(
-            "row field $(repr(k)) is not an event of this tree; expected " *
-            "events $(collect(enames)) (reordering is allowed; names are not)" *
-            (near === nothing ? "" :
-             ". Did you mean the reserved field $(repr(near))? Reserved " *
-             "fields are $(collect(reserved_record_fields()))")))
+        throw(
+            ArgumentError(
+                "row field $(repr(k)) is not an event of this tree; expected " *
+                    "events $(collect(enames)) (reordering is allowed; names are not)" *
+                    (
+                    near === nothing ? "" :
+                        ". Did you mean the reserved field $(repr(near))? Reserved " *
+                        "fields are $(collect(reserved_record_fields()))"
+                )
+            )
+        )
     end
     out = Vector{Union{Missing, Float64}}(undef, length(enames))
     for (i, name) in enumerate(enames)
-        haskey(row, name) || throw(ArgumentError(
-            "row is missing required event $(repr(name)); expected events " *
-            "$(collect(enames))"))
+        haskey(row, name) || throw(
+            ArgumentError(
+                "row is missing required event $(repr(name)); expected events " *
+                    "$(collect(enames))"
+            )
+        )
         v = row[name]
         out[i] = v === missing ? missing : Float64(v)
     end

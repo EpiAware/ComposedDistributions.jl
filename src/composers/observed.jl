@@ -16,11 +16,19 @@ A [`Parallel`](@ref) has several independent endpoints and so no single observed
 scalar; it is not lowered here.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 observed_distribution(seq)
+
+# output
+
+Convolved distribution
+Parameters:
+  components   = (Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+  method       = ConvolvedDistributions.AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
+  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
 ```
 
 # See also
@@ -35,30 +43,39 @@ function observed_distribution(d::Sequential)
     # An uncertain leaf's template density/cdf is not the marginal, so the lazy
     # convolved total it would feed is not the observed quantity; fail here with
     # guidance rather than silently convolving the template values.
-    has_uncertain(d) && throw(ArgumentError(
-        "cannot collapse a chain with uncertain leaves to its observed " *
-        "convolved total; pin the parameters with `update(tree, params)` to " *
-        "collapse each uncertain leaf to its concrete template first"))
+    has_uncertain(d) && throw(
+        ArgumentError(
+            "cannot collapse a chain with uncertain leaves to its observed " *
+                "convolved total; pin the parameters with `update(tree, params)` to " *
+                "collapse each uncertain leaf to its concrete template first"
+        )
+    )
     return length(leaves) == 1 ? only(leaves) :
-           convolved(leaves)
+        convolved(leaves)
 end
 
 # A `Parallel` has several independent observed endpoints and so no single
 # observed scalar to lower to; name the branches as the way forward.
 function observed_distribution(::Parallel)
-    throw(ArgumentError(
-        "a Parallel has several independent observed endpoints and no single " *
-        "observed scalar; lower each branch, e.g. " *
-        "`observed_distribution(event(d, name))`"))
+    throw(
+        ArgumentError(
+            "a Parallel has several independent observed endpoints and no single " *
+                "observed scalar; lower each branch, e.g. " *
+                "`observed_distribution(event(d, name))`"
+        )
+    )
 end
 
 # A `Choose`'s observed quantity depends on the data-selected alternative, so it
 # has no single lowering; direct the caller to the chosen alternative.
 function observed_distribution(::Choose)
-    throw(ArgumentError(
-        "a Choose's observed quantity depends on the data-selected " *
-        "alternative; lower the chosen alternative, e.g. " *
-        "`observed_distribution(event(d, :index))`"))
+    throw(
+        ArgumentError(
+            "a Choose's observed quantity depends on the data-selected " *
+                "alternative; lower the chosen alternative, e.g. " *
+                "`observed_distribution(event(d, :index))`"
+        )
+    )
 end
 
 # A `Sequential` chain collapses to its observed convolved total, so `convolved`
@@ -97,7 +114,10 @@ function _append_observed_leaves!(leaves, c::Sequential)
     return leaves
 end
 function _append_observed_leaves!(::Any, ::Parallel)
-    throw(ArgumentError(
-        "cannot collapse a Sequential chain whose step is a Parallel to a " *
-        "single observed time; censor the Parallel's branches instead"))
+    throw(
+        ArgumentError(
+            "cannot collapse a Sequential chain whose step is a Parallel to a " *
+                "single observed time; censor the Parallel's branches instead"
+        )
+    )
 end

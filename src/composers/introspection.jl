@@ -118,12 +118,26 @@ Writes to `io` (default `stdout`) and returns nothing.
 - `d`: the composed distribution (or bare leaf) to inspect.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 inspect(tree)
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit:
+│  Gamma distribution
+│  Parameters:
+│    α = 2.0
+│    θ = 1.0
+└─ admit_death:
+   LogNormal distribution
+   Parameters:
+     μ = 0.5
+     σ = 0.4
 ```
 
 # See also
@@ -192,10 +206,18 @@ dump. Pair with [`uncertain_specs`](@ref), the sibling extension hook for the
 - `leaf`: the (possibly wrapped) leaf distribution to render.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.leaf_detail_lines(Gamma(2.0, 1.0))
+
+# output
+
+4-element Vector{SubString{String}}:
+ \"Gamma distribution\"
+ \"Parameters:\"
+ \"  α = 2.0\"
+ \"  θ = 1.0\"
 ```
 
 # See also
@@ -304,10 +326,18 @@ type, so a composed leaf is transparent to the prior/params interface. Pair with
 - `leaf`: the (possibly wrapped) leaf distribution to peel.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: free_leaf
 
 free_leaf(truncated(Gamma(2.0, 1.0); upper = 10.0))
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 2.0
+  θ = 1.0
 ```
 
 # See also
@@ -330,10 +360,20 @@ carries the fixed structure across a parameter update.
 - `inner`: the new inner delay to wrap.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: rewrap_leaf
 
 rewrap_leaf(truncated(Gamma(2.0, 1.0); upper = 10.0), Gamma(3.0, 1.5))
+
+# output
+
+Truncated Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.5
+Truncation:
+  upper = 10.0
 ```
 
 # See also
@@ -341,8 +381,10 @@ rewrap_leaf(truncated(Gamma(2.0, 1.0); upper = 10.0), Gamma(3.0, 1.5))
 "
 rewrap_leaf(leaf, inner) = inner
 function rewrap_leaf(d::Truncated, inner)
-    return truncated(rewrap_leaf(d.untruncated, inner); lower = d.lower,
-        upper = d.upper)
+    return truncated(
+        rewrap_leaf(d.untruncated, inner); lower = d.lower,
+        upper = d.upper
+    )
 end
 
 @doc raw"
@@ -376,11 +418,18 @@ compatible leaves. Prefer a callable struct over an anonymous closure.
 - `leaf`: the leaf whose free delay is rebuilt.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ctor = ComposedDistributions.leaf_ctor(Gamma(2.0, 1.0))
 ctor(3.0, 1.5)
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.5
 ```
 
 # See also
@@ -427,10 +476,14 @@ treated as fixed.
 - `leaf`: the (possibly wrapped) leaf distribution to inspect.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.uncertain_specs(Gamma(2.0, 1.0)) === nothing
+
+# output
+
+true
 ```
 
 # See also
@@ -466,10 +519,14 @@ own wrapper type. The thinning factor of `thin(d, p)` (ModifiedDistributions'
 - `leaf`: the (possibly wrapped) leaf distribution to inspect.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.extra_leaf_params(Gamma(2.0, 1.0))
+
+# output
+
+NamedTuple()
 ```
 
 # See also
@@ -494,10 +551,17 @@ defines this on its own wrapper type, rebuilding around the new value.
 - `vals`: a `NamedTuple` of extra name to new value.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.set_extra_leaf_params(Gamma(2.0, 1.0), (;))
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 2.0
+  θ = 1.0
 ```
 
 # See also
@@ -506,8 +570,10 @@ ComposedDistributions.set_extra_leaf_params(Gamma(2.0, 1.0), (;))
 set_extra_leaf_params(leaf, ::NamedTuple{()}) = leaf
 set_extra_leaf_params(d::Truncated, ::NamedTuple{()}) = d
 function set_extra_leaf_params(d::Truncated, vals::NamedTuple)
-    return truncated(set_extra_leaf_params(d.untruncated, vals);
-        lower = d.lower, upper = d.upper)
+    return truncated(
+        set_extra_leaf_params(d.untruncated, vals);
+        lower = d.lower, upper = d.upper
+    )
 end
 
 # Whether a leaf distribution constructor `ctor` accepts a `check_args` keyword for
@@ -543,10 +609,14 @@ a shape and a scale, is the motivating case.
 - the leaf distribution whose parameter names are read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.param_names(Gamma(2.0, 1.0))
+
+# output
+
+(:shape, :scale)
 ```
 
 # See also
@@ -582,10 +652,14 @@ trailing extra-parameter slot. These names are the coordinates
   read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.leaf_param_names(Gamma(2.0, 1.0))
+
+# output
+
+(:shape, :scale)
 ```
 
 # See also
@@ -636,13 +710,19 @@ function _leaf_entry(leaf, ::Val{speckeys}, slots::Tuple) where {speckeys}
 end
 
 @inline _leaf_substitute(::Tuple{}, ::Tuple{}, ::Tuple, ::Tuple) = ()
-@inline function _leaf_substitute(names::Tuple, vals::Tuple, speckeys::Tuple,
-        slots::Tuple)
+@inline function _leaf_substitute(
+        names::Tuple, vals::Tuple, speckeys::Tuple,
+        slots::Tuple
+    )
     hit = names[1] in speckeys
     v = hit ? slots[1] : vals[1]
     rest = hit ? Base.tail(slots) : slots
-    return (v, _leaf_substitute(Base.tail(names), Base.tail(vals), speckeys,
-        rest)...)
+    return (
+        v, _leaf_substitute(
+            Base.tail(names), Base.tail(vals), speckeys,
+            rest
+        )...,
+    )
 end
 
 # A `Pool`-noncentred entry's dual: after `_leaf_entry` builds the leaf's
@@ -655,13 +735,15 @@ end
 # `_leaf_entry` has no notion of `Pool` at all -- codec_gen.jl's
 # `_leaf_unflatten_expr` is the only caller that needs the wrap.
 function _wrap_pool_entries(
-        entry::NamedTuple{names}, ::Val{pool_names}) where {names, pool_names}
+        entry::NamedTuple{names}, ::Val{pool_names}
+    ) where {names, pool_names}
     return NamedTuple{names}(_wrap_pool_vals(names, entry, pool_names))
 end
 
 @inline _wrap_pool_vals(::Tuple{}, ::NamedTuple, ::Tuple) = ()
 @inline function _wrap_pool_vals(
-        names::Tuple, entry::NamedTuple, pool_names::Tuple)
+        names::Tuple, entry::NamedTuple, pool_names::Tuple
+    )
     pname = names[1]
     raw = getproperty(entry, pname)
     v = pname in pool_names ? (z = raw,) : raw
@@ -686,18 +768,22 @@ end
 # `flatten` as a `Union{Vector{Any}, Vector{Float64}}` return type. `leaf` is
 # still taken (unused) so the seam's signature stays the one `codec_gen.jl`
 # emits and `leaf_entry_seam.jl` pins.
-function _leaf_flatten_values(leaf, ::Val{speckeys}, ::Val{pool_names},
-        entry::NamedTuple{names}) where {speckeys, pool_names, names}
+function _leaf_flatten_values(
+        leaf, ::Val{speckeys}, ::Val{pool_names},
+        entry::NamedTuple{names}
+    ) where {speckeys, pool_names, names}
     return _leaf_extract(Val(names), Val(speckeys), Val(pool_names), entry)
 end
 
 @inline _leaf_extract(::Val{()}, ::Val, ::Val, ::NamedTuple) = ()
 @inline function _leaf_extract(
         ::Val{names}, ::Val{speckeys}, ::Val{pool_names},
-        entry::NamedTuple) where {names, speckeys, pool_names}
+        entry::NamedTuple
+    ) where {names, speckeys, pool_names}
     pname = names[1]
     rest = _leaf_extract(
-        Val(Base.tail(names)), Val(speckeys), Val(pool_names), entry)
+        Val(Base.tail(names)), Val(speckeys), Val(pool_names), entry
+    )
     pname in speckeys || return rest
     raw = getproperty(entry, pname)
     v = pname in pool_names ? raw.z : raw
@@ -772,11 +858,17 @@ function Base.show(io::IO, ::MIME"text/plain", t::ParamsTable)
     # prior, renders blank), then size each column to its widest entry.
     cells = [_cell_string.(getindex(cols, nm)) for nm in names]
     headers = string.(names)
-    widths = [maximum(length, vcat(headers[j], cells[j]); init = 0)
-              for j in eachindex(names)]
+    widths = [
+        maximum(length, vcat(headers[j], cells[j]); init = 0)
+            for j in eachindex(names)
+    ]
     pad(s, w) = s * " "^(w - length(s))
-    row(parts) = "  " * join((pad(parts[j], widths[j])
-        for j in eachindex(parts)), "  ")
+    row(parts) = "  " * join(
+        (
+            pad(parts[j], widths[j])
+                for j in eachindex(parts)
+        ), "  "
+    )
     println(io, row(headers))
     println(io, "  " * join(("─"^w for w in widths), "  "))
     for i in 1:n
@@ -822,13 +914,21 @@ alternative. A parameter tied across alternatives via [`shared`](@ref)`(:tag,
 across the index and sourced branches appears as a single row-group.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = LogNormal(1.5, 0.4),
     admit_death = Gamma(2.0, 1.0)))
 tbl = params_table(tree)
 tbl.edge  # a column; wrap the table in `DataFrame(tbl)` for a DataFrame
+
+# output
+
+4-element Vector{Symbol}:
+ :onset_admit
+ :onset_admit
+ :admit_death
+ :admit_death
 ```
 
 # See also
@@ -836,7 +936,8 @@ tbl.edge  # a column; wrap the table in `DataFrame(tbl)` for a DataFrame
 - [`event_names`](@ref), [`event`](@ref): name introspection
 "
 function params_table(
-        d::Union{Sequential, Parallel, AbstractOneOf, Choose})
+        d::Union{Sequential, Parallel, AbstractOneOf, Choose}
+    )
     edges = Symbol[]
     params_col = Symbol[]
     values = Any[]
@@ -844,20 +945,28 @@ function params_table(
     priors = Any[]
     seen = Set{Symbol}()
     _walk_rows!(edges, params_col, values, supports, priors, seen, d, ())
-    return ParamsTable((edge = edges, param = params_col,
-        value = values, support = supports, prior = priors))
+    return ParamsTable(
+        (
+            edge = edges, param = params_col,
+            value = values, support = supports, prior = priors,
+        )
+    )
 end
 
 # Pre-order walk over the composer tree. `path` is the tuple of names from the
 # root to the current node. A composer recurses into its named children; a
 # `Resolve` additionally emits its branch-probability rows; a leaf emits one
 # row per scalar parameter. Hand-rolled recursion to stay type-stable.
-function _walk_rows!(edges, params_col, values, supports, priors, seen,
-        d::Union{Sequential, Parallel}, path)
+function _walk_rows!(
+        edges, params_col, values, supports, priors, seen,
+        d::Union{Sequential, Parallel}, path
+    )
     names = component_names(d)
     for (name, child) in zip(names, d.components)
-        _walk_rows!(edges, params_col, values, supports, priors, seen, child,
-            (path..., name))
+        _walk_rows!(
+            edges, params_col, values, supports, priors, seen, child,
+            (path..., name)
+        )
     end
     return nothing
 end
@@ -865,25 +974,35 @@ end
 # A `Choose`'s alternatives each contribute their own rows; a tag shared across
 # alternatives is deduped via `seen`, so a parameter tied across the index and
 # sourced branches is inventoried once.
-function _walk_rows!(edges, params_col, values, supports, priors, seen,
-        d::Choose, path)
+function _walk_rows!(
+        edges, params_col, values, supports, priors, seen,
+        d::Choose, path
+    )
     for (name, alt) in zip(component_names(d), d.alternatives)
-        _walk_rows!(edges, params_col, values, supports, priors, seen, alt,
-            (path..., name))
+        _walk_rows!(
+            edges, params_col, values, supports, priors, seen, alt,
+            (path..., name)
+        )
     end
     return nothing
 end
 
-function _walk_rows!(edges, params_col, values, supports, priors, seen,
-        c::Resolve, path)
+function _walk_rows!(
+        edges, params_col, values, supports, priors, seen,
+        c::Resolve, path
+    )
     for (name, delay) in zip(component_names(c), c.delays)
         _is_no_event(delay) && continue
-        _walk_rows!(edges, params_col, values, supports, priors, seen, delay,
-            (path..., name))
+        _walk_rows!(
+            edges, params_col, values, supports, priors, seen, delay,
+            (path..., name)
+        )
     end
     edge = _join_path((path..., :branch_probs))
-    _branch_prob_rows!(edges, params_col, values, supports, priors, c, edge,
-        c.branch_prob_prior)
+    _branch_prob_rows!(
+        edges, params_col, values, supports, priors, c, edge,
+        c.branch_prob_prior
+    )
     return nothing
 end
 
@@ -893,8 +1012,10 @@ end
 # scalar estimated parameter `:stick_k` in (0, 1) carrying its stick-breaking
 # `Beta` prior, so the codec flattens the simplex through the existing per-row
 # scoring with no special-casing.
-function _branch_prob_rows!(edges, params_col, values, supports, priors,
-        c::Resolve, edge, ::Nothing)
+function _branch_prob_rows!(
+        edges, params_col, values, supports, priors,
+        c::Resolve, edge, ::Nothing
+    )
     sup = (zero(eltype(c.branch_probs)), one(eltype(c.branch_probs)))
     cnames = component_names(c)
     for (k, p) in enumerate(c.branch_probs)
@@ -907,8 +1028,10 @@ function _branch_prob_rows!(edges, params_col, values, supports, priors,
     return nothing
 end
 
-function _branch_prob_rows!(edges, params_col, values, supports, priors,
-        c::Resolve, edge, prior::Distributions.Dirichlet)
+function _branch_prob_rows!(
+        edges, params_col, values, supports, priors,
+        c::Resolve, edge, prior::Distributions.Dirichlet
+    )
     v = _simplex_to_stick(collect(c.branch_probs))
     betas = _dirichlet_stick_betas(prior)
     names = _stick_param_names(length(component_names(c)))
@@ -924,11 +1047,15 @@ end
 
 # A racing-hazard node emits only its outcome delays' parameter rows; there is
 # no branch-probability block (the winning probability is derived, not free).
-function _walk_rows!(edges, params_col, values, supports, priors, seen,
-        c::Compete, path)
+function _walk_rows!(
+        edges, params_col, values, supports, priors, seen,
+        c::Compete, path
+    )
     for (name, delay) in zip(component_names(c), c.delays)
-        _walk_rows!(edges, params_col, values, supports, priors, seen, delay,
-            (path..., name))
+        _walk_rows!(
+            edges, params_col, values, supports, priors, seen, delay,
+            (path..., name)
+        )
     end
     return nothing
 end
@@ -941,8 +1068,10 @@ end
 # the tied parameter is listed once. An uncertain leaf's attached spec rides
 # each row's `prior` entry (`nothing` for a fully fixed parameter), so
 # `build_priors` picks the attached prior up without an explicit override.
-function _walk_rows!(edges, params_col, values, supports, priors, seen, leaf,
-        path)
+function _walk_rows!(
+        edges, params_col, values, supports, priors, seen, leaf,
+        path
+    )
     tag = _shared_tag(leaf)
     tag !== nothing && tag in seen && return nothing
     inner = free_leaf(leaf)
@@ -956,8 +1085,10 @@ function _walk_rows!(edges, params_col, values, supports, priors, seen, leaf,
     extras = extra_leaf_params(leaf)
     native = params(inner)
     vals = (native..., map(e -> e.value, extras)...)
-    sups = (ntuple(_ -> sup, length(native))...,
-        map(e -> e.support, extras)...)
+    sups = (
+        ntuple(_ -> sup, length(native))...,
+        map(e -> e.support, extras)...,
+    )
     edge = tag === nothing ? _join_path(path) : tag
     tag === nothing || push!(seen, tag)
     for (pname, v, s) in zip(pnames, vals, sups)
@@ -965,8 +1096,10 @@ function _walk_rows!(edges, params_col, values, supports, priors, seen, leaf,
         # A pooled parameter lowers to the group's shared population
         # hyperparameters (once) plus this member's own latent, all scalar rows.
         if spec isa Pool
-            _pool_rows!(edges, params_col, values, supports, priors, seen,
-                spec, edge, pname, v, s)
+            _pool_rows!(
+                edges, params_col, values, supports, priors, seen,
+                spec, edge, pname, v, s
+            )
             continue
         end
         push!(edges, edge)
@@ -1003,8 +1136,10 @@ function _update_leaf(leaf, vals::Tuple)
     native = vals[1:(end - k)]
     extra_vals = vals[(end - k + 1):end]
     rebuilt = rewrap_leaf(leaf, ctor(native...))
-    return set_extra_leaf_params(rebuilt,
-        NamedTuple{keys(extras)}(extra_vals))
+    return set_extra_leaf_params(
+        rebuilt,
+        NamedTuple{keys(extras)}(extra_vals)
+    )
 end
 
 @doc "
@@ -1074,8 +1209,9 @@ directly with `update`.
   or a `UnivariateDistribution` (make uncertain).
 
 ## Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
@@ -1086,6 +1222,10 @@ event(tree2, :onset_admit)
 # A distribution makes just that parameter uncertain (a partial update).
 est = update(tree, (onset_admit = (shape = LogNormal(log(2.0), 0.2),),))
 has_uncertain(est)
+
+# output
+
+true
 ```
 
 # `update(d, path => new_node, ...)` — replace nodes
@@ -1106,13 +1246,21 @@ changes use [`prune`](@ref) or [`splice`](@ref).
 - `edits`: one or more `path => new_node` pairs.
 
 ## Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 tree2 = update(tree, :admit_death => Gamma(3.0, 1.5))
 event(tree2, :admit_death)
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.5
 ```
 
 # `update(d, x::AbstractVector)` — set from flat vector
@@ -1130,8 +1278,9 @@ from a sampler output after reading it into the flat coordinate system.
   `(d)`.
 
 ## Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
     shape = LogNormal(log(2.0), 0.2)),
@@ -1141,6 +1290,13 @@ tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
 # update(tree, ComposedDistributions.unflatten(tree, [3.0])).
 result = update(tree, [3.0])
 event(result, :onset_admit)
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.0
 ```
 
 # `update(d, table)` — bulk-set from a Tables.jl table
@@ -1158,12 +1314,19 @@ than a separate verb.
   `prior` column.
 
 ## Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 update(tree, params_table(tree))   # a no-op round-trip here
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit: Gamma(2.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also
@@ -1243,8 +1406,9 @@ is refused loudly rather than silently misread.
   `prior` column (as in [`params_table`](@ref)).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
@@ -1253,6 +1417,12 @@ tbl = params_table(tree)
 # round-trip here, but the same call works after editing `tbl.value` in
 # place or in a DataFrame).
 update(tree, tbl)
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit: Gamma(2.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also
@@ -1286,8 +1456,10 @@ _has_distribution_value(::Any) = false
 # the composer recursion is mode-agnostic (it already tolerates absent children),
 # only the leaf method and the `Resolve` branch-probability block branch on it.
 
-function _update(d::Union{Sequential, Parallel}, params::NamedTuple, shared,
-        merge::Bool)
+function _update(
+        d::Union{Sequential, Parallel}, params::NamedTuple, shared,
+        merge::Bool
+    )
     names = component_names(d)
     _check_child_keys(params, names, nameof(typeof(d)), shared)
     # A structurally-recursive `map` over the paired (heterogeneous) children/
@@ -1309,16 +1481,20 @@ function _update(d::Choose, params::NamedTuple, shared, merge::Bool)
     names = component_names(d)
     _check_child_keys(params, names, :Choose, shared)
     alts = ntuple(length(names)) do i
-        _update(d.alternatives[i], _child_params(params, names[i]), shared,
-            merge)
+        _update(
+            d.alternatives[i], _child_params(params, names[i]), shared,
+            merge
+        )
     end
     return _rebuild(d, alts)
 end
 
 function _update(c::Resolve, params::NamedTuple, shared, merge::Bool)
     names = component_names(c)
-    _check_child_keys(params, names, :Resolve, shared;
-        optional = (:branch_probs,))
+    _check_child_keys(
+        params, names, :Resolve, shared;
+        optional = (:branch_probs,)
+    )
     delays = ntuple(length(names)) do i
         _update(c.delays[i], _child_params(params, names[i]), shared, merge)
     end
@@ -1336,12 +1512,16 @@ end
 #   the node to concrete structure (drops the prior), mirroring a leaf collapse.
 # - *strict* mode on a fixed node replaces the probabilities from concrete
 #   per-outcome values, as before.
-function _update_branch_probs(c::Resolve, delays, params::NamedTuple,
-        merge::Bool)
+function _update_branch_probs(
+        c::Resolve, delays, params::NamedTuple,
+        merge::Bool
+    )
     names = component_names(c)
     if merge
-        haskey(params, :branch_probs) || return Resolve(names, delays,
-            c.branch_probs, c.branch_prob_prior)
+        haskey(params, :branch_probs) || return Resolve(
+            names, delays,
+            c.branch_probs, c.branch_prob_prior
+        )
         bp = params.branch_probs
         # A `Dirichlet` attaches a prior, making the simplex uncertain.
         bp isa Distributions.Dirichlet &&
@@ -1355,19 +1535,27 @@ function _update_branch_probs(c::Resolve, delays, params::NamedTuple,
         # `branch_probs` come back as a per-outcome `NamedTuple` unrelated to
         # that leaf (#219).
         bp isa NamedTuple && return _update_branch_probs_strict(c, delays, bp)
-        throw(ArgumentError(
-            "update(Resolve, ...): a `branch_probs` update in merge mode must " *
-            "be a `Dirichlet` over the outcomes (making the simplex " *
-            "uncertain) or a per-outcome `NamedTuple` (pinning fixed " *
-            "probabilities); got a $(typeof(bp))"))
+        throw(
+            ArgumentError(
+                "update(Resolve, ...): a `branch_probs` update in merge mode must " *
+                    "be a `Dirichlet` over the outcomes (making the simplex " *
+                    "uncertain) or a per-outcome `NamedTuple` (pinning fixed " *
+                    "probabilities); got a $(typeof(bp))"
+            )
+        )
     end
-    haskey(params, :branch_probs) || return Resolve(names, delays,
-        c.branch_probs, nothing)
+    haskey(params, :branch_probs) || return Resolve(
+        names, delays,
+        c.branch_probs, nothing
+    )
     bp = params.branch_probs
-    bp isa NamedTuple || throw(ArgumentError(
-        "update(Resolve, ...): a strict `branch_probs` update must be a " *
-        "NamedTuple (stick coordinates for an uncertain node, or per-outcome " *
-        "probabilities for a fixed one); got a $(typeof(bp))"))
+    bp isa NamedTuple || throw(
+        ArgumentError(
+            "update(Resolve, ...): a strict `branch_probs` update must be a " *
+                "NamedTuple (stick coordinates for an uncertain node, or per-outcome " *
+                "probabilities for a fixed one); got a $(typeof(bp))"
+        )
+    )
     return _update_branch_probs_strict(c, delays, bp)
 end
 
@@ -1377,7 +1565,7 @@ end
 # path and the merge path's concrete-`NamedTuple` pin (#219).
 function _update_branch_probs_strict(c::Resolve, delays, bp::NamedTuple)
     probs = c.branch_prob_prior !== nothing ?
-            _reconstruct_branch_probs(c, bp) : _replace_branch_probs(c, bp)
+        _reconstruct_branch_probs(c, bp) : _replace_branch_probs(c, bp)
     # `update` is user-facing, so enforce sum-to-one here: the inner `Resolve`
     # constructor deliberately skips it (a prior-sampled/readback weight set is
     # legitimately unnormalised, and `_one_of_logmix` handles it), so a
@@ -1440,7 +1628,8 @@ function _update(leaf, params::NamedTuple, shared, merge::Bool)
     # shared tag) and the member's own latent, rather than taking scalar values.
     pooled = _pool_specs(leaf)
     pooled === nothing || return _reconstruct_pooled_leaf(
-        leaf, leaf_params, shared, pooled, pnames)
+        leaf, leaf_params, shared, pooled, pnames
+    )
     _check_update_keys(leaf_params, pnames, nameof(typeof(leaf)))
     vals = ntuple(i -> leaf_params[pnames[i]], length(pnames))
     return _update_leaf(leaf, vals)
@@ -1451,15 +1640,21 @@ end
 # missing key is fine (that parameter is left untouched).
 function _check_merge_keys(updates::NamedTuple, expected::Tuple, what)
     for k in keys(updates)
-        k in expected || throw(ArgumentError(
-            "update($what, ...) has unexpected parameter $(repr(k)); " *
-            "expected $(collect(expected))"))
+        k in expected || throw(
+            ArgumentError(
+                "update($what, ...) has unexpected parameter $(repr(k)); " *
+                    "expected $(collect(expected))"
+            )
+        )
     end
     for (k, v) in pairs(updates)
-        v isa Union{Real, UnivariateDistribution, Pool} || throw(ArgumentError(
-            "update($what, ...): the value for $(repr(k)) must be a Real " *
-            "(a fixed value), a UnivariateDistribution (an uncertain spec), " *
-            "or a `pool(...)` spec (partial pooling); got $(typeof(v))"))
+        v isa Union{Real, UnivariateDistribution, Pool} || throw(
+            ArgumentError(
+                "update($what, ...): the value for $(repr(k)) must be a Real " *
+                    "(a fixed value), a UnivariateDistribution (an uncertain spec), " *
+                    "or a `pool(...)` spec (partial pooling); got $(typeof(v))"
+            )
+        )
     end
     return nothing
 end
@@ -1473,9 +1668,12 @@ end
 
 # The top-level shared entry for a tag, erroring clearly when it is absent.
 function _shared_entry(shared::NamedTuple, tag::Symbol, leaf)
-    haskey(shared, tag) || throw(ArgumentError(
-        "update(...) is missing the shared parameter $(repr(tag)) " *
-        "(a `shared($(repr(tag)), ...)` leaf needs a top-level `$tag` entry)"))
+    haskey(shared, tag) || throw(
+        ArgumentError(
+            "update(...) is missing the shared parameter $(repr(tag)) " *
+                "(a `shared($(repr(tag)), ...)` leaf needs a top-level `$tag` entry)"
+        )
+    )
     return shared[tag]
 end
 
@@ -1484,35 +1682,51 @@ end
 # the top-level shared entry), so missing names are tolerated; an unexpected key
 # (not a child name, a shared tag, or an `optional`) errors. With no shared tags
 # and no all-shared branch this is the same exact-cover check as before.
-function _check_child_keys(params::NamedTuple, names::Tuple, what, shared;
-        optional::Tuple = ())
+function _check_child_keys(
+        params::NamedTuple, names::Tuple, what, shared;
+        optional::Tuple = ()
+    )
     allowed = (names..., optional..., keys(shared)...)
     extra_keys = filter(k -> !(k in allowed), keys(params))
-    isempty(extra_keys) || throw(ArgumentError(
-        "update($what, ...) has unexpected keys $(collect(extra_keys)); " *
-        "expected $(collect(names))"))
+    isempty(extra_keys) || throw(
+        ArgumentError(
+            "update($what, ...) has unexpected keys $(collect(extra_keys)); " *
+                "expected $(collect(names))"
+        )
+    )
     return nothing
 end
 
 # Validate `params` covers exactly `expected` (plus any `optional` keys) at the
 # current node, with a clear error naming the node.
-function _check_update_keys(params::NamedTuple, expected::Tuple, what;
-        optional::Tuple = ())
+function _check_update_keys(
+        params::NamedTuple, expected::Tuple, what;
+        optional::Tuple = ()
+    )
     have = keys(params)
     missing_keys = filter(k -> !(k in have), expected)
     extra_keys = filter(k -> !(k in expected) && !(k in optional), have)
-    isempty(missing_keys) || throw(ArgumentError(
-        "update($what, ...) is missing $(collect(missing_keys)); " *
-        "expected $(collect(expected))"))
-    isempty(extra_keys) || throw(ArgumentError(
-        "update($what, ...) has unexpected keys $(collect(extra_keys)); " *
-        "expected $(collect(expected))"))
+    isempty(missing_keys) || throw(
+        ArgumentError(
+            "update($what, ...) is missing $(collect(missing_keys)); " *
+                "expected $(collect(expected))"
+        )
+    )
+    isempty(extra_keys) || throw(
+        ArgumentError(
+            "update($what, ...) has unexpected keys $(collect(extra_keys)); " *
+                "expected $(collect(expected))"
+        )
+    )
     return nothing
 end
 
 function _check_update_keys(params, ::Tuple, what; optional::Tuple = ())
-    throw(ArgumentError(
-        "update($what, ...) expects a NamedTuple; got $(typeof(params))"))
+    throw(
+        ArgumentError(
+            "update($what, ...) expects a NamedTuple; got $(typeof(params))"
+        )
+    )
 end
 
 # `_rebuild` for the composers (mirrors the extension's helper, kept core-side so
@@ -1520,14 +1734,16 @@ end
 # a new children tuple (steps/branches, one_of outcome delays, Choose
 # alternatives); shared by the `update` / `prune` / `splice` structural edits.
 function _rebuild(d::Sequential, components::Tuple)
-    Sequential(components, component_names(d))
+    return Sequential(components, component_names(d))
 end
 function _rebuild(d::Parallel, components::Tuple)
-    Parallel(components, component_names(d))
+    return Parallel(components, component_names(d))
 end
 function _rebuild(c::Resolve, delays::Tuple)
-    Resolve(component_names(c), delays, c.branch_probs,
-        c.branch_prob_prior)
+    return Resolve(
+        component_names(c), delays, c.branch_probs,
+        c.branch_prob_prior
+    )
 end
 _rebuild(c::Compete, delays::Tuple) = Compete(component_names(c), delays)
 _rebuild(d::Choose, alts::Tuple) = Choose(component_names(d), alts, d.selector)
@@ -1582,16 +1798,22 @@ end
 # misread — both shapes are `Tables.istable`, so this check is the only thing
 # that tells them apart.
 function _table_to_nested_updates(table)
-    Tables.istable(table) || throw(ArgumentError(
-        "update(d, table) needs a Tables.jl table (params_table-shaped: " *
-        "edge/param columns, plus value and/or prior); got $(typeof(table)). " *
-        "Pass a NamedTuple for a single targeted edit, or an " *
-        "AbstractVector{<:Real} for a flat parameter vector."))
+    Tables.istable(table) || throw(
+        ArgumentError(
+            "update(d, table) needs a Tables.jl table (params_table-shaped: " *
+                "edge/param columns, plus value and/or prior); got $(typeof(table)). " *
+                "Pass a NamedTuple for a single targeted edit, or an " *
+                "AbstractVector{<:Real} for a flat parameter vector."
+        )
+    )
     cols = Tables.columns(table)
     colnames = Tables.columnnames(cols)
-    (:edge in colnames && :param in colnames) || throw(ArgumentError(
-        "update(d, table) needs `edge` and `param` columns (as produced by " *
-        "params_table); got columns $(collect(colnames))"))
+    (:edge in colnames && :param in colnames) || throw(
+        ArgumentError(
+            "update(d, table) needs `edge` and `param` columns (as produced by " *
+                "params_table); got columns $(collect(colnames))"
+        )
+    )
     edges = Tables.getcolumn(cols, :edge)
     params_col = Tables.getcolumn(cols, :param)
     has_value = :value in colnames
@@ -1605,10 +1827,13 @@ function _table_to_nested_updates(table)
         elseif has_value
             values_col[i]
         else
-            throw(ArgumentError(
-                "update(d, table) row $(i) (edge=$(edges[i]), " *
-                "param=$(params_col[i])) has neither a usable `prior` nor a " *
-                "`value` entry"))
+            throw(
+                ArgumentError(
+                    "update(d, table) row $(i) (edge=$(edges[i]), " *
+                        "param=$(params_col[i])) has neither a usable `prior` nor a " *
+                        "`value` entry"
+                )
+            )
         end
         _nest_insert!(tree, _split_edge(edges[i]), params_col[i], entry)
     end
@@ -1626,7 +1851,7 @@ end
 # Location parameters live on the whole line (a `Normal`/`LogNormal` `mu`, a
 # `Uniform` bound), so they get an unconstrained default.
 function _is_location_param(p::Symbol)
-    p === :mu || p === :location || p === :loc || p === :lower || p === :upper
+    return p === :mu || p === :location || p === :loc || p === :lower || p === :upper
 end
 
 # Scale/shape/rate-type parameters are positive by construction (the `sigma` of a
@@ -1635,7 +1860,7 @@ end
 # families), so they get a positive-truncated default regardless of the leaf's
 # variate support.
 function _is_positive_param(p::Symbol)
-    p === :sigma || p === :scale || p === :rate || p === :shape ||
+    return p === :sigma || p === :scale || p === :rate || p === :shape ||
         p === :alpha || p === :beta || p === :theta || p === :nu ||
         p === :k || p === :df || p === :mean || p === :sd
 end
@@ -1669,12 +1894,21 @@ that scales with the parameter's magnitude.
 - `row`: a [`params_table`](@ref) row `(; edge, param, value, support)`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # A positive scale parameter -> a positive-truncated default.
 default_prior((; edge = :onset_admit, param = :scale,
     value = 1.0, support = (0.0, Inf)))
+
+# output
+
+Truncated Normal distribution
+Parameters:
+  μ = 1.0
+  σ = 1.0
+Truncation:
+  lower = 0.0
 ```
 
 !!! note \"DistributionsInference's `with_priors`\"
@@ -1699,12 +1933,14 @@ function default_prior(row)
         return Distributions.Uniform(0, 1)
     elseif _is_positive_param(row.param)
         return Distributions.truncated(
-            Distributions.Normal(row.value, scale); lower = 0)
+            Distributions.Normal(row.value, scale); lower = 0
+        )
     elseif _is_location_param(row.param)
         return Distributions.Normal(row.value, scale)
     elseif lo >= 0 && isinf(hi)
         return Distributions.truncated(
-            Distributions.Normal(row.value, scale); lower = 0)
+            Distributions.Normal(row.value, scale); lower = 0
+        )
     else
         return Distributions.Normal(row.value, scale)
     end
@@ -1749,7 +1985,7 @@ for that row), so a custom `default` can pick a prior from the parameter's
   support).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
@@ -1759,6 +1995,15 @@ tbl = params_table(tree)
 nested = build_priors(tbl;
     priors = (onset_admit = (shape = truncated(Normal(2, 0.5); lower = 0),),))
 nested.onset_admit.shape
+
+# output
+
+Truncated Normal distribution
+Parameters:
+  μ = 2.0
+  σ = 0.5
+Truncation:
+  lower = 0.0
 ```
 
 # See also
@@ -1766,8 +2011,10 @@ nested.onset_admit.shape
 - [`default_prior`](@ref): the support-derived per-row default.
 - `composed_parameters_model` (downstream), [`update`](@ref): consume the result.
 "
-function build_priors(table; priors = Dict{Tuple{Symbol, Symbol}, Any}(),
-        default = default_prior)
+function build_priors(
+        table; priors = Dict{Tuple{Symbol, Symbol}, Any}(),
+        default = default_prior
+    )
     edges = Tables.getcolumn(table, :edge)
     params_col = Tables.getcolumn(table, :param)
     values = Tables.getcolumn(table, :value)
@@ -1776,7 +2023,7 @@ function build_priors(table; priors = Dict{Tuple{Symbol, Symbol}, Any}(),
     # absence so a hand-built four-column table keeps working.
     cols = Tables.columns(table)
     attached = :prior in Tables.columnnames(cols) ?
-               Tables.getcolumn(cols, :prior) : nothing
+        Tables.getcolumn(cols, :prior) : nothing
     tree = Dict{Symbol, Any}()
     for i in eachindex(edges)
         edge = edges[i]
@@ -1787,12 +2034,17 @@ function build_priors(table; priors = Dict{Tuple{Symbol, Symbol}, Any}(),
         elseif attached !== nothing && attached[i] !== nothing
             attached[i]
         elseif default !== nothing
-            row = (; edge = edge, param = param,
-                value = values[i], support = supports[i])
+            row = (;
+                edge = edge, param = param,
+                value = values[i], support = supports[i],
+            )
             default(row)
         else
-            throw(ArgumentError(
-                "no prior for ($edge, $param) and no default supplied"))
+            throw(
+                ArgumentError(
+                    "no prior for ($edge, $param) and no default supplied"
+                )
+            )
         end
         _nest_insert!(tree, _split_edge(edge), param, prior)
     end
@@ -1846,13 +2098,22 @@ parameters.
   [`default_prior`](@ref)).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 priors = param_priors(tree)
 priors.onset_admit.shape
+
+# output
+
+Truncated Normal distribution
+Parameters:
+  μ = 2.0
+  σ = 2.0
+Truncation:
+  lower = 0.0
 ```
 
 # See also
@@ -1889,8 +2150,8 @@ _attach_branch_prob_priors(x, d) = x
 
 function _promote_branch_prior(c::Resolve)
     return c.branch_prob_prior === nothing ?
-           Distributions.Dirichlet(ones(length(component_names(c)))) :
-           c.branch_prob_prior
+        Distributions.Dirichlet(ones(length(component_names(c)))) :
+        c.branch_prob_prior
 end
 
 # The child tree node under name `k` for the prior walk, or `nothing` when `k`
@@ -1926,12 +2187,16 @@ names key a data row, distinct from the nested edge/child structure of
 [`event_tree`](@ref) (whose first level is the top-level child names).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = LogNormal(1.5, 0.4),
     admit_death = Gamma(2.0, 1.0)))
 event_names(tree)
+
+# output
+
+(:onset, :admit, :death)
 ```
 
 # See also
@@ -1959,13 +2224,17 @@ leaf to its own name. Pair with [`event_names`](@ref) for the *flat* per-event
 layout that matches `rand`/`mean`/`var`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((admit_path = compose((onset_admit = Gamma(2.0, 1.0),
         admit_death = LogNormal(0.5, 0.4))),
     onset_recover = Gamma(3.0, 1.0)))
 event_tree(tree)
+
+# output
+
+(admit_path = (onset_admit = :onset_admit, admit_death = :admit_death), onset_recover = :onset_recover)
 ```
 
 # See also
@@ -1974,30 +2243,37 @@ event_tree(tree)
 "
 function event_tree(d::Union{Sequential, Parallel})
     names = component_names(d)
-    vals = ntuple(i -> _event_tree_child(names[i], d.components[i]),
-        length(names))
+    vals = ntuple(
+        i -> _event_tree_child(names[i], d.components[i]),
+        length(names)
+    )
     return NamedTuple{names}(vals)
 end
 
 function event_tree(c::AbstractOneOf)
     names = component_names(c)
-    vals = ntuple(i -> _event_tree_child(names[i], c.delays[i]),
-        length(names))
+    vals = ntuple(
+        i -> _event_tree_child(names[i], c.delays[i]),
+        length(names)
+    )
     return NamedTuple{names}(vals)
 end
 
 function event_tree(d::Choose)
     names = component_names(d)
-    vals = ntuple(i -> _event_tree_child(names[i], d.alternatives[i]),
-        length(names))
+    vals = ntuple(
+        i -> _event_tree_child(names[i], d.alternatives[i]),
+        length(names)
+    )
     return NamedTuple{names}(vals)
 end
 
 # A composer child recurses to its own nested NamedTuple; a leaf is keyed by its
 # parent under its own name, so its value is just that name (the leaf event).
 function _event_tree_child(
-        ::Symbol, c::Union{Sequential, Parallel, AbstractOneOf, Choose})
-    event_tree(c)
+        ::Symbol, c::Union{Sequential, Parallel, AbstractOneOf, Choose}
+    )
+    return event_tree(c)
 end
 _event_tree_child(name::Symbol, ::Any) = name
 
@@ -2005,9 +2281,12 @@ _event_tree_child(name::Symbol, ::Any) = name
 # have [...]" style `edit`/`prune`/`splice`/`_pick` use, rather than a bare
 # `KeyError` with no hint about the valid alternatives.
 function _no_event_child_error(d, name::Symbol, names::Tuple)
-    throw(ArgumentError(
-        "event($(nameof(typeof(d))), ...): no child named $(repr(name)); " *
-        "have $(collect(names))"))
+    throw(
+        ArgumentError(
+            "event($(nameof(typeof(d))), ...): no child named $(repr(name)); " *
+                "have $(collect(names))"
+        )
+    )
 end
 
 # Direct-child lookup by a single (un-dotted) name. Internal so the public
@@ -2052,7 +2331,7 @@ the valid children if a name along the path is not a child at that level
   or a single dotted-path `Symbol`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((admit_path = compose((onset_admit = Gamma(2.0, 1.0),
@@ -2060,6 +2339,13 @@ tree = compose((admit_path = compose((onset_admit = Gamma(2.0, 1.0),
     onset_recover = Gamma(3.0, 1.0)))
 event(tree, :onset_recover)
 event(tree, :admit_path, :admit_death)
+
+# output
+
+LogNormal distribution
+Parameters:
+  μ = 0.5
+  σ = 0.4
 ```
 
 # See also

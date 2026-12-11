@@ -45,7 +45,7 @@ end
     # the same machinery agreeing with itself. Gamma/LogNormal outcomes have
     # unbounded support, so the upper bracket is a wide moment-based window
     # rather than `maximum(d)` (which is `Inf`).
-    function bisect_quantile(d, p::Real; tol = 1e-10)
+    function bisect_quantile(d, p::Real; tol = 1.0e-10)
         flo = float(minimum(d))
         fhi = float(mean(d) + 50 * std(d))
         for _ in 1:100
@@ -59,8 +59,8 @@ end
     r = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
     for p in (0.1, 0.25, 0.5, 0.75, 0.9)
         q = quantile(r, p)
-        @test cdf(r, q) ≈ p atol = 1e-3
-        @test q ≈ bisect_quantile(r, p) atol = 1e-3
+        @test cdf(r, q) ≈ p atol = 1.0e-3
+        @test q ≈ bisect_quantile(r, p) atol = 1.0e-3
     end
 
     # Boundary shortcuts return the support ends exactly.
@@ -74,7 +74,7 @@ end
     using Distributions
     using Optimization, OptimizationOptimJL
 
-    function bisect_quantile(d, p::Real; tol = 1e-10)
+    function bisect_quantile(d, p::Real; tol = 1.0e-10)
         flo = float(minimum(d))
         fhi = float(mean(d) + 50 * std(d))
         for _ in 1:100
@@ -88,8 +88,8 @@ end
     c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     for p in (0.1, 0.25, 0.5, 0.75, 0.9)
         q = quantile(c, p)
-        @test cdf(c, q) ≈ p atol = 1e-3
-        @test q ≈ bisect_quantile(c, p) atol = 1e-3
+        @test cdf(c, q) ≈ p atol = 1.0e-3
+        @test q ≈ bisect_quantile(c, p) atol = 1.0e-3
     end
 
     @test quantile(c, 0.0) == minimum(c)
@@ -108,10 +108,13 @@ end
     # diagnosed as the mechanism behind a Windows CI hang (#356). The guess
     # must fall back to a finite, support-based point instead.
     ext = Base.get_extension(
-        ComposedDistributions, :ComposedDistributionsOptimizationExt)
+        ComposedDistributions, :ComposedDistributionsOptimizationExt
+    )
 
-    r = resolve(:death => (Cauchy(0.0, 1.0), 0.5),
-        :disch => (Gamma(2.0, 1.5), 0.5))
+    r = resolve(
+        :death => (Cauchy(0.0, 1.0), 0.5),
+        :disch => (Gamma(2.0, 1.5), 0.5)
+    )
     @test isfinite(only(ext._quantile_guess(r, 0.5)))
 
     c = compete(:death => Cauchy(0.0, 1.0), :recover => Gamma(2.0, 1.5))
@@ -122,11 +125,11 @@ end
     for p in (0.1, 0.5, 0.9)
         qr = quantile(r, p)
         @test isfinite(qr)
-        @test cdf(r, qr) ≈ p atol = 1e-3
+        @test cdf(r, qr) ≈ p atol = 1.0e-3
 
         qc = quantile(c, p)
         @test isfinite(qc)
-        @test cdf(c, qc) ≈ p atol = 1e-3
+        @test cdf(c, qc) ≈ p atol = 1.0e-3
     end
 end
 
@@ -141,13 +144,15 @@ end
 
     # A multi-step chain collapses to a `Convolved`; the chain's quantile
     # delegates to it, so it needs the extension only through that.
-    chain = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4))
+    chain = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
     total = observed_distribution(chain)
     for p in (0.1, 0.5, 0.9)
         q = quantile(chain, p)
-        @test q ≈ quantile(total, p) atol = 1e-8
-        @test cdf(total, q) ≈ p atol = 1e-3
+        @test q ≈ quantile(total, p) atol = 1.0e-8
+        @test cdf(total, q) ≈ p atol = 1.0e-3
     end
 end
 
@@ -164,8 +169,12 @@ end
     # `quantile`, so `_component_quad_window`/`_cause_panel_breaks` take the
     # quantile-ladder branch instead of the `mean + 10*std` fallback that
     # sibling test exercises; the split stays at least as accurate.
-    composite = observed_distribution(sequential(Gamma(2.0, 1.0),
-        LogNormal(0.5, 0.4)))
+    composite = observed_distribution(
+        sequential(
+            Gamma(2.0, 1.0),
+            LogNormal(0.5, 0.4)
+        )
+    )
     bad = compete(:composite => composite, :b => Gamma(3.0, 2.0))
 
     # The composite cause now answers quantile directly (a MethodError
@@ -179,9 +188,11 @@ end
         rule = GaussLegendre(; n = n)
         names = ComposedDistributions.component_names(c)
         vals = ntuple(length(names)) do j
-            integrate(rule,
+            integrate(
+                rule,
                 t -> exp(ComposedDistributions._hazard_cause_logpdf(c, j, t)),
-                0.0, hi)
+                0.0, hi
+            )
         end
         return NamedTuple{names}(vals)
     end
@@ -190,6 +201,6 @@ end
     # The same 1e-6 tolerance the sibling non-ext test pins the moment-
     # window fallback's own accuracy to, against the same independent
     # reference: the quantile-driven path agrees with it for sanity.
-    @test p_quantile_path.composite ≈ ref.composite atol = 1e-6
-    @test p_quantile_path.b ≈ ref.b atol = 1e-6
+    @test p_quantile_path.composite ≈ ref.composite atol = 1.0e-6
+    @test p_quantile_path.b ≈ ref.b atol = 1.0e-6
 end

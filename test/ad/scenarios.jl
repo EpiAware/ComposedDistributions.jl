@@ -6,20 +6,28 @@
 # managed `setup.jl`; the SCENARIOS come from the package's own `ADFixtures`
 # registry. Add/trim backends and categories to match the package.
 
-@testitem "ForwardDiff gradients (marginal)" tags=[:ad, :forwarddiff] setup=[ADHelpers] begin
+@testitem "ForwardDiff gradients (marginal)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
     test_working_backend("ForwardDiff")
 end
 
-@testitem "ReverseDiff gradients (marginal)" tags=[:ad, :reversediff] setup=[ADHelpers] begin
+@testitem "ReverseDiff gradients (marginal)" tags = [:ad, :reversediff] setup = [ADHelpers] begin
     test_working_backend("ReverseDiff (tape)")
 end
 
-@testitem "Enzyme reverse gradients (marginal)" tags=[:ad, :enzyme, :enzyme_reverse] setup=[ADHelpers] begin
+@testitem "Enzyme reverse gradients (marginal)" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers] begin
     test_working_backend("Enzyme reverse")
 end
 
-@testitem "Mooncake reverse gradients (marginal)" tags=[:ad, :mooncake, :mooncake_reverse] setup=[ADHelpers] begin
+@testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers] begin
+    test_working_backend("Enzyme forward")
+end
+
+@testitem "Mooncake reverse gradients (marginal)" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers] begin
     test_working_backend("Mooncake reverse")
+end
+
+@testitem "Mooncake forward gradients (marginal)" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers] begin
+    test_working_backend("Mooncake forward")
 end
 
 # `_ctor_has_check_args` (src/composers/introspection.jl) is not yet called
@@ -30,8 +38,9 @@ end
 # `ComposedDistributionsMooncakeExt`'s `@zero_adjoint` shield holds ahead of
 # that caller landing: without the shield, Mooncake reverse errors tracing
 # `hasmethod`'s internals.
-@testitem "Mooncake extension: _ctor_has_check_args is AD-safe" tags=[
-    :ad, :mooncake, :mooncake_reverse] begin
+@testitem "Mooncake extension: _ctor_has_check_args is AD-safe" tags = [
+    :ad, :mooncake, :mooncake_reverse,
+] begin
     using ADTypes: AutoMooncake
     using ComposedDistributions
     using ComposedDistributions: _ctor_has_check_args
@@ -39,11 +48,13 @@ end
     using Distributions: Gamma
     using Mooncake
 
-    @test Base.get_extension(ComposedDistributions,
-        :ComposedDistributionsMooncakeExt) !== nothing
+    @test Base.get_extension(
+        ComposedDistributions,
+        :ComposedDistributionsMooncakeExt
+    ) !== nothing
 
     f(θ) = (_ctor_has_check_args(Gamma, (θ[1], θ[2])) ? 1.0 : 0.0) *
-           sum(abs2, θ)
+        sum(abs2, θ)
     θ0 = [2.0, 1.5]
     g = gradient(f, AutoMooncake(config = nothing), θ0)
     @test g ≈ 2 .* θ0
@@ -56,8 +67,9 @@ end
 # rejects (`IllegalTypeAnalysisException`), so differentiating through the
 # construction proves the `map` form holds (finding C8). The gradient matches
 # ForwardDiff.
-@testitem "Enzyme differentiates Resolve/Compete construction (#96)" tags=[
-    :ad, :enzyme, :enzyme_reverse] begin
+@testitem "Enzyme differentiates Resolve/Compete construction (#96)" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] begin
     using ADTypes: AutoEnzyme, AutoForwardDiff
     using ComposedDistributions
     using DifferentiationInterface: gradient
@@ -70,16 +82,22 @@ end
     # A Resolve built (map-constructed) from θ-parameterised delays, scored
     # through its mixture marginal.
     fresolve(θ) = logpdf(
-        as_mixture(resolve(:a => (Gamma(θ[1], θ[2]), 0.3),
-            :b => (Gamma(θ[3], θ[4]), 0.7))), 2.0)
+        as_mixture(
+            resolve(
+                :a => (Gamma(θ[1], θ[2]), 0.3),
+                :b => (Gamma(θ[3], θ[4]), 0.7)
+            )
+        ), 2.0
+    )
     @test gradient(fresolve, enzyme, θ0) ≈
-          gradient(fresolve, AutoForwardDiff(), θ0)
+        gradient(fresolve, AutoForwardDiff(), θ0)
 
     # A Compete built from θ-parameterised racing delays, scored at a time.
     fcompete(θ) = logpdf(
-        compete(:a => Gamma(θ[1], θ[2]), :b => Gamma(θ[3], θ[4])), 2.0)
+        compete(:a => Gamma(θ[1], θ[2]), :b => Gamma(θ[3], θ[4])), 2.0
+    )
     @test gradient(fcompete, enzyme, θ0) ≈
-          gradient(fcompete, AutoForwardDiff(), θ0)
+        gradient(fcompete, AutoForwardDiff(), θ0)
 end
 
 # `unflatten` (`src/composers/codec_gen.jl`) must differentiate under Mooncake,
@@ -92,8 +110,9 @@ end
 # pooled reconstructions (#99). Drives `unflatten`/`update` directly rather
 # than through the (now DistributionsInference-owned)
 # `distribution_to_logdensity`/`logdensity` log-density layer (#185, #317).
-@testitem "Mooncake differentiates unflatten/update past the length guard (#146)" tags=[
-    :ad, :mooncake, :mooncake_reverse] begin
+@testitem "Mooncake differentiates unflatten/update past the length guard (#146)" tags = [
+    :ad, :mooncake, :mooncake_reverse,
+] begin
     using ADTypes: AutoMooncake, AutoMooncakeForward, AutoForwardDiff
     using ComposedDistributions
     using ComposedDistributions: update, unflatten
@@ -101,15 +120,20 @@ end
     using Distributions: Gamma, LogNormal, logpdf
     using ForwardDiff, Mooncake
 
-    tree = compose((
-        onset_admit = uncertain(Gamma(2.0, 1.0);
-            shape = LogNormal(log(2.0), 0.2)),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = uncertain(
+                Gamma(2.0, 1.0);
+                shape = LogNormal(log(2.0), 0.2)
+            ),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
     data = [[0.5, 2.0], [1.0, 3.0]]
     function f(x)
         d = update(tree, unflatten(tree, x))
         return logpdf(LogNormal(log(2.0), 0.2), x[1]) +
-               sum(record -> logpdf(d, record), data)
+            sum(record -> logpdf(d, record), data)
     end
     θ0 = [2.0]
 
@@ -132,8 +156,9 @@ end
 # rather than `@from_rrule` (reverse only) closes the forward-mode gap too, so
 # this exercises `shape == 1.0` under Mooncake forward as well as reverse
 # (#214).
-@testitem "Mooncake differentiates a Gamma logpdf at shape == 1.0, both directions (#214)" tags=[
-    :ad, :mooncake, :mooncake_reverse] begin
+@testitem "Mooncake differentiates a Gamma logpdf at shape == 1.0, both directions (#214)" tags = [
+    :ad, :mooncake, :mooncake_reverse,
+] begin
     using ADTypes: AutoMooncake, AutoMooncakeForward, AutoForwardDiff
     using DifferentiationInterface: gradient
     using Distributions: Gamma, logpdf

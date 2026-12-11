@@ -20,7 +20,7 @@
 # `Base.Gamma` is an `Expr(:., ...)` head, not a distribution literal here).
 function _is_dist_call(a)
     return a isa Expr && a.head === :call && !isempty(a.args) &&
-           a.args[1] isa Symbol && isuppercase(first(string(a.args[1])))
+        a.args[1] isa Symbol && isuppercase(first(string(a.args[1])))
 end
 
 # Rewrite one already-child-rewritten node: turn `D(pos...)` into
@@ -78,7 +78,7 @@ unrewritten; reach those through the explicit [`uncertain`](@ref) constructor.
   distribution literal in a parameter slot standing for that parameter's prior.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # `shape` uncertain, `scale` fixed at 1.0.
@@ -88,6 +88,12 @@ using ComposedDistributions, Distributions
 @uncertain compose((
     onset = Gamma(LogNormal(log(2.0), 0.2), 1.0),
     admit = LogNormal(0.5, 0.4)))
+
+# output
+
+Parallel (2 branches)
+├─ onset: uncertain(Gamma(1.0, 1.0); shape = LogNormal(0.6931471805599453, 0.2))
+└─ admit: LogNormal(0.5, 0.4)
 ```
 
 # See also

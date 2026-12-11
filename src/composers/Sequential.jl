@@ -33,7 +33,7 @@ sum of the step values.
 - [`Resolve`](@ref): exactly one of several outcomes
 "
 struct Sequential{names, C <: Tuple} <:
-       AbstractMultiChild{Continuous}
+    AbstractMultiChild{Continuous}
     "Tuple of the step distributions ``D_1, \\dots, D_k`` (each univariate or a
     nested composer)."
     components::C
@@ -42,17 +42,23 @@ struct Sequential{names, C <: Tuple} <:
         length(components) >= 1 ||
             throw(ArgumentError("Sequential needs at least one component"))
         all(_is_composable, components) ||
-            throw(ArgumentError(
+            throw(
+            ArgumentError(
                 "every Sequential component must be a UnivariateDistribution " *
-                "or a nested composer"))
+                    "or a nested composer"
+            )
+        )
         length(names) == length(components) ||
-            throw(ArgumentError(
-                "Sequential names must match the number of components"))
+            throw(
+            ArgumentError(
+                "Sequential names must match the number of components"
+            )
+        )
         all(n -> n isa Symbol, names) ||
             throw(ArgumentError("every Sequential name must be a Symbol"))
         allunique(names) ||
             throw(ArgumentError("Sequential step names must be unique"))
-        new{names, C}(components)
+        return new{names, C}(components)
     end
 end
 
@@ -60,7 +66,8 @@ end
 # instantiates it directly from the runtime tuple `compose`/`sequential` pass,
 # with no call-site change from the field-based constructor.
 function Sequential(components::C, names::NTuple{N, Symbol}) where {
-        C <: Tuple, N}
+        C <: Tuple, N,
+    }
     return Sequential{names}(components)
 end
 
@@ -84,11 +91,15 @@ vector/tuple. Any [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref) or
 [`Choose`](@ref) child nests.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 d = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-rand(d)
+length(rand(d))
+
+# output
+
+2
 ```
 
 # See also
@@ -115,21 +126,29 @@ bare struct constructor.
   data-driven or computed names.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 d = sequential(:onset_admit => Gamma(2.0, 1.0),
     :admit_death => LogNormal(0.5, 0.4))
 event_names(d)
+
+# output
+
+(:onset, :admit, :death)
 ```
 
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The equivalent named tuple spelling.
 d = sequential((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 event_names(d)
+
+# output
+
+(:onset, :admit, :death)
 ```
 
 # See also
@@ -178,13 +197,17 @@ outcome names of a [`Resolve`](@ref) node. These *edge* names key the parameter
 inventory, distinct from the flat *event* names of `_flat_event_names`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 oa = LogNormal(1.5, 0.4)
 ad = Gamma(2.0, 1.0)
 tree = compose((onset_admit = [oa, ad],))
 ComposedDistributions.component_names(tree)
+
+# output
+
+(:onset_admit,)
 ```
 
 # See also

@@ -56,8 +56,12 @@ admit_death = Gamma(2.0, 1.0);
 
 # Two branches off one onset: an onset-to-admission delay and an
 # onset-to-notification delay.
-parallel_stack = compose((onset_admit = onset_admit,
-    onset_notif = Gamma(1.5, 1.0)));
+parallel_stack = compose(
+    (
+        onset_admit = onset_admit,
+        onset_notif = Gamma(1.5, 1.0),
+    )
+);
 
 event_names(parallel_stack)
 
@@ -87,8 +91,11 @@ event_names(chain)
 table = [
     (name = :death, dist = Gamma(1.5, 1.0), compete = 1, prob = 0.3),
     (name = :discharge, dist = Gamma(2.0, 1.5), compete = 1, prob = 0.7),
-    (name = :onset_notif, dist = Gamma(1.5, 1.0), compete = 0,
-        prob = missing)];
+    (
+        name = :onset_notif, dist = Gamma(1.5, 1.0), compete = 0,
+        prob = missing,
+    ),
+];
 
 table_stack = compose(table);
 
@@ -118,15 +125,19 @@ par = parallel(:onset_admit => onset_admit, :onset_notif => admit_death);
 
 cfr = 0.3;
 
-resolution = resolve(:death => (Gamma(1.5, 1.0), cfr),
-    :discharge => (Gamma(2.0, 1.5), 1 - cfr));
+resolution = resolve(
+    :death => (Gamma(1.5, 1.0), cfr),
+    :discharge => (Gamma(2.0, 1.5), 1 - cfr)
+);
 
 # The last outcome's probability may be omitted (a bare `name => delay`).
 # It then takes the residual `1 - sum(of the others)`, so the discharge
 # probability `1 - cfr` need not be written out.
 
-resolution_residual = resolve(:death => (Gamma(1.5, 1.0), cfr),
-    :discharge => Gamma(2.0, 1.5));
+resolution_residual = resolve(
+    :death => (Gamma(1.5, 1.0), cfr),
+    :discharge => Gamma(2.0, 1.5)
+);
 
 # Its marginal is the time to resolution regardless of which outcome occurs.
 
@@ -178,10 +189,15 @@ event_names(nested)
 # `Resolve` resolution as its terminal step.
 # Naming the chain steps gives the simulated record readable event names.
 
-tree = compose((
-    path = sequential(:onset_admit => onset_admit,
-        :admit_resolve => resolution),
-    onset_notif = admit_death));
+tree = compose(
+    (
+        path = sequential(
+            :onset_admit => onset_admit,
+            :admit_resolve => resolution
+        ),
+        onset_notif = admit_death,
+    )
+);
 
 # The flat event layout of a tree is derived from the edge names.
 
@@ -199,8 +215,10 @@ record = rand(Xoshiro(7), tree)
 # The labelled draw round-trips through `logpdf`, either as the record or as its
 # flat vector of values.
 
-(from_record = logpdf(tree, record),
-    from_vector = logpdf(tree, collect(values(record))))
+(
+    from_record = logpdf(tree, record),
+    from_vector = logpdf(tree, collect(values(record))),
+)
 
 # A `Resolve` node scores and samples its marginal time to resolution directly.
 
@@ -223,8 +241,10 @@ rand(Xoshiro(7), resolution; outcome = true)
 
 total = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4));
 
-(convolved_mean = mean(total),
-    summed_mean = mean(Gamma(2.0, 1.0)) + mean(LogNormal(0.5, 0.4)))
+(
+    convolved_mean = mean(total),
+    summed_mean = mean(Gamma(2.0, 1.0)) + mean(LogNormal(0.5, 0.4)),
+)
 
 # ## Reading the composed marginal
 #
@@ -232,8 +252,10 @@ total = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4));
 # The moments are additive over the steps, so `mean` and `var` of a
 # [`Sequential`](@ref) sum the per-step moments.
 
-chain_moments = sequential(:onset_admit => Gamma(2.0, 1.0),
-    :admit_death => LogNormal(0.5, 0.4));
+chain_moments = sequential(
+    :onset_admit => Gamma(2.0, 1.0),
+    :admit_death => LogNormal(0.5, 0.4)
+);
 
 mean(chain_moments), var(chain_moments)
 
@@ -254,8 +276,12 @@ collapsed = observed_distribution(chain_moments);
 # It prints as a table and is a Tables.jl source, so `tbl.edge` / `tbl.param`
 # read its columns.
 
-template = compose((onset_admit = Gamma(2.0, 1.0),
-    admit_death = LogNormal(0.5, 0.4)));
+template = compose(
+    (
+        onset_admit = Gamma(2.0, 1.0),
+        admit_death = LogNormal(0.5, 0.4),
+    )
+);
 
 tbl = params_table(template)
 
@@ -280,8 +306,12 @@ priors.onset_admit.shape
 # [`update`](@ref) applies a set of parameter values back to a composed object,
 # returning a distribution of the same structure.
 
-updated = update(template, (onset_admit = (shape = 3.0, scale = 1.5),
-    admit_death = (mu = 0.7, sigma = 0.5)));
+updated = update(
+    template, (
+        onset_admit = (shape = 3.0, scale = 1.5),
+        admit_death = (mu = 0.7, sigma = 0.5),
+    )
+);
 
 mean(updated)
 
@@ -300,9 +330,11 @@ event(replaced, :admit_death)
 # arm's remaining probabilities), and [`splice`](@ref) inserts a step around a
 # node.
 
-three_way = resolve(:death => (Gamma(1.5, 1.0), 0.3),
+three_way = resolve(
+    :death => (Gamma(1.5, 1.0), 0.3),
     :discharge => (Gamma(2.0, 1.5), 0.4),
-    :transfer => (Gamma(1.0, 1.0), 0.3));
+    :transfer => (Gamma(1.0, 1.0), 0.3)
+);
 
 resolution_tree = compose((resolution = three_way, onset = Gamma(1.0, 1.0)));
 
@@ -315,8 +347,10 @@ event_names(event(pruned, :resolution))
 # `splice` wraps a node in a chain, here adding a reporting delay after the
 # death branch.
 
-spliced = splice(template, :admit_death;
-    after = :death_report => Gamma(1.0, 2.0));
+spliced = splice(
+    template, :admit_death;
+    after = :death_report => Gamma(1.0, 2.0)
+);
 
 event_names(event(spliced, :admit_death))
 

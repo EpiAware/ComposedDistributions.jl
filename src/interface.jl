@@ -44,8 +44,10 @@ Required methods a concrete subtype implements (the node interface):
 Verify a subtype with
 `ComposedDistributions.TestUtils.test_composed_interface`.
 """
-abstract type AbstractComposedDistribution{F <: VariateForm,
-    S <: ValueSupport} <: Distribution{F, S} end
+abstract type AbstractComposedDistribution{
+    F <: VariateForm,
+    S <: ValueSupport,
+} <: Distribution{F, S} end
 
 @doc """
     AbstractMultiChild{S<:ValueSupport}
@@ -60,4 +62,4 @@ walkers key off). [`Choose`](@ref) (disjoint alternatives) is a sibling, not a
 multi-child node.
 """
 abstract type AbstractMultiChild{S <: ValueSupport} <:
-              AbstractComposedDistribution{Multivariate, S} end
+AbstractComposedDistribution{Multivariate, S} end

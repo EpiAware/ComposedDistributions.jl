@@ -27,7 +27,7 @@ inventoried, sampled and reconstructed.
 - [`params_table`](@ref), [`update`](@ref): dedup occurrences by tag.
 "
 struct Shared{tag, D <: UnivariateDistribution} <:
-       UnivariateDistribution{ValueSupport}
+    UnivariateDistribution{ValueSupport}
     "The wrapped leaf distribution."
     dist::D
 end
@@ -62,7 +62,7 @@ tagged occurrences are one free parameter either way.
 - `dist`: the leaf distribution to tag.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The same incubation `inc` tied across two branches of a `choose`.
@@ -70,6 +70,10 @@ inc = shared(:inc, Gamma(2.0, 1.0))
 d = choose(:index => inc,
     :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc)))
 event_names(d)
+
+# output
+
+(:index, :sourced)
 ```
 
 # See also
@@ -93,10 +97,14 @@ a tied parameter once.
 - `leaf`: the (possibly wrapped) leaf distribution whose tag is read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.shared_tag(shared(:inc, Gamma(2.0, 1.0)))
+
+# output
+
+:inc
 ```
 
 # See also
@@ -259,43 +267,67 @@ they become one group.
 - `name`: the shared-parameter group name (`Symbol`, required).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 d = choose(:index => compose((inc = Gamma(2.0, 1.0),)),
     :sourced => compose((src = LogNormal(0.5, 0.4), inc = Gamma(2.0, 1.0))))
 tied = tie(d, (:index, :inc), (:sourced, :inc); name = :inc)
 params_table(tied)
+
+# output
+
+params_table (4 rows)
+  edge         param  value  support     prior
+  ───────────  ─────  ─────  ──────────  ─────
+  inc          shape  2.0    (0.0, Inf)
+  inc          scale  1.0    (0.0, Inf)
+  sourced.src  mu     0.5    (0.0, Inf)
+  sourced.src  sigma  0.4    (0.0, Inf)
 ```
 
 # See also
 - [`shared`](@ref): the leaf-local spelling of the same tie.
 - [`event`](@ref), [`update`](@ref): share the path forms `tie` accepts.
 "
-function tie(d::Union{Sequential, Parallel, AbstractOneOf, Choose},
-        paths...; name::Symbol)
-    isempty(paths) && throw(ArgumentError(
-        "tie needs at least one path to a leaf"))
+function tie(
+        d::Union{Sequential, Parallel, AbstractOneOf, Choose},
+        paths...; name::Symbol
+    )
+    isempty(paths) && throw(
+        ArgumentError(
+            "tie needs at least one path to a leaf"
+        )
+    )
     norm = map(_tie_path, paths)
     sig = nothing
     out = d
     for (raw, path) in zip(paths, norm)
-        isempty(path) && throw(ArgumentError(
-            "tie path $(repr(raw)) is empty; a path must name a leaf"))
+        isempty(path) && throw(
+            ArgumentError(
+                "tie path $(repr(raw)) is empty; a path must name a leaf"
+            )
+        )
         # Resolve the leaf first so a bad path or a subtree errors loudly,
         # before any rebuild. `event` descends the same name path forms.
         leaf = event(d, path...)
-        _is_composer_node(leaf) && throw(ArgumentError(
-            "tie path $(repr(raw)) points at a composer subtree " *
-            "($(nameof(typeof(leaf)))), not a leaf; tie groups leaves"))
+        _is_composer_node(leaf) && throw(
+            ArgumentError(
+                "tie path $(repr(raw)) points at a composer subtree " *
+                    "($(nameof(typeof(leaf)))), not a leaf; tie groups leaves"
+            )
+        )
         leafsig = _tie_signature(leaf)
         if sig === nothing
             sig = leafsig
         elseif leafsig != sig
-            throw(ArgumentError(
-                "tie(:$name): leaf at $(repr(raw)) is not parameter-" *
-                "compatible with the others (family/params $(leafsig) " *
-                "vs $(sig)); tied leaves become one parameter group"))
+            throw(
+                ArgumentError(
+                    "tie(:$name): leaf at $(repr(raw)) is not parameter-" *
+                        "compatible with the others (family/params $(leafsig) " *
+                        "vs $(sig)); tied leaves become one parameter group"
+                )
+            )
         end
         out = _edit_at(out, path, leaf -> shared(name, leaf))
     end

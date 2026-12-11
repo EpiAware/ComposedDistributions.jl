@@ -34,9 +34,12 @@
 # reports its `reference` only, so the codec would otherwise silently ignore
 # the covariate dependence rather than score it.
 function _reject_varying(d, what)
-    has_varying(d) && throw(ArgumentError(
-        "cannot $what a tree with varying leaves; resolve them with " *
-        "`instantiate(tree, context)` first"))
+    has_varying(d) && throw(
+        ArgumentError(
+            "cannot $what a tree with varying leaves; resolve them with " *
+                "`instantiate(tree, context)` first"
+        )
+    )
     return nothing
 end
 
@@ -47,9 +50,12 @@ end
 # `UnitRange` here, since the generated caller has only the count, not the
 # table).
 @noinline function _throw_unflatten_dimmismatch(x, est, d)
-    throw(DimensionMismatch(
-        "flat vector has length $(length(x)) but $d has " *
-        "$(length(est)) estimated parameters"))
+    throw(
+        DimensionMismatch(
+            "flat vector has length $(length(x)) but $d has " *
+                "$(length(est)) estimated parameters"
+        )
+    )
 end
 
 # Read the value at `(path..., param)` of a nested NamedTuple. Still used by
@@ -79,8 +85,10 @@ mutable struct _CodecCtx
     group_keys::Vector{Symbol}
     group_vals::Vector{Any}
 end
-_CodecCtx() = _CodecCtx(0, Set{Symbol}(), Set{Symbol}(), Symbol[], Any[],
-    Symbol[], Any[])
+_CodecCtx() = _CodecCtx(
+    0, Set{Symbol}(), Set{Symbol}(), Symbol[], Any[],
+    Symbol[], Any[]
+)
 
 # --- the shared walk: build an `unflatten` NamedTuple-construction Expr -----
 #
@@ -137,7 +145,8 @@ end
 # Sequential/Parallel/Choose/Compete share the same shape: named children
 # recursed positionally, skipping any `nothing` (tag-suppressed) entry.
 function _composer_unflatten_expr(
-        access, field::Symbol, ::Type{T}, ctx::_CodecCtx) where {T}
+        access, field::Symbol, ::Type{T}, ctx::_CodecCtx
+    ) where {T}
     names = T.parameters[1]::Tuple
     C = T.parameters[2]
     ctypes = C.parameters
@@ -254,7 +263,8 @@ function _leaf_unflatten_expr(access, ::Type{L}, ctx::_CodecCtx) where {L}
         specvaltypes = ()
     end
     pool_names, materialize, materialize_groups, extra_slots = _leaf_pool_layout!(
-        ctx, speckeys, specvaltypes)
+        ctx, speckeys, specvaltypes
+    )
     slot_exprs = Any[]
     for _ in 1:(length(speckeys) + extra_slots)
         ctx.idx += 1
@@ -262,16 +272,25 @@ function _leaf_unflatten_expr(access, ::Type{L}, ctx::_CodecCtx) where {L}
     end
 
     if isempty(materialize)
-        entry_expr = :(ComposedDistributions._leaf_entry(
-            $access, Val($speckeys), ($(slot_exprs...),)))
+        entry_expr = :(
+            ComposedDistributions._leaf_entry(
+                $access, Val($speckeys), ($(slot_exprs...),)
+            )
+        )
         isempty(pool_names) && return entry_expr
-        return :(ComposedDistributions._wrap_pool_entries(
-            $entry_expr, Val($(Tuple(pool_names)))))
+        return :(
+            ComposedDistributions._wrap_pool_entries(
+                $entry_expr, Val($(Tuple(pool_names)))
+            )
+        )
     end
 
-    call_expr = :(ComposedDistributions._leaf_entry_grouped(
-        $access, Val($speckeys), Val($(Tuple(pool_names))),
-        Val($(Tuple(materialize))), ($(slot_exprs...),)))
+    call_expr = :(
+        ComposedDistributions._leaf_entry_grouped(
+            $access, Val($speckeys), Val($(Tuple(pool_names))),
+            Val($(Tuple(materialize))), ($(slot_exprs...),)
+        )
+    )
     for group in materialize_groups
         push!(ctx.group_keys, group)
         push!(ctx.group_vals, :(last($call_expr).$group))
@@ -295,7 +314,8 @@ end
 # identically so `ctx.seen_groups` advances in lockstep between the two
 # generated walks.
 function _leaf_pool_layout!(
-        ctx::_CodecCtx, speckeys::Tuple, specvaltypes::Tuple)
+        ctx::_CodecCtx, speckeys::Tuple, specvaltypes::Tuple
+    )
     pool_names = Symbol[]
     materialize = Symbol[]
     materialize_groups = Symbol[]
@@ -325,12 +345,16 @@ end
 function _root_merge_expr(root_expr, ctx::_CodecCtx)
     parts = Any[root_expr]
     if !isempty(ctx.tag_keys)
-        push!(parts,
-            :(NamedTuple{$(Tuple(ctx.tag_keys))}(($(ctx.tag_vals...),))))
+        push!(
+            parts,
+            :(NamedTuple{$(Tuple(ctx.tag_keys))}(($(ctx.tag_vals...),)))
+        )
     end
     if !isempty(ctx.group_keys)
-        push!(parts,
-            :(NamedTuple{$(Tuple(ctx.group_keys))}(($(ctx.group_vals...),))))
+        push!(
+            parts,
+            :(NamedTuple{$(Tuple(ctx.group_keys))}(($(ctx.group_vals...),)))
+        )
     end
     length(parts) == 1 && return root_expr
     return :(merge($(parts...)))
@@ -357,8 +381,9 @@ differentiate through it.
 - `x`: an estimated flat vector of length [`flat_dimension`](@ref)`(d)`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((
     onset_admit = uncertain(Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2)),
@@ -366,6 +391,12 @@ tree = compose((
 # One estimated parameter (onset_admit.shape); the rest stay at the template.
 # Public but not exported; reach it by the qualified name.
 update(tree, ComposedDistributions.unflatten(tree, [3.0]))
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit: Gamma(3.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also
@@ -373,8 +404,10 @@ update(tree, ComposedDistributions.unflatten(tree, [3.0]))
 - [`reconstruct`](@ref): flat vector straight to a rebuilt distribution.
 - [`update`](@ref): rebuild the distribution from the result.
 "
-@generated function unflatten(d::T, x::AbstractVector) where {T <:
-                                                              AbstractComposedDistribution}
+@generated function unflatten(d::T, x::AbstractVector) where {
+        T <:
+        AbstractComposedDistribution,
+    }
     ctx = _CodecCtx()
     root_expr = _unflatten_expr(:d, T, ctx)
     merged = _root_merge_expr(root_expr, ctx)
@@ -403,7 +436,7 @@ codec.
 - `d`: a composed distribution.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((
@@ -412,6 +445,10 @@ tree = compose((
 # Public but not exported; reach it by the qualified name. Only onset_admit's
 # shape is uncertain, so the dimension is 1.
 ComposedDistributions.flat_dimension(tree)
+
+# output
+
+1
 ```
 
 # See also
@@ -452,8 +489,10 @@ end
 # introspection.jl) -- `flatten(d::T, nt::NamedTuple)` already receives `d`,
 # this walk just needed to carry an access path into it down to each leaf.
 
-function _flatten_reads!(exprs::Vector, d_access, nt_access, ::Type{T},
-        ctx::_CodecCtx) where {T}
+function _flatten_reads!(
+        exprs::Vector, d_access, nt_access, ::Type{T},
+        ctx::_CodecCtx
+    ) where {T}
     if T <: Sequential || T <: Parallel
         _composer_flatten_reads!(exprs, d_access, :components, nt_access, T, ctx)
     elseif T <: Choose
@@ -471,38 +510,48 @@ function _flatten_reads!(exprs::Vector, d_access, nt_access, ::Type{T},
 end
 
 function _composite_flatten_reads!(
-        exprs::Vector, d_access, nt_access, ::Type{T}, ctx::_CodecCtx) where {T}
+        exprs::Vector, d_access, nt_access, ::Type{T}, ctx::_CodecCtx
+    ) where {T}
     ctypes = _composite_child_types(T)
     for i in eachindex(ctypes)
         child_access = :(ComposedDistributions._node_children($d_access)[$i])
-        _flatten_reads!(exprs, child_access,
-            :($nt_access.$(Symbol(:component_, i))), ctypes[i], ctx)
+        _flatten_reads!(
+            exprs, child_access,
+            :($nt_access.$(Symbol(:component_, i))), ctypes[i], ctx
+        )
     end
     return nothing
 end
 
-function _composer_flatten_reads!(exprs::Vector, d_access, field::Symbol,
-        nt_access, ::Type{T}, ctx::_CodecCtx) where {T}
+function _composer_flatten_reads!(
+        exprs::Vector, d_access, field::Symbol,
+        nt_access, ::Type{T}, ctx::_CodecCtx
+    ) where {T}
     names = T.parameters[1]::Tuple
     C = T.parameters[2]
     ctypes = C.parameters
     for i in eachindex(names)
-        _flatten_reads!(exprs, :($d_access.$field[$i]),
-            :($nt_access.$(names[i])), ctypes[i], ctx)
+        _flatten_reads!(
+            exprs, :($d_access.$field[$i]),
+            :($nt_access.$(names[i])), ctypes[i], ctx
+        )
     end
     return nothing
 end
 
 function _resolve_flatten_reads!(
-        exprs::Vector, d_access, nt_access, ::Type{T}, ctx::_CodecCtx) where {T}
+        exprs::Vector, d_access, nt_access, ::Type{T}, ctx::_CodecCtx
+    ) where {T}
     names = T.parameters[1]::Tuple
     D = T.parameters[2]
     S = T.parameters[4]
     dtypes = D.parameters
     for i in eachindex(names)
         dtypes[i] <: NoEvent && continue
-        _flatten_reads!(exprs, :($d_access.delays[$i]),
-            :($nt_access.$(names[i])), dtypes[i], ctx)
+        _flatten_reads!(
+            exprs, :($d_access.delays[$i]),
+            :($nt_access.$(names[i])), dtypes[i], ctx
+        )
     end
     if S <: Distributions.Dirichlet
         K = length(names)
@@ -540,8 +589,10 @@ end
 # interleaves those values with this leaf's own, in `leaf_param_names`
 # native order, so the flat sequence this leaf-visit contributes lines up
 # `_leaf_entry_grouped`'s consumption order value-for-value.
-function _leaf_flatten_reads!(exprs::Vector, d_access, nt_access, ::Type{L},
-        ctx::_CodecCtx) where {L}
+function _leaf_flatten_reads!(
+        exprs::Vector, d_access, nt_access, ::Type{L},
+        ctx::_CodecCtx
+    ) where {L}
     if L <: Shared
         tag = L.parameters[1]::Symbol
         D = L.parameters[2]
@@ -561,19 +612,30 @@ function _leaf_flatten_reads!(exprs::Vector, d_access, nt_access, ::Type{L},
     end
     isempty(speckeys) && return nothing
     pool_names, materialize, _, extra_slots = _leaf_pool_layout!(
-        ctx, speckeys, specvaltypes)
+        ctx, speckeys, specvaltypes
+    )
     ctx.idx += length(speckeys) + extra_slots
 
     if isempty(materialize)
-        push!(exprs,
-            :(ComposedDistributions._leaf_flatten_values(
-                $d_access, Val($speckeys), Val($(Tuple(pool_names))),
-                $nt_access)...))
+        push!(
+            exprs,
+            :(
+                ComposedDistributions._leaf_flatten_values(
+                    $d_access, Val($speckeys), Val($(Tuple(pool_names))),
+                    $nt_access
+                )...
+            )
+        )
     else
-        push!(exprs,
-            :(ComposedDistributions._leaf_flatten_grouped(
-                $d_access, Val($speckeys), Val($(Tuple(pool_names))),
-                Val($(Tuple(materialize))), $nt_access, nt)...))
+        push!(
+            exprs,
+            :(
+                ComposedDistributions._leaf_flatten_grouped(
+                    $d_access, Val($speckeys), Val($(Tuple(pool_names))),
+                    Val($(Tuple(materialize))), $nt_access, nt
+                )...
+            )
+        )
     end
     return nothing
 end
@@ -596,7 +658,7 @@ view over it), so the two cannot drift apart.
 - `nt`: a nested parameter `NamedTuple` keyed like `params(d)`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((
@@ -606,14 +668,21 @@ tree = compose((
 # Public but not exported; reach the codec by the qualified name.
 nt = ComposedDistributions.unflatten(tree, [2.0])
 ComposedDistributions.flatten(tree, nt)
+
+# output
+
+1-element Vector{Float64}:
+ 2.0
 ```
 
 # See also
 - [`unflatten`](@ref): the inverse, flat vector -> nested NamedTuple.
 - [`flat_dimension`](@ref): the estimated length.
 "
-@generated function flatten(d::T, nt::NamedTuple) where {T <:
-                                                         AbstractComposedDistribution}
+@generated function flatten(d::T, nt::NamedTuple) where {
+        T <:
+        AbstractComposedDistribution,
+    }
     ctx = _CodecCtx()
     exprs = Any[]
     _flatten_reads!(exprs, :d, :nt, T, ctx)
@@ -644,13 +713,19 @@ is [`unflatten`](@ref)'s, and `update`'s inferrability is inherited from it.
 - `x`: a flat vector of length [`flat_dimension`](@ref)`(d)`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
     shape = LogNormal(log(2.0), 0.2)),
     admit_death = LogNormal(0.5, 0.4)))
 ComposedDistributions.reconstruct(tree, [3.0])
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit: Gamma(3.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also

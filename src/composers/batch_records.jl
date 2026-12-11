@@ -65,17 +65,23 @@ vector to the named alternative's own batch `logpdf`.
   explicit selection. Defaults to reading each record's selector field.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions, Random
 
 d = choose(:short => Gamma(2.0, 1.0), :long => Gamma(5.0, 1.0))
 logpdf(d, rand(Xoshiro(1), d, 4))
+
+# output
+
+-7.008792454665993
 ```
 
 See also: [`rand`](@ref), [`Choose`](@ref)
 "
-function logpdf(d::Choose, x::AbstractVector{<:NamedTuple};
-        kind::Union{Symbol, Nothing} = nothing)
+function logpdf(
+        d::Choose, x::AbstractVector{<:NamedTuple};
+        kind::Union{Symbol, Nothing} = nothing
+    )
     kind === nothing || return logpdf(_pick(d, kind), x)
     return sum(logpdf(d, r) for r in x)
 end

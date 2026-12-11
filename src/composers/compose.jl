@@ -43,7 +43,7 @@ bare `UnivariateDistribution`, so callers do not need `compose` to pass one
 through.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # A regular 2x2 grid built three ways, all equal.
@@ -55,6 +55,10 @@ table = (name = [:a, :b, :c, :d],
     chain = [1, 1, 2, 2])
 mat = [Gamma(2.0, 1.0) LogNormal(0.5, 0.4); Gamma(1.0, 1.0) Gamma(3.0, 1.0)]
 compose(nt) == compose(table) == compose(mat)
+
+# output
+
+true
 ```
 
 The three front-ends are chosen to build identical stacks for the same
@@ -88,9 +92,13 @@ end
 # is a Parallel of the branch tails. Convolving the stack returns one series per
 # branch, each delayed by `origin` convolved with the branch tail (e.g. a shared
 # incubation, then a reporting branch and a death branch).
-function compose(origin::Union{UnivariateDistribution, Sequential, Parallel,
-            Choose};
-        branches...)
+function compose(
+        origin::Union{
+            UnivariateDistribution, Sequential, Parallel,
+            Choose,
+        };
+        branches...
+    )
     isempty(branches) &&
         throw(ArgumentError("compose(origin; branches...) needs ≥1 branch"))
     nt = NamedTuple(branches)
@@ -121,11 +129,15 @@ primary spelling (see the FAQ for the migration note).
 - `pairs`: one or more `name => dist_or_composer` pairs, `name` a `Symbol`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 compose(:onset_admit => Gamma(2.0, 1.0), :admit_death => LogNormal(0.5, 0.4)) ==
     compose((onset_admit = Gamma(2.0, 1.0), admit_death = LogNormal(0.5, 0.4)))
+
+# output
+
+true
 ```
 
 # See also
@@ -146,7 +158,7 @@ end
 # carrying distribution vectors, e.g. `(name = [d1, d2], dist = [d3, d4])` —
 # two named chain branches, not a table.
 function _is_column_table(nt::NamedTuple)
-    haskey(nt, :name) && haskey(nt, :dist) &&
+    return haskey(nt, :name) && haskey(nt, :dist) &&
         nt.name isa AbstractVector && nt.dist isa AbstractVector &&
         all(d -> d isa UnivariateDistribution, nt.dist) &&
         !any(n -> n isa UnivariateDistribution, nt.name)
@@ -164,9 +176,12 @@ _compose_child(c::Union{Sequential, Parallel, Choose}) = c
 _compose_child(nt::NamedTuple) = compose(nt)
 function _compose_child(v::Union{AbstractVector, Tuple})
     all(_is_composable, v) ||
-        throw(ArgumentError(
+        throw(
+        ArgumentError(
             "a sequential child must hold UnivariateDistributions or " *
-            "composers"))
+                "composers"
+        )
+    )
     return Sequential(map(_compose_child, Tuple(v)))
 end
 
@@ -181,8 +196,10 @@ end
 # labels the row branches and `step_names` labels the columns within each
 # multi-step row. Both fall back to positional defaults (`:branch_i` /
 # `:step_j`) when omitted, so the matrix form still works name-free.
-function compose(m::AbstractMatrix{<:UnivariateDistribution};
-        names = nothing, step_names = nothing)
+function compose(
+        m::AbstractMatrix{<:UnivariateDistribution};
+        names = nothing, step_names = nothing
+    )
     nrows, ncols = size(m)
     (nrows >= 1 && ncols >= 1) ||
         throw(ArgumentError("the matrix needs at least one row and column"))
@@ -208,9 +225,12 @@ end
 # the `_compose_table` worker does the shared build.
 function compose(table)
     Tables.istable(table) ||
-        throw(ArgumentError(
+        throw(
+        ArgumentError(
             "compose expects a NamedTuple, a Tables.jl table with `name` and " *
-            "`dist` columns, or a nested Matrix; got $(typeof(table))"))
+                "`dist` columns, or a nested Matrix; got $(typeof(table))"
+        )
+    )
     return _compose_table(table)
 end
 
@@ -222,22 +242,31 @@ function _compose_table(table)
     dists = Tables.getcolumn(cols, :dist)
     row_names = Tables.getcolumn(cols, :name)
     all(d -> d isa UnivariateDistribution, dists) ||
-        throw(ArgumentError(
-            "every `dist` entry must be a UnivariateDistribution"))
+        throw(
+        ArgumentError(
+            "every `dist` entry must be a UnivariateDistribution"
+        )
+    )
     # A `prob` column only makes sense alongside `compete`, which marks the rows
     # the probabilities apply to; reject it alone rather than silently ignoring.
     (:prob in names && !(:compete in names)) &&
-        throw(ArgumentError(
-            "a `prob` column needs a `compete` column to mark its outcome set"))
+        throw(
+        ArgumentError(
+            "a `prob` column needs a `compete` column to mark its outcome set"
+        )
+    )
     if :compete in names
-        return _compose_table_one_of(dists, row_names,
+        return _compose_table_one_of(
+            dists, row_names,
             Tables.getcolumn(cols, :compete),
             :prob in names ? Tables.getcolumn(cols, :prob) : nothing,
-            :chain in names ? Tables.getcolumn(cols, :chain) : nothing)
+            :chain in names ? Tables.getcolumn(cols, :chain) : nothing
+        )
     end
     if :chain in names
         return _compose_table_chained(
-            dists, row_names, Tables.getcolumn(cols, :chain))
+            dists, row_names, Tables.getcolumn(cols, :chain)
+        )
     end
     # Flat table: each row is a branch, the `name` column its branch name.
     return Parallel(Tuple(dists), _coerce_names(row_names, :branch, length(dists)))
@@ -250,8 +279,11 @@ end
 # row order of each group's first member — so the Parallel reads down the table,
 # named by that first row, mirroring `_compose_table_chained`.
 function _compose_table_one_of(dists, row_names, compete, prob, chain)
-    all(g -> g === missing || g >= 0, compete) || throw(ArgumentError(
-        "`compete` group ids must be non-negative or missing"))
+    all(g -> g === missing || g >= 0, compete) || throw(
+        ArgumentError(
+            "`compete` group ids must be non-negative or missing"
+        )
+    )
     # One first-seen pass assigns each row a branch key: a `compete:id` for a
     # one_of group, else `chain:id` for a chained leaf (a zero/`missing`
     # `compete` and `chain` both make a fresh singleton key). The branch order is
@@ -268,13 +300,16 @@ function _compose_table_one_of(dists, row_names, compete, prob, chain)
         else
             ch = chain === nothing ? missing : chain[i]
             key = (ch === missing || ch == 0) ? (:leaf, leaf_counter -= 1) :
-                  (:chain, Int(ch))
+                (:chain, Int(ch))
         end
         key in order || push!(order, key)
         push!(get!(members, key, Int[]), i)
     end
-    has_compete || throw(ArgumentError(
-        "the `compete` column marks no one_of rows (all zero/missing)"))
+    has_compete || throw(
+        ArgumentError(
+            "the `compete` column marks no one_of rows (all zero/missing)"
+        )
+    )
     branches = map(order) do key
         idx = members[key]
         if key[1] === :compete
@@ -294,13 +329,19 @@ end
 # per row. The constructor validates the branch probabilities sum to one and lie
 # in `[0, 1]`; a missing `prob` in a compete row is an error (it is required).
 function _one_of_from_rows(dists, row_names, prob, idx, gid)
-    prob === nothing && throw(ArgumentError(
-        "a `compete` group needs a `prob` column of branch probabilities"))
+    prob === nothing && throw(
+        ArgumentError(
+            "a `compete` group needs a `prob` column of branch probabilities"
+        )
+    )
     outcomes = map(idx) do i
         p = prob[i]
-        p === missing && throw(ArgumentError(
-            "row $(row_names[i]) is in compete group $gid but has a missing " *
-            "`prob`"))
+        p === missing && throw(
+            ArgumentError(
+                "row $(row_names[i]) is in compete group $gid but has a missing " *
+                    "`prob`"
+            )
+        )
         Symbol(row_names[i]) => (dists[i], p)
     end
     return Resolve(outcomes...)

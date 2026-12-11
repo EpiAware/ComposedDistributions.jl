@@ -26,8 +26,8 @@ ComposedDistributionsOptimizationExt = ["Optimization", "OptimizationOptimJL"]
 [compat]
 ConvolvedDistributions = "0.4, 1"
 Distributions = "0.25"
-DocStringExtensions = "0.9"
-EpiAwareADTools = "0.1.2, 0.2"
+DocStringExtensions = "0.9, 0.10"
+EpiAwareADTools = "0.1.2, 0.2.4"
 LogExpFunctions = "0.3, 1"
 Mooncake = "0.5"
 Optimization = "4, 5"

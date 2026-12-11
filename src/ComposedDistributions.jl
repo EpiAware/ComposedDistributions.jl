@@ -22,12 +22,22 @@ with a separate `using ConvolvedDistributions`, not re-exported here. No
 censoring: this is the generic composition layer.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # A two-step delay chain, then its parameter table.
 tree = compose((onset_admit = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],))
 params_table(tree)
+
+# output
+
+params_table (4 rows)
+  edge                param  value  support     prior
+  ──────────────────  ─────  ─────  ──────────  ─────
+  onset_admit.step_1  shape  2.0    (0.0, Inf)
+  onset_admit.step_1  scale  1.0    (0.0, Inf)
+  onset_admit.step_2  mu     0.5    (0.0, Inf)
+  onset_admit.step_2  sigma  0.4    (0.0, Inf)
 ```
 """
 module ComposedDistributions
@@ -36,13 +46,13 @@ using Random: AbstractRNG, default_rng
 
 # Functions extended with new methods.
 import Distributions: params, insupport, pdf, logpdf, cdf, logcdf,
-                      ccdf, logccdf, quantile, mean, var, std, sampler, probs
+    ccdf, logccdf, quantile, mean, var, std, sampler, probs
 import Base: minimum, maximum
 
 # Types, constructors, and helpers used without method extension.
 using Distributions: Distributions, UnivariateDistribution, Distribution,
-                     Continuous, Multivariate, Univariate, VariateForm,
-                     ValueSupport, MixtureModel, Truncated, truncated, censored
+    Continuous, Multivariate, Univariate, VariateForm,
+    ValueSupport, MixtureModel, Truncated, truncated, censored
 
 using LogExpFunctions: log1mexp
 
@@ -55,8 +65,8 @@ import Tables
 # `using ConvolvedDistributions`. Only the names CD extends or constructs
 # internally are imported here.
 using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                              convolve_series, Difference, difference,
-                              GaussLegendre, integrate, Convolved
+    convolve_series, Difference, difference,
+    GaussLegendre, integrate, Convolved
 # AD-safe survival helpers, now owned by EpiAwareADTools (ConvolvedDistributions
 # 0.2 moved the `*_ad_safe` family out under underscore-free names, #137).
 # `logccdf_ad_safe` is called by the racing-hazard node and both it and
@@ -67,7 +77,7 @@ using EpiAwareADTools: EpiAwareADTools, logccdf_ad_safe
 # Docstring-template helpers, imported here (centralised) and used by the
 # `@template` blocks in src/docstrings.jl.
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
-                           TYPEDFIELDS, TYPEDSIGNATURES
+    TYPEDFIELDS, TYPEDSIGNATURES
 
 # Register the standard EpiAware docstring conventions before any
 # docstrings are defined (see src/docstrings.jl).
@@ -85,8 +95,8 @@ include("interface.jl")
 # (extended, not re-exported) reads the per-outcome split of either node and
 # `occurrence_probability` its sum (the any-event probability).
 export Sequential, Parallel, Resolve, Compete, NoEvent,
-       sequential, parallel, compete, resolve,
-       compose, as_mixture, occurrence_probability
+    sequential, parallel, compete, resolve,
+    compose, as_mixture, occurrence_probability
 
 # Data-selected disjunction (case selector over independent alternatives).
 export Choose, choose
@@ -124,7 +134,7 @@ export Pool, pool
 # `required_parameters` / `missing_covariates` let a caller validate a data
 # source's columns up front instead of discovering a gap reactively.
 export Varying, varying, Context, AbstractContext, instantiate, with_covariates,
-       has_varying, required_covariates, required_parameters, missing_covariates
+    has_varying, required_covariates, required_parameters, missing_covariates
 
 # Introspection: the flat prior table and name introspection. `event_names` is
 # the flat per-event name tuple; `event_tree` the nested tree of event names;
@@ -135,7 +145,7 @@ export Varying, varying, Context, AbstractContext, instantiate, with_covariates,
 # same ambiguous-binding clash #233 hit with `as_turing` when two packages
 # both export a same-named generic (#221).
 export params_table, event_names, event_tree, event, build_priors,
-       default_prior, param_priors, inspect, reserved_record_fields
+    default_prior, param_priors, inspect, reserved_record_fields
 
 # Record transforms: `event_times` maps a drawn record of per-step increments
 # to absolute positions from the origin; `event_increments` is the inverse.
