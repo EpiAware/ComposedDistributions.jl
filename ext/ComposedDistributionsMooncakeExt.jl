@@ -1,12 +1,12 @@
 """
     ComposedDistributionsMooncakeExt
 
-Shields `_ctor_has_check_args` with a Mooncake `@zero_adjoint`. Its
+Shields `_ctor_has_check_args` with a Mooncake `@zero_derivative`. Its
 `hasmethod` reflection lowers to a `jl_gf_invoke_lookup` foreigncall that
-Mooncake reverse has no rule for; the result is a `Bool` constant with
-respect to the differentiated parameters, so a zero-adjoint primitive is
-sound and keeps any reconstruction built on top of it (e.g. a future
-DynamicPPL leaf rebuild) AD-safe under Mooncake reverse.
+Mooncake has no rule for; the result is a `Bool` constant with respect to the
+differentiated parameters, so a zero-derivative primitive (forward and reverse)
+is sound and keeps any reconstruction built on top of it (e.g. a future
+DynamicPPL leaf rebuild) AD-safe under Mooncake.
 
 Also shields `_split_edge` (the flat-vector codec's `Symbol` path-splitter,
 `unflatten`/`flatten`'s unconditional hot-path call) and the codec's
@@ -45,8 +45,8 @@ using ComposedDistributions: _ctor_has_check_args, _split_edge,
     _throw_logpdf_dimmismatch
 using Mooncake: Mooncake
 
-# Ahead of the DynamicPPL leaf rebuild that will call it (#9).
-Mooncake.@zero_adjoint Mooncake.DefaultCtx Tuple{
+# Ahead of the DynamicPPL leaf rebuild that will call it.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_ctor_has_check_args), Any, Tuple,
 }
 
