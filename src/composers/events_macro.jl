@@ -108,8 +108,9 @@ names only the branch holes, never the group.
   holding exactly one diagram expression.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 skeleton = @events begin
     onset → admission → (death | discharge)
@@ -120,6 +121,10 @@ tree = update(skeleton;
     death = (Gamma(1.5, 1.0), 0.3),
     discharge = Gamma(2.0, 1.5))
 event_names(tree)
+
+# output
+
+(:event_1, :event_2, :event_3, :death, :discharge)
 ```
 
 # See also

@@ -91,11 +91,15 @@ vector/tuple. Any [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref) or
 [`Choose`](@ref) child nests.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 d = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-rand(d)
+length(rand(d))
+
+# output
+
+2
 ```
 
 # See also
@@ -122,21 +126,29 @@ bare struct constructor.
   data-driven or computed names.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 d = sequential(:onset_admit => Gamma(2.0, 1.0),
     :admit_death => LogNormal(0.5, 0.4))
 event_names(d)
+
+# output
+
+(:onset, :admit, :death)
 ```
 
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The equivalent named tuple spelling.
 d = sequential((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 event_names(d)
+
+# output
+
+(:onset, :admit, :death)
 ```
 
 # See also
@@ -185,13 +197,17 @@ outcome names of a [`Resolve`](@ref) node. These *edge* names key the parameter
 inventory, distinct from the flat *event* names of `_flat_event_names`.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 oa = LogNormal(1.5, 0.4)
 ad = Gamma(2.0, 1.0)
 tree = compose((onset_admit = [oa, ad],))
 ComposedDistributions.component_names(tree)
+
+# output
+
+(:onset_admit,)
 ```
 
 # See also

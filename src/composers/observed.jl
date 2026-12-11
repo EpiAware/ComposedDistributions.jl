@@ -16,11 +16,19 @@ A [`Parallel`](@ref) has several independent endpoints and so no single observed
 scalar; it is not lowered here.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 observed_distribution(seq)
+
+# output
+
+Convolved distribution
+Parameters:
+  components   = (Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+  method       = ConvolvedDistributions.AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
+  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
 ```
 
 # See also

@@ -78,7 +78,7 @@ unrewritten; reach those through the explicit [`uncertain`](@ref) constructor.
   distribution literal in a parameter slot standing for that parameter's prior.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 # `shape` uncertain, `scale` fixed at 1.0.
@@ -88,6 +88,12 @@ using ComposedDistributions, Distributions
 @uncertain compose((
     onset = Gamma(LogNormal(log(2.0), 0.2), 1.0),
     admit = LogNormal(0.5, 0.4)))
+
+# output
+
+Parallel (2 branches)
+├─ onset: uncertain(Gamma(1.0, 1.0); shape = LogNormal(0.6931471805599453, 0.2))
+└─ admit: LogNormal(0.5, 0.4)
 ```
 
 # See also

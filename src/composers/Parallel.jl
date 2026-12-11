@@ -88,11 +88,15 @@ values. Pass branches as positional arguments or a single vector/tuple. Any
 child nests.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 d = Parallel(Gamma(2.0, 1.0), LogNormal(1.0, 0.5))
-rand(d)
+length(rand(d))
+
+# output
+
+2
 ```
 
 # See also
@@ -119,19 +123,27 @@ this verb over the bare struct constructor.
   branches; use Pairs for data-driven or computed names.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 d = parallel(:admit => Gamma(2.0, 1.0), :notif => LogNormal(1.0, 0.5))
 event_names(d)
+
+# output
+
+(:event_1, :event_2, :event_3)
 ```
 
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The equivalent named tuple spelling.
 d = parallel((admit = Gamma(2.0, 1.0), notif = LogNormal(1.0, 0.5)))
 event_names(d)
+
+# output
+
+(:event_1, :event_2, :event_3)
 ```
 
 # See also

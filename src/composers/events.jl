@@ -111,8 +111,9 @@ value at each hole is any valid leaf.
   `|`-one_of group, or a `&`-parallel group).
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 skeleton = @events begin
     onset → admission → (death | discharge)
@@ -123,6 +124,10 @@ tree = update(skeleton;
     death = (Gamma(1.5, 1.0), 0.3),
     discharge = Gamma(2.0, 1.5))
 event_names(tree)
+
+# output
+
+(:event_1, :event_2, :event_3, :death, :discharge)
 ```
 
 # See also
@@ -207,8 +212,9 @@ group.
   branch).
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 skeleton = @events begin
     onset → admission → (death | discharge)
@@ -218,7 +224,11 @@ tree = update(skeleton;
     admission = LogNormal(0.5, 0.4),
     death = (Gamma(1.5, 1.0), 0.3),
     discharge = Gamma(2.0, 1.5))
-rand(tree)
+keys(rand(tree))
+
+# output
+
+(:onset, :admission, :death_or_discharge)
 ```
 
 # See also

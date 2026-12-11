@@ -62,7 +62,7 @@ tagged occurrences are one free parameter either way.
 - `dist`: the leaf distribution to tag.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The same incubation `inc` tied across two branches of a `choose`.
@@ -70,6 +70,10 @@ inc = shared(:inc, Gamma(2.0, 1.0))
 d = choose(:index => inc,
     :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc)))
 event_names(d)
+
+# output
+
+(:index, :sourced)
 ```
 
 # See also
@@ -93,10 +97,14 @@ a tied parameter once.
 - `leaf`: the (possibly wrapped) leaf distribution whose tag is read.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.shared_tag(shared(:inc, Gamma(2.0, 1.0)))
+
+# output
+
+:inc
 ```
 
 # See also
@@ -259,13 +267,23 @@ they become one group.
 - `name`: the shared-parameter group name (`Symbol`, required).
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 d = choose(:index => compose((inc = Gamma(2.0, 1.0),)),
     :sourced => compose((src = LogNormal(0.5, 0.4), inc = Gamma(2.0, 1.0))))
 tied = tie(d, (:index, :inc), (:sourced, :inc); name = :inc)
 params_table(tied)
+
+# output
+
+params_table (4 rows)
+  edge         param  value  support     prior
+  ───────────  ─────  ─────  ──────────  ─────
+  inc          shape  2.0    (0.0, Inf)
+  inc          scale  1.0    (0.0, Inf)
+  sourced.src  mu     0.5    (0.0, Inf)
+  sourced.src  sigma  0.4    (0.0, Inf)
 ```
 
 # See also

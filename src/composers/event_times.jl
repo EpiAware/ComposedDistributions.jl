@@ -87,7 +87,7 @@ Pass a `Vector` of records for a batch; each row is transformed independently.
   `Vector` of such records for a batch.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((
@@ -95,6 +95,10 @@ tree = compose((
         :step_b => Gamma(2.0, 1.0)),
     side = Gamma(1.5, 1.0)))
 event_times(tree, (path_step_a = 1.0, path_step_b = 2.0, side = 3.0))
+
+# output
+
+(path_step_a = 1.0, path_step_b = 3.0, side = 3.0)
 ```
 
 # See also
@@ -127,11 +131,15 @@ records for a batch.
   of such records for a batch.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = sequential(:a => LogNormal(0.5, 0.4), :b => Gamma(2.0, 1.0))
 event_increments(tree, (a = 1.0, b = 3.0))
+
+# output
+
+(a = 1.0, b = 2.0)
 ```
 
 # See also

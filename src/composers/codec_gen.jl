@@ -381,8 +381,9 @@ differentiate through it.
 - `x`: an estimated flat vector of length [`flat_dimension`](@ref)`(d)`.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((
     onset_admit = uncertain(Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2)),
@@ -390,6 +391,12 @@ tree = compose((
 # One estimated parameter (onset_admit.shape); the rest stay at the template.
 # Public but not exported; reach it by the qualified name.
 update(tree, ComposedDistributions.unflatten(tree, [3.0]))
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit: Gamma(3.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also
@@ -429,7 +436,7 @@ codec.
 - `d`: a composed distribution.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((
@@ -438,6 +445,10 @@ tree = compose((
 # Public but not exported; reach it by the qualified name. Only onset_admit's
 # shape is uncertain, so the dimension is 1.
 ComposedDistributions.flat_dimension(tree)
+
+# output
+
+1
 ```
 
 # See also
@@ -647,7 +658,7 @@ view over it), so the two cannot drift apart.
 - `nt`: a nested parameter `NamedTuple` keyed like `params(d)`.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((
@@ -657,6 +668,11 @@ tree = compose((
 # Public but not exported; reach the codec by the qualified name.
 nt = ComposedDistributions.unflatten(tree, [2.0])
 ComposedDistributions.flatten(tree, nt)
+
+# output
+
+1-element Vector{Float64}:
+ 2.0
 ```
 
 # See also
@@ -697,13 +713,19 @@ is [`unflatten`](@ref)'s, and `update`'s inferrability is inherited from it.
 - `x`: a flat vector of length [`flat_dimension`](@ref)`(d)`.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
     shape = LogNormal(log(2.0), 0.2)),
     admit_death = LogNormal(0.5, 0.4)))
 ComposedDistributions.reconstruct(tree, [3.0])
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit: Gamma(3.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also

@@ -119,7 +119,7 @@ alternatives are required and their names must be unique.
   (default `:kind`).
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 # An index case (a short delay) vs a sourced case (a longer coupled delay),
@@ -129,14 +129,22 @@ d = choose(:index => Gamma(2.0, 1.0),
 
 # Score the alternative the data names.
 logpdf(d, 3.0; kind = :index)
+
+# output
+
+-1.9013877113318902
 ```
 
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The equivalent named tuple spelling; `selector` stays a keyword.
 d = choose((index = Gamma(2.0, 1.0), sourced = Gamma(4.0, 1.5)); selector = :kind)
 logpdf(d, 3.0; kind = :index)
+
+# output
+
+-1.9013877113318902
 ```
 
 # See also
@@ -238,12 +246,15 @@ one. Either way the result is a scalar.
   for a self-describing record, which carries its own selector field.
 
 # Examples
-```julia
-using ComposedDistributions, Distributions, Random
+```jldoctest
+using ComposedDistributions, Distributions
 
 d = choose(:short => Gamma(2.0, 1.0), :long => Gamma(5.0, 1.0))
-logpdf(d, 3.0; kind = :short)
-logpdf(d, rand(Xoshiro(1), d, 5; kind = :short); kind = :short)
+round(logpdf(d, 3.0; kind = :short); digits = 6)
+
+# output
+
+-1.901388
 ```
 
 See also: [`Choose`](@ref)
@@ -314,12 +325,16 @@ handed to that alternative's own `logpdf`, which already sums a table per row.
   selection (so carrying no selector field). Defaults to reading the selector.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions, Random
 
 d = choose(:leaf => Gamma(2.0, 1.0),
     :path => sequential(:a => Gamma(2.0, 1.0), :b => Gamma(3.0, 1.0)))
 logpdf(d, rand(Xoshiro(1), d, 4; kind = :path); kind = :path)
+
+# output
+
+-15.267397363791588
 ```
 
 See also: [`Choose`](@ref), [`rand`](@ref)
@@ -452,12 +467,16 @@ density, matching the single-record scorer applied row by row.
   alternative uniformly per draw and tagging each record with it.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions, Random
 
 d = choose(:short => Gamma(2.0, 1.0), :long => Gamma(5.0, 1.0))
 xs = rand(Xoshiro(1), d, 5; kind = :short)
 logpdf(d, xs; kind = :short)
+
+# output
+
+-9.058565201849696
 ```
 
 See also: [`rand`](@ref)`(::Choose)`, [`logpdf`](@ref)

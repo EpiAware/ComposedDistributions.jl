@@ -49,11 +49,15 @@ with keyword covariates. It is open (rather than a fixed `time` field) so it can
 also carry the uncertain-distributions work's sampled parameters.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions
 
 ctx = Context(time = 4.0)
 ctx.covariates.time
+
+# output
+
+4.0
 ```
 
 # See also
@@ -106,12 +110,16 @@ earlier ones.
 - `covariates...`: covariate `name = value` pairs to add or override.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions
 
 base = Context(time = 4.0)                       # observed covariates
 drawn = with_covariates(base; inc_shape = 2.3)   # sampler adds a latent param
 (drawn.covariates.time, drawn.covariates.inc_shape)
+
+# output
+
+(4.0, 2.3)
 ```
 
 # See also
@@ -192,13 +200,17 @@ where `f(0.0)` is not meaningful.
 - `reference`: the distribution used without a context (default `f(0.0)`).
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 # An onset->admit delay whose mean shortens over calendar time.
 d = varying(t -> Gamma(2.0, 1.0 + 0.1 * t); covariate = :time)
 mean(d)                                   # the reference (t = 0)
 mean(instantiate(d, Context(time = 5.0))) # the delay at t = 5
+
+# output
+
+3.0
 ```
 
 # See also
@@ -420,13 +432,21 @@ context.
 - `ctx`: a [`Context`](@ref) of covariates, or `nothing` (a no-op).
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     :admit_death => LogNormal(0.5, 0.4))
 at_day5 = instantiate(chain, Context(time = 5.0))  # concrete, stationary chain
 observed_distribution(at_day5)                     # the convolution kernel at t = 5
+
+# output
+
+Convolved distribution
+Parameters:
+  components   = (Gamma(2.0, 1.5), LogNormal(0.5, 0.4))
+  method       = ConvolvedDistributions.AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
+  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
 ```
 
 # See also
@@ -506,13 +526,17 @@ logpdf(resolved, x)
 - `d`: the composed distribution, node, or leaf to check.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     admit = LogNormal(0.5, 0.4)))
 has_varying(tree)                                    # a varying leaf remains
 has_varying(instantiate(tree, Context(time = 5.0)))  # resolved: false
+
+# output
+
+false
 ```
 
 # See also
@@ -560,12 +584,17 @@ each one reactively, one at a time, mid-[`instantiate`](@ref).
 - `d`: the composed distribution, node, or leaf to inspect.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     admit = LogNormal(0.5, 0.4)))
 required_covariates(tree)
+
+# output
+
+Dict{Symbol, Vector{Symbol}} with 1 entry:
+  :time => [:onset]
 ```
 
 # See also
@@ -637,12 +666,17 @@ is not `nothing`). A fully concrete (pinned) tree returns an empty vector.
 - `d`: the composed distribution, node, or leaf to inspect.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
     admit = LogNormal(0.5, 0.4)))
 required_parameters(tree)
+
+# output
+
+1-element Vector{@NamedTuple{edge::Symbol, param::Symbol}}:
+ (edge = :onset, param = :shape)
 ```
 
 # See also
@@ -674,13 +708,17 @@ one covariate at a time, mid-resolution.
 - `ctx`: the [`Context`](@ref) to check.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     admit = LogNormal(0.5, 0.4)))
 missing_covariates(tree, Context(region = \"a\"))
 missing_covariates(tree, Context(time = 4.0))
+
+# output
+
+Symbol[]
 ```
 
 # See also

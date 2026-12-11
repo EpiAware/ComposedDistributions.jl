@@ -225,12 +225,20 @@ of the two convolved totals; a bare distribution operand is used as-is. This
 extends the univariate ConvolvedDistributions `difference` to composed stacks.
 
 # Examples
-```julia
-using ComposedDistributions, Distributions
+```jldoctest
+using ComposedDistributions, ConvolvedDistributions, Distributions
 
 onset = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 report = Sequential(Gamma(1.5, 1.0), Gamma(1.0, 2.0))
 gap = difference(onset, report)
+
+# output
+
+Difference distribution
+Parameters:
+  x      = Convolved((Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64)), (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false))
+  y      = Convolved((Gamma(1.5, 1.0), Gamma(1.0, 2.0)), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64)), (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false))
+  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
 ```
 
 # See also

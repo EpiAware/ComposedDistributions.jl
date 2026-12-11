@@ -47,7 +47,7 @@ is rejected with a clear error. An uncertain-leaf chain must be pinned with
 - `to`: the later event name.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 chain = sequential(:origin_onset => Gamma(2.0, 1.0),
@@ -61,6 +61,10 @@ rand(law)
 # Origin to a named intermediate event: the convolution of the prefix.
 law0 = elapsed_between(chain, :admit)
 mean(law0)
+
+# output
+
+3.7860384307500734
 ```
 
 # See also

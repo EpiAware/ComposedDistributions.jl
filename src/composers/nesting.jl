@@ -118,11 +118,15 @@ one slot; a nested node occupies the sum of its children's widths.
 - `node`: the composer node or leaf distribution whose flat slot width is read.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0)))
 ComposedDistributions.child_nleaves(node)
+
+# output
+
+2
 ```
 
 # See also
@@ -288,13 +292,17 @@ each its own offset.
 - `n`: the slice width, `child_nleaves(node)`.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0)))
 n = ComposedDistributions.child_nleaves(node)
-x = collect(values(rand(node)))
+x = [1.5, 2.0]
 ComposedDistributions.child_logpdf(node, x, 0, n)
+
+# output
+
+-2.6271790639766177
 ```
 
 # See also
@@ -371,13 +379,17 @@ its one slot; a nested node fills its slice by recursing into its children.
 - `node`: the composer node or leaf distribution to draw.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions, Random
 
 node = compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0)))
 out = zeros(ComposedDistributions.child_nleaves(node))
 ComposedDistributions.child_rand!(out, 0, Random.default_rng(), node)
-out
+all(>(0), out)
+
+# output
+
+true
 ```
 
 # See also

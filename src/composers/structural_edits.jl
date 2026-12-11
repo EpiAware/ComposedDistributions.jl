@@ -133,7 +133,7 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
   tuple of edge names.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
@@ -142,6 +142,10 @@ node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
 tree = compose((resolution = node, onset = Gamma(1.0, 1.0)))
 tree2 = prune(tree, :resolution, :transfer)
 event_names(event(tree2, :resolution))
+
+# output
+
+(:event_1, :death, :disch)
 ```
 
 # See also
@@ -270,13 +274,17 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 - `after`: a `name => dist` step inserted after the node (default: none).
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 tree2 = splice(tree, :admit_death; after = :death_report => Gamma(1.0, 2.0))
 event_names(event(tree2, :admit_death))
+
+# output
+
+(:admit, :death, :report)
 ```
 
 # See also

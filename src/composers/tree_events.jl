@@ -297,10 +297,14 @@ Covariate names are open (any `Symbol`), so they are not validated against a
 fixed registry the way these reserved row fields are.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions
 
 reserved_record_fields()
+
+# output
+
+(:weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob)
 ```
 
 # See also

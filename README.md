@@ -37,10 +37,10 @@ A verb grammar for n-ary composition over any `Distributions.jl` distribution.
 See [documentation](https://composeddistributions.epiaware.org/stable/) for a full walkthrough.
 
 A hospital pathway with an uncertain admission delay, followed by a
-death-versus-discharge split governed by the case-fatality ratio. Alongside it
-sit a reporting delay truncated at 21 days (later reports excluded) and a
-referral delay censored at 14 days (pending referrals recorded at day 14),
-both using plain `Distributions.jl` wrappers as leaves.
+death-versus-discharge split governed by the case-fatality ratio.
+Alongside it sit a reporting delay truncated at 21 days (later reports
+excluded) and a referral delay censored at 14 days (pending referrals recorded
+at day 14), both using plain `Distributions.jl` wrappers as leaves.
 
 ```julia
 using ComposedDistributions, Distributions, Random

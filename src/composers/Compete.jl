@@ -82,11 +82,15 @@ type over the fixed-probability mixture [`Resolve`](@ref)). At least two
 outcomes are required.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = Compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 probs(node)
+
+# output
+
+(death = 0.5247999998443356, recover = 0.4751999997734858)
 ```
 
 # See also
@@ -325,11 +329,15 @@ to less than one, the deficit being the never-resolved mass.
 - `c`: the [`Compete`](@ref) node whose derived per-cause winning split to read.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 probs(node)
+
+# output
+
+(death = 0.5247999998443356, recover = 0.4751999997734858)
 ```
 
 See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
@@ -544,11 +552,15 @@ branch mass.
 - `c`: the [`Compete`](@ref) node whose any-event probability to read.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 occurrence_probability(node)
+
+# output
+
+0.9999999996178214
 ```
 
 # See also

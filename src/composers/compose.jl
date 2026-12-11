@@ -43,7 +43,7 @@ bare `UnivariateDistribution`, so callers do not need `compose` to pass one
 through.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 # A regular 2x2 grid built three ways, all equal.
@@ -55,6 +55,10 @@ table = (name = [:a, :b, :c, :d],
     chain = [1, 1, 2, 2])
 mat = [Gamma(2.0, 1.0) LogNormal(0.5, 0.4); Gamma(1.0, 1.0) Gamma(3.0, 1.0)]
 compose(nt) == compose(table) == compose(mat)
+
+# output
+
+true
 ```
 
 The three front-ends are chosen to build identical stacks for the same
@@ -125,11 +129,15 @@ primary spelling (see the FAQ for the migration note).
 - `pairs`: one or more `name => dist_or_composer` pairs, `name` a `Symbol`.
 
 # Examples
-```julia
+```jldoctest
 using ComposedDistributions, Distributions
 
 compose(:onset_admit => Gamma(2.0, 1.0), :admit_death => LogNormal(0.5, 0.4)) ==
     compose((onset_admit = Gamma(2.0, 1.0), admit_death = LogNormal(0.5, 0.4)))
+
+# output
+
+true
 ```
 
 # See also
