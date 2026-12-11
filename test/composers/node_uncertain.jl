@@ -218,7 +218,7 @@ end
 @testitem "branch_probs: promote across a mixed tree with a composite leaf" begin
     using ComposedDistributions: update, _param_rows
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
                                   Difference, difference, product, Product,
                                   Convolved, AnalyticalSolver, NumericSolver,
                                   GaussLegendre, integrate, gl_integrate,

@@ -124,7 +124,7 @@ end
 
 @testitem "codec/parameter order: Convolved/Difference leaves" setup=[
     CodecConsistencyHelpers] begin
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
                                   Difference, difference, product, Product,
                                   Convolved, AnalyticalSolver, NumericSolver,
                                   GaussLegendre, integrate, gl_integrate,
