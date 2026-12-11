@@ -39,9 +39,9 @@ end
 # that caller landing: without the shield, Mooncake reverse errors tracing
 # `hasmethod`'s internals.
 @testitem "Mooncake extension: _ctor_has_check_args is AD-safe" tags = [
-    :ad, :mooncake, :mooncake_reverse,
+    :ad, :mooncake, :mooncake_reverse, :mooncake_forward,
 ] begin
-    using ADTypes: AutoMooncake
+    using ADTypes: AutoMooncake, AutoMooncakeForward
     using ComposedDistributions
     using ComposedDistributions: _ctor_has_check_args
     using DifferentiationInterface: gradient
@@ -56,8 +56,10 @@ end
     f(θ) = (_ctor_has_check_args(Gamma, (θ[1], θ[2])) ? 1.0 : 0.0) *
         sum(abs2, θ)
     θ0 = [2.0, 1.5]
-    g = gradient(f, AutoMooncake(config = nothing), θ0)
-    @test g ≈ 2 .* θ0
+    grev = gradient(f, AutoMooncake(config = nothing), θ0)
+    @test grev ≈ 2 .* θ0
+    gfwd = gradient(f, AutoMooncakeForward(), θ0)
+    @test gfwd ≈ 2 .* θ0
 end
 
 # Constructing a `Resolve` / `Compete` from a heterogeneous outcome tuple must be
@@ -68,7 +70,7 @@ end
 # construction proves the `map` form holds (finding C8). The gradient matches
 # ForwardDiff.
 @testitem "Enzyme differentiates Resolve/Compete construction (#96)" tags = [
-    :ad, :enzyme, :enzyme_reverse,
+    :ad, :enzyme, :enzyme_reverse, :enzyme_forward,
 ] begin
     using ADTypes: AutoEnzyme, AutoForwardDiff
     using ComposedDistributions
@@ -76,7 +78,9 @@ end
     using Distributions: Gamma, logpdf
     using Enzyme, ForwardDiff
 
-    enzyme = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+    eref = AutoForwardDiff()
+    erev = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+    efwd = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
     θ0 = [1.5, 1.0, 2.0, 1.5]
 
     # A Resolve built (map-constructed) from θ-parameterised delays, scored
@@ -89,15 +93,17 @@ end
             )
         ), 2.0
     )
-    @test gradient(fresolve, enzyme, θ0) ≈
-        gradient(fresolve, AutoForwardDiff(), θ0)
+    gref_resolve = gradient(fresolve, eref, θ0)
+    @test gradient(fresolve, erev, θ0) ≈ gref_resolve
+    @test gradient(fresolve, efwd, θ0) ≈ gref_resolve
 
     # A Compete built from θ-parameterised racing delays, scored at a time.
     fcompete(θ) = logpdf(
         compete(:a => Gamma(θ[1], θ[2]), :b => Gamma(θ[3], θ[4])), 2.0
     )
-    @test gradient(fcompete, enzyme, θ0) ≈
-        gradient(fcompete, AutoForwardDiff(), θ0)
+    gref_compete = gradient(fcompete, eref, θ0)
+    @test gradient(fcompete, erev, θ0) ≈ gref_compete
+    @test gradient(fcompete, efwd, θ0) ≈ gref_compete
 end
 
 # `unflatten` (`src/composers/codec_gen.jl`) must differentiate under Mooncake,
@@ -111,7 +117,7 @@ end
 # than through the (now DistributionsInference-owned)
 # `distribution_to_logdensity`/`logdensity` log-density layer (#185, #317).
 @testitem "Mooncake differentiates unflatten/update past the length guard (#146)" tags = [
-    :ad, :mooncake, :mooncake_reverse,
+    :ad, :mooncake, :mooncake_reverse, :mooncake_forward,
 ] begin
     using ADTypes: AutoMooncake, AutoMooncakeForward, AutoForwardDiff
     using ComposedDistributions
@@ -157,7 +163,7 @@ end
 # this exercises `shape == 1.0` under Mooncake forward as well as reverse
 # (#214).
 @testitem "Mooncake differentiates a Gamma logpdf at shape == 1.0, both directions (#214)" tags = [
-    :ad, :mooncake, :mooncake_reverse,
+    :ad, :mooncake, :mooncake_reverse, :mooncake_forward,
 ] begin
     using ADTypes: AutoMooncake, AutoMooncakeForward, AutoForwardDiff
     using DifferentiationInterface: gradient
