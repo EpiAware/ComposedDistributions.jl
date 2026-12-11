@@ -28,8 +28,10 @@ function _accum_time!(vals, rec, base, path, child::Union{Sequential, Parallel})
     cn = component_names(child)
     running = base
     for i in eachindex(child.components)
-        pos = _accum_time!(vals, rec, running, (path..., cn[i]),
-            child.components[i])
+        pos = _accum_time!(
+            vals, rec, running, (path..., cn[i]),
+            child.components[i]
+        )
         # A chain threads the running position; parallel branches all share
         # `base`, and the node's terminal is `base` (resume-from-origin).
         child isa Sequential && (running = pos)
@@ -43,13 +45,17 @@ function _accum_time!(vals, rec, base, path, ::Any)
     return t
 end
 
-function _deaccum_time!(vals, rec, base, path,
-        child::Union{Sequential, Parallel})
+function _deaccum_time!(
+        vals, rec, base, path,
+        child::Union{Sequential, Parallel}
+    )
     cn = component_names(child)
     running = base
     for i in eachindex(child.components)
-        pos = _deaccum_time!(vals, rec, running, (path..., cn[i]),
-            child.components[i])
+        pos = _deaccum_time!(
+            vals, rec, running, (path..., cn[i]),
+            child.components[i]
+        )
         child isa Sequential && (running = pos)
     end
     return child isa Sequential ? running : base
@@ -81,7 +87,7 @@ Pass a `Vector` of records for a batch; each row is transformed independently.
   `Vector` of such records for a batch.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 tree = compose((
@@ -101,7 +107,7 @@ function event_times(d::Union{Sequential, Parallel}, rec::NamedTuple)
     return NamedTuple{_value_names(d)}(Tuple(vals))
 end
 function event_times(d::Union{Sequential, Parallel}, table::AbstractVector)
-    [event_times(d, row) for row in table]
+    return [event_times(d, row) for row in table]
 end
 function event_times(d::UnivariateDistribution, ::Any)
     _throw_bare_record("event_times", d)
@@ -121,7 +127,7 @@ records for a batch.
   of such records for a batch.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 tree = sequential(:a => LogNormal(0.5, 0.4), :b => Gamma(2.0, 1.0))
@@ -137,7 +143,7 @@ function event_increments(d::Union{Sequential, Parallel}, rec::NamedTuple)
     return NamedTuple{_value_names(d)}(Tuple(vals))
 end
 function event_increments(d::Union{Sequential, Parallel}, table::AbstractVector)
-    [event_increments(d, row) for row in table]
+    return [event_increments(d, row) for row in table]
 end
 function event_increments(d::UnivariateDistribution, ::Any)
     _throw_bare_record("event_increments", d)
@@ -146,8 +152,11 @@ end
 # A bare leaf / one_of at the top level has no per-step chain to accumulate;
 # these transforms need a composed tree. A clear error beats a MethodError.
 @noinline function _throw_bare_record(fn, d)
-    throw(ArgumentError(
-        "$(fn) needs a composed tree (a Sequential or Parallel); a bare " *
-        "$(nameof(typeof(d))) leaf/one_of node has no per-step record to " *
-        "transform"))
+    throw(
+        ArgumentError(
+            "$(fn) needs a composed tree (a Sequential or Parallel); a bare " *
+                "$(nameof(typeof(d))) leaf/one_of node has no per-step record to " *
+                "transform"
+        )
+    )
 end

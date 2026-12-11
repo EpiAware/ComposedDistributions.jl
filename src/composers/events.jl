@@ -111,7 +111,7 @@ value at each hole is any valid leaf.
   `|`-one_of group, or a `&`-parallel group).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 skeleton = @events begin
@@ -136,9 +136,12 @@ struct EventSkeleton{S <: AbstractEventSpec}
 
     function EventSkeleton(spec::S) where {S <: AbstractEventSpec}
         holes = _hole_names(spec)
-        allunique(holes) || throw(ArgumentError(
-            "an event skeleton reuses an event name; every hole name must be " *
-            "unique, got $(holes)"))
+        allunique(holes) || throw(
+            ArgumentError(
+                "an event skeleton reuses an event name; every hole name must be " *
+                    "unique, got $(holes)"
+            )
+        )
         return new{S}(spec)
     end
 end
@@ -204,7 +207,7 @@ group.
   branch).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 skeleton = @events begin
@@ -226,13 +229,19 @@ function update(skel::EventSkeleton; fills...)
     fill_nt = values(fills)
     holes = _hole_names(skel)
     for h in holes
-        haskey(fill_nt, h) || throw(ArgumentError(
-            "event skeleton hole `$h` was not filled; pass `$h = <dist>` " *
-            "(holes: $(holes))"))
+        haskey(fill_nt, h) || throw(
+            ArgumentError(
+                "event skeleton hole `$h` was not filled; pass `$h = <dist>` " *
+                    "(holes: $(holes))"
+            )
+        )
     end
     for k in keys(fill_nt)
-        k in holes || throw(ArgumentError(
-            "unknown fill key `$k`; the skeleton's holes are $(holes)"))
+        k in holes || throw(
+            ArgumentError(
+                "unknown fill key `$k`; the skeleton's holes are $(holes)"
+            )
+        )
     end
     return _fill(skel.spec, fill_nt)
 end
@@ -271,12 +280,15 @@ function _fill(o::OneOfSpec, fills::NamedTuple)
         # Every branch a bare distribution: a racing-hazard Compete.
         return compete(outcomes...)
     end
-    throw(ArgumentError(
-        "a `|` node fill mixes fixed-probability `(dist, prob)` outcomes with " *
-        "bare-distribution outcomes; fill every branch with a `(dist, prob)` " *
-        "tuple for a fixed-probability Resolve, or every branch with a bare " *
-        "distribution for a racing-hazard Compete (the last branch alone may " *
-        "omit its probability, taking the residual). Branches: $(collect(names))"))
+    throw(
+        ArgumentError(
+            "a `|` node fill mixes fixed-probability `(dist, prob)` outcomes with " *
+                "bare-distribution outcomes; fill every branch with a `(dist, prob)` " *
+                "tuple for a fixed-probability Resolve, or every branch with a bare " *
+                "distribution for a racing-hazard Compete (the last branch alone may " *
+                "omit its probability, taking the residual). Branches: $(collect(names))"
+        )
+    )
 end
 
 _branch_fill(h::Hole, fills::NamedTuple) = fills[h.name]

@@ -31,7 +31,7 @@ censored specialisation layered on top elsewhere, not part of this type.
 - [`Resolve`](@ref): exactly one of several outcomes
 "
 struct Parallel{names, C <: Tuple} <:
-       AbstractMultiChild{Continuous}
+    AbstractMultiChild{Continuous}
     "Tuple of the branch distributions (each univariate or a nested composer)."
     components::C
 
@@ -39,17 +39,23 @@ struct Parallel{names, C <: Tuple} <:
         length(components) >= 1 ||
             throw(ArgumentError("Parallel needs at least one branch"))
         all(_is_composable, components) ||
-            throw(ArgumentError(
+            throw(
+            ArgumentError(
                 "every Parallel branch must be a UnivariateDistribution or " *
-                "a nested composer"))
+                    "a nested composer"
+            )
+        )
         length(names) == length(components) ||
-            throw(ArgumentError(
-                "Parallel names must match the number of components"))
+            throw(
+            ArgumentError(
+                "Parallel names must match the number of components"
+            )
+        )
         all(n -> n isa Symbol, names) ||
             throw(ArgumentError("every Parallel name must be a Symbol"))
         allunique(names) ||
             throw(ArgumentError("Parallel branch names must be unique"))
-        new{names, C}(components)
+        return new{names, C}(components)
     end
 end
 
@@ -57,7 +63,8 @@ end
 # instantiates it directly from the runtime tuple `compose`/`parallel` pass,
 # with no call-site change from the field-based constructor.
 function Parallel(components::C, names::NTuple{N, Symbol}) where {
-        C <: Tuple, N}
+        C <: Tuple, N,
+    }
     return Parallel{names}(components)
 end
 
@@ -81,7 +88,7 @@ values. Pass branches as positional arguments or a single vector/tuple. Any
 child nests.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 d = Parallel(Gamma(2.0, 1.0), LogNormal(1.0, 0.5))
@@ -112,14 +119,14 @@ this verb over the bare struct constructor.
   branches; use Pairs for data-driven or computed names.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 d = parallel(:admit => Gamma(2.0, 1.0), :notif => LogNormal(1.0, 0.5))
 event_names(d)
 ```
 
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 # The equivalent named tuple spelling.

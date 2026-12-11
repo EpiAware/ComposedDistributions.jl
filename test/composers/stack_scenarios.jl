@@ -18,12 +18,18 @@
     # Story: the line-list delay from symptom onset to hospital admission
     # (a Gamma incubation-like step) then admission to death (LogNormal), the
     # canonical two-step continuous reporting chain.
-    chain = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4))
+    chain = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
 
     # Construction via both spellings gives equal trees.
-    @test chain == sequential((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    @test chain == sequential(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
     @test event_names(chain) == (:onset, :admit, :death)
 
     # rand returns the labelled event record; logpdf round-trips (both the
@@ -72,8 +78,12 @@
     @test param_priors(chain) == priors
 
     # update replaces the values; rand/logpdf reflect the change.
-    tuned = update(chain, (onset_admit = (shape = 3.0, scale = 1.5),
-        admit_death = (mu = 0.7, sigma = 0.5)))
+    tuned = update(
+        chain, (
+            onset_admit = (shape = 3.0, scale = 1.5),
+            admit_death = (mu = 0.7, sigma = 0.5),
+        )
+    )
     @test event(tuned, :onset_admit) == Gamma(3.0, 1.5)
     @test mean(tuned) != mean(chain)
     @test logpdf(tuned, draw) != logpdf(chain, draw)
@@ -91,15 +101,23 @@ end
     # run in parallel — a hospitalisation pathway (onset→admit→discharge chain)
     # and a separate notification delay (a single leaf).
     par = parallel(
-        :hosp => sequential(:onset_admit => Gamma(2.0, 1.0),
-            :admit_disch => LogNormal(0.6, 0.3)),
-        :notify => Gamma(1.5, 1.0))
+        :hosp => sequential(
+            :onset_admit => Gamma(2.0, 1.0),
+            :admit_disch => LogNormal(0.6, 0.3)
+        ),
+        :notify => Gamma(1.5, 1.0)
+    )
 
     # Both spellings build the same tree.
-    @test par == parallel((
-        hosp = sequential(:onset_admit => Gamma(2.0, 1.0),
-            :admit_disch => LogNormal(0.6, 0.3)),
-        notify = Gamma(1.5, 1.0)))
+    @test par == parallel(
+        (
+            hosp = sequential(
+                :onset_admit => Gamma(2.0, 1.0),
+                :admit_disch => LogNormal(0.6, 0.3)
+            ),
+            notify = Gamma(1.5, 1.0),
+        )
+    )
 
     # rand returns the labelled record (nested branch names joined); logpdf
     # round-trips.
@@ -129,9 +147,11 @@ end
     # params_table names each branch with a dotted edge path; build_priors gives
     # a prior per free parameter.
     tbl = params_table(par)
-    @test tbl.edge == [Symbol("hosp.onset_admit"), Symbol("hosp.onset_admit"),
+    @test tbl.edge == [
+        Symbol("hosp.onset_admit"), Symbol("hosp.onset_admit"),
         Symbol("hosp.admit_disch"), Symbol("hosp.admit_disch"),
-        :notify, :notify]
+        :notify, :notify,
+    ]
     priors = param_priors(par)
     @test priors.hosp.onset_admit.shape isa Distribution
     @test priors.notify.shape isa Distribution
@@ -150,12 +170,18 @@ end
     # case-fatality probability, discharge otherwise — cause independent of
     # timing (the fixed-probability mixture).
     cfr = 0.3
-    res = resolve(:death => (Gamma(1.5, 1.0), cfr),
-        :disch => (Gamma(2.0, 1.5), 1 - cfr))
+    res = resolve(
+        :death => (Gamma(1.5, 1.0), cfr),
+        :disch => (Gamma(2.0, 1.5), 1 - cfr)
+    )
 
     # Both spellings; probs reads back the declared branch split.
-    @test res == resolve((death = (Gamma(1.5, 1.0), cfr),
-        disch = (Gamma(2.0, 1.5), 1 - cfr)))
+    @test res == resolve(
+        (
+            death = (Gamma(1.5, 1.0), cfr),
+            disch = (Gamma(2.0, 1.5), 1 - cfr),
+        )
+    )
     @test probs(res) == (death = 0.3, disch = 0.7)
     @test occurrence_probability(res) ≈ 1.0
 
@@ -180,14 +206,16 @@ end
     outcomes = [rand(rng, res; outcome = true) for _ in 1:N]
     times = [o[2] for o in outcomes]
     @test count(o -> o[1] == :death, outcomes) / N ≈
-          probs(res).death atol = 0.02   # 0.30
+        probs(res).death atol = 0.02   # 0.30
     @test mean(times) ≈ mean(res) atol = 0.05
     @test var(times) ≈ var(res) rtol = 0.06
 
     # prune drops an arm and renormalises the survivors proportionally.
-    three = resolve(:death => (Gamma(1.5, 1.0), 0.3),
+    three = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3),
         :disch => (Gamma(2.0, 1.5), 0.5),
-        :transfer => (Gamma(1.0, 1.0), 0.2))
+        :transfer => (Gamma(1.0, 1.0), 0.2)
+    )
     pruned = prune(three, :transfer)
     @test sum(values(probs(pruned))) ≈ 1.0
     @test probs(pruned).death ≈ 0.3 / 0.8   # proportional to the survivors
@@ -198,10 +226,14 @@ end
     swapped = update(res, :death => Gamma(3.0, 2.0))
     @test event(swapped, :death) == Gamma(3.0, 2.0)
     @test probs(swapped) == probs(res)
-    reweighted = update(res,
-        (death = (shape = 1.5, scale = 1.0),
+    reweighted = update(
+        res,
+        (
+            death = (shape = 1.5, scale = 1.0),
             disch = (shape = 2.0, scale = 1.5),
-            branch_probs = (death = 0.6, disch = 0.4)))
+            branch_probs = (death = 0.6, disch = 0.4),
+        )
+    )
     @test probs(reweighted) == (death = 0.6, disch = 0.4)
 
     # param_priors: a prior per delay parameter and a Dirichlet over the simplex.
@@ -226,11 +258,11 @@ end
 
     # The marginal any-event survival is the product of the cause survivals.
     @test logccdf(comp, 5.0) ≈ logccdf(Gamma(2.0, 3.0), 5.0) +
-                               logccdf(Gamma(3.0, 2.0), 5.0)
+        logccdf(Gamma(3.0, 2.0), 5.0)
 
     # Derived winning probabilities sum to one for proper causes.
     wp = probs(comp)
-    @test sum(values(wp)) ≈ 1.0 atol = 1e-3        # (0.525, 0.475)
+    @test sum(values(wp)) ≈ 1.0 atol = 1.0e-3        # (0.525, 0.475)
 
     # rand returns the winning cause's record; logpdf round-trips it.
     rng = MersenneTwister(20240404)
@@ -244,7 +276,7 @@ end
     outcomes = [rand(rng, comp; outcome = true) for _ in 1:N]
     mins = [o[2] for o in outcomes]
     @test count(o -> o[1] == :death, outcomes) / N ≈
-          wp.death atol = 0.02                     # 0.525
+        wp.death atol = 0.02                     # 0.525
     @test mean(mins) ≈ mean(comp) atol = 0.1       # mean(comp) ≈ 3.926
     @test var(mins) ≈ var(comp) rtol = 0.06        # var(comp) ≈ 5.458
 
@@ -265,9 +297,13 @@ end
     # Story: onset→admission (a delay leaf), then the admission RESOLVES to
     # death or discharge (a nested Resolve as the terminal step) — a continuous
     # chain feeding a one_of outcome.
-    stack = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_out => resolve(:death => (Gamma(1.5, 1.0), 0.4),
-            :disch => Gamma(2.0, 1.5)))
+    stack = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_out => resolve(
+            :death => (Gamma(1.5, 1.0), 0.4),
+            :disch => Gamma(2.0, 1.5)
+        )
+    )
 
     @test event(stack, :admit_out) isa Resolve
 
@@ -316,8 +352,11 @@ end
     # confirm). Mixes a racing one_of and a continuous chain under one Parallel.
     mix = parallel(
         :fate => compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0)),
-        :report => sequential(:onset_notify => Gamma(1.5, 1.0),
-            :notify_confirm => Gamma(1.0, 1.5)))
+        :report => sequential(
+            :onset_notify => Gamma(1.5, 1.0),
+            :notify_confirm => Gamma(1.0, 1.5)
+        )
+    )
 
     @test event(mix, :fate) isa Compete
     @test event(mix, :report) isa Sequential
@@ -347,7 +386,7 @@ end
     @test mean(report) ≈ m.report atol = 0.08
 
     # The derived winning split of the nested Compete is reachable via event.
-    @test sum(values(probs(event(mix, :fate)))) ≈ 1.0 atol = 1e-3
+    @test sum(values(probs(event(mix, :fate)))) ≈ 1.0 atol = 1.0e-3
 
     # One ForwardDiff gradient over the observation, finite.
     g = ForwardDiff.gradient(v -> logpdf(mix, v), collect(values(draw)))
@@ -362,19 +401,25 @@ end
     # Story: a shared incubation delay, then the case splits into a parallel of
     # a hospitalisation chain and a fatal-vs-discharge Resolve — the compose
     # front-end lowering a NamedTuple that mixes all three multi-child verbs.
-    deep = compose((
-        incubation = Gamma(2.0, 1.0),
-        branches = parallel(
-            :hosp => sequential(:admit_disch => LogNormal(0.6, 0.3)),
-            :fatal => resolve(:death => (Gamma(1.5, 1.0), 0.4),
-                :disch => Gamma(2.0, 1.5)))))
+    deep = compose(
+        (
+            incubation = Gamma(2.0, 1.0),
+            branches = parallel(
+                :hosp => sequential(:admit_disch => LogNormal(0.6, 0.3)),
+                :fatal => resolve(
+                    :death => (Gamma(1.5, 1.0), 0.4),
+                    :disch => Gamma(2.0, 1.5)
+                )
+            ),
+        )
+    )
     @test deep isa Parallel
 
     # rand/logpdf round-trip through the whole nest.
     rng = MersenneTwister(20240707)
     draw = rand(rng, deep)
     @test keys(draw) ==
-          (:incubation, :branches_hosp_admit_disch, :branches_fatal)
+        (:incubation, :branches_hosp_admit_disch, :branches_fatal)
     @test isfinite(logpdf(deep, draw))
     @test logpdf(deep, draw) ≈ logpdf(deep, collect(values(draw)))
 
@@ -397,16 +442,18 @@ end
 @testitem "Scenario: renewal convolution through a delay chain" tags = [:scenarios] begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     # Story: an infection incidence series pushed through the onset→admission→
     # death delay chain to expected downstream counts — the EpiNow2-style latent
     # observation layer, driven by a composed chain rather than a bare delay.
-    chain = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4))
+    chain = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
     infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
 
     # The CDF-difference masses `ConvolvedDistributions.discretise_pmf` used to
@@ -414,7 +461,8 @@ end
     # `DelayMasses` snippet: JuliaFormatter reflows a `@testitem` body when the
     # item carries a second keyword.
     delay_masses(d, maxlag) = max.(
-        cdf.(d, 1.0:(maxlag + 1)) .- cdf.(d, 0.0:maxlag), 0.0)
+        cdf.(d, 1.0:(maxlag + 1)) .- cdf.(d, 0.0:maxlag), 0.0
+    )
 
     # The chain's observed total is continuous, and ConvolvedDistributions is
     # discrete-only: convolving through the chain directly delegates to
@@ -428,14 +476,16 @@ end
     # Discretise explicitly, then convolve: unchanged from the pre-#226 output.
     counts = convolve_series(
         delay_masses(observed_distribution(chain), length(infections) - 1),
-        infections)
+        infections
+    )
     @test length(counts) == length(infections)
 
     # Selecting the chain's interim events collapses to that event's cumulative
     # delay, which is also continuous here, so it throws the same way (the
     # events dispatch routes through the same discretise-first-required path).
     @test_throws MethodError convolve_series(
-        chain, infections; events = (:admit, :death))
+        chain, infections; events = (:admit, :death)
+    )
 
     # The prefix collapse itself is still correct: the terminal event's
     # cumulative delay is the whole-chain observed total, and the first
@@ -445,11 +495,16 @@ end
     admit_prefix = ComposedDistributions._event_prefix_delay(chain, :admit)
     @test cdf(death_prefix, 5.0) ≈ cdf(observed_distribution(chain), 5.0)
     @test cdf(admit_prefix, 5.0) ≈ cdf(Gamma(2.0, 1.0), 5.0)
-    @test convolve_series(delay_masses(death_prefix, length(infections) - 1),
-        infections) ≈ counts
-    @test convolve_series(delay_masses(admit_prefix, length(infections) - 1),
-        infections) ≈ convolve_series(
-        delay_masses(Gamma(2.0, 1.0), length(infections) - 1), infections)
+    @test convolve_series(
+        delay_masses(death_prefix, length(infections) - 1),
+        infections
+    ) ≈ counts
+    @test convolve_series(
+        delay_masses(admit_prefix, length(infections) - 1),
+        infections
+    ) ≈ convolve_series(
+        delay_masses(Gamma(2.0, 1.0), length(infections) - 1), infections
+    )
 end
 
 @testitem "Scenario: shared incubation tied across two branches" tags = [:scenarios] begin
@@ -483,24 +538,30 @@ end
 @testitem "Scenario: difference of two observed reporting totals" tags = [:scenarios] begin
     using Distributions, Random
     using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     # Story: the gap between two observed reporting totals — an onset→admit→
     # death chain and an onset→report→confirm chain — as a Difference of the two
     # convolved totals.
-    onset = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4))
-    report = sequential(:onset_report => Gamma(1.5, 1.0),
-        :report_confirm => Gamma(1.0, 2.0))
+    onset = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
+    report = sequential(
+        :onset_report => Gamma(1.5, 1.0),
+        :report_confirm => Gamma(1.0, 2.0)
+    )
 
     gap = difference(onset, report)
     @test gap isa Difference
     # Collapsing each chain first and differencing the totals is identical.
-    @test gap == difference(observed_distribution(onset),
-        observed_distribution(report))
+    @test gap == difference(
+        observed_distribution(onset),
+        observed_distribution(report)
+    )
     # The difference mean is the difference of the observed-total means.
     @test mean(gap) ≈ mean(onset) - mean(report)
 
@@ -513,6 +574,6 @@ end
     rng = MersenneTwister(20240201)
     N = 40000
     gaps = rand(rng, observed_distribution(onset), N) .-
-           rand(rng, observed_distribution(report), N)
+        rand(rng, observed_distribution(report), N)
     @test cdf(gap, 0.5) ≈ count(<=(0.5), gaps) / N atol = 0.01
 end

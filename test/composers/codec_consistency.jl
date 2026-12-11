@@ -60,25 +60,31 @@
         x = Float64.(collect(table.value[est]))
         rebuilt = reconstruct(d, x)
         table2 = params_table(rebuilt)
-        all(isapprox.(collect(table2.value), collect(table.value); atol = 1e-10)) ||
+        all(isapprox.(collect(table2.value), collect(table.value); atol = 1.0e-10)) ||
             return (:value_mismatch, table.edge, table.value, table2.value)
         return :ok
     end
 end
 
-@testitem "codec/params_table order: Sequential and Parallel" setup=[
-    CodecConsistencyHelpers] begin
-    seq = sequential(uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
-        uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)))
+@testitem "codec/params_table order: Sequential and Parallel" setup = [
+    CodecConsistencyHelpers,
+] begin
+    seq = sequential(
+        uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
+        uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2))
+    )
     @test _assert_codec_matches_table(seq) == :ok
 
-    par = parallel(uncertain(Gamma(3.0, 1.5); scale = LogNormal(0.0, 0.2)),
-        LogNormal(0.7, 0.3))
+    par = parallel(
+        uncertain(Gamma(3.0, 1.5); scale = LogNormal(0.0, 0.2)),
+        LogNormal(0.7, 0.3)
+    )
     @test _assert_codec_matches_table(par) == :ok
 end
 
-@testitem "codec/params_table order: Resolve (fixed probs)" setup=[
-    CodecConsistencyHelpers] begin
+@testitem "codec/params_table order: Resolve (fixed probs)" setup = [
+    CodecConsistencyHelpers,
+] begin
     # Dirichlet-uncertain branch_probs is deliberately NOT covered by this
     # generic check: reconstruct collapses it from K-1 estimated stick rows to
     # K fixed, no-prior outcome-probability rows, a genuine structural change
@@ -88,88 +94,136 @@ end
     # readback, by DistributionsInference.jl's "distribution_to_turing
     # round-trip: Dirichlet branch_probs stick coordinate"
     # (test/composed_ext.jl).
-    fixed = resolve(:a => (uncertain(Gamma(2.0, 1.0);
-                shape = LogNormal(0.0, 0.3)), 0.4),
-        :b => (uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)), 0.6))
+    fixed = resolve(
+        :a => (
+            uncertain(
+                Gamma(2.0, 1.0);
+                shape = LogNormal(0.0, 0.3)
+            ), 0.4,
+        ),
+        :b => (uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)), 0.6)
+    )
     @test _assert_codec_matches_table(fixed) == :ok
 
     # A NoEvent branch is skipped by both walks alike.
     withno = resolve(
-        :event => (uncertain(Gamma(2.0, 1.0);
-                shape = LogNormal(0.0, 0.3)), 0.4),
-        :none => (NoEvent(), 0.6))
+        :event => (
+            uncertain(
+                Gamma(2.0, 1.0);
+                shape = LogNormal(0.0, 0.3)
+            ), 0.4,
+        ),
+        :none => (NoEvent(), 0.6)
+    )
     @test _assert_codec_matches_table(withno) == :ok
 end
 
-@testitem "codec/params_table order: Compete and Choose" setup=[
-    CodecConsistencyHelpers] begin
-    cmp = compete(:a => uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
-        :b => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)))
+@testitem "codec/params_table order: Compete and Choose" setup = [
+    CodecConsistencyHelpers,
+] begin
+    cmp = compete(
+        :a => uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
+        :b => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2))
+    )
     @test _assert_codec_matches_table(cmp) == :ok
 
-    ch = choose(:fast => uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
-        :slow => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)))
+    ch = choose(
+        :fast => uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
+        :slow => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2))
+    )
     @test _assert_codec_matches_table(ch) == :ok
 end
 
-@testitem "codec/params_table order: Shared tie across branches" setup=[
-    CodecConsistencyHelpers] begin
+@testitem "codec/params_table order: Shared tie across branches" setup = [
+    CodecConsistencyHelpers,
+] begin
     tied = shared(:g, uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)))
-    tree = compose((a = tied, b = tied,
-        c = uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2))))
+    tree = compose(
+        (
+            a = tied, b = tied,
+            c = uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)),
+        )
+    )
     @test _assert_codec_matches_table(tree) == :ok
 end
 
-@testitem "codec/params_table order: Convolved/Difference leaves" setup=[
-    CodecConsistencyHelpers] begin
+@testitem "codec/params_table order: Convolved/Difference leaves" setup = [
+    CodecConsistencyHelpers,
+] begin
     using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
-    conv_leaf = convolved(uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
-        Gamma(1.0, 1.0))
-    seq = sequential(:total => conv_leaf,
-        :report => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)))
+    conv_leaf = convolved(
+        uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
+        Gamma(1.0, 1.0)
+    )
+    seq = sequential(
+        :total => conv_leaf,
+        :report => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2))
+    )
     @test _assert_codec_matches_table(seq) == :ok
 
-    diff_leaf = difference(uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
-        Normal(1.0, 0.5))
-    seq2 = sequential(:total => diff_leaf,
-        :report => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)))
+    diff_leaf = difference(
+        uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
+        Normal(1.0, 0.5)
+    )
+    seq2 = sequential(
+        :total => diff_leaf,
+        :report => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2))
+    )
     @test _assert_codec_matches_table(seq2) == :ok
 end
 
-@testitem "codec/params_table order: Truncated and Censored wrapper leaves" setup=[
-    CodecConsistencyHelpers] begin
+@testitem "codec/params_table order: Truncated and Censored wrapper leaves" setup = [
+    CodecConsistencyHelpers,
+] begin
     # Wrapper peeling (free_leaf/rewrap_leaf) is a distinct code path both
     # walks must agree on independently of plain leaves and composers — the
     # exact kind of shape this file exists to guard, and one this file didn't
     # cover until now despite Truncated pre-dating this PR and Censored
     # landing alongside it (#215).
     trunc_leaf = truncated(
-        uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)); upper = 10.0)
+        uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)); upper = 10.0
+    )
     cens_leaf = censored(
-        uncertain(Gamma(3.0, 1.5); scale = LogNormal(0.0, 0.2)); upper = 10.0)
-    tree = sequential(:trunc => trunc_leaf, :cens => cens_leaf,
-        :plain => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)))
+        uncertain(Gamma(3.0, 1.5); scale = LogNormal(0.0, 0.2)); upper = 10.0
+    )
+    tree = sequential(
+        :trunc => trunc_leaf, :cens => cens_leaf,
+        :plain => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2))
+    )
     @test _assert_codec_matches_table(tree) == :ok
 end
 
-@testitem "codec/params_table order: deeply nested mixed tree" setup=[
-    CodecConsistencyHelpers] begin
+@testitem "codec/params_table order: deeply nested mixed tree" setup = [
+    CodecConsistencyHelpers,
+] begin
     # A fixed-probs Resolve, not a Dirichlet-uncertain one, for the reason
     # given in the "Resolve (fixed probs)" testitem above.
     tied = shared(:g, uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)))
-    nested = compose((
-        chain = sequential(uncertain(LogNormal(0.5, 0.4);
-                mu = Normal(0.5, 0.2)),
-            compete(:a => tied, :b => Exponential(1.0))),
-        branch = resolve(
-            :x => (uncertain(LogNormal(0.3, 0.2);
-                    mu = Normal(0.3, 0.1)), 0.5),
-            :y => (Gamma(1.5, 1.0), 0.5)),
-        also_tied = tied))
+    nested = compose(
+        (
+            chain = sequential(
+                uncertain(
+                    LogNormal(0.5, 0.4);
+                    mu = Normal(0.5, 0.2)
+                ),
+                compete(:a => tied, :b => Exponential(1.0))
+            ),
+            branch = resolve(
+                :x => (
+                    uncertain(
+                        LogNormal(0.3, 0.2);
+                        mu = Normal(0.3, 0.1)
+                    ), 0.5,
+                ),
+                :y => (Gamma(1.5, 1.0), 0.5)
+            ),
+            also_tied = tied,
+        )
+    )
     @test _assert_codec_matches_table(nested) == :ok
 end

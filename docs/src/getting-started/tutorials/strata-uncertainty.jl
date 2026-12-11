@@ -32,7 +32,8 @@ onset_admit = varying(t -> Gamma(2.0, 1.0 + 0.02t))
 
 admit_death = varying(
     r -> r === :north ? LogNormal(0.5, 0.4) : LogNormal(0.8, 0.3);
-    covariate = :region, reference = LogNormal(0.5, 0.4))
+    covariate = :region, reference = LogNormal(0.5, 0.4)
+)
 
 template = compose((onset_admit = onset_admit, admit_death = admit_death))
 
@@ -46,11 +47,15 @@ template = compose((onset_admit = onset_admit, admit_death = admit_death))
 # We combine an observed time and region with [`with_covariates`](@ref) and
 # resolve one concrete tree per stratum.
 
-north = instantiate(template,
-    with_covariates(Context(region = :north); time = 5.0))
+north = instantiate(
+    template,
+    with_covariates(Context(region = :north); time = 5.0)
+)
 
-south = instantiate(template,
-    with_covariates(Context(region = :south); time = 5.0))
+south = instantiate(
+    template,
+    with_covariates(Context(region = :south); time = 5.0)
+)
 
 # Each resolved tree is concrete and ready to score.
 
@@ -70,20 +75,30 @@ south = instantiate(template,
 
 report = shared(:report, Gamma(1.5, 1.0))
 
-tied_template = compose((onset_admit = onset_admit,
-    admit_death = admit_death, onset_report = report))
+tied_template = compose(
+    (
+        onset_admit = onset_admit,
+        admit_death = admit_death, onset_report = report,
+    )
+)
 
-north_tied = instantiate(tied_template,
-    with_covariates(Context(region = :north); time = 5.0))
+north_tied = instantiate(
+    tied_template,
+    with_covariates(Context(region = :north); time = 5.0)
+)
 
-south_tied = instantiate(tied_template,
-    with_covariates(Context(region = :south); time = 5.0))
+south_tied = instantiate(
+    tied_template,
+    with_covariates(Context(region = :south); time = 5.0)
+)
 
 # The tied reporting delay is the same leaf in both strata, while the admission
 # delay still differs.
 
-(north_report = event(north_tied, :onset_report),
-    south_report = event(south_tied, :onset_report))
+(
+    north_report = event(north_tied, :onset_report),
+    south_report = event(south_tied, :onset_report),
+)
 
 # [`params_table`](@ref) inventories the tied leaf once, under its tag, rather
 # than once per stratum.
@@ -99,9 +114,12 @@ unique(params_table(north_tied).edge)
 # parameter's prior.
 # Here the admission-to-death location `mu` is uncertain.
 
-est_template = compose((
-    onset_admit = varying(t -> Gamma(2.0, 1.0 + 0.02t)),
-    admit_death = uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2))))
+est_template = compose(
+    (
+        onset_admit = varying(t -> Gamma(2.0, 1.0 + 0.02t)),
+        admit_death = uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)),
+    )
+)
 
 # Resolving the stratum leaves the uncertain leaf in place: `instantiate` fills
 # the observed covariates, and the uncertain parameter is resolved later by a fit.
@@ -127,8 +145,12 @@ rand(Xoshiro(1), resolved)
 # [`update`](@ref) collapses the uncertain leaf to a concrete one, and the guard
 # then passes.
 
-fitted = update(resolved, (onset_admit = (shape = 2.0, scale = 1.1),
-    admit_death = (mu = 0.6, sigma = 0.4)))
+fitted = update(
+    resolved, (
+        onset_admit = (shape = 2.0, scale = 1.1),
+        admit_death = (mu = 0.6, sigma = 0.4),
+    )
+)
 
 (before = has_uncertain(resolved), after = has_uncertain(fitted))
 
@@ -158,8 +180,10 @@ flat = ComposedDistributions.flat_dimension(resolved)
 # explicit estimate-everything path.
 
 promoted = uncertain(resolved)
-(before = ComposedDistributions.flat_dimension(resolved),
-    after = ComposedDistributions.flat_dimension(promoted))
+(
+    before = ComposedDistributions.flat_dimension(resolved),
+    after = ComposedDistributions.flat_dimension(promoted),
+)
 
 # ## Partial pooling across strata
 #
@@ -174,10 +198,13 @@ promoted = uncertain(resolved)
 # [`uncertain`](@ref) one, so its free parameters carry their priors like any
 # other uncertain leaf. The strata are the leaves that name the same group.
 
-pooled = compose((
-    north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-    east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:district))))
+pooled = compose(
+    (
+        north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+        east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+        south = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+    )
+)
 
 # `pool(:district)` uses a default estimated-`LogNormal` population. The codec
 # lowers the group to ordinary scalar rows: the population's hyperparameters
@@ -201,17 +228,32 @@ pooled_table = params_table(pooled)
 # (non-location-scale) population takes the centred path, with each stratum's
 # parameter scored directly against the population.
 
-gamma_pool = compose((
-    north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:district,
-            uncertain(Gamma(2.0, 1.0);
-                shape = truncated(Normal(2.0, 1.0); lower = 0),
-                scale = truncated(Normal(1.0, 1.0); lower = 0)))),
-    east = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:district,
-            uncertain(Gamma(2.0, 1.0);
-                shape = truncated(Normal(2.0, 1.0); lower = 0),
-                scale = truncated(Normal(1.0, 1.0); lower = 0))))))
+gamma_pool = compose(
+    (
+        north = uncertain(
+            Gamma(2.0, 1.0);
+            shape = pool(
+                :district,
+                uncertain(
+                    Gamma(2.0, 1.0);
+                    shape = truncated(Normal(2.0, 1.0); lower = 0),
+                    scale = truncated(Normal(1.0, 1.0); lower = 0)
+                )
+            )
+        ),
+        east = uncertain(
+            Gamma(2.0, 1.0);
+            shape = pool(
+                :district,
+                uncertain(
+                    Gamma(2.0, 1.0);
+                    shape = truncated(Normal(2.0, 1.0); lower = 0),
+                    scale = truncated(Normal(1.0, 1.0); lower = 0)
+                )
+            )
+        ),
+    )
+)
 
 (gamma_pool_dimension = ComposedDistributions.flat_dimension(gamma_pool),)
 

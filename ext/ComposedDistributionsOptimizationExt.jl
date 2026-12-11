@@ -85,7 +85,8 @@ See also: [`Resolve`](@ref), [`cdf`](@ref)
 "
 function Distributions.quantile(d::Resolve, p::Real)
     return quantile_by_optimization(
-        d, p, _quantile_guess(d, p); maxtime = _QUANTILE_MAXTIME)
+        d, p, _quantile_guess(d, p); maxtime = _QUANTILE_MAXTIME
+    )
 end
 
 @doc "
@@ -115,7 +116,8 @@ See also: [`Compete`](@ref), [`cdf`](@ref)
 "
 function Distributions.quantile(d::Compete, p::Real)
     return quantile_by_optimization(
-        d, p, _quantile_guess(d, p); maxtime = _QUANTILE_MAXTIME)
+        d, p, _quantile_guess(d, p); maxtime = _QUANTILE_MAXTIME
+    )
 end
 
 end # module

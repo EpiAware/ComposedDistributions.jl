@@ -13,7 +13,7 @@ const QA_CONFIG = (
     # Path to the isolated JET environment (see test/jet/Project.toml).
     jet_env = joinpath(@__DIR__, "..", "jet"),
 
-    # Path to the isolated formatter environment (pinned JuliaFormatter).
+    # Path to the isolated formatter environment (pinned Runic).
     formatter_env = joinpath(@__DIR__, "..", "formatter"),
 
     # Per-check Aqua relaxations, e.g. (; ambiguities = false). Empty = all on.
@@ -22,11 +22,13 @@ const QA_CONFIG = (
     # Docstring `crossref_ignore`: upstream names docstrings link to via
     # `[`name`](@ref)`. Distributions functions plus the censoring / PPL surface
     # that stays in CensoredDistributions (referenced from ported prose).
-    crossref_ignore = (:pdf, :cdf, :logpdf, :mean, :var, :std, :logcdf, :ccdf,
+    crossref_ignore = (
+        :pdf, :cdf, :logpdf, :mean, :var, :std, :logcdf, :ccdf,
         :logccdf, :quantile, :latent, :primary_censored, :interval_censored,
         :double_interval_censored, :truncate_to_horizon,
         :composed_distribution_model, :composed_parameters_model,
-        :record_distributions),
+        :record_distributions,
+    ),
 
     # Extra docstring-format options, e.g.
     # (; exported_only_examples = true, require_field_docs = true).
@@ -45,5 +47,5 @@ const QA_CONFIG = (
     #      prefixes = ("MyPkg", "SomeTrigger"),
     #      expect_phantoms = false,    # true if a third party adds phantoms
     #      broken = false)             # true to quarantine a known ambiguity
-    extensions = ()
+    extensions = (),
 )

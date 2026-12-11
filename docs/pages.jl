@@ -20,22 +20,28 @@ pages = [
             "Competing outcomes" => "getting-started/tutorials/competing-outcomes.md",
             "Delay chains, additive moments, and collapsing" => "getting-started/tutorials/linear-chain.md",
             "Multi-strata trees and parameter uncertainty" => "getting-started/tutorials/strata-uncertainty.md",
-            "Event skeletons: reusable topologies with @events" => "getting-started/tutorials/event-skeletons.md"
+            "Event skeletons: reusable topologies with @events" => "getting-started/tutorials/event-skeletons.md",
         ],
         "Time- and covariate-varying distributions" => "getting-started/varying-distributions.md",
-        "FAQ" => "getting-started/faq.md"
+        "FAQ" => "getting-started/faq.md",
     ],
     # Developer reference: the contracts a type must satisfy to take part in
     # composition, grounded in the conformance suite under `test/interfaces.jl`.
     "Developer" => [
+        "Overview" => "developer/index.md",
+        "Contributing" => "developer/contributing.md",
         "Interface contracts" => "developer/interface-contracts.md",
         "Leaf protocol" => "developer/leaf-protocol.md",
-        "Developer FAQ" => "developer/faq.md"
+        "Release process" => "developer/release-process.md",
+        "Developer FAQ" => "developer/faq.md",
     ],
     "API reference" => [
         "Public API" => "lib/public.md",
-        "Internal API" => "lib/internals.md"
+        "Internal API" => "lib/internals.md",
     ],
-    "Benchmarks" => "benchmarks.md",
-    "Release notes" => "release-notes.md"
+    "Benchmarks" => [
+        "Performance over time" => "benchmarks/over-time.md",
+        "AD comparison" => "benchmarks/ad-comparison.md",
+    ],
+    "Release notes" => "release-notes.md",
 ]

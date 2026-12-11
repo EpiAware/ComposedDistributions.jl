@@ -49,14 +49,17 @@ _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 # tree by name and never touch the flat value vector), so the clear error lives
 # at the flat value boundary rather than at construction.
 @noinline function _throw_nonterminal_nesting(c)
-    throw(ArgumentError(
-        "a non-terminal one_of node (a $(nameof(typeof(c))) whose outcomes " *
-        "are subtrees) cannot be scored or sampled while nested inside a " *
-        "Sequential/Parallel: the flat value path (rand/logpdf) treats a " *
-        "nested one_of as one scalar slot, its time-to-resolution, but a " *
-        "subtree-outcome node has no scalar marginal. Keep the subtree-outcome " *
-        "one_of at the top level, or give its outcomes leaf delays. Structural " *
-        "edits (update/prune/tie/splice) do work on such a nested node."))
+    throw(
+        ArgumentError(
+            "a non-terminal one_of node (a $(nameof(typeof(c))) whose outcomes " *
+                "are subtrees) cannot be scored or sampled while nested inside a " *
+                "Sequential/Parallel: the flat value path (rand/logpdf) treats a " *
+                "nested one_of as one scalar slot, its time-to-resolution, but a " *
+                "subtree-outcome node has no scalar marginal. Keep the subtree-outcome " *
+                "one_of at the top level, or give its outcomes leaf delays. Structural " *
+                "edits (update/prune/tie/splice) do work on such a nested node."
+        )
+    )
 end
 
 # Default positional names for a composer node, used when the front-end (or a
@@ -73,8 +76,11 @@ end
 # the `compose` front-ends so every input format threads names through.
 _coerce_names(::Nothing, prefix::Symbol, n::Int) = _default_names(prefix, n)
 function _coerce_names(names, ::Symbol, n::Int)
-    length(names) == n || throw(ArgumentError(
-        "supplied $(length(names)) names for $n components"))
+    length(names) == n || throw(
+        ArgumentError(
+            "supplied $(length(names)) names for $n components"
+        )
+    )
     return Tuple(Symbol(x) for x in names)
 end
 
@@ -112,7 +118,7 @@ one slot; a nested node occupies the sum of its children's widths.
 - `node`: the composer node or leaf distribution whose flat slot width is read.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 node = compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0)))
@@ -134,9 +140,12 @@ child_nleaves(c::Union{Sequential, Parallel}) = length(c)
 function child_nleaves(c::Choose)
     n = child_nleaves(_flat_select_alternative(c))
     widths = map(child_nleaves, c.alternatives)
-    all(==(n), widths) || throw(ArgumentError(
-        "a nested Choose needs every alternative to have the same leaf count " *
-        "to occupy a fixed flat slot; got $(widths)"))
+    all(==(n), widths) || throw(
+        ArgumentError(
+            "a nested Choose needs every alternative to have the same leaf count " *
+                "to occupy a fixed flat slot; got $(widths)"
+        )
+    )
     return n
 end
 
@@ -155,7 +164,7 @@ const _child_nleaves = child_nleaves
 # below resolves to a concrete `Int` per step on every supported version.
 _nleaves(::Tuple{}) = 0
 function _nleaves(components::Tuple)
-    _child_nleaves(first(components)) + _nleaves(Base.tail(components))
+    return _child_nleaves(first(components)) + _nleaves(Base.tail(components))
 end
 
 # Number of event slots a child contributes to the flat event vector.
@@ -189,14 +198,18 @@ end
 _one_of_outcome_nleaves(::Tuple{}) = 0
 function _one_of_outcome_nleaves(delays::Tuple)
     return _one_of_outcome_slots(first(delays)) +
-           _one_of_outcome_nleaves(Base.tail(delays))
+        _one_of_outcome_nleaves(Base.tail(delays))
 end
 
 # Event-slot width of one one_of outcome's payload: a leaf delay (including the
 # no-event marker) is one slot; a composer payload recurses to its subtree width.
 _one_of_outcome_slots(::UnivariateDistribution) = 1
-function _one_of_outcome_slots(d::Union{Sequential, Parallel, Choose,
-        AbstractOneOf})
+function _one_of_outcome_slots(
+        d::Union{
+            Sequential, Parallel, Choose,
+            AbstractOneOf,
+        }
+    )
     return _event_child_nleaves(d)
 end
 _event_child_nleaves(c::Union{Sequential, Parallel}) = _event_nleaves(c.components)
@@ -206,9 +219,12 @@ _event_child_nleaves(c::Union{Sequential, Parallel}) = _event_nleaves(c.componen
 function _event_child_nleaves(c::Choose)
     n = _event_child_nleaves(_flat_select_alternative(c))
     widths = map(_event_child_nleaves, c.alternatives)
-    all(==(n), widths) || throw(ArgumentError(
-        "a nested Choose needs every alternative to expose the same number of " *
-        "event slots to occupy a fixed flat slot; got $(widths)"))
+    all(==(n), widths) || throw(
+        ArgumentError(
+            "a nested Choose needs every alternative to expose the same number of " *
+                "event slots to occupy a fixed flat slot; got $(widths)"
+        )
+    )
     return n
 end
 
@@ -220,8 +236,8 @@ end
 # sampling walk on every version except the one that constant-folds it (1.12).
 _event_nleaves(::Tuple{}) = 0
 function _event_nleaves(components::Tuple)
-    _event_child_nleaves(first(components)) +
-    _event_nleaves(Base.tail(components))
+    return _event_child_nleaves(first(components)) +
+        _event_nleaves(Base.tail(components))
 end
 
 # Sum the per-child log-densities over the matching flat slices of `x`. A leaf
@@ -247,8 +263,11 @@ end
 # Mooncake-safe, and shields any future message change here from the same
 # `show`-in-a-differentiated-function trap.
 @noinline function _throw_logpdf_dimmismatch(d, x, kind::String)
-    throw(DimensionMismatch(
-        "expected $(length(d)) $kind values, got $(length(x))"))
+    throw(
+        DimensionMismatch(
+            "expected $(length(d)) $kind values, got $(length(x))"
+        )
+    )
 end
 
 """
@@ -269,7 +288,7 @@ each its own offset.
 - `n`: the slice width, `child_nleaves(node)`.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 node = compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0)))
@@ -290,15 +309,17 @@ child_logpdf(c::UnivariateDistribution, x, offset, ::Int) = logpdf(c, x[offset +
 # 1 over its support, so an unobserved leaf contributes zero log density rather
 # than throwing. More specific than the plain method above, so it is only
 # selected when `x`'s element type actually admits `Missing`.
-function child_logpdf(c::UnivariateDistribution, x::AbstractVector{>:Missing},
-        offset, ::Int)
+function child_logpdf(
+        c::UnivariateDistribution, x::AbstractVector{>:Missing},
+        offset, ::Int
+    )
     v = x[offset + 1]
     return v === missing ? zero(nonmissingtype(eltype(x))) : logpdf(c, v)
 end
 # A nested child scores its own contiguous slice of the value vector; a `@view`
 # avoids a copy and differentiates on every supported backend.
 function child_logpdf(c::Union{Sequential, Parallel}, x, offset, n::Int)
-    logpdf(c, @view x[(offset + 1):(offset + n)])
+    return logpdf(c, @view x[(offset + 1):(offset + n)])
 end
 # A nested `Choose` in the data-free flat value-vector path commits to its first
 # alternative (a deterministic default so flat `logpdf`/`rand` round-trip); the
@@ -350,7 +371,7 @@ its one slot; a nested node fills its slice by recursing into its children.
 - `node`: the composer node or leaf distribution to draw.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions, Random
 
 node = compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0)))
@@ -379,7 +400,8 @@ function child_rand!(out, offset, rng::AbstractRNG, c::AbstractOneOf)
     return nothing
 end
 function child_rand!(
-        out, offset, rng::AbstractRNG, c::Union{Sequential, Parallel})
+        out, offset, rng::AbstractRNG, c::Union{Sequential, Parallel}
+    )
     # Use the internal vector-valued realisation (`_composer_rand`), not the
     # public `rand`: the public `rand` labels a top-level multivariate draw as a
     # NamedTuple, but a nested child here is concatenated into the flat value

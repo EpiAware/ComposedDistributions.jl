@@ -21,7 +21,8 @@ function _events_body_expr(body)
         stmts = filter(a -> !(a isa LineNumberNode), body.args)
         length(stmts) == 1 || error(
             "@events: the block must contain exactly one event-diagram " *
-            "expression; got $(length(stmts))")
+                "expression; got $(length(stmts))"
+        )
         return stmts[1]
     end
     return body
@@ -34,9 +35,11 @@ end
 # possibly recursing into a different operator).
 function _events_flatten(ex, op::Symbol)
     if ex isa Expr && ex.head === :call && !isempty(ex.args) &&
-       ex.args[1] === op
-        return reduce(vcat,
-            (_events_flatten(a, op) for a in ex.args[2:end]); init = Any[])
+            ex.args[1] === op
+        return reduce(
+            vcat,
+            (_events_flatten(a, op) for a in ex.args[2:end]); init = Any[]
+        )
     end
     return Any[ex]
 end
@@ -70,8 +73,9 @@ end
 function _events_bad(ex)
     error(
         "@events: unsupported expression `$(ex)`; write event names joined by " *
-        "→ (chain), | (one_of) and & (parallel), grouped with parentheses, " *
-        "e.g. `onset → admission → (death | discharge)`")
+            "→ (chain), | (one_of) and & (parallel), grouped with parentheses, " *
+            "e.g. `onset → admission → (death | discharge)`"
+    )
 end
 
 @doc "
@@ -104,7 +108,7 @@ names only the branch holes, never the group.
   holding exactly one diagram expression.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 skeleton = @events begin

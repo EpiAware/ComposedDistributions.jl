@@ -49,7 +49,7 @@ with keyword covariates. It is open (rather than a fixed `time` field) so it can
 also carry the uncertain-distributions work's sampled parameters.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions
 
 ctx = Context(time = 4.0)
@@ -71,9 +71,12 @@ Context(; covariates...) = Context(NamedTuple(covariates))
 # the context actually carries (a missing covariate is a caller mistake, not a
 # silent fallback).
 function _covariate(ctx::Context, name::Symbol)
-    haskey(ctx.covariates, name) || throw(ArgumentError(
-        "context has no covariate $(repr(name)); it carries " *
-        "$(collect(keys(ctx.covariates)))"))
+    haskey(ctx.covariates, name) || throw(
+        ArgumentError(
+            "context has no covariate $(repr(name)); it carries " *
+                "$(collect(keys(ctx.covariates)))"
+        )
+    )
     return ctx.covariates[name]
 end
 
@@ -103,7 +106,7 @@ earlier ones.
 - `covariates...`: covariate `name = value` pairs to add or override.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions
 
 base = Context(time = 4.0)                       # observed covariates
@@ -189,7 +192,7 @@ where `f(0.0)` is not meaningful.
 - `reference`: the distribution used without a context (default `f(0.0)`).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 # An onset->admit delay whose mean shortens over calendar time.
@@ -203,9 +206,12 @@ mean(instantiate(d, Context(time = 5.0))) # the delay at t = 5
 - [`instantiate`](@ref): resolve against a context.
 "
 function varying(f; covariate::Symbol = :time, reference = f(0.0))
-    reference isa UnivariateDistribution || throw(ArgumentError(
-        "varying `reference` must be a UnivariateDistribution; got " *
-        "$(typeof(reference))"))
+    reference isa UnivariateDistribution || throw(
+        ArgumentError(
+            "varying `reference` must be a UnivariateDistribution; got " *
+                "$(typeof(reference))"
+        )
+    )
     return Varying(f, covariate, reference)
 end
 
@@ -233,7 +239,7 @@ it. `below` and `above` may themselves be composite nodes (a `Resolve`/
   the pre-threshold regime).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 sw = threshold(:x, 10.0; below = Gamma(2.0, 1.0), above = Gamma(2.0, 3.0))
@@ -244,9 +250,11 @@ instantiate(sw, Context(x = 15.0))   # the `above` subtree
 # See also
 - [`varying`](@ref): the general covariate-indexed map this specialises.
 "
-function threshold(covariate::Symbol, cutoff::Real;
+function threshold(
+        covariate::Symbol, cutoff::Real;
         below::UnivariateDistribution, above::UnivariateDistribution,
-        reference::UnivariateDistribution = below)
+        reference::UnivariateDistribution = below
+    )
     return varying(x -> x < cutoff ? below : above; covariate, reference)
 end
 
@@ -363,7 +371,8 @@ end
 # method (via `Varying <: UnivariateDistribution`) and the generic one
 # just above equally specifically. Delegates the same way.
 function child_logpdf(
-        d::Varying, x::AbstractVector{>:Missing}, offset, n::Int)
+        d::Varying, x::AbstractVector{>:Missing}, offset, n::Int
+    )
     return child_logpdf(d.reference, x, offset, n)
 end
 function child_rand!(out, offset, rng::AbstractRNG, d::Varying)
@@ -381,11 +390,13 @@ function _edge_origin_pair(edge_name::Symbol, child::Varying)
     return _edge_origin_pair(edge_name, child.reference)
 end
 function _walk_edge!(
-        names, edge_name::Symbol, child::Varying, origin::Symbol, counter)
+        names, edge_name::Symbol, child::Varying, origin::Symbol, counter
+    )
     return _walk_edge!(names, edge_name, child.reference, origin, counter)
 end
 function _walk_one_of_outcome!(
-        names, oname::Symbol, delay::Varying, origin::Symbol, counter)
+        names, oname::Symbol, delay::Varying, origin::Symbol, counter
+    )
     return _walk_one_of_outcome!(names, oname, delay.reference, origin, counter)
 end
 
@@ -409,7 +420,7 @@ context.
 - `ctx`: a [`Context`](@ref) of covariates, or `nothing` (a no-op).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1t)),
@@ -442,8 +453,10 @@ end
 # share, so
 # resolution is not a third hand-rolled tree walk. `Resolve` / `Compete` are
 # `UnivariateDistribution`s, so these node methods win over the leaf identity.
-function instantiate(d::Union{Sequential, Parallel, Resolve, Compete},
-        ctx::AbstractContext)
+function instantiate(
+        d::Union{Sequential, Parallel, Resolve, Compete},
+        ctx::AbstractContext
+    )
     return _rebuild(d, map(c -> instantiate(c, ctx), _node_children(d)))
 end
 
@@ -493,7 +506,7 @@ logpdf(resolved, x)
 - `d`: the composed distribution, node, or leaf to check.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 tree = compose((onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
@@ -547,7 +560,7 @@ each one reactively, one at a time, mid-[`instantiate`](@ref).
 - `d`: the composed distribution, node, or leaf to inspect.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 tree = compose((onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
@@ -624,7 +637,7 @@ is not `nothing`). A fully concrete (pinned) tree returns an empty vector.
 - `d`: the composed distribution, node, or leaf to inspect.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 tree = compose((onset = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
@@ -638,9 +651,11 @@ required_parameters(tree)
 "
 function required_parameters(d)
     tbl = params_table(d)
-    return [(edge = e, param = p)
+    return [
+        (edge = e, param = p)
             for (e, p, prior) in zip(tbl.edge, tbl.param, tbl.prior)
-            if prior !== nothing]
+            if prior !== nothing
+    ]
 end
 
 @doc "
@@ -659,7 +674,7 @@ one covariate at a time, mid-resolution.
 - `ctx`: the [`Context`](@ref) to check.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 tree = compose((onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),

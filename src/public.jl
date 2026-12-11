@@ -48,7 +48,7 @@ public pool_group, pool_noncentred
 # DistributionsInference.jl's fit-protocol extension moves onto the renamed
 # functions, then removed.
 public CentredPoolPrior, centred_pool_rows, pool_centred_logprior,
-       _centred_pool_rows, _pool_centred_logprior
+    _centred_pool_rows, _pool_centred_logprior
 
 # The pooling gate surface (#325): DistributionsInference.jl's fit-protocol
 # extension calls `validate_pool_groups` and `validate_tree_names` directly
@@ -65,7 +65,7 @@ public CentredPoolPrior, centred_pool_rows, pool_centred_logprior,
 # DistributionsInference.jl's fit-protocol extension moves onto the renamed
 # functions, then removed.
 public validate_pool_groups, validate_tree_names,
-       _validate_pool_groups, _validate_tree_names
+    _validate_pool_groups, _validate_tree_names
 
 # The parameter-coordinate contract. A leaf's free parameters are named by
 # `param_names` and rebuilt by `leaf_ctor`; together they fix the coordinates

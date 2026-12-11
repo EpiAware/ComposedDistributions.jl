@@ -21,14 +21,22 @@
     @test p.population isa Uncertain
 
     # An explicit location-scale population stays non-centred.
-    q = pool(:region,
-        uncertain(Normal(0.0, 1.0);
-            mu = Normal(0.5, 0.3), sigma = truncated(Normal(0.0, 0.2); lower = 0)))
+    q = pool(
+        :region,
+        uncertain(
+            Normal(0.0, 1.0);
+            mu = Normal(0.5, 0.3), sigma = truncated(Normal(0.0, 0.2); lower = 0)
+        )
+    )
     @test pool_noncentred(q)
 
     # A general population takes the centred path.
-    r = pool(:g, uncertain(Gamma(2.0, 1.0);
-        shape = truncated(Normal(2, 1); lower = 0)))
+    r = pool(
+        :g, uncertain(
+            Gamma(2.0, 1.0);
+            shape = truncated(Normal(2, 1); lower = 0)
+        )
+    )
     @test !pool_noncentred(r)
 
     # A fixed (non-uncertain) population is allowed (no hyperparameters).
@@ -58,8 +66,10 @@ end
     @test_throws ArgumentError uncertain(Gamma(2.0, 1.0); rate = pool(:g))
 
     # `update` can also attach a pool spec (merge mode).
-    attached = update(compose((a = Gamma(2.0, 1.0),)),
-        (a = (shape = pool(:g),),))
+    attached = update(
+        compose((a = Gamma(2.0, 1.0),)),
+        (a = (shape = pool(:g),),)
+    )
     @test has_uncertain(attached)
     @test event(attached, :a).specs.shape isa Pool
 end
@@ -70,25 +80,34 @@ end
 
     # Three strata whose `shape` is estimated three ways; `scale` fixed at 1.0.
     # Complete pooling: one shared free `shape` across every stratum (tie).
-    complete = compose((
-        north = shared(:sh, uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0))),
-        east = shared(:sh, uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0))),
-        south = shared(:sh, uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)))))
+    complete = compose(
+        (
+            north = shared(:sh, uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0))),
+            east = shared(:sh, uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0))),
+            south = shared(:sh, uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0))),
+        )
+    )
     @test flat_dimension(complete) == 1
 
     # No pooling: three independent free shapes.
-    independent = compose((
-        north = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
-        east = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
-        south = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0))))
+    independent = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
+            east = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
+            south = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
+        )
+    )
     @test flat_dimension(independent) == 3
 
     # Partial pooling: the default population's two hyperparameters (mu, sigma)
     # plus one latent per stratum, so 2 + K over K = 3 strata.
-    partial = compose((
-        north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        south = uncertain(Gamma(2.0, 1.0); shape = pool(:district))))
+    partial = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            south = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+        )
+    )
     @test flat_dimension(partial) == 2 + 3
 end
 
@@ -96,10 +115,13 @@ end
     using Distributions
     using ComposedDistributions: flat_dimension
 
-    model = compose((
-        north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        south = uncertain(Gamma(2.0, 1.0); shape = pool(:district))))
+    model = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            south = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+        )
+    )
     tbl = params_table(model)
 
     # The population's hyperparameters are inventoried once under the group edge.
@@ -111,7 +133,7 @@ end
     # One non-centred latent per member, labelled `<edge>.<param>.z`.
     z_rows = findall(==(:z), tbl.param)
     @test tbl.edge[z_rows] ==
-          [Symbol("north.shape"), Symbol("east.shape"), Symbol("south.shape")]
+        [Symbol("north.shape"), Symbol("east.shape"), Symbol("south.shape")]
     @test all(tbl.prior[i] == Normal(0.0, 1.0) for i in z_rows)
 
     # 2 hyperparameters plus one latent per member (3 strata) = 5.
@@ -123,10 +145,13 @@ end
     using Distributions
     using ComposedDistributions: flatten, unflatten
 
-    model = compose((
-        north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        south = uncertain(Gamma(2.0, 1.0); shape = pool(:district))))
+    model = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            south = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+        )
+    )
 
     x = [0.1, 0.5, 0.3, -0.2, 0.8]      # mu, sigma, z_north, z_east, z_south
     nt = unflatten(model, x)
@@ -143,17 +168,32 @@ end
     @test params(event(collapsed, :north))[2] ≈ 1.0    # scale fixed
 
     # A Normal population uses the identity link mu + sigma*z.
-    real_model = compose((
-        a = uncertain(Normal(0.0, 1.0);
-            mu = pool(:g,
-                uncertain(Normal(0.0, 1.0);
-                    mu = Normal(0.0, 1.0),
-                    sigma = truncated(Normal(0.0, 1.0); lower = 0)))),
-        b = uncertain(Normal(0.0, 1.0);
-            mu = pool(:g,
-                uncertain(Normal(0.0, 1.0);
-                    mu = Normal(0.0, 1.0),
-                    sigma = truncated(Normal(0.0, 1.0); lower = 0))))))
+    real_model = compose(
+        (
+            a = uncertain(
+                Normal(0.0, 1.0);
+                mu = pool(
+                    :g,
+                    uncertain(
+                        Normal(0.0, 1.0);
+                        mu = Normal(0.0, 1.0),
+                        sigma = truncated(Normal(0.0, 1.0); lower = 0)
+                    )
+                )
+            ),
+            b = uncertain(
+                Normal(0.0, 1.0);
+                mu = pool(
+                    :g,
+                    uncertain(
+                        Normal(0.0, 1.0);
+                        mu = Normal(0.0, 1.0),
+                        sigma = truncated(Normal(0.0, 1.0); lower = 0)
+                    )
+                )
+            ),
+        )
+    )
     rc = update(real_model, unflatten(real_model, [0.2, 0.4, 1.0, -1.0]))
     @test params(event(rc, :a))[1] ≈ 0.2 + 0.4 * 1.0
     @test params(event(rc, :b))[1] ≈ 0.2 + 0.4 * -1.0
@@ -166,12 +206,17 @@ end
 
     # A Gamma population (not location-scale) takes the centred path: each
     # member's shape IS its latent, scored directly against the population.
-    pop = uncertain(Gamma(2.0, 1.0);
+    pop = uncertain(
+        Gamma(2.0, 1.0);
         shape = truncated(Normal(2.0, 1.0); lower = 0),
-        scale = truncated(Normal(1.0, 1.0); lower = 0))
-    model = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, pop)),
-        b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, pop))))
+        scale = truncated(Normal(1.0, 1.0); lower = 0)
+    )
+    model = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, pop)),
+            b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, pop)),
+        )
+    )
 
     tbl = params_table(model)
     # Two hyperparameters under the group edge, then each member's own shape.
@@ -191,19 +236,24 @@ end
 @testitem "pool: centred rows and their population prior term" begin
     using Distributions
     using ComposedDistributions: centred_pool_rows, pool_centred_logprior,
-                                 unflatten
+        unflatten
 
     # A centred pooled parameter's prior is parameter-dependent (the population
     # is reconstructed at the current hyperparameters), so it is not in the
     # fixed per-row prior vector. These two are how DistributionsInference.jl
     # scores it: `centred_pool_rows` once at construction, then
     # `pool_centred_logprior` per draw.
-    pop = uncertain(Gamma(2.0, 1.0);
+    pop = uncertain(
+        Gamma(2.0, 1.0);
         shape = truncated(Normal(2.0, 1.0); lower = 0),
-        scale = truncated(Normal(1.0, 1.0); lower = 0))
-    model = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, pop)),
-        b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, pop))))
+        scale = truncated(Normal(1.0, 1.0); lower = 0)
+    )
+    model = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, pop)),
+            b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, pop)),
+        )
+    )
 
     rows = centred_pool_rows(model)
     @test length(rows) == 2
@@ -215,25 +265,33 @@ end
     # shape, scored against the population at the drawn hyperparameters.
     nt = unflatten(model, [2.5, 1.2, 3.0, 1.5])
     @test pool_centred_logprior(rows, nt) ≈
-          logpdf(Gamma(2.5, 1.2), 3.0) + logpdf(Gamma(2.5, 1.2), 1.5)
+        logpdf(Gamma(2.5, 1.2), 3.0) + logpdf(Gamma(2.5, 1.2), 1.5)
 
     # A fixed population needs no hyperparameters and is scored as-is.
-    fixed = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, Beta(2.0, 3.0))),
-        b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, Beta(2.0, 3.0)))))
+    fixed = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, Beta(2.0, 3.0))),
+            b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, Beta(2.0, 3.0))),
+        )
+    )
     fixed_rows = centred_pool_rows(fixed)
     fixed_nt = unflatten(fixed, [0.4, 0.7])
     @test pool_centred_logprior(fixed_rows, fixed_nt) ≈
-          logpdf(Beta(2.0, 3.0), 0.4) + logpdf(Beta(2.0, 3.0), 0.7)
+        logpdf(Beta(2.0, 3.0), 0.4) + logpdf(Beta(2.0, 3.0), 0.7)
 
     # A non-centred (location-scale) population contributes no rows and no
     # term: its latents are ordinary `Normal(0, 1)` per-row priors.
-    noncentred = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
-        b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0)))))
+    noncentred = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
+            b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
+        )
+    )
     @test isempty(centred_pool_rows(noncentred))
-    @test pool_centred_logprior(centred_pool_rows(noncentred),
-        unflatten(noncentred, [0.1, 0.2])) == 0.0
+    @test pool_centred_logprior(
+        centred_pool_rows(noncentred),
+        unflatten(noncentred, [0.1, 0.2])
+    ) == 0.0
 end
 
 @testitem "pool: rejects a hand-built update missing the population entry" begin
@@ -241,12 +299,19 @@ end
     using Distributions
 
     # A hand-built update missing the population entry errors clearly.
-    model = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g)),
-        b = uncertain(Gamma(2.0, 1.0); shape = pool(:g))))
-    @test_throws ArgumentError update(model,
-        (a = (shape = (z = 0.1,), scale = 1.0),
-            b = (shape = (z = 0.2,), scale = 1.0)))
+    model = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g)),
+            b = uncertain(Gamma(2.0, 1.0); shape = pool(:g)),
+        )
+    )
+    @test_throws ArgumentError update(
+        model,
+        (
+            a = (shape = (z = 0.1,), scale = 1.0),
+            b = (shape = (z = 0.2,), scale = 1.0),
+        )
+    )
 end
 
 @testitem "pool: rejects an inconsistent group" begin
@@ -257,23 +322,34 @@ end
     # different populations under the same group name are rejected. The guard
     # runs once at construction time in DistributionsInference.jl's fit
     # protocol, so drive it directly here.
-    bad = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
-        b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, Normal(0.0, 1.0)))))
+    bad = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
+            b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, Normal(0.0, 1.0))),
+        )
+    )
     @test_throws ArgumentError validate_pool_groups(bad)
 
     # A mismatched parameterisation on one shared population is the same
     # error: centred and non-centred members cannot share a group.
-    mixed = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
-        b = uncertain(Gamma(2.0, 1.0);
-            shape = pool(:g, LogNormal(0.0, 1.0); noncentred = false))))
+    mixed = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
+            b = uncertain(
+                Gamma(2.0, 1.0);
+                shape = pool(:g, LogNormal(0.0, 1.0); noncentred = false)
+            ),
+        )
+    )
     @test_throws ArgumentError validate_pool_groups(mixed)
 
     # A consistent group passes and returns the tree.
-    good = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
-        b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0)))))
+    good = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
+            b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, LogNormal(0.0, 1.0))),
+        )
+    )
     @test validate_pool_groups(good) === good
 end
 
@@ -283,22 +359,31 @@ end
 
     # A pool group and a shared tag with the same name silently clobber each
     # other in the readback merge (#177); the name-collision guard rejects it.
-    pool_vs_shared = compose((
-        a = shared(:g, Gamma(2.0, 1.0)),
-        b = uncertain(Gamma(3.0, 1.0); shape = pool(:g))))
+    pool_vs_shared = compose(
+        (
+            a = shared(:g, Gamma(2.0, 1.0)),
+            b = uncertain(Gamma(3.0, 1.0); shape = pool(:g)),
+        )
+    )
     @test_throws ArgumentError validate_tree_names(pool_vs_shared)
 
     # A pool group colliding with a sibling root-level edge name collides at
     # the same root-lifted level (#178 risk list).
-    pool_vs_edge = compose((
-        g = Gamma(2.0, 1.0),
-        b = uncertain(Gamma(3.0, 1.0); shape = pool(:g))))
+    pool_vs_edge = compose(
+        (
+            g = Gamma(2.0, 1.0),
+            b = uncertain(Gamma(3.0, 1.0); shape = pool(:g)),
+        )
+    )
     @test_throws ArgumentError validate_tree_names(pool_vs_edge)
 
     # A shared tag colliding with a sibling root-level edge name, same guard.
-    shared_vs_edge = compose((
-        g = Gamma(2.0, 1.0),
-        b = shared(:g, LogNormal(0.5, 0.4))))
+    shared_vs_edge = compose(
+        (
+            g = Gamma(2.0, 1.0),
+            b = shared(:g, LogNormal(0.5, 0.4)),
+        )
+    )
     @test_throws ArgumentError validate_tree_names(shared_vs_edge)
 end
 
@@ -311,26 +396,39 @@ end
     # tag name (`:inc`) is distinct from both root edge names (`:a`, `:b`)
     # and any pool group, so no guard fires.
     inc = shared(:inc, Gamma(2.0, 1.0))
-    tied = compose((
-        a = inc,
-        b = compose((src = LogNormal(0.5, 0.4), inc = inc))))
+    tied = compose(
+        (
+            a = inc,
+            b = compose((src = LogNormal(0.5, 0.4), inc = inc)),
+        )
+    )
     @test validate_tree_names(tied) === nothing
 
     # Two distinct pool groups and a distinct shared tag, none colliding with
     # each other or with the root edge names, also gate cleanly.
-    clean = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        b = uncertain(Gamma(3.0, 1.0); shape = pool(:region)),
-        c = shared(:tag1, LogNormal(0.5, 0.4))))
+    clean = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            b = uncertain(Gamma(3.0, 1.0); shape = pool(:region)),
+            c = shared(:tag1, LogNormal(0.5, 0.4)),
+        )
+    )
     @test validate_tree_names(clean) === nothing
 
     # A pool group name equal to a NESTED (non-root) edge name is not a
     # collision: the guard only checks the tree's own ROOT edge names
     # (`:a`, `:branch` here), not `:g` two levels down inside `:branch`.
-    nested_reuse = compose((
-        a = Gamma(2.0, 1.0),
-        branch = compose((g = Gamma(2.0, 1.0),
-            b = uncertain(Gamma(3.0, 1.0); shape = pool(:g))))))
+    nested_reuse = compose(
+        (
+            a = Gamma(2.0, 1.0),
+            branch = compose(
+                (
+                    g = Gamma(2.0, 1.0),
+                    b = uncertain(Gamma(3.0, 1.0); shape = pool(:g)),
+                )
+            ),
+        )
+    )
     @test validate_tree_names(nested_reuse) === nothing
 end
 
@@ -338,10 +436,14 @@ end
     using Distributions, Random
 
     # A tight population concentrates the marginal near exp(0) = 1.
-    p = pool(:g,
-        uncertain(LogNormal(0.0, 1.0);
+    p = pool(
+        :g,
+        uncertain(
+            LogNormal(0.0, 1.0);
             mu = Normal(0.0, 0.01),
-            sigma = truncated(Normal(0.0, 0.01); lower = 0)))
+            sigma = truncated(Normal(0.0, 0.01); lower = 0)
+        )
+    )
     draws = [rand(Xoshiro(i), p) for i in 1:500]
     @test all(>(0), draws)
     @test abs(sum(draws) / length(draws) - 1.0) < 0.1
@@ -358,16 +460,24 @@ end
 
     # A tight population scale, so pooled strata cluster; the unpooled strata
     # each carry the full spread.
-    tight = uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0),
-        sigma = truncated(Normal(0.0, 0.15); lower = 0))
-    pooled = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, tight)),
-        b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, tight)),
-        c = uncertain(Gamma(2.0, 1.0); shape = pool(:g, tight))))
-    unpooled = compose((
-        a = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
-        b = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
-        c = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0))))
+    tight = uncertain(
+        LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0),
+        sigma = truncated(Normal(0.0, 0.15); lower = 0)
+    )
+    pooled = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = pool(:g, tight)),
+            b = uncertain(Gamma(2.0, 1.0); shape = pool(:g, tight)),
+            c = uncertain(Gamma(2.0, 1.0); shape = pool(:g, tight)),
+        )
+    )
+    unpooled = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
+            b = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
+            c = uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 1.0)),
+        )
+    )
 
     # Draw the joint prior-predictive by sampling the flat priors (the pooled
     # population is shared across strata within each draw) and reconstructing.

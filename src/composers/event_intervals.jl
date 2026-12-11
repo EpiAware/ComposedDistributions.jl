@@ -47,7 +47,7 @@ is rejected with a clear error. An uncertain-leaf chain must be pinned with
 - `to`: the later event name.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 chain = sequential(:origin_onset => Gamma(2.0, 1.0),
@@ -82,46 +82,64 @@ end
 
 # A non-chain operand has no per-event elapsed layout; name the way forward.
 function elapsed_between(d::Parallel, args::Symbol...)
-    throw(ArgumentError(
-        "elapsed_between needs a Sequential chain; a Parallel has several " *
-        "independent endpoints and no single elapsed-distance law between two " *
-        "events. Take the branch chain first, e.g. " *
-        "`elapsed_between(event(d, name), from, to)`"))
+    throw(
+        ArgumentError(
+            "elapsed_between needs a Sequential chain; a Parallel has several " *
+                "independent endpoints and no single elapsed-distance law between two " *
+                "events. Take the branch chain first, e.g. " *
+                "`elapsed_between(event(d, name), from, to)`"
+        )
+    )
 end
 
 function elapsed_between(d::Choose, args::Symbol...)
-    throw(ArgumentError(
-        "elapsed_between needs a Sequential chain; a Choose's active " *
-        "alternative is data-selected, so two events on different " *
-        "alternatives have no single scalar elapsed law. Take the chosen " *
-        "alternative first, e.g. `elapsed_between(event(d, :index), from, to)`"))
+    throw(
+        ArgumentError(
+            "elapsed_between needs a Sequential chain; a Choose's active " *
+                "alternative is data-selected, so two events on different " *
+                "alternatives have no single scalar elapsed law. Take the chosen " *
+                "alternative first, e.g. `elapsed_between(event(d, :index), from, to)`"
+        )
+    )
 end
 
 function elapsed_between(d, ::Symbol, args::Symbol...)
-    throw(ArgumentError(
-        "elapsed_between needs a Sequential chain of named steps; got a " *
-        "$(nameof(typeof(d)))"))
+    throw(
+        ArgumentError(
+            "elapsed_between needs a Sequential chain of named steps; got a " *
+                "$(nameof(typeof(d)))"
+        )
+    )
 end
 
 function _elapsed_between(chain::Sequential, from, to::Symbol)
-    has_uncertain(chain) && throw(ArgumentError(
-        "cannot read an elapsed-distance law on a chain with uncertain " *
-        "leaves; pin the parameters with `update(tree, params)` first"))
+    has_uncertain(chain) && throw(
+        ArgumentError(
+            "cannot read an elapsed-distance law on a chain with uncertain " *
+                "leaves; pin the parameters with `update(tree, params)` first"
+        )
+    )
     leaves = _observed_leaves(chain.components)
     enames = event_names(chain)
     # The flat events are `(origin, target_1, ..., target_k)`, one target per
     # observed delay leaf, so a plain chain has exactly one more event than
     # leaves; a branching step breaks that one-to-one line-up.
-    length(enames) == length(leaves) + 1 || throw(ArgumentError(
-        "elapsed_between needs a plain continuous chain (every step a delay " *
-        "leaf, no branching); this chain's events $(collect(enames)) do not " *
-        "line up one-to-one with its delay steps"))
+    length(enames) == length(leaves) + 1 || throw(
+        ArgumentError(
+            "elapsed_between needs a plain continuous chain (every step a delay " *
+                "leaf, no branching); this chain's events $(collect(enames)) do not " *
+                "line up one-to-one with its delay steps"
+        )
+    )
     to_idx = _elapsed_event_index(enames, to)
     from_idx = from === nothing ? 1 : _elapsed_event_index(enames, from)
-    from_idx < to_idx || throw(ArgumentError(
-        "elapsed_between: `from` ($(repr(from === nothing ? enames[1] : from)))" *
-        " must come strictly before `to` ($(repr(to))) in the chain; the " *
-        "events in order are $(collect(enames))"))
+    from_idx < to_idx || throw(
+        ArgumentError(
+            "elapsed_between: `from` ($(repr(from === nothing ? enames[1] : from)))" *
+                " must come strictly before `to` ($(repr(to))) in the chain; the " *
+                "events in order are $(collect(enames))"
+        )
+    )
     slice = leaves[from_idx:(to_idx - 1)]
     return length(slice) == 1 ? only(slice) : convolved(slice)
 end
@@ -130,8 +148,11 @@ end
 # when the name is not one of the chain's events.
 function _elapsed_event_index(enames::Tuple, name::Symbol)
     idx = findfirst(==(name), enames)
-    idx === nothing && throw(ArgumentError(
-        "elapsed_between: $(repr(name)) is not an event of this chain; the " *
-        "events in order are $(collect(enames))"))
+    idx === nothing && throw(
+        ArgumentError(
+            "elapsed_between: $(repr(name)) is not an event of this chain; the " *
+                "events in order are $(collect(enames))"
+        )
+    )
     return idx
 end

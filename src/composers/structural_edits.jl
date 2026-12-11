@@ -21,7 +21,7 @@ function _edit_step(d::Union{Sequential, Parallel}, path::Tuple, op)
     idx = _child_index(names, first(path), nameof(typeof(d)))
     parts = ntuple(length(names)) do i
         i == idx ? _edit_at(d.components[i], Base.tail(path), op) :
-        d.components[i]
+            d.components[i]
     end
     return _rebuild(d, parts)
 end
@@ -49,24 +49,30 @@ function _edit_step(d::Choose, path::Tuple, op)
     idx = _child_index(names, first(path), :Choose)
     alts = ntuple(length(names)) do i
         i == idx ? _edit_at(d.alternatives[i], Base.tail(path), op) :
-        d.alternatives[i]
+            d.alternatives[i]
     end
     return _rebuild(d, alts)
 end
 
 # A leaf has no children: a non-empty path into it is an error.
 function _edit_step(leaf, path::Tuple, op)
-    throw(ArgumentError(
-        "edit path runs past a leaf at $(repr(first(path))); " *
-        "$(nameof(typeof(leaf))) has no named children"))
+    throw(
+        ArgumentError(
+            "edit path runs past a leaf at $(repr(first(path))); " *
+                "$(nameof(typeof(leaf))) has no named children"
+        )
+    )
 end
 
 # Index of `name` in a node's name tuple, erroring clearly when absent.
 function _child_index(names::Tuple, name::Symbol, what)
     idx = findfirst(==(name), names)
-    idx === nothing && throw(ArgumentError(
-        "edit($what, ...): no child named $(repr(name)); " *
-        "have $(collect(names))"))
+    idx === nothing && throw(
+        ArgumentError(
+            "edit($what, ...): no child named $(repr(name)); " *
+                "have $(collect(names))"
+        )
+    )
     return idx
 end
 
@@ -92,8 +98,10 @@ _as_path(p::Tuple) = p
 # `update(d, path => new_node, ...)` there) so the bare `[`update`](@ref)`
 # used throughout the docs resolves to one binding rather than being split
 # across per-method docstrings.
-function update(d::Union{Sequential, Parallel, Resolve, Choose},
-        edits::Pair...)
+function update(
+        d::Union{Sequential, Parallel, Resolve, Choose},
+        edits::Pair...
+    )
     out = d
     for (path, new_node) in edits
         out = _edit_at(out, _as_path(path), _ -> new_node)
@@ -125,7 +133,7 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
   tuple of edge names.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
@@ -146,8 +154,10 @@ function prune(d::Union{Sequential, Parallel, Resolve, Choose}, path::Symbol)
     return _prune_path(d, _as_path(path))
 end
 
-function prune(d::Union{Sequential, Parallel, Resolve, Choose},
-        name1::Symbol, name2::Symbol, rest::Symbol...)
+function prune(
+        d::Union{Sequential, Parallel, Resolve, Choose},
+        name1::Symbol, name2::Symbol, rest::Symbol...
+    )
     return _prune_path(d, (name1, name2, rest...))
 end
 
@@ -166,8 +176,11 @@ end
 function _drop_child(d::Union{Sequential, Parallel}, name::Symbol)
     names = component_names(d)
     idx = _child_index(names, name, nameof(typeof(d)))
-    length(names) >= 2 || throw(ArgumentError(
-        "prune: $(nameof(typeof(d))) needs at least one remaining child"))
+    length(names) >= 2 || throw(
+        ArgumentError(
+            "prune: $(nameof(typeof(d))) needs at least one remaining child"
+        )
+    )
     keep = filter(!=(idx), 1:length(names))
     parts = Tuple(d.components[i] for i in keep)
     kept_names = Tuple(names[i] for i in keep)
@@ -177,31 +190,47 @@ end
 function _drop_child(c::Resolve, name::Symbol)
     names = component_names(c)
     idx = _child_index(names, name, :Resolve)
-    length(names) >= 3 || throw(ArgumentError(
-        "prune: Resolve needs at least two remaining outcomes"))
+    length(names) >= 3 || throw(
+        ArgumentError(
+            "prune: Resolve needs at least two remaining outcomes"
+        )
+    )
     keep = filter(!=(idx), 1:length(names))
     kept_probs = Tuple(c.branch_probs[i] for i in keep)
     total = sum(kept_probs)
-    total > 0 || throw(ArgumentError(
-        "prune: remaining Resolve branch probabilities sum to zero"))
+    total > 0 || throw(
+        ArgumentError(
+            "prune: remaining Resolve branch probabilities sum to zero"
+        )
+    )
     probs = map(p -> p / total, kept_probs)
-    return Resolve(Tuple(names[i] for i in keep),
-        Tuple(c.delays[i] for i in keep), probs)
+    return Resolve(
+        Tuple(names[i] for i in keep),
+        Tuple(c.delays[i] for i in keep), probs
+    )
 end
 
 function _drop_child(d::Choose, name::Symbol)
     names = component_names(d)
     idx = _child_index(names, name, :Choose)
-    length(names) >= 3 || throw(ArgumentError(
-        "prune: Choose needs at least two remaining alternatives"))
+    length(names) >= 3 || throw(
+        ArgumentError(
+            "prune: Choose needs at least two remaining alternatives"
+        )
+    )
     keep = filter(!=(idx), 1:length(names))
-    return Choose(Tuple(names[i] for i in keep),
-        Tuple(d.alternatives[i] for i in keep), d.selector)
+    return Choose(
+        Tuple(names[i] for i in keep),
+        Tuple(d.alternatives[i] for i in keep), d.selector
+    )
 end
 
 function _drop_child(leaf, name::Symbol)
-    throw(ArgumentError(
-        "prune: $(nameof(typeof(leaf))) has no child to drop"))
+    throw(
+        ArgumentError(
+            "prune: $(nameof(typeof(leaf))) has no child to drop"
+        )
+    )
 end
 
 # `_rebuild` taking explicit names (a dropped child changes the name set).
@@ -241,7 +270,7 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 - `after`: a `name => dist` step inserted after the node (default: none).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
@@ -254,27 +283,36 @@ event_names(event(tree2, :admit_death))
 - [`prune`](@ref): drop a branch (the other topology edit)
 - [`update`](@ref): replace a node or its values (keeps the shape)
 "
-function splice(d::Union{Sequential, Parallel, Resolve, Choose},
-        path::Symbol; before = nothing, after = nothing)
+function splice(
+        d::Union{Sequential, Parallel, Resolve, Choose},
+        path::Symbol; before = nothing, after = nothing
+    )
     return _splice_path(d, _as_path(path); before, after)
 end
 
-function splice(d::Union{Sequential, Parallel, Resolve, Choose},
+function splice(
+        d::Union{Sequential, Parallel, Resolve, Choose},
         name1::Symbol, name2::Symbol, rest::Symbol...;
-        before = nothing, after = nothing)
+        before = nothing, after = nothing
+    )
     return _splice_path(d, (name1, name2, rest...); before, after)
 end
 
-function splice(d::Union{Sequential, Parallel, Resolve, Choose},
-        path::Tuple; before = nothing, after = nothing)
+function splice(
+        d::Union{Sequential, Parallel, Resolve, Choose},
+        path::Tuple; before = nothing, after = nothing
+    )
     return _splice_path(d, _as_path(path); before, after)
 end
 
 function _splice_path(d, p::Tuple; before, after)
     isempty(p) && throw(ArgumentError("splice needs a non-empty path"))
     name = p[end]
-    (before === nothing && after === nothing) && throw(ArgumentError(
-        "splice needs a `before` and/or `after` step"))
+    (before === nothing && after === nothing) && throw(
+        ArgumentError(
+            "splice needs a `before` and/or `after` step"
+        )
+    )
     return _edit_at(d, p, node -> _spliced(node, name, before, after))
 end
 

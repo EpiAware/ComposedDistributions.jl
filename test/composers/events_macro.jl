@@ -13,8 +13,12 @@
     # Equal to the direct sequential build, same event names.
     @test tree == sequential(:a => da, :b => db, :c => dc)
     @test tree isa Sequential
-    @test event_names(tree) == event_names(sequential(:a => da, :b => db,
-        :c => dc))
+    @test event_names(tree) == event_names(
+        sequential(
+            :a => da, :b => db,
+            :c => dc
+        )
+    )
     # A nested → chain flattens into ONE sequential of all three operands.
     @test length(tree.components) == 3
 end
@@ -35,11 +39,13 @@ end
     skel = @events begin
         onset → admission → (death | discharge)
     end
-    tree = update(skel;
+    tree = update(
+        skel;
         onset = Gamma(2.0, 1.0),
         admission = LogNormal(0.5, 0.4),
         death = (Gamma(1.5, 1.0), 0.3),
-        discharge = (Gamma(2.0, 1.5), 0.7))
+        discharge = (Gamma(2.0, 1.5), 0.7)
+    )
 
     @test tree isa Sequential
     last_step = tree.components[end]
@@ -47,7 +53,7 @@ end
     @test probs(last_step) == (death = 0.3, discharge = 0.7)
     # The nested one_of step is auto-named from its branches.
     @test ComposedDistributions.component_names(tree) ==
-          (:onset, :admission, :death_or_discharge)
+        (:onset, :admission, :death_or_discharge)
 end
 
 @testitem "@events: the residual last branch is a Resolve" begin
@@ -59,11 +65,13 @@ end
     skel = @events begin
         onset → admission → (death | discharge)
     end
-    tree = update(skel;
+    tree = update(
+        skel;
         onset = Gamma(2.0, 1.0),
         admission = LogNormal(0.5, 0.4),
         death = (Gamma(1.5, 1.0), 0.3),
-        discharge = Gamma(2.0, 1.5))
+        discharge = Gamma(2.0, 1.5)
+    )
 
     node = tree.components[end]
     @test node isa Resolve
@@ -78,10 +86,12 @@ end
     skel = @events begin
         onset → (death | discharge)
     end
-    tree = update(skel;
+    tree = update(
+        skel;
         onset = Gamma(2.0, 1.0),
         death = Gamma(1.5, 1.0),
-        discharge = Gamma(2.0, 1.5))
+        discharge = Gamma(2.0, 1.5)
+    )
 
     node = tree.components[end]
     @test node isa Compete
@@ -96,11 +106,13 @@ end
         onset → (a | b | c)
     end
     # A bare-then-prob mix is not the residual shape and is rejected.
-    @test_throws ArgumentError update(skel;
+    @test_throws ArgumentError update(
+        skel;
         onset = Gamma(2.0, 1.0),
         a = Gamma(1.5, 1.0),
         b = (Gamma(2.0, 1.5), 0.4),
-        c = Gamma(2.0, 1.5))
+        c = Gamma(2.0, 1.5)
+    )
 end
 
 @testitem "@events: a & node fills to Parallel" begin
@@ -110,15 +122,17 @@ end
     skel = @events begin
         onset → (admission & notification)
     end
-    tree = update(skel;
+    tree = update(
+        skel;
         onset = Gamma(2.0, 1.0),
         admission = LogNormal(0.5, 0.4),
-        notification = Gamma(1.0, 1.0))
+        notification = Gamma(1.0, 1.0)
+    )
 
     node = tree.components[end]
     @test node isa Parallel
     @test ComposedDistributions.component_names(node) ==
-          (:admission, :notification)
+        (:admission, :notification)
 end
 
 @testitem "@events: an unfilled hole throws naming it" begin
@@ -138,14 +152,18 @@ end
     skel = @events begin
         a → b
     end
-    @test_throws ArgumentError update(skel;
-        a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4), z = Gamma(1.0, 1.0))
+    @test_throws ArgumentError update(
+        skel;
+        a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4), z = Gamma(1.0, 1.0)
+    )
 end
 
 @testitem "@events: a reused event name is rejected" begin
-    @test_throws ArgumentError (@events begin
-        a → a
-    end)
+    @test_throws ArgumentError (
+        @events begin
+            a → a
+        end
+    )
 end
 
 @testitem "@events: an @uncertain leaf fill stays uncertain" begin
@@ -155,9 +173,11 @@ end
     skel = @events begin
         onset → admission
     end
-    tree = update(skel;
+    tree = update(
+        skel;
         onset = (@uncertain Gamma(Normal(0.7, 0.2), 1.0)),
-        admission = LogNormal(0.5, 0.4))
+        admission = LogNormal(0.5, 0.4)
+    )
 
     @test has_uncertain(tree)
     @test tree.components[1] isa Uncertain
@@ -171,17 +191,25 @@ end
     skel = @events begin
         onset → admission → (death | discharge)
     end
-    tree = update(skel;
+    tree = update(
+        skel;
         onset = Gamma(2.0, 1.0),
         admission = LogNormal(0.5, 0.4),
         death = (Gamma(1.5, 1.0), 0.3),
-        discharge = Gamma(2.0, 1.5))
+        discharge = Gamma(2.0, 1.5)
+    )
 
     @test event_names(tree) ==
-          event_names(sequential(:onset => Gamma(2.0, 1.0),
-        :admission => LogNormal(0.5, 0.4),
-        :death_or_discharge => resolve(:death => (Gamma(1.5, 1.0), 0.3),
-            :discharge => Gamma(2.0, 1.5))))
+        event_names(
+        sequential(
+            :onset => Gamma(2.0, 1.0),
+            :admission => LogNormal(0.5, 0.4),
+            :death_or_discharge => resolve(
+                :death => (Gamma(1.5, 1.0), 0.3),
+                :discharge => Gamma(2.0, 1.5)
+            )
+        )
+    )
 
     draw = rand(MersenneTwister(1), tree)
     @test draw isa NamedTuple

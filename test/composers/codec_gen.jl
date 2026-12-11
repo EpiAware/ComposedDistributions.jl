@@ -3,8 +3,12 @@
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
 
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
     @test flat_dimension(tree) == 0
     x = Float64[]
     nt = unflatten(tree, x)
@@ -17,8 +21,10 @@ end
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
 
-    est = uncertain(censored(Gamma(2.0, 3.0); upper = 10.0);
-        shape = LogNormal(log(2.0), 0.2))
+    est = uncertain(
+        censored(Gamma(2.0, 3.0); upper = 10.0);
+        shape = LogNormal(log(2.0), 0.2)
+    )
     tree = compose((onset = est, death = LogNormal(0.5, 0.4)))
     @test flat_dimension(tree) == 1
 
@@ -44,10 +50,13 @@ end
     tied1 = shared(:g, u)
     tied2 = shared(:g, u)
     sub = compose((admit = LogNormal(0.5, 0.4), tied1 = tied1))
-    root = compose((
-        onset = uncertain(Gamma(1.5, 1.0); shape = LogNormal(0.0, 0.5)),
-        sub = sub,
-        tied2 = tied2))
+    root = compose(
+        (
+            onset = uncertain(Gamma(1.5, 1.0); shape = LogNormal(0.0, 0.5)),
+            sub = sub,
+            tied2 = tied2,
+        )
+    )
 
     @test flat_dimension(root) == 2
 
@@ -71,14 +80,19 @@ end
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
 
-    centred_pop = uncertain(Gamma(2.0, 1.0);
-        shape = truncated(Normal(2.0, 1.0); lower = 0))
-    tree = compose((
-        north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-        a = uncertain(Gamma(3.0, 1.0); shape = pool(:g, centred_pop)),
-        b = uncertain(Gamma(3.0, 1.0); shape = pool(:g, centred_pop)),
-        fixed = LogNormal(0.5, 0.4)))
+    centred_pop = uncertain(
+        Gamma(2.0, 1.0);
+        shape = truncated(Normal(2.0, 1.0); lower = 0)
+    )
+    tree = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+            a = uncertain(Gamma(3.0, 1.0); shape = pool(:g, centred_pop)),
+            b = uncertain(Gamma(3.0, 1.0); shape = pool(:g, centred_pop)),
+            fixed = LogNormal(0.5, 0.4),
+        )
+    )
 
     # district: mu, sigma, z_north, z_east (4); g: shape (1 hyper) + a, b (2
     # centred latents) = 3. Total 7.
@@ -112,15 +126,22 @@ end
     # codec walk that (wrongly) hoists the pool group's hyperparameter slots
     # before the WHOLE leaf's own block -- rather than at `scale`'s own
     # native-order position, after `shape` -- disagrees with `params_table`.
-    tree = compose((
-        a = uncertain(Gamma(2.0, 3.0);
-            shape = LogNormal(0.0, 0.3), scale = pool(:g)),
-        b = uncertain(Gamma(4.0, 5.0);
-            shape = LogNormal(0.0, 0.3), scale = pool(:g))))
+    tree = compose(
+        (
+            a = uncertain(
+                Gamma(2.0, 3.0);
+                shape = LogNormal(0.0, 0.3), scale = pool(:g)
+            ),
+            b = uncertain(
+                Gamma(4.0, 5.0);
+                shape = LogNormal(0.0, 0.3), scale = pool(:g)
+            ),
+        )
+    )
 
     table = params_table(tree)
     @test collect(table.edge) ==
-          [:a, :g, :g, Symbol("a.scale"), :b, Symbol("b.scale")]
+        [:a, :g, :g, Symbol("a.scale"), :b, Symbol("b.scale")]
     @test collect(table.param) == [:shape, :mu, :sigma, :z, :shape, :z]
 
     x = [2.0, 0.0, 1.0, 0.0, 4.0, 0.0]
@@ -141,14 +162,19 @@ end
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
 
-    tree = compose((
-        a = uncertain(Gamma(2.0, 3.0); shape = pool(:g1), scale = pool(:g2)),
-        b = uncertain(Gamma(4.0, 5.0); shape = pool(:g1)),
-        c = uncertain(Gamma(6.0, 7.0); scale = pool(:g2))))
+    tree = compose(
+        (
+            a = uncertain(Gamma(2.0, 3.0); shape = pool(:g1), scale = pool(:g2)),
+            b = uncertain(Gamma(4.0, 5.0); shape = pool(:g1)),
+            c = uncertain(Gamma(6.0, 7.0); scale = pool(:g2)),
+        )
+    )
 
     table = params_table(tree)
-    @test collect(table.edge) == [:g1, :g1, Symbol("a.shape"), :g2, :g2,
-        Symbol("a.scale"), Symbol("b.shape"), :b, :c, Symbol("c.scale")]
+    @test collect(table.edge) == [
+        :g1, :g1, Symbol("a.shape"), :g2, :g2,
+        Symbol("a.scale"), Symbol("b.shape"), :b, :c, Symbol("c.scale"),
+    ]
     @test flat_dimension(tree) == 8
 
     x = [10.0, 11.0, 20.0, 30.0, 31.0, 40.0, 50.0, 60.0]
@@ -174,11 +200,16 @@ end
     # (shape, scale) order; the group hyperparameter rows must still land in
     # NATIVE order (`params_table` walks `leaf_param_names`, not a
     # population's kwargs order).
-    pop = uncertain(Gamma(2.0, 3.0);
-        scale = LogNormal(0.0, 0.3), shape = LogNormal(0.0, 0.3))
-    tree = compose((
-        a = uncertain(Gamma(2.0, 3.0); shape = pool(:g, pop)),
-        b = uncertain(Gamma(4.0, 5.0); shape = pool(:g, pop))))
+    pop = uncertain(
+        Gamma(2.0, 3.0);
+        scale = LogNormal(0.0, 0.3), shape = LogNormal(0.0, 0.3)
+    )
+    tree = compose(
+        (
+            a = uncertain(Gamma(2.0, 3.0); shape = pool(:g, pop)),
+            b = uncertain(Gamma(4.0, 5.0); shape = pool(:g, pop)),
+        )
+    )
 
     table = params_table(tree)
     @test collect(table.param)[1:2] == [:shape, :scale]
@@ -199,10 +230,14 @@ end
 
     inner = update(
         resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)),
-        (branch_probs = Dirichlet(ones(2)),))
-    tree = compose((
-        onset = uncertain(Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2)),
-        outcome = inner))
+        (branch_probs = Dirichlet(ones(2)),)
+    )
+    tree = compose(
+        (
+            onset = uncertain(Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2)),
+            outcome = inner,
+        )
+    )
 
     # onset.shape (1) + the K=2 node's K-1=1 stick coordinate.
     @test flat_dimension(tree) == 2
@@ -229,11 +264,19 @@ end
     inc = shared(:inc, uncertain(Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2)))
     sel = choose(
         :index => inc,
-        :sourced => compose((
-            src = uncertain(LogNormal(0.5, 0.4);
-                mu = Normal(0.5, 0.3)), inc = inc)))
-    race = compete(:death => uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
-        :recover => Gamma(1.5, 2.0))
+        :sourced => compose(
+            (
+                src = uncertain(
+                    LogNormal(0.5, 0.4);
+                    mu = Normal(0.5, 0.3)
+                ), inc = inc,
+            )
+        )
+    )
+    race = compete(
+        :death => uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
+        :recover => Gamma(1.5, 2.0)
+    )
     tree = compose((sel = sel, race = race))
 
     # inc.shape shared once (1) + sourced.src.mu (1) + race.death.shape (1).
@@ -251,7 +294,7 @@ end
     index_alt = event(event(collapsed, :sel), :index)
     sourced_inc = event(event(event(collapsed, :sel), :sourced), :inc)
     @test ComposedDistributions.free_leaf(index_alt) ==
-          ComposedDistributions.free_leaf(sourced_inc) == Gamma(2.6, 1.0)
+        ComposedDistributions.free_leaf(sourced_inc) == Gamma(2.6, 1.0)
     @test params(event(event(collapsed, :sel), :sourced, :src))[1] ≈ 0.7
     @test params(event(event(collapsed, :race), :death))[1] ≈ 2.1
 end
@@ -275,21 +318,31 @@ end
     cases = Any[]
 
     # Plain fixed tree (nothing estimated).
-    let tree = compose((onset_admit = Gamma(2.0, 1.0),
-            admit_death = LogNormal(0.5, 0.4)))
+    let tree = compose(
+            (
+                onset_admit = Gamma(2.0, 1.0),
+                admit_death = LogNormal(0.5, 0.4),
+            )
+        )
         x = Float64[]
-        expected = (onset_admit = (shape = 2.0, scale = 1.0),
-            admit_death = (mu = 0.5, sigma = 0.4))
+        expected = (
+            onset_admit = (shape = 2.0, scale = 1.0),
+            admit_death = (mu = 0.5, sigma = 0.4),
+        )
         push!(cases, (tree, x, expected))
     end
 
     # A censored leaf's estimated parameter.
-    let est = uncertain(censored(Gamma(2.0, 3.0); upper = 10.0);
-            shape = LogNormal(log(2.0), 0.2))
+    let est = uncertain(
+            censored(Gamma(2.0, 3.0); upper = 10.0);
+            shape = LogNormal(log(2.0), 0.2)
+        )
         tree = compose((onset = est, death = LogNormal(0.5, 0.4)))
         x = [2.5]
-        expected = (onset = (shape = 2.5, scale = 3.0),
-            death = (mu = 0.5, sigma = 0.4))
+        expected = (
+            onset = (shape = 2.5, scale = 3.0),
+            death = (mu = 0.5, sigma = 0.4),
+        )
         push!(cases, (tree, x, expected))
     end
 
@@ -298,71 +351,104 @@ end
         tied1 = shared(:g, u)
         tied2 = shared(:g, u)
         sub = compose((admit = LogNormal(0.5, 0.4), tied1 = tied1))
-        root = compose((
-            onset = uncertain(Gamma(1.5, 1.0); shape = LogNormal(0.0, 0.5)),
-            sub = sub,
-            tied2 = tied2))
+        root = compose(
+            (
+                onset = uncertain(Gamma(1.5, 1.0); shape = LogNormal(0.0, 0.5)),
+                sub = sub,
+                tied2 = tied2,
+            )
+        )
         x = [2.3, 2.9]
-        expected = (onset = (shape = 2.3, scale = 1.0),
+        expected = (
+            onset = (shape = 2.3, scale = 1.0),
             sub = (admit = (mu = 0.5, sigma = 0.4),),
-            g = (shape = 2.9, scale = 1.0))
+            g = (shape = 2.9, scale = 1.0),
+        )
         push!(cases, (root, x, expected))
     end
 
     # Non-centred and centred pools together.
-    let centred_pop = uncertain(Gamma(2.0, 1.0);
-            shape = truncated(Normal(2.0, 1.0); lower = 0))
-        tree = compose((
-            north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-            east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-            a = uncertain(Gamma(3.0, 1.0); shape = pool(:g, centred_pop)),
-            b = uncertain(Gamma(3.0, 1.0); shape = pool(:g, centred_pop)),
-            fixed = LogNormal(0.5, 0.4)))
+    let centred_pop = uncertain(
+            Gamma(2.0, 1.0);
+            shape = truncated(Normal(2.0, 1.0); lower = 0)
+        )
+        tree = compose(
+            (
+                north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+                east = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
+                a = uncertain(Gamma(3.0, 1.0); shape = pool(:g, centred_pop)),
+                b = uncertain(Gamma(3.0, 1.0); shape = pool(:g, centred_pop)),
+                fixed = LogNormal(0.5, 0.4),
+            )
+        )
         x = [0.1, 0.5, 0.3, -0.2, 2.4, 3.0, 1.5]
-        expected = (north = (shape = (z = 0.3,), scale = 1.0),
+        expected = (
+            north = (shape = (z = 0.3,), scale = 1.0),
             east = (shape = (z = -0.2,), scale = 1.0),
             a = (shape = 3.0, scale = 1.0),
             b = (shape = 1.5, scale = 1.0),
             fixed = (mu = 0.5, sigma = 0.4),
             district = (mu = 0.1, sigma = 0.5),
-            g = (shape = 2.4,))
+            g = (shape = 2.4,),
+        )
         push!(cases, (tree, x, expected))
     end
 
     # Resolve stick-breaking nested in a tree.
     let inner = update(
-            resolve(:death => (Gamma(1.5, 1.0), 0.3),
-                :disch => (Gamma(2.0, 1.5), 0.7)),
-            (branch_probs = Dirichlet(ones(2)),))
-        tree = compose((
-            onset = uncertain(
-                Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2)),
-            outcome = inner))
+            resolve(
+                :death => (Gamma(1.5, 1.0), 0.3),
+                :disch => (Gamma(2.0, 1.5), 0.7)
+            ),
+            (branch_probs = Dirichlet(ones(2)),)
+        )
+        tree = compose(
+            (
+                onset = uncertain(
+                    Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2)
+                ),
+                outcome = inner,
+            )
+        )
         x = [2.2, 0.4]
-        expected = (onset = (shape = 2.2, scale = 1.0),
-            outcome = (death = (shape = 1.5, scale = 1.0),
+        expected = (
+            onset = (shape = 2.2, scale = 1.0),
+            outcome = (
+                death = (shape = 1.5, scale = 1.0),
                 disch = (shape = 2.0, scale = 1.5),
-                branch_probs = (stick_1 = 0.4,)))
+                branch_probs = (stick_1 = 0.4,),
+            ),
+        )
         push!(cases, (tree, x, expected))
     end
 
     # Choose alternatives with a shared tag, and Compete.
     let inc = shared(
-            :inc, uncertain(Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2)))
+            :inc, uncertain(Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2))
+        )
         sel = choose(
             :index => inc,
-            :sourced => compose((
-                src = uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.3)),
-                inc = inc)))
+            :sourced => compose(
+                (
+                    src = uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.3)),
+                    inc = inc,
+                )
+            )
+        )
         race = compete(
             :death => uncertain(Gamma(2.0, 1.0); shape = LogNormal(0.0, 0.3)),
-            :recover => Gamma(1.5, 2.0))
+            :recover => Gamma(1.5, 2.0)
+        )
         tree = compose((sel = sel, race = race))
         x = [2.6, 0.7, 2.1]
-        expected = (sel = (sourced = (src = (mu = 0.7, sigma = 0.4),),),
-            race = (death = (shape = 2.1, scale = 1.0),
-                recover = (shape = 1.5, scale = 2.0)),
-            inc = (shape = 2.6, scale = 1.0))
+        expected = (
+            sel = (sourced = (src = (mu = 0.7, sigma = 0.4),),),
+            race = (
+                death = (shape = 2.1, scale = 1.0),
+                recover = (shape = 1.5, scale = 2.0),
+            ),
+            inc = (shape = 2.6, scale = 1.0),
+        )
         push!(cases, (tree, x, expected))
     end
 
@@ -402,19 +488,25 @@ end
     end
     Distributions.params(m::MomentLeaf) = m.vals
     Distributions.logpdf(m::MomentLeaf, x::Real) = logpdf(
-        LogNormal(log(m.vals[1]), 0.3), x)
+        LogNormal(log(m.vals[1]), 0.3), x
+    )
     Base.minimum(::MomentLeaf) = 0.0
     Base.maximum(::MomentLeaf) = Inf
     ComposedDistributions.param_names(::MomentLeaf) = (:mean, :sd)
     ComposedDistributions.leaf_ctor(::MomentLeaf) = (a, b) -> MomentLeaf((a, b))
 
     @test ComposedDistributions.leaf_param_names(MomentLeaf((8.0, 2.0))) ==
-          (:mean, :sd)
+        (:mean, :sd)
 
     leaf = uncertain(MomentLeaf((8.0, 2.0)); mean = LogNormal(log(8.0), 0.2))
-    tree = compose((
-        m = leaf, other = uncertain(Gamma(2.0, 1.0);
-            shape = LogNormal(0.0, 0.3))))
+    tree = compose(
+        (
+            m = leaf, other = uncertain(
+                Gamma(2.0, 1.0);
+                shape = LogNormal(0.0, 0.3)
+            ),
+        )
+    )
     @test flat_dimension(tree) == 2
 
     x = [9.0, 2.5]

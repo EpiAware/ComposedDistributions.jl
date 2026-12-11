@@ -18,19 +18,29 @@
     # side untouched, and `child_logpdf` is a finite scalar over that slot,
     # independent of the surrounding padding.
     leaf = Gamma(2.0, 1.0)
-    seq = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4))
+    seq = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
     par = parallel(:admit => Gamma(2.0, 1.0), :notif => LogNormal(1.0, 0.5))
-    res = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7))
+    res = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3),
+        :disch => (Gamma(2.0, 1.5), 0.7)
+    )
     com = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     cho = choose(:short => Gamma(2.0, 1.0), :long => Gamma(5.0, 1.0))
-    nested = compose((path = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
-        other = Gamma(3.0, 1.0)))
+    nested = compose(
+        (
+            path = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
+            other = Gamma(3.0, 1.0),
+        )
+    )
 
-    cases = (("leaf", leaf), ("Sequential", seq), ("Parallel", par),
+    cases = (
+        ("leaf", leaf), ("Sequential", seq), ("Parallel", par),
         ("Resolve", res), ("Compete", com), ("Choose", cho),
-        ("nested", nested))
+        ("nested", nested),
+    )
     for (name, node) in cases
         test_node_interface(node; name = name)
     end
@@ -73,14 +83,22 @@ end
 
     # `test_composed_interface` wraps the node-extension checklist and the public
     # checklist, and asserts the node subtypes `AbstractComposedDistribution`.
-    node = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
-    test_composed_interface(node; draw = [1.5, 0.8], path = (:onset_admit,),
-        overall = :vector, has_endpoint = false)
+    node = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
+    test_composed_interface(
+        node; draw = [1.5, 0.8], path = (:onset_admit,),
+        overall = :vector, has_endpoint = false
+    )
     # The keyword entry, as a downstream author would call it on a bare
     # Distributions.jl leaf (a valid univariate member).
-    test_interface(Gamma(2.0, 1.0); draw = 3.0, univariate = true,
-        has_endpoint = false)
+    test_interface(
+        Gamma(2.0, 1.0); draw = 3.0, univariate = true,
+        has_endpoint = false
+    )
 end
 
 @testitem "a user-defined composer node satisfies the node contract" begin
@@ -100,7 +118,7 @@ end
         n1 = child_nleaves(b.first)
         n2 = child_nleaves(b.second)
         return child_logpdf(b.first, x, offset, n1) +
-               child_logpdf(b.second, x, offset + n1, n2)
+            child_logpdf(b.second, x, offset + n1, n2)
     end
     function child_rand!(out, offset, rng::AbstractRNG, b::Both)
         n1 = child_nleaves(b.first)
@@ -157,8 +175,12 @@ end
     using ComposedDistributions, Distributions
     import ComposedDistributions: component_names
 
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
 
     # `component_names` returns a Tuple of the child names.
     @test component_names(tree) isa Tuple
@@ -194,7 +216,7 @@ end
     rw = rewrap_leaf(tr, Gamma(3.0, 1.5))
     @test free_leaf(rw) == Gamma(3.0, 1.5)
     @test logpdf(rw, 2.0) ≈
-          logpdf(truncated(Gamma(3.0, 1.5); upper = 10.0), 2.0)
+        logpdf(truncated(Gamma(3.0, 1.5); upper = 10.0), 2.0)
 
     # A `Shared` tie peels through to its inner leaf, rewrap rebuilds the tie.
     sh = shared(:inc, Gamma(2.0, 1.0))
@@ -210,7 +232,7 @@ end
     rwc = rewrap_leaf(cs, Gamma(3.0, 1.5))
     @test free_leaf(rwc) == Gamma(3.0, 1.5)
     @test logpdf(rwc, 2.0) ≈
-          logpdf(censored(Gamma(3.0, 1.5); upper = 10.0), 2.0)
+        logpdf(censored(Gamma(3.0, 1.5); upper = 10.0), 2.0)
 end
 
 @testitem "params_table reports a censored leaf's inner params, not its bounds" begin
@@ -221,8 +243,12 @@ end
     # if they were free parameters (a spurious `nothing` row for an absent
     # bound, and the fixed bound itself as a "value"), with the wrong support.
     # This is the regression guard for that gap.
-    tree = compose((onset = censored(Gamma(2.0, 3.0); upper = 10.0),
-        admit = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset = censored(Gamma(2.0, 3.0); upper = 10.0),
+            admit = LogNormal(0.5, 0.4),
+        )
+    )
     tbl = params_table(tree)
     onset_rows = findall(==(:onset), tbl.edge)
     @test length(onset_rows) == 2

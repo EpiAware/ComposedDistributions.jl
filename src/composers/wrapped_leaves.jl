@@ -20,16 +20,20 @@
 
 free_leaf(d::Distributions.Censored) = free_leaf(d.uncensored)
 function rewrap_leaf(d::Distributions.Censored, inner)
-    return censored(rewrap_leaf(d.uncensored, inner); lower = d.lower,
-        upper = d.upper)
+    return censored(
+        rewrap_leaf(d.uncensored, inner); lower = d.lower,
+        upper = d.upper
+    )
 end
 
 uncertain_specs(d::Distributions.Censored) = uncertain_specs(d.uncensored)
 extra_leaf_params(d::Distributions.Censored) = extra_leaf_params(d.uncensored)
 set_extra_leaf_params(d::Distributions.Censored, ::NamedTuple{()}) = d
 function set_extra_leaf_params(d::Distributions.Censored, vals::NamedTuple)
-    return censored(set_extra_leaf_params(d.uncensored, vals);
-        lower = d.lower, upper = d.upper)
+    return censored(
+        set_extra_leaf_params(d.uncensored, vals);
+        lower = d.lower, upper = d.upper
+    )
 end
 
 shared_tag(d::Distributions.Censored) = shared_tag(d.uncensored)
@@ -60,8 +64,10 @@ end
 # parameter. Mirrors Uncertain.jl's `truncated(d::Uncertain, ...)` method set
 # exactly, one method per upstream `censored` signature shape.
 
-function Distributions.censored(d::Uncertain, lower::T,
-        upper::T) where {T <: Real}
+function Distributions.censored(
+        d::Uncertain, lower::T,
+        upper::T
+    ) where {T <: Real}
     return Uncertain(censored(d.template, lower, upper), d.specs)
 end
 function Distributions.censored(d::Uncertain, lower::Real, ::Nothing)
@@ -84,62 +90,85 @@ Distributions.censored(d::Uncertain, ::Nothing, ::Nothing) = d
 # specific in the rest), so the shapes are spelled out instead.
 
 function _reject_tree_wrap(verb::String, d)
-    throw(ArgumentError(
-        "$verb(...) is not supported on a composed distribution's event " *
-        "tree ($(nameof(typeof(d)))): Sequential/Parallel combine several " *
-        "named child distributions, not a single scalar the inverse-cdf " *
-        "machinery can act on, and a Resolve/Compete outcome is a " *
-        "structured named event rather than a plain scalar, so applying " *
-        "$verb to the whole node is not well-defined even though it " *
-        "type-checks as univariate. Apply $verb to the individual leaf " *
-        "delays instead, e.g. `compose((onset = $verb(Gamma(2.0, 1.0); " *
-        "upper = 10.0), ...))`."))
+    throw(
+        ArgumentError(
+            "$verb(...) is not supported on a composed distribution's event " *
+                "tree ($(nameof(typeof(d)))): Sequential/Parallel combine several " *
+                "named child distributions, not a single scalar the inverse-cdf " *
+                "machinery can act on, and a Resolve/Compete outcome is a " *
+                "structured named event rather than a plain scalar, so applying " *
+                "$verb to the whole node is not well-defined even though it " *
+                "type-checks as univariate. Apply $verb to the individual leaf " *
+                "delays instead, e.g. `compose((onset = $verb(Gamma(2.0, 1.0); " *
+                "upper = 10.0), ...))`."
+        )
+    )
 end
 
-function Distributions.truncated(d::AbstractComposedDistribution,
-        l::T, u::T) where {T <: Real}
+function Distributions.truncated(
+        d::AbstractComposedDistribution,
+        l::T, u::T
+    ) where {T <: Real}
     return _reject_tree_wrap("truncated", d)
 end
 function Distributions.truncated(d::AbstractComposedDistribution, ::Nothing, ::Nothing)
-    _reject_tree_wrap("truncated", d)
-end
-function Distributions.truncated(d::AbstractComposedDistribution,
-        l::Real, u::Real)
     return _reject_tree_wrap("truncated", d)
 end
-function Distributions.truncated(d::AbstractComposedDistribution;
-        lower::Union{Real, Nothing} = nothing, upper::Union{Real, Nothing} = nothing)
+function Distributions.truncated(
+        d::AbstractComposedDistribution,
+        l::Real, u::Real
+    )
     return _reject_tree_wrap("truncated", d)
 end
-function Distributions.truncated(d::AbstractComposedDistribution,
-        ::Nothing, u::Real)
+function Distributions.truncated(
+        d::AbstractComposedDistribution;
+        lower::Union{Real, Nothing} = nothing, upper::Union{Real, Nothing} = nothing
+    )
     return _reject_tree_wrap("truncated", d)
 end
-function Distributions.truncated(d::AbstractComposedDistribution,
-        l::Real, ::Nothing)
+function Distributions.truncated(
+        d::AbstractComposedDistribution,
+        ::Nothing, u::Real
+    )
+    return _reject_tree_wrap("truncated", d)
+end
+function Distributions.truncated(
+        d::AbstractComposedDistribution,
+        l::Real, ::Nothing
+    )
     return _reject_tree_wrap("truncated", d)
 end
 
-function Distributions.censored(d::AbstractComposedDistribution,
-        l::T, u::T) where {T <: Real}
+function Distributions.censored(
+        d::AbstractComposedDistribution,
+        l::T, u::T
+    ) where {T <: Real}
     return _reject_tree_wrap("censored", d)
 end
-function Distributions.censored(d::AbstractComposedDistribution,
-        ::Nothing, u::Real)
+function Distributions.censored(
+        d::AbstractComposedDistribution,
+        ::Nothing, u::Real
+    )
     return _reject_tree_wrap("censored", d)
 end
-function Distributions.censored(d::AbstractComposedDistribution,
-        l::Real, ::Nothing)
+function Distributions.censored(
+        d::AbstractComposedDistribution,
+        l::Real, ::Nothing
+    )
     return _reject_tree_wrap("censored", d)
 end
-function Distributions.censored(d::AbstractComposedDistribution,
-        l::Real, u::Real)
+function Distributions.censored(
+        d::AbstractComposedDistribution,
+        l::Real, u::Real
+    )
     return _reject_tree_wrap("censored", d)
 end
 function Distributions.censored(d::AbstractComposedDistribution, ::Nothing, ::Nothing)
-    _reject_tree_wrap("censored", d)
+    return _reject_tree_wrap("censored", d)
 end
-function Distributions.censored(d::AbstractComposedDistribution;
-        lower::Union{Real, Nothing} = nothing, upper::Union{Real, Nothing} = nothing)
+function Distributions.censored(
+        d::AbstractComposedDistribution;
+        lower::Union{Real, Nothing} = nothing, upper::Union{Real, Nothing} = nothing
+    )
     return _reject_tree_wrap("censored", d)
 end

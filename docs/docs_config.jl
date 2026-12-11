@@ -11,9 +11,11 @@
 #
 # Light tutorials emit `@example` blocks that Documenter runs in-process; keep
 # cheap tutorials here.
-const LIGHT_TUTORIALS = ["composing-distributions.jl",
+const LIGHT_TUTORIALS = [
+    "composing-distributions.jl",
     "competing-outcomes.jl", "linear-chain.jl", "strata-uncertainty.jl",
-    "event-skeletons.jl"]
+    "event-skeletons.jl",
+]
 
 # Heavy tutorials (live MCMC fits, multi-backend AD, plotting) are each
 # executed once in a fresh subprocess so native/memory state cannot accumulate.
@@ -32,7 +34,14 @@ const TUTORIAL_STUBS = [
     "competing-outcomes.md" => "# [Competing outcomes: resolve versus compete](@id competing-outcomes)",
     "linear-chain.md" => "# [Delay chains, additive moments, and collapsing](@id linear-chain)",
     "strata-uncertainty.md" => "# [Multi-strata trees and parameter uncertainty](@id strata-uncertainty)",
-    "event-skeletons.md" => "# [Event skeletons: reusable topologies with `@events`](@id event-skeletons)"
+    "event-skeletons.md" => "# [Event skeletons: reusable topologies with `@events`](@id event-skeletons)",
+]
+
+# The `docs/src/benchmarks/` Literate pipeline: AD-comparison report.
+const HEAVY_BENCHMARKS = ["ad-comparison.jl"]
+
+const BENCHMARK_STUBS = [
+    "ad-comparison.md" => "# [AD backend comparison](@id ad-comparison)\n\n## [Choosing a backend](@id ad-backends)",
 ]
 
 # Whether this package advertises itself as part of the EpiAware ecosystem: a
@@ -49,7 +58,7 @@ const ORG_BRANDING = true
 # - The Discussions URL 404s until Discussions is enabled on the repo.
 const LINKCHECK_IGNORE = [
     r"composeddistributions\.epiaware\.org/stable",
-    r"github\.com/EpiAware/ComposedDistributions\.jl/discussions"
+    r"github\.com/EpiAware/ComposedDistributions\.jl/discussions",
 ]
 
 # README -> index.md link rewrites: `from => to` pairs applied line by line,

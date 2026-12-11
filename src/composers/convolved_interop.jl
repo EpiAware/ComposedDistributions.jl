@@ -65,7 +65,7 @@ per-event cumulative delays; a chain with a branching step is rejected.
   (the default) convolves to the endpoint (the whole-chain observed total).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, ConvolvedDistributions, Distributions
 
 chain = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
@@ -89,51 +89,47 @@ by_event = convolve_series(onset_to, infections; events = (:admit, :death))
 - [`difference`](@ref): the difference of two observed totals.
 "
 function ConvolvedDistributions.convolve_series(
-        d::Sequential, series::AbstractVector{<:Real}; events = nothing)
+        d::Sequential, series::AbstractVector{<:Real}; events = nothing
+    )
     events === nothing &&
         return convolve_series(observed_distribution(d), series)
     return _convolve_chain_events(d, series, events)
 end
 
-# A one_of node (`Resolve` / `Compete`) IS a univariate continuous delay — its
-# marginal time to the resolving event — so `observed_distribution` returns it
-# unchanged, and the collapse is handed to `ConvolvedDistributions.convolve_series`
-# unchanged too — but `observed_distribution(d) === d` here (an AbstractOneOf
-# is its own marginal), so a naive `convolve_series(observed_distribution(d),
-# series)` re-dispatches to this same method and recurses forever. `invoke`
-# forces dispatch as `ContinuousUnivariateDistribution` (the supertype
-# `AbstractOneOf` claims, #29), landing on ConvolvedDistributions' own
-# continuous-rejection method (discrete convolves; continuous throws
-# upstream's "discretise first" error, same as the `Sequential` method above).
-function ConvolvedDistributions.convolve_series(
-        d::AbstractOneOf, series::AbstractVector{<:Real})
-    return invoke(ConvolvedDistributions.convolve_series,
-        Tuple{Distributions.ContinuousUnivariateDistribution,
-            AbstractVector{<:Real}},
-        d, series)
-end
+# A one_of node (`Resolve` / `Compete`) is a `ContinuousUnivariateDistribution`,
+# and `ConvolvedDistributions.convolve_series` only defines methods for discrete
+# delays or explicit PMF vectors, so calling `convolve_series` on a continuous
+# `AbstractOneOf` falls through directly to `MethodError` without an override.
 
 # A `Parallel` has several independent endpoints and so no single observed delay
 # to convolve a series through; direct the caller to its branches. The `events`
 # kwarg is accepted (and ignored) so passing it still lands on this informative
 # error rather than a bare `MethodError`.
 function ConvolvedDistributions.convolve_series(
-        ::Parallel, ::AbstractVector{<:Real}; events = nothing)
-    throw(ArgumentError(
-        "cannot convolve a timeseries through a Parallel: it has several " *
-        "independent observed endpoints and no single observed delay; " *
-        "convolve each branch's chain separately, e.g. " *
-        "`convolve_series(event(d, name), series)`"))
+        ::Parallel, ::AbstractVector{<:Real}; events = nothing
+    )
+    throw(
+        ArgumentError(
+            "cannot convolve a timeseries through a Parallel: it has several " *
+                "independent observed endpoints and no single observed delay; " *
+                "convolve each branch's chain separately, e.g. " *
+                "`convolve_series(event(d, name), series)`"
+        )
+    )
 end
 
 # A `Choose`'s observed delay depends on the data-selected alternative, so there
 # is no single delay to convolve through; select an alternative first.
 function ConvolvedDistributions.convolve_series(
-        ::Choose, ::AbstractVector{<:Real}; events = nothing)
-    throw(ArgumentError(
-        "cannot convolve a timeseries through a Choose: its active " *
-        "alternative is data-selected; convolve the chosen alternative, " *
-        "e.g. `convolve_series(event(d, :index), series)`"))
+        ::Choose, ::AbstractVector{<:Real}; events = nothing
+    )
+    throw(
+        ArgumentError(
+            "cannot convolve a timeseries through a Choose: its active " *
+                "alternative is data-selected; convolve the chosen alternative, " *
+                "e.g. `convolve_series(event(d, :index), series)`"
+        )
+    )
 end
 
 # --- events-selected per-event convolution over a chain ----------------------
@@ -149,18 +145,23 @@ end
 
 # A single event name: the series at that one event.
 function _convolve_chain_events(
-        d::Sequential, series::AbstractVector{<:Real}, name::Symbol)
+        d::Sequential, series::AbstractVector{<:Real}, name::Symbol
+    )
     delay = _event_prefix_delay(d, name)
     return convolve_series(delay, series)
 end
 
 # Several event names: a `NamedTuple` of the per-event series, keyed by the names.
 function _convolve_chain_events(
-        d::Sequential, series::AbstractVector{<:Real}, names)
+        d::Sequential, series::AbstractVector{<:Real}, names
+    )
     syms = Tuple(names)
-    all(n -> n isa Symbol, syms) || throw(ArgumentError(
-        "convolve_series(..., events = ...): `events` must be an event " *
-        "name or a tuple/vector of event names (Symbols); got $(typeof(names))"))
+    all(n -> n isa Symbol, syms) || throw(
+        ArgumentError(
+            "convolve_series(..., events = ...): `events` must be an event " *
+                "name or a tuple/vector of event names (Symbols); got $(typeof(names))"
+        )
+    )
     series_by_event = map(n -> _convolve_chain_events(d, series, n), syms)
     return NamedTuple{syms}(series_by_event)
 end
@@ -173,22 +174,31 @@ end
 # The plain-chain guard rejects a branching step, whose flat events do not line
 # up one-to-one with the observed delay leaves.
 function _event_prefix_delay(d::Sequential, name::Symbol)
-    has_uncertain(d) && throw(ArgumentError(
-        "cannot select a cumulative-delay event on a chain with uncertain " *
-        "leaves; pin the parameters with `update(tree, params)` first"))
+    has_uncertain(d) && throw(
+        ArgumentError(
+            "cannot select a cumulative-delay event on a chain with uncertain " *
+                "leaves; pin the parameters with `update(tree, params)` first"
+        )
+    )
     leaves = _observed_leaves(d.components)
     enames = event_names(d)
-    length(enames) == length(leaves) + 1 || throw(ArgumentError(
-        "convolve_series(..., events = $(repr(name))) needs a plain " *
-        "continuous chain (every step a delay leaf, no branching); this " *
-        "chain's events $(collect(enames)) do not line up one-to-one with " *
-        "its delay steps"))
+    length(enames) == length(leaves) + 1 || throw(
+        ArgumentError(
+            "convolve_series(..., events = $(repr(name))) needs a plain " *
+                "continuous chain (every step a delay leaf, no branching); this " *
+                "chain's events $(collect(enames)) do not line up one-to-one with " *
+                "its delay steps"
+        )
+    )
     idx = findfirst(==(name), enames)
-    (idx === nothing || idx == 1) && throw(ArgumentError(
-        "convolve_series(..., events = $(repr(name))): $(repr(name)) " *
-        "is not a reachable interim event of this chain; valid events are " *
-        "$(collect(enames[2:end])) (the origin $(repr(enames[1])) has no " *
-        "elapsed delay to convolve)"))
+    (idx === nothing || idx == 1) && throw(
+        ArgumentError(
+            "convolve_series(..., events = $(repr(name))): $(repr(name)) " *
+                "is not a reachable interim event of this chain; valid events are " *
+                "$(collect(enames[2:end])) (the origin $(repr(enames[1])) has no " *
+                "elapsed delay to convolve)"
+        )
+    )
     prefix = leaves[1:(idx - 1)]
     return length(prefix) == 1 ? only(prefix) : convolved(prefix)
 end
@@ -215,7 +225,7 @@ of the two convolved totals; a bare distribution operand is used as-is. This
 extends the univariate ConvolvedDistributions `difference` to composed stacks.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 
 onset = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
@@ -236,7 +246,8 @@ function ConvolvedDistributions.difference(a, b::Sequential; kwargs...)
 end
 
 function ConvolvedDistributions.difference(
-        a::Sequential, b::Sequential; kwargs...)
+        a::Sequential, b::Sequential; kwargs...
+    )
     return difference(_observed_operand(a), _observed_operand(b); kwargs...)
 end
 
@@ -268,8 +279,10 @@ end
 _node_children(d::Convolved) = d.components
 _node_children(d::Difference) = (d.x, d.y)
 _rebuild(d::Convolved, comps::Tuple) = Convolved(comps; method = d.method)
-_rebuild(d::Difference, comps::Tuple) = Difference(comps[1], comps[2];
-    method = d.method)
+_rebuild(d::Difference, comps::Tuple) = Difference(
+    comps[1], comps[2];
+    method = d.method
+)
 
 # The `component_i` path segment names for an `n`-component composite leaf,
 # mirroring the edge/param naming the composers use for their named children.
@@ -279,13 +292,17 @@ _composite_component_names(n::Int) = ntuple(i -> Symbol(:component_, i), n)
 # reusing the generic leaf walk for each component (so a plain, censored,
 # uncertain, or nested-composite component is inventoried exactly as it would be
 # as a standalone leaf, one row-group per component).
-function _walk_rows!(edges, params_col, values, supports, priors, seen,
-        d::Union{Convolved, Difference}, path)
+function _walk_rows!(
+        edges, params_col, values, supports, priors, seen,
+        d::Union{Convolved, Difference}, path
+    )
     children = _node_children(d)
     names = _composite_component_names(length(children))
     for (name, child) in zip(names, children)
-        _walk_rows!(edges, params_col, values, supports, priors, seen, child,
-            (path..., name))
+        _walk_rows!(
+            edges, params_col, values, supports, priors, seen, child,
+            (path..., name)
+        )
     end
     return nothing
 end
@@ -298,8 +315,10 @@ end
 # aimed at the composite's own level (no `component_i` segment, whether a `Real`
 # or a distribution) hits the shared unexpected-key check and errors informatively
 # listing the component keys, rather than vanishing as a silent no-op.
-function _update(d::Union{Convolved, Difference}, params::NamedTuple, shared,
-        merge::Bool)
+function _update(
+        d::Union{Convolved, Difference}, params::NamedTuple, shared,
+        merge::Bool
+    )
     children = _node_children(d)
     names = _composite_component_names(length(children))
     _check_child_keys(params, names, nameof(typeof(d)), shared)
@@ -316,10 +335,14 @@ end
 # component), and `instantiate` resolves each component against the context and
 # reassembles the composite. These win over the univariate-leaf base cases
 # (`false` / identity) because the concrete-type union is more specific.
-has_uncertain(d::Union{Convolved, Difference}) = any(has_uncertain,
-    _node_children(d))
-has_varying(d::Union{Convolved, Difference}) = any(has_varying,
-    _node_children(d))
+has_uncertain(d::Union{Convolved, Difference}) = any(
+    has_uncertain,
+    _node_children(d)
+)
+has_varying(d::Union{Convolved, Difference}) = any(
+    has_varying,
+    _node_children(d)
+)
 function instantiate(d::Union{Convolved, Difference}, ctx::AbstractContext)
     return _rebuild(d, map(c -> instantiate(c, ctx), _node_children(d)))
 end
