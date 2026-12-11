@@ -23,4 +23,4 @@ ComposedDistributions = {path = "../.."}
 [compat]
 ConvolvedDistributions = "0.4, 1"
 EpiAwareADTools = "0.1.2, 0.2.4"
-EpiAwarePackageTools = "0.5.2"
+EpiAwarePackageTools = "0.5.3"
