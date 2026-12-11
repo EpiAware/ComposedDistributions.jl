@@ -1051,9 +1051,12 @@ end
     @test !isdefined(ComposedDistributions, :AbstractSolverMethod)
     @test !isdefined(ComposedDistributions, :AnalyticalSolver)
     @test !isdefined(ComposedDistributions, :NumericSolver)
-    for T in (Sequential, Parallel, Choose, ComposedDistributions.AbstractOneOf)
-        @test !hasmethod(ConvolvedDistributions.convolve_series,
-            Tuple{T, AbstractVector{<:Real}})
+    if isdefined(ConvolvedDistributions, :convolve_series)
+        convolve_fn = getfield(ConvolvedDistributions, :convolve_series)
+        for T in (Sequential, Parallel, Choose,
+            ComposedDistributions.AbstractOneOf)
+            @test !hasmethod(convolve_fn, Tuple{T, AbstractVector{<:Real}})
+        end
     end
 end
 
