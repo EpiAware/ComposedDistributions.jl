@@ -1010,7 +1010,7 @@ end
 
 @testitem "observed_distribution / convolve interop" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
                                   Difference, difference, product, Product,
                                   Convolved, AnalyticalSolver, NumericSolver,
                                   GaussLegendre, integrate, gl_integrate,

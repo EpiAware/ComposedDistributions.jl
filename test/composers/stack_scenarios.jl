@@ -397,64 +397,6 @@ end
     @test length(g) == 3 && all(isfinite, g)
 end
 
-@testitem "Scenario: renewal convolution through a delay chain" tags = [:scenarios] begin
-    using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
-
-    # Story: an infection incidence series pushed through the onset→admission→
-    # death delay chain to expected downstream counts — the EpiNow2-style latent
-    # observation layer, driven by a composed chain rather than a bare delay.
-    chain = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4))
-    infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
-
-    # The CDF-difference masses `ConvolvedDistributions.discretise_pmf` used to
-    # build (dropped in 0.3). Spelled out here rather than taken from the shared
-    # `DelayMasses` snippet: JuliaFormatter reflows a `@testitem` body when the
-    # item carries a second keyword.
-    delay_masses(d, maxlag) = max.(
-        cdf.(d, 1.0:(maxlag + 1)) .- cdf.(d, 0.0:maxlag), 0.0)
-
-    # The chain's observed total is continuous, and ConvolvedDistributions is
-    # discrete-only: convolving through the chain directly delegates to
-    # ConvolvedDistributions' own "discretise first" error (#226) rather than
-    # CD picking a scheme silently. Pinned to their main (unreleased, for
-    # #337): main's #130 dropped the dedicated error-gate method, so this
-    # now surfaces as plain dispatch's `MethodError`, not the 0.3.1
-    # `ArgumentError` — revisit once the pin moves to a release.
-    @test_throws MethodError convolve_series(chain, infections)
-
-    # Discretise explicitly, then convolve: unchanged from the pre-#226 output.
-    counts = convolve_series(
-        delay_masses(observed_distribution(chain), length(infections) - 1),
-        infections)
-    @test length(counts) == length(infections)
-
-    # Selecting the chain's interim events collapses to that event's cumulative
-    # delay, which is also continuous here, so it throws the same way (the
-    # events dispatch routes through the same discretise-first-required path).
-    @test_throws MethodError convolve_series(
-        chain, infections; events = (:admit, :death))
-
-    # The prefix collapse itself is still correct: the terminal event's
-    # cumulative delay is the whole-chain observed total, and the first
-    # event's is just the first step, one-to-one with the chain's own steps
-    # (`_event_prefix_delay`, exercised indirectly here via its distribution).
-    death_prefix = ComposedDistributions._event_prefix_delay(chain, :death)
-    admit_prefix = ComposedDistributions._event_prefix_delay(chain, :admit)
-    @test cdf(death_prefix, 5.0) ≈ cdf(observed_distribution(chain), 5.0)
-    @test cdf(admit_prefix, 5.0) ≈ cdf(Gamma(2.0, 1.0), 5.0)
-    @test convolve_series(delay_masses(death_prefix, length(infections) - 1),
-        infections) ≈ counts
-    @test convolve_series(delay_masses(admit_prefix, length(infections) - 1),
-        infections) ≈ convolve_series(
-        delay_masses(Gamma(2.0, 1.0), length(infections) - 1), infections)
-end
-
 @testitem "Scenario: shared incubation tied across two branches" tags = [:scenarios] begin
     using ComposedDistributions: update, _param_rows
     using Distributions, Random
@@ -486,7 +428,7 @@ end
 
 @testitem "Scenario: difference of two observed reporting totals" tags = [:scenarios] begin
     using Distributions, Random
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
                                   Difference, difference, product, Product,
                                   Convolved, AnalyticalSolver, NumericSolver,
                                   GaussLegendre, integrate, gl_integrate,

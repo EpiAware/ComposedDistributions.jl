@@ -953,7 +953,7 @@ end
 # - a `Compete` node (in `Compete.jl`): draws a racing-hazard outcome, a
 #   latent time per cause with the `argmin` cause and its `min` time returned.
 #   That is the generative dual of the `Compete` `logpdf` (`f_j ∏_{k≠j} S_k`)
-#   and of the forward `convolve_series` stream, so the Monte Carlo
+#   and of the cause-resolved sub-density stream, so the Monte Carlo
 #   winning-cause frequencies match the derived `Distributions.probs` split.
 #
 # The no-`rng` method uses the global default. Both are private (the user entry

@@ -17,8 +17,8 @@ selection itself belongs to DistributionsInference.jl, not this package (see
 [`no_prior`](@ref)).
 
 Hard-deps `ConvolvedDistributions` (a chain collapses to a convolved total via
-[`observed_distribution`](@ref)) and extends its `convolve_series`/`difference`
-generics for composed tree types; its own convolution/quadrature surface
+[`observed_distribution`](@ref)) and extends its `difference` generic
+for composed tree types; its own convolution/quadrature surface
 (`convolved`, `integrate`/`gl_integrate`, the solver-method types) is reached
 with a separate `using ConvolvedDistributions`, not re-exported here. No
 censoring: this is the generic composition layer.
@@ -58,7 +58,7 @@ import Tables
 # `using ConvolvedDistributions`. Only the names CD extends or constructs
 # internally are imported here.
 using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                              convolve_series, Difference, difference,
+                              Difference, difference,
                               GaussLegendre, integrate, Convolved
 # AD-safe survival helpers, now owned by EpiAwareADTools (ConvolvedDistributions
 # 0.2 moved the `*_ad_safe` family out under underscore-free names, #137).
