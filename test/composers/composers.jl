@@ -1030,15 +1030,13 @@ end
 end
 
 @testitem "ConvolvedDistributions surface is no longer re-exported (#228)" begin
+    using ConvolvedDistributions: ConvolvedDistributions
+
     # #139 re-exported these names so a downstream sat on ComposedDistributions
     # alone; #228 dropped the re-export (own package boundary, own `using`).
-    # `Base.isexported` (not `isdefined`) is the right check: `convolve_series`/
-    # `Difference`/`Convolved`/`convolved`/`GaussLegendre`/`integrate` stay
-    # defined internally (this package extends/constructs them), just no
-    # longer exported, which is what a downstream `using ComposedDistributions`
-    # actually sees.
+    # `convolve_series` forwarding has been removed entirely (timeseries
+    # convolution belongs in ComposableRecurrences.jl).
     @test !Base.isexported(ComposedDistributions, :convolved)
-    @test !Base.isexported(ComposedDistributions, :convolve_series)
     @test !Base.isexported(ComposedDistributions, :integrate)
     @test !Base.isexported(ComposedDistributions, :gl_integrate)
     @test !Base.isexported(ComposedDistributions, :GaussLegendre)
@@ -1048,10 +1046,32 @@ end
     @test !Base.isexported(ComposedDistributions, :Difference)
     # Genuinely gone (not merely unexported): dropped from the internal
     # import entirely since CD never constructs/extends them itself.
+    @test !isdefined(ComposedDistributions, :convolve_series)
     @test !isdefined(ComposedDistributions, :gl_integrate)
     @test !isdefined(ComposedDistributions, :AbstractSolverMethod)
     @test !isdefined(ComposedDistributions, :AnalyticalSolver)
     @test !isdefined(ComposedDistributions, :NumericSolver)
+    for T in (Sequential, Parallel, Choose, ComposedDistributions.AbstractOneOf)
+        @test !hasmethod(ConvolvedDistributions.convolve_series,
+            Tuple{T, AbstractVector{<:Real}})
+    end
+end
+
+@testitem "Compete _HazardCauseDelay direct pdf/cdf and support" begin
+    using Distributions
+
+    c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    d1 = ComposedDistributions._HazardCauseDelay(c, 1)
+    d2 = ComposedDistributions._HazardCauseDelay(c, 2)
+    @test minimum(d1) == minimum(c)
+    @test maximum(d1) == maximum(c)
+    @test insupport(d1, 1.0)
+    @test !insupport(d1, -0.5)
+    @test isfinite(logpdf(d1, 1.0))
+    @test pdf(d1, 1.0) ≈ exp(logpdf(d1, 1.0))
+    @test cdf(d1, 0.0) == 0.0
+    @test 0.0 < cdf(d1, 2.0) < 1.0
+    @test cdf(d1, 50.0) + cdf(d2, 50.0) ≈ 1.0 atol = 1e-6
 end
 
 @testitem "Monte-Carlo: chain rand mean matches analytic mean" begin
