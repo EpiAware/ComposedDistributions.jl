@@ -25,7 +25,7 @@ public free_leaf, rewrap_leaf, component_names
 # parameters (the thinning factor is the first instance). A leaf-wrapper package
 # that extends only `free_leaf`/`rewrap_leaf` but not these silently drops an
 # attached prior on a wrapped leaf (`build_priors` then treats it as fixed). See
-# `docs/src/developer/leaf-protocol.md`.
+# `docs/src/reference/leaf-protocol.md`.
 public uncertain_specs, leaf_detail_lines, shared_tag, leaf_param_names
 public leaf_mean, leaf_var, extra_leaf_params, set_extra_leaf_params
 

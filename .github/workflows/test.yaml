@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@ce7c6223533f472468f94619907281c205c4b870
+    uses: EpiAware/.github/.github/workflows/tests.yml@bc6b889f15e952ddd6b2effdb1f5608f0b9465c6
     with:
       # The unregistered deps are pinned via `[sources]`, which needs
       # Julia >= 1.11, so the 1.10 lts cell cannot resolve. Drop it

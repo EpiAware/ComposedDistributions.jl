@@ -23,7 +23,7 @@ const HEAVY_TUTORIALS = String[]
 
 # Where the tutorial `.jl` sources and rendered `.md` pages live, relative to
 # `docs/src`.
-const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
+const TUTORIALS_SUBDIR = "tutorials"
 
 # Fast-build stubs (`--skip-notebooks`): `"file.md" => "# Heading"` pairs. The
 # heading should preserve the tutorial's `@id` (e.g.
@@ -93,3 +93,26 @@ const BENCHMARK_PAGE = true
 # the inventory against an empty anchor id (#238), so the earlier allowlist
 # workaround is no longer needed and every suite renders.
 const HISTORY_SUITES = String[]
+
+# --- docs/pages.jl: the documentation skeleton ------------------------------
+const TUTORIALS = [
+    "Composing distributions" => "composing-distributions.md",
+    "Competing outcomes" => "competing-outcomes.md",
+    "Delay chains, additive moments, and collapsing" => "linear-chain.md",
+    "Multi-strata trees and parameter uncertainty" => "strata-uncertainty.md",
+    "Event skeletons: reusable topologies with @events" => "event-skeletons.md",
+]
+
+const HOW_TO_GUIDES = [
+    "Time- and covariate-varying distributions" => "varying-distributions.md",
+    "FAQ" => "faq.md",
+]
+
+const EXPLANATION = [
+    "Concepts" => "concepts.md",
+]
+
+const REFERENCE = [
+    "Interface contracts" => "interface-contracts.md",
+    "Leaf protocol" => "leaf-protocol.md",
+]

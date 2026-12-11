@@ -75,7 +75,7 @@ record = rand(Xoshiro(1), admission)
 logpdf(admission, record)
 ```
 
-The [getting started guide](https://composeddistributions.epiaware.org/stable/getting-started/)
+The [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/)
 carries this same tree further: reading its parameter table, editing a
 node, collapsing a chain to its observed total, and fitting it.
 
@@ -104,8 +104,8 @@ Wrapping a whole composed tree in `truncated()`/`censored()` is a different ques
 
 ## Where to learn more
 
-- Want to get started running code? See the [getting started guide](https://composeddistributions.epiaware.org/stable/getting-started/).
-- Want the right verb by intent? See the [Concepts](https://composeddistributions.epiaware.org/stable/getting-started/concepts) page.
+- Want to get started running code? See the [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/).
+- Want the right verb by intent? See the [Concepts](https://composeddistributions.epiaware.org/stable/explanation/concepts) page.
 - Want to understand the API? See the [API reference](https://composeddistributions.epiaware.org/stable/lib/public).
 - Want to see the code? Check out our [GitHub repository](https://github.com/EpiAware/ComposedDistributions.jl).
 

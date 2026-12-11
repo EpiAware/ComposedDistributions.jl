@@ -25,6 +25,6 @@ jobs:
       statuses: write
       pull-requests: write
       issues: write
-    uses: EpiAware/.github/.github/workflows/documentation.yml@ce7c6223533f472468f94619907281c205c4b870
+    uses: EpiAware/.github/.github/workflows/documentation.yml@2df46e2dfb6b013cce25580237efa7aa5fbb181f
     secrets:
       DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
