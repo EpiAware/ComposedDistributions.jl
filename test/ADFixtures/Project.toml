@@ -16,3 +16,13 @@ ComposedDistributions = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
 
 [sources]
 ComposedDistributions = {path = "../.."}
+
+[compat]
+ADTypes = "1.25.0"
+DifferentiationInterface = "0.7.22"
+DifferentiationInterfaceTest = "0.11.0"
+Distributions = "0.25.136"
+Enzyme = "0.13.221"
+ForwardDiff = "1.5.0"
+Mooncake = "0.5.74"
+ReverseDiff = "1.18.11"
