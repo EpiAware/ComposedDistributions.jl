@@ -79,7 +79,7 @@ using ConvolvedDistributions: ConvolvedDistributions, convolved,
 # `logccdf_ad_safe` is called by the racing-hazard node and both it and
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
-using EpiAwareADTools: EpiAwareADTools, logccdf_ad_safe, primal
+using EpiAwareADTools: EpiAwareADTools, cdf_ad_safe, logccdf_ad_safe, primal
 # Shared vocabulary owned by EpiAwareADTools, so every EpiAware package extends
 # one function rather than exporting clashing ones of its own.
 import EpiAwareADTools: get_dist, occurrence_probability

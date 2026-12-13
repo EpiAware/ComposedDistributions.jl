@@ -381,6 +381,7 @@ end
 # A stand-in for a leaf with masses of its own (such as a thinned delay from
 # another package): its cdf is the inner delay's, its masses are scaled.
 @testsnippet ScaledLeaf begin
+    using ComposedDistributions
     using ComposableRecurrences: ComposableRecurrences
     using Distributions
     import Distributions: cdf, logpdf, minimum, maximum, pdf, quantile
@@ -394,6 +395,12 @@ end
     end
     minimum(d::ScaledLeaf) = minimum(d.dist)
     maximum(d::ScaledLeaf) = maximum(d.dist)
+    # The scaling is an occurrence probability: the leaf fires with
+    # probability `factor`, and draws `missing` when it does not.
+    ComposedDistributions.occurrence_probability(d::ScaledLeaf) = d.factor
+    function Base.rand(rng::Distributions.AbstractRNG, d::ScaledLeaf)
+        return rand(rng) < d.factor ? rand(rng, d.dist) : missing
+    end
     function ComposableRecurrences.delay_masses(d::ScaledLeaf, lags; width = 1)
         return d.factor .* ComposableRecurrences.delay_masses(
             d.dist, lags; width
@@ -412,11 +419,15 @@ end
         0.3 .* masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags)
     @test masses(chain, lags) ≈ kernel(ops.c)
 
-    # A race reads only a cause's cdf, so the scaling would be lost: rejected.
+    # In a race the cause is defective: its kernel carries the factor through
+    # its occurrence probability, and the race's kernels add up.
     node = compete(:d => leaf, :r => Gamma(3.0, 2.0))
-    @test_throws ArgumentError event_convolutions(node; lags)
-    @test_throws ArgumentError masses(node, lags)
-    @test_throws ArgumentError masses(
-        compete(:d => shared(:s, leaf), :r => Gamma(3.0, 2.0)), lags
+    ops = event_convolutions(node; lags)
+    proper = event_convolutions(
+        compete(:d => Gamma(2.0, 1.0), :r => Gamma(3.0, 2.0)); lags
     )
+    @test kernel(ops.d) ≈ 0.3 .* kernel(proper.d)
+    @test kernel(ops.d) .+ kernel(ops.r) ≈ masses(node, lags)
+    tied = compete(:d => shared(:s, leaf), :r => Gamma(3.0, 2.0))
+    @test masses(tied, lags) ≈ masses(node, lags)
 end

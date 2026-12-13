@@ -15,10 +15,19 @@ difference from the fixed-probability mixture [`Resolve`](@ref).
 Build it with the [`compete`](@ref) constructor by giving bare delays
 (no branch probabilities): `compete(:death => D1, :recover => D2)`.
 
-Three views must agree: [`rand`](@ref) draws a latent time per cause and
-returns the winning cause's named event record; [`logpdf`](@ref) is the
-one_of-risks likelihood (marginal or cause-resolved); and each outcome's
-cause-resolved sub-density is sub-stochastic (not renormalised). `Compete`
+A cause may be defective: one that occurs only with probability
+`p = occurrence_probability(D)` below one (a thinned delay, say). Its
+survival is then `S(t) = 1 - p F(t)` and its sub-density `p f(t)`, with `F`
+and `f` the delay's distribution and density given that it occurs. The race
+is then defective too: with probability `∏_k (1 - p_k)` no cause fires, and
+`occurrence_probability` of the node is one minus that.
+
+Three views must agree: [`rand`](@ref) draws a latent time per cause (a
+`missing` draw is a cause that does not fire) and returns the winning cause's
+named event record, with every time `missing` when no cause fires;
+[`logpdf`](@ref) is the one_of-risks likelihood (marginal or cause-resolved);
+and each outcome's cause-resolved sub-density is sub-stochastic (not
+renormalised). `Compete`
 ships against plain `Distributions.ccdf`/`logccdf`, so any stock univariate
 leaf races without a package-specific interface.
 
@@ -144,7 +153,22 @@ end
 # Each term goes through `logccdf_ad_safe` so a `Gamma` survival differentiates
 # w.r.t. its shape/scale (the stock `logccdf(::Gamma)` has no `Dual`-shape rule).
 function _hazard_logsurvival(c::Compete, t::Real)
-    return sum(ntuple(k -> logccdf_ad_safe(c.delays[k], t), _n_branches(c)))
+    return sum(ntuple(k -> _cause_logsurvival(c.delays[k], t), _n_branches(c)))
+end
+
+# A cause that occurs with probability `p` (its `occurrence_probability`) has
+# survival `1 - p F(t)` and sub-density `p f(t)`; a proper cause (`p` the
+# default `1.0`) keeps the plain AD-safe survival and density.
+_is_proper_cause(p) = p === 1.0
+function _cause_logsurvival(d, t::Real)
+    p = occurrence_probability(d)
+    _is_proper_cause(p) && return logccdf_ad_safe(d, t)
+    return log1p(-p * cdf_ad_safe(d, t))
+end
+function _cause_logdensity(d, t::Real)
+    p = occurrence_probability(d)
+    _is_proper_cause(p) && return logpdf(d, t)
+    return log(p) + logpdf(d, t)
 end
 
 # Cause-resolved log sub-density `log f_j(t) ∏_{k≠j} S_k(t) = log f_j(t) +
@@ -155,11 +179,11 @@ end
 # through).
 function _hazard_cause_logpdf(c::Compete, j::Int, t::Real)
     n = _n_branches(c)
-    return logpdf(c.delays[j], t) +
+    return _cause_logdensity(c.delays[j], t) +
         sum(
         ntuple(
-            k -> k == j ? zero(logccdf_ad_safe(c.delays[k], t)) :
-                logccdf_ad_safe(c.delays[k], t), n
+            k -> k == j ? zero(_cause_logsurvival(c.delays[k], t)) :
+                _cause_logsurvival(c.delays[k], t), n
         )
     )
 end
@@ -211,8 +235,22 @@ end
 # below for the wide-window case, #294).
 const _PRIMARY = GaussLegendre(; n = 64)
 
+# A defective race has no finite mean: with probability `∏_k (1 - p_k)` no
+# cause ever fires.
+function _check_proper_race(c::Compete, what)
+    occurrence_probability(c) < 1 && throw(
+        ArgumentError(
+            "the $(what) of a Compete with defective causes is undefined: " *
+                "no cause fires with probability " *
+                "$(1 - occurrence_probability(c))"
+        )
+    )
+    return nothing
+end
+
 function mean(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("mean")
+    _check_proper_race(c, "mean")
     hi = _hazard_marginal_window(c)
     lo = zero(hi)
     return _hazard_panelled_integrate(
@@ -222,6 +260,7 @@ end
 
 function var(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("var")
+    _check_proper_race(c, "variance")
     hi = _hazard_marginal_window(c)
     lo = zero(hi)
     m = mean(c)
@@ -297,15 +336,20 @@ end
 # per cause and returns the `argmin` cause name with its `min` time.
 function _rand_outcome(rng::AbstractRNG, c::Compete)
     n = _n_branches(c)
-    best_i = 1
+    best_i = 0
     best_t = rand(rng, c.delays[1])
+    best_t === missing || (best_i = 1)
     @inbounds for k in 2:n
         t = rand(rng, c.delays[k])
-        if t < best_t
+        # A defective cause draws `missing` when it does not fire.
+        t === missing && continue
+        if best_i == 0 || t < best_t
             best_t = t
             best_i = k
         end
     end
+    # No cause fired: the race records no event time.
+    best_i == 0 && return component_names(c)[1], missing
     return component_names(c)[best_i], best_t
 end
 _rand_outcome(c::Compete) = _rand_outcome(default_rng(), c)
@@ -554,11 +598,12 @@ end
 
 The probability that any (non-no-event) outcome occurs for a one_of node.
 
-For a racing-hazard [`Compete`](@ref) node `occurrence_probability` is the
-sum of the derived per-cause split `Distributions.probs` returns (one for
-proper, eventually-certain causes; the resolved mass for a defective node).
-For a fixed-probability [`Resolve`](@ref) node it is one minus the no-event
-branch mass.
+For a racing-hazard [`Compete`](@ref) node it is `1 - ∏_k (1 - p_k)`, where
+`p_k` is each cause's own `occurrence_probability`: one when every cause is
+proper, below one when every cause can fail to fire. It equals the sum of the
+per-cause split `Distributions.probs` returns, computed exactly rather than by
+quadrature. For a fixed-probability [`Resolve`](@ref) node it is one minus the
+no-event branch mass.
 
 # Arguments
 - `c`: the [`Compete`](@ref) node whose any-event probability to read.
@@ -572,14 +617,16 @@ occurrence_probability(node)
 
 # output
 
-0.9999999996178214
+1.0
 ```
 
 # See also
-- `Distributions.probs`: the per-outcome winning split this sums.
+- `Distributions.probs`: the per-outcome winning split.
 "
 function occurrence_probability(c::Compete)
-    return sum(values(probs(c)))
+    # Each cause eventually fires with its own occurrence probability, so the
+    # race fires unless every cause fails to.
+    return 1 - prod(d -> 1 - occurrence_probability(d), c.delays)
 end
 
 # ----------------------------------------------------------------------------
