@@ -9,6 +9,10 @@
   keyword) are removed, and ConvolvedDistributions 0.5 is required.
   Timeseries convolution through a tree moves to a ComposableRecurrences
   extension (#396, design in #409).
+- Rebuilding a leaf during `update`/`unflatten` (including pooled and tied
+  leaves) skips the distribution's argument check where its constructor
+  supports `check_args`, so an AD or HMC proposal at the support boundary
+  gives a non-finite log density instead of throwing `DomainError`.
 - **breaking:** `param_names`/`leaf_param_names` derive a leaf's parameter
   names from the leaf's own type (the first `N` fieldnames of `typeof(leaf)`,
   transliterated, where `N` is the arity of `params(leaf)`) instead of a

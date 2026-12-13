@@ -569,3 +569,27 @@ end
     # cross-stratum spread is far smaller than the unpooled strata's.
     @test pooled_spread < 0.4 * unpooled_spread
 end
+
+@testitem "pool: a boundary proposal rebuilds without throwing" begin
+    using ComposedDistributions: update, unflatten
+    using Distributions
+    using ForwardDiff
+
+    # A non-centred pooled Gamma shape is exp(mu + sigma * z). With a very
+    # negative mu it underflows to zero, as an AD or HMC proposal can. The
+    # rebuild skips the argument check, so the log density is non-finite
+    # instead of the constructor throwing `DomainError`.
+    model = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); alpha = pool(:district)),
+            east = uncertain(Gamma(2.0, 1.0); alpha = pool(:district)),
+        )
+    )
+    x = ForwardDiff.Dual.([-800.0, 0.5, 0.3, -0.2], 1.0)
+    collapsed = update(model, unflatten(model, x))
+    leaf = event(collapsed, :north)
+    @test ForwardDiff.value(params(leaf)[1]) == 0.0
+    @test !isfinite(ForwardDiff.value(logpdf(leaf, 1.0)))
+    # The user-facing constructor still validates.
+    @test_throws DomainError Gamma(0.0, 1.0)
+end
