@@ -4,7 +4,10 @@
   dependency CensoredDistributions 0.3) makes `primary_censored`,
   `interval_censored` and `double_interval_censored` leaves first-class in a
   tree: table round-trip, codec, `instantiate`, moments and display.
-  Censoring an `uncertain` or `shared` leaf keeps that wrapper outermost.
+  `primary_censored` and `interval_censored` of an `uncertain` or `shared`
+  leaf keep that wrapper outermost.
+  An `IntervalCensored` leaf reports CensoredDistributions' own moments where
+  it provides them, otherwise those of the delay before censoring.
   Ported from CensoredDistributions.jl#951, using CensoredDistributions'
   public accessors.
 - **breaking:** Julia 1.12 is the minimum supported version.

@@ -43,7 +43,8 @@
     @test rebuilt isa CensoredDistributions.IntervalCensored
     @test free_leaf(rebuilt) == LogNormal(2.0, 0.3)
     @test get_dist(rebuilt) isa Distributions.Truncated
-    @test get_dist(rebuilt).untruncated isa CensoredDistributions.PrimaryCensored
+    @test get_dist(rebuilt).untruncated isa
+        CensoredDistributions.PrimaryCensored
     @test get_primary_event(get_dist(rebuilt).untruncated) ==
         Uniform(0.0, 2.0)
 
@@ -71,21 +72,18 @@
     @test ComposedDistributions.flat_dimension(tree) == 1
     tree_concrete = ComposedDistributions.reconstruct(tree, [1.8])
     @test !has_uncertain(tree_concrete)
-    @test free_leaf(first(ComposedDistributions.node_children(tree_concrete))) ==
-        LogNormal(1.8, 0.5)
+    first_leaf = first(ComposedDistributions.node_children(tree_concrete))
+    @test free_leaf(first_leaf) == LogNormal(1.8, 0.5)
 
     # Shared + uncertain tie deduplicates across branches
-    tied = interval_censored(
-        shared(:rep_u, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 0.5))),
-        1.0
+    rep_u = shared(
+        :rep_u, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 0.5))
     )
+    tied = interval_censored(rep_u, 1.0)
     tied_tree = compose(
         (
             onset = dic, r1 = tied,
-            r2 = interval_censored(
-                shared(:rep_u, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 0.5))),
-                2.0
-            ),
+            r2 = interval_censored(rep_u, 2.0),
         )
     )
     @test ComposedDistributions.flat_dimension(tied_tree) == 2
@@ -126,7 +124,8 @@
     @test occursin("LogNormal", inspect_str)
     @test occursin("Gamma", inspect_str)
 
-    # End-to-end conformance (CensoredDistributions.jl#893) with Distributions.Censored & Truncated
+    # End-to-end conformance with Distributions.Censored and Truncated
+    # (CensoredDistributions.jl#893).
     c_leaf = censored(LogNormal(1.5, 0.75); upper = 10.0)
     t_leaf = truncated(Gamma(2.0, 1.5); lower = 0.5)
     ic_t = interval_censored(t_leaf, 1.0)

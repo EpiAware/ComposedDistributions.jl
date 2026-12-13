@@ -31,7 +31,8 @@ function _static_primary_event(d::PrimaryCensored)
         throw(
             ArgumentError(
                 "a PrimaryCensored leaf with an uncertain, varying or shared " *
-                    "primary event is not supported; keep the primary event fixed"
+                    "primary event is not supported; keep the primary event " *
+                    "fixed"
             )
         )
     end
@@ -46,35 +47,27 @@ const _Censoring = Union{PrimaryCensored, IntervalCensored}
 
 # --- censoring a Composed wrapper pushes the wrapper outside -----------------
 
+_push_in(f, d::Uncertain) = Uncertain(f(d.template), d.specs)
+_push_in(f, d::Shared{tag}) where {tag} = Shared{tag}(f(d.dist))
+const _Wrapper = Union{Uncertain, Shared}
+
 function CensoredDistributions.primary_censored(
-        d::Uncertain, primary_event; kwargs...
+        d::_Wrapper, primary_event; kwargs...
     )
-    return Uncertain(
-        primary_censored(d.template, primary_event; kwargs...), d.specs
-    )
+    return _push_in(x -> primary_censored(x, primary_event; kwargs...), d)
 end
-function CensoredDistributions.primary_censored(
-        d::Shared{tag}, primary_event; kwargs...
-    ) where {tag}
-    return Shared{tag}(primary_censored(d.dist, primary_event; kwargs...))
+# One method per CensoredDistributions `interval_censored` method, so neither
+# is ambiguous with it.
+function CensoredDistributions.interval_censored(d::_Wrapper, interval::Real)
+    return _push_in(x -> interval_censored(x, interval), d)
+end
+function CensoredDistributions.interval_censored(
+        d::_Wrapper, boundaries::AbstractVector{<:Real}
+    )
+    return _push_in(x -> interval_censored(x, boundaries), d)
 end
 
-# One method per `interval_censored` argument type, so neither is ambiguous
-# with CensoredDistributions' own `(dist, ::Real)`/`(dist, ::AbstractVector)`.
-for T in (Real, AbstractVector{<:Real})
-    @eval function CensoredDistributions.interval_censored(
-            d::Uncertain, interval::$T
-        )
-        return Uncertain(interval_censored(d.template, interval), d.specs)
-    end
-    @eval function CensoredDistributions.interval_censored(
-            d::Shared{tag}, interval::$T
-        ) where {tag}
-        return Shared{tag}(interval_censored(d.dist, interval))
-    end
-end
-
-# --- leaf protocol -------------------------------------------------------------
+# --- leaf protocol -----------------------------------------------------------
 
 function ComposedDistributions.inner_dist(d::PrimaryCensored)
     _static_primary_event(d)
@@ -99,7 +92,9 @@ function ComposedDistributions.has_varying(d::PrimaryCensored)
     _static_primary_event(d)
     return has_varying(get_dist(d))
 end
-ComposedDistributions.has_varying(d::IntervalCensored) = has_varying(get_dist(d))
+function ComposedDistributions.has_varying(d::IntervalCensored)
+    return has_varying(get_dist(d))
+end
 
 function ComposedDistributions.instantiate(d::_Censoring, ctx::AbstractContext)
     return _rebuild(d, ComposedDistributions.instantiate(get_dist(d), ctx))
@@ -134,11 +129,23 @@ function ComposedDistributions.leaf_var(d::PrimaryCensored)
     return ComposedDistributions.leaf_var(get_dist(d)) +
         var(_static_primary_event(d))
 end
+# Interval censoring moves the mean (a value is floored to its interval), so
+# use CensoredDistributions' own moment when it has one. Where it does not, the
+# inner delay's moment is reported, which is off by up to one interval.
 function ComposedDistributions.leaf_mean(d::IntervalCensored)
-    return ComposedDistributions.leaf_mean(get_dist(d))
+    return _censored_moment(mean, ComposedDistributions.leaf_mean, d)
 end
 function ComposedDistributions.leaf_var(d::IntervalCensored)
-    return ComposedDistributions.leaf_var(get_dist(d))
+    return _censored_moment(var, ComposedDistributions.leaf_var, d)
+end
+function _censored_moment(f, inner_f, d)
+    v = try
+        f(d)
+    catch
+        nothing
+    end
+    v isa Real && isfinite(v) && return v
+    return inner_f(get_dist(d))
 end
 
 function ComposedDistributions.leaf_detail_lines(d::_Censoring)
