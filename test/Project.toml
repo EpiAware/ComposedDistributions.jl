@@ -69,5 +69,5 @@ ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributi
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}  # pragma: allowlist secret
 # TEMPORARY: ModifiedDistributions.jl#182 (defective laws with
 # `occurrence_probability`); drop once 0.2.0 registers.
-ModifiedDistributions = {url = "https://github.com/EpiAware/ModifiedDistributions.jl", rev = "b6dd1e104c00d785fb01d1293b8731851b009727"}  # pragma: allowlist secret
+ModifiedDistributions = {url = "https://github.com/EpiAware/ModifiedDistributions.jl", rev = "fbbf9b92ac37e4a806383c7bdb0ba016c9f51181"}  # pragma: allowlist secret
 ComposedDistributions = {path = ".."}

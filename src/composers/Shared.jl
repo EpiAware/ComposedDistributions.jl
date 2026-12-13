@@ -164,6 +164,8 @@ insupport(d::Shared, x::Real) = insupport(d.dist, x)
 params(d::Shared) = params(d.dist)
 
 logpdf(d::Shared, x::Real) = logpdf(d.dist, x)
+# A tie is transparent to the branch density too, so a weight under it peels.
+branch_logdensity(d::Shared, t::Real) = branch_logdensity(d.dist, t)
 pdf(d::Shared, x::Real) = pdf(d.dist, x)
 cdf(d::Shared, x::Real) = cdf(d.dist, x)
 logcdf(d::Shared, x::Real) = logcdf(d.dist, x)

@@ -188,6 +188,8 @@ export elapsed_between
 include("composers/no_prior.jl")
 include("composers/Sequential.jl")
 include("composers/Parallel.jl")
+# The branch-density hook both one_of nodes form their model quantities from.
+include("composers/branch_density.jl")
 include("composers/Resolve.jl")
 # Racing-hazard one_of node (the `min`-of-delays dual of convolve). After
 # Resolve since it builds on `AbstractOneOf` / the `_n_branches` / `_is_no_event`

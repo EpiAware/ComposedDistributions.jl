@@ -22,6 +22,20 @@
   `Compete` causes use their cause-resolved delays.
   A race cause whose own `delay_masses` differ from its censored cdf is
   rejected, because the race reads only its causes' cdfs.
+- **feature:** `branch_logdensity(d, t)` is the public hook a `Resolve`
+  mixture and a `Compete` race form their model quantities from (marginal
+  density, `cdf`, `quantile`, `probs`, and the cause kernels behind
+  `event_convolutions`); it defaults to `logpdf`. A wrapper whose `logpdf` is
+  not the density of its `cdf` (a likelihood weight) returns the density
+  underneath, so the model quantities ignore the weight, while the record
+  likelihood of an observed outcome keeps it.
+- **feature:** `named_value_vector(d, x)` is public: a `Sequential` or
+  `Parallel` composer's positional value vector from a labelled draw.
+- **breaking:** the transitional aliases `_centred_pool_rows`,
+  `_pool_centred_logprior`, `_validate_pool_groups`, `_validate_tree_names`
+  and `_param_names` are removed; use `centred_pool_rows`,
+  `pool_centred_logprior`, `validate_pool_groups`, `validate_tree_names` and
+  `param_names`.
 - **feature:** a `Compete` cause may be a defective law. Following the
   ConvolvedDistributions convention, its `cdf` and `pdf` are already scaled by
   its `occurrence_probability` `p`, so `cdf(d, ∞) = p`, and its `rand`

@@ -72,15 +72,8 @@ public pool_group, pool_noncentred
 # is the marker `parameter_rows` pattern-matches on to translate a
 # centred-pooled row's prior to `nothing`; `centred_pool_rows` collects the
 # rows carrying that marker; `pool_centred_logprior` scores them against the
-# unflattened parameter tree. No behaviour change — declaring what was already
-# reachable, unrestricted, by qualified name. `_centred_pool_rows` and
-# `_pool_centred_logprior` are transitional aliases for the two functions'
-# original (leading-underscore) public names, kept `public` themselves — like
-# `EpiAwarePackageTools`' own `scaffold_update`/`update` alias — until
-# DistributionsInference.jl's fit-protocol extension moves onto the renamed
-# functions, then removed.
-public CentredPoolPrior, centred_pool_rows, pool_centred_logprior,
-    _centred_pool_rows, _pool_centred_logprior
+# unflattened parameter tree.
+public CentredPoolPrior, centred_pool_rows, pool_centred_logprior
 
 # The pooling gate surface (#325): DistributionsInference.jl's fit-protocol
 # extension calls `validate_pool_groups` and `validate_tree_names` directly
@@ -89,16 +82,9 @@ public CentredPoolPrior, centred_pool_rows, pool_centred_logprior,
 # `validate_pool_groups` checks every leaf of a pool group agrees on
 # population and parameterisation; `validate_tree_names` checks that no pool
 # group, shared tag, or top-level edge name collides with one from another of
-# those three roles. No behaviour change — declaring what was already
-# reachable, unrestricted, by qualified name. `_validate_pool_groups` and
-# `_validate_tree_names` are transitional aliases for the two functions'
-# original (leading-underscore) public names, kept `public` themselves — like
-# `_centred_pool_rows`/`_pool_centred_logprior` above — until
-# DistributionsInference.jl's fit-protocol extension moves onto the renamed
-# functions, then removed.
+# those three roles.
 public validate_tree
-public validate_pool_groups, validate_tree_names,
-    _validate_pool_groups, _validate_tree_names
+public validate_pool_groups, validate_tree_names
 
 # The parameter-coordinate contract. A leaf's free parameters are named by
 # `param_names` and rebuilt by `leaf_ctor`; together they fix the coordinates
@@ -162,3 +148,12 @@ public flat_dimension, flatten, unflatten, reconstruct
 # reconstructing a tree straight from a `composed_to_table`-shaped source is
 # still deferred to a later slice.
 public node_attributes
+
+# The labelled-draw reader DistributionsInference.jl uses to score a record:
+# a composer's positional value vector from a `NamedTuple` matched by name.
+public named_value_vector
+
+# The one_of branch-density hook: a wrapper whose `logpdf` is not the density
+# of its `cdf` (a likelihood weight) returns the density underneath, so a race
+# or mixture's model quantities stay a proper density.
+public branch_logdensity

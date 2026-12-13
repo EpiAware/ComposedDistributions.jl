@@ -119,11 +119,7 @@ end
 
     for d in (r, c, heavy)
         # The support is doubly unbounded for the Cauchy nodes, so the
-        # bracket has to be grown at both ends.
-        lo, hi = ComposedDistributions._one_of_quantile_bracket(d, 0.5)
-        @test isfinite(lo) && isfinite(hi)
-        @test lo < hi
-
+        # bracket has to be grown from the support.
         for p in (0.01, 0.1, 0.5, 0.9, 0.99)
             q = quantile(d, p)
             @test isfinite(q)

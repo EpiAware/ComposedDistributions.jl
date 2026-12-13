@@ -164,9 +164,10 @@ function _hazard_logsurvival(c::Compete, t::Real)
 end
 
 # A defective cause's `cdf`/`pdf` are already scaled by its occurrence
-# probability, so its own survival and density are used as they are.
+# probability, so its own survival and density are used as they are. The model
+# quantities read the density through `branch_logdensity`, so a likelihood
+# weight on a cause does not distort the race.
 _cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
-_cause_logdensity(d, t::Real) = logpdf(d, t)
 
 # Cause-resolved log sub-density `log f_j(t) ∏_{k≠j} S_k(t) = log f_j(t) +
 # Σ_{k≠j} logccdf_k(t)`, the likelihood term for an observed `(cause j, time t)`.
@@ -174,9 +175,13 @@ _cause_logdensity(d, t::Real) = logpdf(d, t)
 # but written as the explicit `≠ j` sum to avoid an `Inf - Inf` when a cause's
 # survival underflows. AD-safe (`logccdf_ad_safe` per term; the leaf params flow
 # through).
-function _hazard_cause_logpdf(c::Compete, j::Int, t::Real)
+# `density` is `branch_logdensity` for the model quantities and the cause's own
+# `logpdf` for the record likelihood of an observed `(cause j, time t)`.
+function _hazard_cause_logpdf(
+        c::Compete, j::Int, t::Real, density::F = branch_logdensity
+    ) where {F}
     n = _n_branches(c)
-    return _cause_logdensity(c.delays[j], t) +
+    return density(c.delays[j], t) +
         sum(
         ntuple(
             k -> k == j ? zero(_cause_logsurvival(c.delays[k], t)) :
@@ -325,7 +330,7 @@ function logpdf(c::Compete, x::NamedTuple)
     # guard narrows the `Union{Missing, Float64}` cells to `Float64` for the
     # scorer (the branch is unreachable for a `rand`-shaped record).
     (y === missing || o === missing) && return 0.0
-    return _hazard_cause_logpdf(c, obs_i, y - o)
+    return _hazard_cause_logpdf(c, obs_i, y - o, logpdf)
 end
 
 # Racing-hazard form of `_rand_outcome`; documented on the internal umbrella

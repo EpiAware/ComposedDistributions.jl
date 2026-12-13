@@ -343,6 +343,15 @@ The default reads `params` and calls the type's constructor, so a type whose `pa
 A series scaling whose `cdf` still reaches one, such as ModifiedDistributions' `thin`, is not a race cause: put it on the chain.
 It reports occurrence probability one, so the race would ignore its factor, and `event_convolutions` rejects it.
 
+### A branch whose `logpdf` is not its density
+
+A [`Resolve`](@ref) mixture and a [`Compete`](@ref) race form their model quantities (marginal density, `cdf`, `quantile`, `probs` and the cause kernels behind `event_convolutions`) from each branch's density, read through [`ComposedDistributions.branch_logdensity`](@ref).
+The default is the branch's own `logpdf`.
+A wrapper whose `logpdf` is not the density of its `cdf`, such as a likelihood weight, adds a `branch_logdensity` method returning the density underneath, so the model quantities ignore the weight.
+The record likelihood of an observed outcome, `logpdf(node, record)`, still uses the branch's own `logpdf`, so a weight there still weights that record.
+An outcome a record does not observe is marginalised with the model density.
+A weight meant for the whole node belongs on the node instead.
+
 ## The introspection contract
 
 A composed tree exposes its structure through name introspection.

@@ -155,14 +155,40 @@ function logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     # labelled draw (scalar fields) scores below. Mirrors `Choose`'s table path.
     Tables.istable(x) &&
         return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
-    return logpdf(d, _named_value_vector(d, x))
+    return logpdf(d, named_value_vector(d, x))
 end
 
-# The per-value vector of a composer from a labelled draw, matched to the
-# `_value_names(d)` layout by name. `Missing`-admitting: a `missing` field value
-# passes through unchanged, scored by the composer's `Missing`-admitting
-# `logpdf`.
-function _named_value_vector(d::Union{Sequential, Parallel}, x::NamedTuple)
+@doc raw"
+
+The positional value vector of a `Sequential` or `Parallel` composer from a
+labelled draw.
+
+Matches the fields of `x` to the composer's value layout by name, so the
+fields may come in any order, and returns a `Vector{Union{Missing, Float64}}`
+in the order the composer's positional `logpdf` expects. A `missing` field
+passes through unchanged. A field that is not a value of the composer, or a
+value with no field, is an `ArgumentError`.
+
+# Arguments
+- `d`: the `Sequential` or `Parallel` composer.
+- `x`: a labelled draw, as `rand(d)` returns.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+chain = sequential(:a_b => Gamma(2.0, 1.0), :b_c => Gamma(1.0, 1.0))
+ComposedDistributions.named_value_vector(chain, (c = 3.0, a = 0.0, b = 1.0))
+
+# output
+
+3-element Vector{Union{Missing, Float64}}:
+ 0.0
+ 1.0
+ 3.0
+```
+"
+function named_value_vector(d::Union{Sequential, Parallel}, x::NamedTuple)
     vnames = _value_names(d)
     for k in keys(x)
         k in vnames || throw(

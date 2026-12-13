@@ -170,12 +170,25 @@ end
 # A race cause with masses of its own is fine when they are just its censored
 # cdf (a wrapper forwarding to CR's generic path, say). They are compared on a
 # probe grid; any other masses (a series scaling) would be lost in the race.
+# Whether a wrapper's masses are its censored cdf is a property of the wrapper,
+# so the answer is cached per cause type: the probe runs once per type.
 const _PROBE_LAGS = 64
+const _LOSES_OWN_MASSES = Dict{DataType, Bool}()
+const _LOSES_OWN_MASSES_LOCK = ReentrantLock()
 _loses_own_masses(d::Shared) = _loses_own_masses(d.dist)
 function _loses_own_masses(d)
     _has_own_masses(d) || return false
+    T = typeof(d)
+    cached = lock(_LOSES_OWN_MASSES_LOCK) do
+        get(_LOSES_OWN_MASSES, T, nothing)
+    end
+    cached === nothing || return cached
     own = ComposableRecurrences.delay_masses(d, _PROBE_LAGS)
-    return !isapprox(own, _generic_masses(d); rtol = 1.0e-6, atol = 1.0e-10)
+    loses = !isapprox(own, _generic_masses(d); rtol = 1.0e-6, atol = 1.0e-10)
+    lock(_LOSES_OWN_MASSES_LOCK) do
+        _LOSES_OWN_MASSES[T] = loses
+    end
+    return loses
 end
 function _generic_masses(d::ContinuousUnivariateDistribution)
     return invoke(
