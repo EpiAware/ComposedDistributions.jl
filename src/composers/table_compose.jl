@@ -348,12 +348,45 @@ function _build_leaf_from_table(ix::_TableIndex, edge::Symbol, layers, attrs)
                 "it so the structure is a layer over the free leaf"
         )
     )
-    leaf = from_table(layers[end], values)
+    leaf, extras = _leaf_and_extras(layers[end], values)
     for i in (length(layers) - 1):-1:1
         layers[i] === Uncertain && continue
         leaf = from_table(layers[i], leaf, attrs[i])
     end
-    return leaf
+    isempty(extras) && return leaf
+    keys(extra_leaf_params(leaf)) == keys(extras) || throw(
+        ArgumentError(
+            "compose(table): the rows at `$(edge)` name $(keys(extras)) " *
+                "after the parameters of $(layers[end]), but the rebuilt " *
+                "leaf's extra parameters are $(keys(extra_leaf_params(leaf)))"
+        )
+    )
+    return set_extra_leaf_params(leaf, extras)
+end
+
+# The innermost leaf from the leading `values`, and the trailing values it does
+# not take. A leaf's rows list its own parameters first, then the extra
+# parameters a wrapper layer owns (`extra_leaf_params`, e.g. a thinning
+# factor), all on the innermost leaf's node, so the split is found by building
+# from the longest prefix the leaf accepts. `from_table` checks that the rebuilt
+# leaf's parameter names equal the prefix, so a shorter prefix the constructor
+# happens to accept is never taken for the wrong family.
+function _leaf_and_extras(::Type{T}, values::NamedTuple) where {T}
+    ks, vs = keys(values), Tuple(values)
+    first_err = nothing
+    for n in length(ks):-1:1
+        native = NamedTuple{ks[1:n]}(vs[1:n])
+        leaf = try
+            from_table(T, native)
+        catch err
+            err isa Union{ArgumentError, MethodError} || rethrow()
+            first_err === nothing && (first_err = err)
+            continue
+        end
+        return leaf, NamedTuple{ks[(n + 1):end]}(vs[(n + 1):end])
+    end
+    first_err === nothing && return from_table(T, values), (;)
+    throw(first_err)
 end
 
 # The `tag` attribute of a `Shared` layer in this stack, or `nothing`. A shared
