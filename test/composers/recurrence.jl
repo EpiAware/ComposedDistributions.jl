@@ -456,3 +456,24 @@ end
     @test quantile(cause, 0.5) ≈ quantile(node, 0.5)
     @test isfinite(quantile(cause, 0.99))
 end
+
+@testitem "event_convolutions: a ModifiedDistributions defective cause" setup = [
+    RecurrenceTrees,
+] begin
+    using ModifiedDistributions
+
+    # ModifiedDistributions defines `delay_masses` for its wrappers, but for a
+    # defective `gate` they are its censored cdf, so the race accepts it.
+    node = compete(
+        :d => gate(Exponential(2.0), 0.5, 3.0), :r => Gamma(3.0, 2.0)
+    )
+    ops = event_convolutions(node; lags)
+    @test keys(ops) == (:d, :r)
+    # The gate's density jumps at its window edges, which the cause-resolved
+    # quadrature does not place breaks at, so the split matches the race's
+    # kernel to about 1e-4 there rather than to rounding.
+    @test isapprox(
+        kernel(ops.d) .+ kernel(ops.r), masses(node, lags); atol = 5.0e-4
+    )
+    @test sum(kernel(ops.d)) < occurrence_probability(node.delays[1])
+end
