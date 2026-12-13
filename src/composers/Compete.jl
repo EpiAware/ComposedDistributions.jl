@@ -24,7 +24,10 @@ conditional on it firing, and its `rand` returns `missing` with probability
 `1 - p`. A one_of node is not such a cause (its `cdf` is unconditional), so
 nest a race as a tree rather than as a cause. The race
 is then defective too: with probability `∏_k (1 - p_k)` no cause fires, and
-`occurrence_probability` of the node is one minus that.
+`occurrence_probability` of the node is one minus that. A custom cause type
+also defines `EpiAwareADTools.primal_distribution` when its `params` do not
+match its constructor, because censoring the race on a grid rebuilds each
+cause from AD-stripped parameters (see the extending guide).
 
 Three views must agree: [`rand`](@ref) draws a latent time per cause (a
 `missing` draw is a cause that does not fire) and returns the winning cause's

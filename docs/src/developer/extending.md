@@ -319,6 +319,21 @@ c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 (r isa ComposedDistributions.AbstractOneOf, c isa ComposedDistributions.AbstractOneOf)
 ```
 
+### A custom delay as a `Compete` cause
+
+A cause of a [`Compete`](@ref) can be any univariate delay, including a custom leaf or wrapper type.
+Such a type provides these methods on top of the univariate interface:
+
+| Method | Role |
+|---|---|
+| `occurrence_probability` (from ConvolvedDistributions) | the probability the cause fires at all; `1.0` by default |
+| `rand` returning `missing` | a draw where a defective cause does not fire |
+| `EpiAwareADTools.primal_distribution` | the same delay rebuilt from AD-stripped parameters |
+
+A defective cause (occurrence probability `p < 1`) has survival `1 - p F` and sub-density `p f`, so the race is defective too.
+`primal_distribution` is needed because censoring a race on a grid (for example with CensoredDistributions 0.3, which is built on ConvolvedDistributions) rebuilds each cause from its AD-stripped parameters.
+The default reads `params` and calls the type's constructor, so a type whose `params` do not match its constructor defines its own method.
+
 ## The introspection contract
 
 A composed tree exposes its structure through name introspection.
