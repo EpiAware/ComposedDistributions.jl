@@ -122,7 +122,7 @@ end
 # leaf, so the hot path (logpdf/rand/cdf/quantile/...) is unchanged and AD flows
 # straight through. Only the introspection/reconstruction layers read the tag.
 inner_dist(d::Shared) = d.dist
-# One layer of the shared `EpiAwareADTools.get_dist` unwrap protocol.
+# One layer of the shared `get_dist` unwrap protocol (ConvolvedDistributions).
 get_dist(d::Shared) = d.dist
 occurrence_probability(d::Shared) = occurrence_probability(d.dist)
 function rewrap_leaf(d::Shared{tag}, inner) where {tag}
