@@ -1188,7 +1188,7 @@ end
 
 @testitem "observed_distribution / convolve interop" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -1209,15 +1209,13 @@ end
 end
 
 @testitem "ConvolvedDistributions surface is no longer re-exported (#228)" begin
+    using ConvolvedDistributions: ConvolvedDistributions
+
     # #139 re-exported these names so a downstream sat on ComposedDistributions
     # alone; #228 dropped the re-export (own package boundary, own `using`).
-    # `Base.isexported` (not `isdefined`) is the right check: `convolve_series`/
-    # `Difference`/`Convolved`/`convolved`/`GaussLegendre`/`integrate` stay
-    # defined internally (this package extends/constructs them), just no
-    # longer exported, which is what a downstream `using ComposedDistributions`
-    # actually sees.
+    # `convolve_series` forwarding has been removed entirely (timeseries
+    # convolution belongs in ComposableRecurrences.jl).
     @test !Base.isexported(ComposedDistributions, :convolved)
-    @test !Base.isexported(ComposedDistributions, :convolve_series)
     @test !Base.isexported(ComposedDistributions, :integrate)
     @test !Base.isexported(ComposedDistributions, :gl_integrate)
     @test !Base.isexported(ComposedDistributions, :GaussLegendre)
@@ -1227,10 +1225,29 @@ end
     @test !Base.isexported(ComposedDistributions, :Difference)
     # Genuinely gone (not merely unexported): dropped from the internal
     # import entirely since CD never constructs/extends them itself.
+    @test !isdefined(ComposedDistributions, :convolve_series)
     @test !isdefined(ComposedDistributions, :gl_integrate)
     @test !isdefined(ComposedDistributions, :AbstractSolverMethod)
     @test !isdefined(ComposedDistributions, :AnalyticalSolver)
     @test !isdefined(ComposedDistributions, :NumericSolver)
+    @test !isdefined(ConvolvedDistributions, :convolve_series)
+end
+
+@testitem "Compete _HazardCauseDelay direct pdf/cdf and support" begin
+    using Distributions
+
+    c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    d1 = ComposedDistributions._HazardCauseDelay(c, 1)
+    d2 = ComposedDistributions._HazardCauseDelay(c, 2)
+    @test minimum(d1) == minimum(c)
+    @test maximum(d1) == maximum(c)
+    @test insupport(d1, 1.0)
+    @test !insupport(d1, -0.5)
+    @test isfinite(logpdf(d1, 1.0))
+    @test pdf(d1, 1.0) ≈ exp(logpdf(d1, 1.0))
+    @test cdf(d1, 0.0) == 0.0
+    @test 0.0 < cdf(d1, 2.0) < 1.0
+    @test cdf(d1, 50.0) + cdf(d2, 50.0) ≈ 1.0 atol = 1.0e-6
 end
 
 @testitem "Monte-Carlo: chain rand mean matches analytic mean" begin
@@ -1573,4 +1590,39 @@ end
         :b => truncated(SigLeaf(1.0, :right); upper = 5.0)
     )
     @test_throws ArgumentError tie(wrapped_tree, :a, :b; name = :g)
+end
+
+@testitem "occurrence_probability: the shared generic on trees" begin
+    using Distributions
+    using ConvolvedDistributions: ConvolvedDistributions
+
+    # Composed extends ConvolvedDistributions' generic, still exported here.
+    @test occurrence_probability ===
+        ConvolvedDistributions.occurrence_probability
+    @test ConvolvedDistributions.get_dist(shared(:s, Gamma(2.0, 1.0))) ==
+        Gamma(2.0, 1.0)
+    @test ConvolvedDistributions.get_dist_recursive(
+        shared(:s, truncated(Gamma(2.0, 1.0); upper = 10.0))
+    ) == Gamma(2.0, 1.0)
+
+    node = resolve(:a => (Gamma(1.0, 1.0), 0.4), :none => (NoEvent(), 0.6))
+    @test occurrence_probability(node) ≈ 0.4
+    @test occurrence_probability(NoEvent()) == 0.0
+    @test occurrence_probability(shared(:s, node)) ≈ 0.4
+    # A chain's terminal event occurs only if every step's does.
+    chain = sequential(:a_b => Gamma(2.0, 1.0), :outcome => node)
+    @test occurrence_probability(chain) ≈ 0.4
+    @test occurrence_probability(Gamma(2.0, 1.0)) == 1.0
+    @test_throws ArgumentError occurrence_probability(
+        parallel(:a => Gamma(1.0, 1.0), :b => node)
+    )
+    @test_throws ArgumentError occurrence_probability(
+        choose(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0))
+    )
+    # An uncertain leaf unwraps to its template, whose occurrence it reports.
+    unsure = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
+    @test ConvolvedDistributions.get_dist(unsure) == Gamma(2.0, 1.0)
+    @test occurrence_probability(unsure) == 1.0
+    unsure_node = uncertain(node; branch_probs = Dirichlet([1.0, 1.0]))
+    @test occurrence_probability(unsure_node) ≈ 0.4
 end

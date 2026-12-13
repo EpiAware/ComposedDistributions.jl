@@ -17,6 +17,8 @@ Literate = "98b081ad-f1c9-55d3-8b20-4c87d4299306"
 ComposedDistributions = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
 
 [sources]
+# TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "000b5398f304e8ecb0154357d9371c6a7d40ab9b"}  # pragma: allowlist secret
 ComposedDistributions = {path = ".."}
 ADFixtures = {path = "../test/ADFixtures"}
 
@@ -24,7 +26,7 @@ ADFixtures = {path = "../test/ADFixtures"}
 AlgebraOfGraphics = "0.13"
 CairoMakie = "0.15"
 Chairmarks = "1"
-ConvolvedDistributions = "0.4.1, 1"
+ConvolvedDistributions = "0.5"
 DataFramesMeta = "0.15"
 EpiAwarePackageTools = "0.5.3"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"

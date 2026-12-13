@@ -1,0 +1,87 @@
+# Acceptance tests for the ComposableRecurrences extension (#396; design #409).
+#
+# Ported from `test/composers/recur_seam.jl` and the "renewal convolution
+# through a delay chain" scenario in `test/composers/stack_scenarios.jl`, which
+# exercised the removed `convolve_series` forwarding. They are activated by the
+# PR that adds `ComposedDistributionsComposableRecurrencesExt`; see
+# `test/pending/README.md`.
+
+@testitem "recur seam: per-step tree kernels drive a CR convolution" begin
+    using ComposableRecurrences: ComposableRecurrences, Convolution, TimeVarying
+    using CensoredDistributions
+    using Distributions
+
+    # A chain whose onset->admit delay lengthens with calendar time, so the
+    # kernel drifts step to step.
+    chain = sequential(
+        :onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1 * t)),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
+    series = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
+    lags = length(series)
+    times = (0.0, 5.0, 10.0)
+
+    # A varying tree has no kernel until it is instantiated.
+    @test_throws ArgumentError ComposableRecurrences.delay_masses(chain, lags)
+
+    trees = map(t -> instantiate(chain, Context(time = t)), times)
+    kernels = map(d -> ComposableRecurrences.delay_masses(d, lags), trees)
+    @test all(k -> length(k) == lags, kernels)
+    @test kernels[1] != kernels[2]
+    @test kernels[2] != kernels[3]
+    # The resolved delay lengthens, so mass moves to longer lags.
+    @test sum(kernels[1][1:3]) > sum(kernels[3][1:3])
+
+    # A tree is a CR delay: each kernel equals the chain of its links.
+    for (t, d, k) in zip(times, trees, kernels)
+        links = ComposableRecurrences.delay_masses(
+            (Gamma(2.0, 1.0 + 0.1 * t), LogNormal(0.5, 0.4)), lags
+        )
+        @test k ≈ links
+        @test Convolution(d; lags)(series) ≈ Convolution(k)(series)
+    end
+
+    # One renewal step off the last kernel matches the explicit lag sum.
+    g = kernels[end]
+    incidence = [1.0, 2.0, 4.0, 7.0, 9.0]
+    n = min(length(g) - 1, length(incidence))
+    manual = sum(g[s + 1] * incidence[end - s + 1] for s in 1:n)
+    @test isfinite(manual)
+    @test manual > 0
+end
+
+@testitem "Scenario: renewal convolution through a delay chain" tags = [
+    :scenarios,
+] begin
+    using ComposableRecurrences: ComposableRecurrences, Convolution
+    using CensoredDistributions
+    using Distributions
+
+    # Story: an infection series pushed through the onset->admission->death
+    # chain to expected downstream counts at each event.
+    chain = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
+    infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
+    lags = length(infections)
+
+    ops = event_convolutions(chain; lags)
+    @test keys(ops) == (:admit, :death)
+    by_event = map(op -> op(infections), ops)
+    @test all(s -> length(s) == length(infections), by_event)
+
+    # Each event's series is the chain prefix up to it, one CR link per step.
+    admit = Convolution((Gamma(2.0, 1.0),); lags)(infections)
+    death = Convolution((Gamma(2.0, 1.0), LogNormal(0.5, 0.4)); lags)(
+        infections
+    )
+    @test by_event.admit ≈ admit
+    @test by_event.death ≈ death
+
+    # The tree as a kernel is the single-output case: the terminal event.
+    @test Convolution(chain; lags)(infections) ≈ by_event.death
+
+    # Later events receive less mass within the window.
+    @test sum(by_event.death) < sum(by_event.admit)
+end

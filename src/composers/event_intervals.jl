@@ -11,11 +11,7 @@
 # the two events.
 #
 # This reads the public `convolved` verb and the chain's `event_names`/observed
-# leaves; it does not touch the convolution-layer internals. The event ->
-# leaf-prefix mapping mirrors the cumulative-prefix logic in
-# `convolved_interop.jl` (`_event_prefix_delay`) rather than calling it, so the
-# elapsed accessor does not couple to that file; if the two later diverge, that
-# is convolution-layer migration cleanup.
+# leaves; it does not touch the convolution-layer internals.
 
 @doc "
 

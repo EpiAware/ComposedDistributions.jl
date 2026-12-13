@@ -17,9 +17,8 @@ Build it with the [`compete`](@ref) constructor by giving bare delays
 
 Three views must agree: [`rand`](@ref) draws a latent time per cause and
 returns the winning cause's named event record; [`logpdf`](@ref) is the
-one_of-risks likelihood (marginal or cause-resolved); and the forward
-[`convolve_series`](@ref) stream is
-the per-outcome sub-density, sub-stochastic (not renormalised). `Compete`
+one_of-risks likelihood (marginal or cause-resolved); and each outcome's
+cause-resolved sub-density is sub-stochastic (not renormalised). `Compete`
 ships against plain `Distributions.ccdf`/`logccdf`, so any stock univariate
 leaf races without a package-specific interface.
 
@@ -579,19 +578,19 @@ function occurrence_probability(c::Compete)
 end
 
 # ----------------------------------------------------------------------------
-# Cause-resolved sub-density leaf (for the forward convolve stream)
+# Cause-resolved sub-density leaf (per-outcome delay)
 # ----------------------------------------------------------------------------
 #
-# The forward `convolve_series(stack, series)` per-outcome stream of a
-# racing-hazard node is `series ⊛ pmf(f_j ∏_{k≠j} S_k)`, sub-stochastic: each
-# outcome's mass equals its derived winning probability, the deficit being the
-# one_of fraction. `_HazardCauseDelay` is the cause-resolved sub-density of one
+# The per-outcome sub-density stream of a racing-hazard node is
+# sub-stochastic: each outcome's mass equals its derived winning probability,
+# the deficit being the one_of fraction. `_HazardCauseDelay` is the
+# cause-resolved sub-density of one
 # cause `j` of a [`Compete`](@ref) node as a (defective) univariate
 # distribution: its `pdf` is `f_j(t) ∏_{k≠j} S_k(t)` and its `cdf` is that
 # sub-density integrated from the support floor to `t` (the cause-`j` winning
-# probability accumulated by time `t`). The convolve layer discretises it through
-# `interval_censored`, so the resulting masses are exactly the sub-stochastic
-# per-outcome stream (no renormalise). AD-safe: the leaf params flow through the
+# probability accumulated by time `t`). Discretised by interval censoring, its
+# masses are exactly the sub-stochastic per-outcome stream (no renormalise);
+# the ComposableRecurrences extension (#409) is its intended consumer. AD-safe: the leaf params flow through the
 # log-sum / quadrature.
 struct _HazardCauseDelay{H <: Compete} <: UnivariateDistribution{Continuous}
     node::H

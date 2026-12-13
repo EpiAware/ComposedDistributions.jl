@@ -468,6 +468,10 @@ end
 # uncertain leaf to its concrete distribution.
 
 inner_dist(d::Uncertain) = d.template
+# One layer of the shared `get_dist` unwrap protocol; the
+# occurrence probability is the template's (its parameters only move delays).
+get_dist(d::Uncertain) = d.template
+occurrence_probability(d::Uncertain) = occurrence_probability(d.template)
 rewrap_leaf(d::Uncertain, inner) = rewrap_leaf(d.template, inner)
 
 # `Uncertain` is a wrapper layer of its own in `composed_to_table`, peeling to
