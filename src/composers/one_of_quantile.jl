@@ -133,22 +133,22 @@ using ComposedDistributions, Distributions
 
 node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
     :disch => (Gamma(2.0, 1.5), 0.7))
-quantile(node, 0.5)
+round(quantile(node, 0.5); digits = 4)
 
 # output
 
-2.039512125899882
+2.0395
 ```
 
 ```jldoctest
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-quantile(node, 0.9)
+round(quantile(node, 0.9); digits = 4)
 
 # output
 
-7.069709966303327
+7.0697
 ```
 
 See also: [`Resolve`](@ref), [`Compete`](@ref), [`cdf`](@ref)

@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **breaking:** Julia 1.12 is the minimum supported version.
+- **breaking:** `ComposedDistributionsOptimizationExt` is removed.
+  `quantile` of a `Resolve`/`Compete` node is built in (bisection), so it no
+  longer needs Optimization.jl or OptimizationOptimJL.jl loaded.
 - **breaking:** the `ConvolvedDistributions.convolve_series` methods for
   `Sequential`, `Parallel`, `Choose` and one_of nodes (and their `events`
   keyword) are removed, and ConvolvedDistributions 0.5 is required.

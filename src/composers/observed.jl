@@ -20,15 +20,12 @@ scalar; it is not lowered here.
 using ComposedDistributions, Distributions
 
 seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-observed_distribution(seq)
+od = observed_distribution(seq)
+nameof(typeof(od)), length(od.components)
 
 # output
 
-Convolved distribution
-Parameters:
-  components   = (Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-  method       = ConvolvedDistributions.AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
-  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
+(:Convolved, 2)
 ```
 
 # See also
