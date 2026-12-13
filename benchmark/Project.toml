@@ -16,7 +16,7 @@ ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
 [sources]
 # TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "e63df6807c66517a582602d2bd1946946ec10701"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "ff77d5d615f6832ecc08d5d670910ed517c0d35b"}
 ADFixtures = {path = "../test/ADFixtures"}
 ComposedDistributions = {path = ".."}
 
