@@ -70,10 +70,17 @@ function backends()
             name = "Mooncake reverse",
             backend = AutoMooncake(config = nothing),
         ),
+        (name = "Mooncake forward", backend = AutoMooncakeForward()),
         (
             name = "Enzyme reverse",
             backend = AutoEnzyme(
                 mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+            ),
+        ),
+        (
+            name = "Enzyme forward",
+            backend = AutoEnzyme(
+                mode = Enzyme.set_runtime_activity(Enzyme.Forward)
             ),
         ),
     ]

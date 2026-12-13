@@ -24,12 +24,26 @@ with a separate `using ConvolvedDistributions`, not re-exported here. No
 censoring: this is the generic composition layer.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # A two-step delay chain, then its structural table.
 tree = compose((onset_admit = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],))
 composed_to_table(tree)
+
+# output
+
+composed table (8 rows)
+  edge                param  node                     role   value  support     prior
+  ──────────────────  ─────  ───────────────────────  ─────  ─────  ──────────  ─────
+                             Parallel                 node
+  onset_admit                Sequential               node
+  onset_admit.step_1         Distributions.Gamma      node
+  onset_admit.step_1  alpha  Distributions.Gamma      param  2.0    (0.0, Inf)
+  onset_admit.step_1  theta  Distributions.Gamma      param  1.0    (0.0, Inf)
+  onset_admit.step_2         Distributions.LogNormal  node
+  onset_admit.step_2  mu     Distributions.LogNormal  param  0.5    (0.0, Inf)
+  onset_admit.step_2  sigma  Distributions.LogNormal  param  0.4    (0.0, Inf)
 ```
 """
 module ComposedDistributions

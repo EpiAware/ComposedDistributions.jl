@@ -47,10 +47,14 @@ untruncated `Normal` mean, against a true truncated mean of `0.7979`).
 - `leaf`: the (possibly wrapped) leaf distribution whose mean is read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.leaf_mean(Gamma(2.0, 1.0))
+
+# output
+
+2.0
 ```
 
 # See also
@@ -82,10 +86,14 @@ fallback rule).
 - `leaf`: the (possibly wrapped) leaf distribution whose variance is read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.leaf_var(Gamma(2.0, 1.0))
+
+# output
+
+2.0
 ```
 
 # See also
@@ -122,11 +130,15 @@ For a single event's own moment, fetch its distribution with [`event`](@ref)
 and take its mean directly, e.g. `mean(event(d, :onset_admit))`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 mean(seq)                 # overall mean delay (a scalar)
+
+# output
+
+3.7860384307500734
 ```
 
 # See also

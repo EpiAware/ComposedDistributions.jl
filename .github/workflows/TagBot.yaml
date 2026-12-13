@@ -16,4 +16,5 @@ jobs:
     uses: EpiAware/.github/.github/workflows/tagbot.yml@ce7c6223533f472468f94619907281c205c4b870
     with:
       lookback: ${{ github.event.inputs.lookback || '3' }}
-    secrets: inherit  # pragma: allowlist secret
+    secrets:
+      DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

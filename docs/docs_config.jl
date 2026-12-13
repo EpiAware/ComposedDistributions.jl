@@ -23,7 +23,7 @@ const HEAVY_TUTORIALS = String[]
 
 # Where the tutorial `.jl` sources and rendered `.md` pages live, relative to
 # `docs/src`.
-const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
+const TUTORIALS_SUBDIR = "tutorials"
 
 # Fast-build stubs (`--skip-notebooks`): `"file.md" => "# Heading"` pairs. The
 # heading should preserve the tutorial's `@id` (e.g.
@@ -35,6 +35,13 @@ const TUTORIAL_STUBS = [
     "linear-chain.md" => "# [Delay chains, additive moments, and collapsing](@id linear-chain)",
     "strata-uncertainty.md" => "# [Multi-strata trees and parameter uncertainty](@id strata-uncertainty)",
     "event-skeletons.md" => "# [Event skeletons: reusable topologies with `@events`](@id event-skeletons)",
+]
+
+# The `docs/src/benchmarks/` Literate pipeline: AD-comparison report.
+const HEAVY_BENCHMARKS = ["ad-comparison.jl"]
+
+const BENCHMARK_STUBS = [
+    "ad-comparison.md" => "# [AD backend comparison](@id ad-comparison)\n\n## [Choosing a backend](@id ad-backends)",
 ]
 
 # Whether this package advertises itself as part of the EpiAware ecosystem: a
@@ -86,3 +93,25 @@ const BENCHMARK_PAGE = true
 # the inventory against an empty anchor id (#238), so the earlier allowlist
 # workaround is no longer needed and every suite renders.
 const HISTORY_SUITES = String[]
+
+# --- docs/pages.jl: the documentation skeleton ------------------------------
+const TUTORIALS = [
+    "Composing distributions" => "composing-distributions.md",
+    "Competing outcomes" => "competing-outcomes.md",
+    "Delay chains, additive moments, and collapsing" => "linear-chain.md",
+    "Multi-strata trees and parameter uncertainty" => "strata-uncertainty.md",
+    "Event skeletons: reusable topologies with @events" => "event-skeletons.md",
+]
+
+const HOW_TO_GUIDES = [
+    "Time- and covariate-varying distributions" => "varying-distributions.md",
+    "FAQ" => "faq.md",
+]
+
+const EXPLANATION = [
+    "Concepts" => "concepts.md",
+]
+
+const REFERENCE = Pair{String, String}[]
+
+const DEVELOPMENT_EXTEND_PAGE = "Extending" => "developer/extending.md"

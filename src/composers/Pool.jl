@@ -92,11 +92,15 @@ end
 The pooling-group name (`Symbol`) of a [`Pool`](@ref) spec.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions
 
 spec = pool(:district)
 ComposedDistributions.pool_group(spec)
+
+# output
+
+:district
 ```
 
 See also: [`pool_noncentred`](@ref), [`pool`](@ref)
@@ -108,11 +112,15 @@ Whether a [`Pool`](@ref) spec uses the non-centred (location-scale)
 parameterisation.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions
 
 spec = pool(:district)
 ComposedDistributions.pool_noncentred(spec)
+
+# output
+
+true
 ```
 
 See also: [`pool_group`](@ref), [`pool`](@ref)
@@ -138,11 +146,20 @@ a shared `population` distribution.
 `pool(group, population)` returns a [`Pool`](@ref) spec to place inside an
 [`uncertain`](@ref) leaf where a prior would go, e.g.
 
-```julia
+```jldoctest
+using ComposedDistributions, Distributions
+
 uncertain(Gamma(2.0, 1.0);
     alpha = pool(:district,
         uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0),
             sigma = truncated(Normal(0.0, 1.0); lower = 0.0))))
+
+# output
+
+Uncertain distribution
+Parameters:
+  template = Gamma(2.0, 1.0)
+  specs    = (alpha = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))),)
 ```
 
 reading as: *`alpha` is partially pooled across the `:district` leaves — each
@@ -178,7 +195,7 @@ members) comes from sampling the flat priors and rebuilding with
   location-scale (`Normal`/`LogNormal`) population, `false` otherwise.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # Three districts' onset->death delays with a partially pooled alpha, drawn
@@ -189,6 +206,10 @@ model = compose((
     south = uncertain(Gamma(2.0, 1.0); alpha = pool(:district))))
 # 2 hyperparameters + 3 latents = 5 estimated parameters.
 ComposedDistributions.flat_dimension(model)
+
+# output
+
+5
 ```
 
 # See also
@@ -726,13 +747,19 @@ root.
 - the composed tree whose centred-pooled rows are collected.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
     south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 ComposedDistributions.centred_pool_rows(tree)
+
+# output
+
+2-element Vector{Tuple{Tuple, Symbol, Pool}}:
+ ((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
+ ((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -766,13 +793,19 @@ off it.
   [`centred_pool_rows`](@ref).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
     south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 ComposedDistributions._centred_pool_rows(tree)
+
+# output
+
+2-element Vector{Tuple{Tuple, Symbol, Pool}}:
+ ((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
+ ((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -794,7 +827,7 @@ population term.
 - `nt`: the nested `NamedTuple` from `unflatten` at the same draw.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
@@ -804,6 +837,10 @@ rows = ComposedDistributions.centred_pool_rows(tree)
 x = fill(0.5, ComposedDistributions.flat_dimension(tree))
 nt = ComposedDistributions.unflatten(tree, x)
 ComposedDistributions.pool_centred_logprior(rows, nt)
+
+# output
+
+0.8109302162163292
 ```
 
 # See also
@@ -836,7 +873,7 @@ moved off it.
 - `nt`: the nested `NamedTuple` from `unflatten` at the same draw.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
@@ -846,6 +883,10 @@ rows = ComposedDistributions.centred_pool_rows(tree)
 x = fill(0.5, ComposedDistributions.flat_dimension(tree))
 nt = ComposedDistributions.unflatten(tree, x)
 ComposedDistributions._pool_centred_logprior(rows, nt)
+
+# output
+
+0.8109302162163292
 ```
 
 # See also
@@ -876,13 +917,19 @@ gate a tree before fitting (#212).
 - `d`: the composed tree whose pool groups are checked.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
     south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 ComposedDistributions.validate_pool_groups(tree)
+
+# output
+
+Parallel (2 branches)
+├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
+└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -910,13 +957,19 @@ moved off it.
   [`validate_pool_groups`](@ref).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
     south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 ComposedDistributions._validate_pool_groups(tree)
+
+# output
+
+Parallel (2 branches)
+├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
+└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -997,13 +1050,17 @@ gate a tree before fitting (#212).
 - `d`: the composed tree whose pool/shared/root names are checked.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
     south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
-ComposedDistributions.validate_tree_names(tree)
+isnothing(ComposedDistributions.validate_tree_names(tree))
+
+# output
+
+true
 ```
 
 # See also
@@ -1058,13 +1115,17 @@ moved off it.
   [`validate_tree_names`](@ref).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
     south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
-ComposedDistributions._validate_tree_names(tree)
+isnothing(ComposedDistributions._validate_tree_names(tree))
+
+# output
+
+true
 ```
 
 # See also

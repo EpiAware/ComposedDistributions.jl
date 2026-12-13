@@ -808,15 +808,14 @@ end
 @testitem "Composer show: a multi-line leaf keeps the tree prefix (#282)" begin
     using Distributions
 
-    # `MixtureModel` has no compact upstream label, so its render stays
-    # multi-line; the continuation lines are indented under the child rather
-    # than breaking out of the tree.
-    tree = compose(
-        (
-            mixed = MixtureModel([Gamma(1.5, 1.0), Gamma(2.0, 1.5)]),
-            plain = Gamma(2.0, 1.0),
-        )
-    )
+    # A foreign leaf whose `show(io, leaf)` spans multiple lines keeps the
+    # tree prefix on every continuation line rather than breaking out of the
+    # tree. Use a local multi-line stub rather than relying on a specific
+    # Distributions.jl type staying multi-line across releases.
+    struct _MultiLineLeaf <: Distributions.ContinuousUnivariateDistribution end
+    Base.show(io::IO, ::_MultiLineLeaf) = print(io, "MultiLineLeaf(\n  a = 1,\n  b = 2\n)")
+
+    tree = compose((mixed = _MultiLineLeaf(), plain = Gamma(2.0, 1.0)))
     lines = split(rstrip(sprint(show, MIME"text/plain"(), tree), '\n'), '\n')
 
     @test length(lines) > 3

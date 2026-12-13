@@ -127,12 +127,26 @@ Writes to `io` (default `stdout`) and returns nothing.
 - `d`: the composed distribution (or bare leaf) to inspect.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 inspect(tree)
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit:
+│  Gamma distribution
+│  Parameters:
+│    α = 2.0
+│    θ = 1.0
+└─ admit_death:
+   LogNormal distribution
+   Parameters:
+     μ = 0.5
+     σ = 0.4
 ```
 
 # See also
@@ -201,10 +215,18 @@ dump. Pair with [`uncertain_specs`](@ref), the sibling extension hook for the
 - `leaf`: the (possibly wrapped) leaf distribution to render.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.leaf_detail_lines(Gamma(2.0, 1.0))
+
+# output
+
+4-element Vector{SubString{String}}:
+ \"Gamma distribution\"
+ \"Parameters:\"
+ \"  α = 2.0\"
+ \"  θ = 1.0\"
 ```
 
 # See also
@@ -327,10 +349,18 @@ type, so a composed leaf is transparent to the prior/params interface. Pair with
 - `leaf`: the (possibly wrapped) leaf distribution to peel.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: free_leaf
 
 free_leaf(truncated(Gamma(2.0, 1.0); upper = 10.0))
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 2.0
+  θ = 1.0
 ```
 
 # See also
@@ -421,10 +451,20 @@ carries the fixed structure across a parameter update.
 - `inner`: the new inner delay to wrap.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: rewrap_leaf
 
 rewrap_leaf(truncated(Gamma(2.0, 1.0); upper = 10.0), Gamma(3.0, 1.5))
+
+# output
+
+Truncated Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.5
+Truncation:
+  upper = 10.0
 ```
 
 # See also
@@ -474,11 +514,18 @@ own, e.g. as half of a tied group's identity (see [`leaf_signature`](@ref)).
 - `leaf`: the leaf whose free delay is rebuilt.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ctor = ComposedDistributions.leaf_ctor(Gamma(2.0, 1.0))
 ctor(3.0, 1.5)
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.5
 ```
 
 # See also
@@ -577,10 +624,14 @@ attached prior is silently dropped and the parameter is treated as fixed.
 - `leaf`: the (possibly wrapped) leaf distribution to inspect.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.uncertain_specs(Gamma(2.0, 1.0)) === nothing
+
+# output
+
+true
 ```
 
 # See also
@@ -617,10 +668,14 @@ row and [`update`](@ref) round-trips it.
 - `leaf`: the (possibly wrapped) leaf distribution to inspect.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.extra_leaf_params(Gamma(2.0, 1.0))
+
+# output
+
+NamedTuple()
 ```
 
 # See also
@@ -647,10 +702,17 @@ defines this on its own wrapper type, rebuilding around the new value.
 - `vals`: a `NamedTuple` of extra name to new value.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.set_extra_leaf_params(Gamma(2.0, 1.0), (;))
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 2.0
+  θ = 1.0
 ```
 
 # See also
@@ -768,10 +830,14 @@ than a shape and a scale, is the motivating case.
 - the leaf distribution whose parameter names are read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.param_names(Gamma(2.0, 1.0))
+
+# output
+
+(:alpha, :theta)
 ```
 
 # See also
@@ -807,10 +873,14 @@ extra-parameter slot. These names are the coordinates
   read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.leaf_param_names(Gamma(2.0, 1.0))
+
+# output
+
+(:alpha, :theta)
 ```
 
 # See also
@@ -1395,13 +1465,27 @@ live objects — none are values a text format (CSV) can carry.
 - `d`: the composed distribution to flatten.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = LogNormal(1.5, 0.4),
     admit_death = truncated(Gamma(2.0, 1.0); upper = 10.0)))
 tbl = composed_to_table(tree)
 tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
+
+# output
+
+10-element Vector{Any}:
+ Parallel
+ LogNormal
+ LogNormal
+ LogNormal
+ Truncated
+ Truncated
+ Truncated
+ Gamma
+ Gamma
+ Gamma
 ```
 
 # See also
@@ -1754,8 +1838,9 @@ directly with `update`.
   or a `UnivariateDistribution` (make uncertain).
 
 ## Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
@@ -1766,6 +1851,10 @@ event(tree2, :onset_admit)
 # A distribution makes just that parameter uncertain (a partial update).
 est = update(tree, (onset_admit = (alpha = LogNormal(log(2.0), 0.2),),))
 has_uncertain(est)
+
+# output
+
+true
 ```
 
 # `update(d, path => new_node, ...)` — replace nodes
@@ -1786,13 +1875,21 @@ changes use [`prune`](@ref) or [`splice`](@ref).
 - `edits`: one or more `path => new_node` pairs.
 
 ## Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 tree2 = update(tree, :admit_death => Gamma(3.0, 1.5))
 event(tree2, :admit_death)
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.5
 ```
 
 # `update(d, x::AbstractVector)` — set from flat vector
@@ -1810,8 +1907,9 @@ from a sampler output after reading it into the flat coordinate system.
   `(d)`.
 
 ## Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
     alpha = LogNormal(log(2.0), 0.2)),
@@ -1821,6 +1919,13 @@ tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
 # update(tree, ComposedDistributions.unflatten(tree, [3.0])).
 result = update(tree, [3.0])
 event(result, :onset_admit)
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.0
 ```
 
 # `update(d, table)` — bulk-set from a Tables.jl table
@@ -1838,12 +1943,19 @@ than a separate verb.
   `prior` column.
 
 ## Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
 update(tree, composed_to_table(tree))   # a no-op round-trip here
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit: Gamma(2.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also
@@ -1941,8 +2053,9 @@ a clear error rather than silently reaching this table path — pass
   `prior` column (as in [`composed_to_table`](@ref)).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
@@ -1951,6 +2064,12 @@ tbl = composed_to_table(tree)
 # round-trip here, but the same call works after editing `tbl.value` in
 # place or in a DataFrame).
 update(tree, tbl)
+
+# output
+
+Parallel (2 branches)
+├─ onset_admit: Gamma(2.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also
@@ -2663,12 +2782,16 @@ names key a data row, distinct from the nested edge/child structure of
 [`event_tree`](@ref) (whose first level is the top-level child names).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = LogNormal(1.5, 0.4),
     admit_death = Gamma(2.0, 1.0)))
 event_names(tree)
+
+# output
+
+(:onset, :admit, :death)
 ```
 
 # See also
@@ -2696,13 +2819,17 @@ leaf to its own name. Pair with [`event_names`](@ref) for the *flat* per-event
 layout that matches `rand`/`mean`/`var`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((admit_path = compose((onset_admit = Gamma(2.0, 1.0),
         admit_death = LogNormal(0.5, 0.4))),
     onset_recover = Gamma(3.0, 1.0)))
 event_tree(tree)
+
+# output
+
+(admit_path = (onset_admit = :onset_admit, admit_death = :admit_death), onset_recover = :onset_recover)
 ```
 
 # See also
@@ -2799,7 +2926,7 @@ the valid children if a name along the path is not a child at that level
   or a single dotted-path `Symbol`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((admit_path = compose((onset_admit = Gamma(2.0, 1.0),
@@ -2807,6 +2934,13 @@ tree = compose((admit_path = compose((onset_admit = Gamma(2.0, 1.0),
     onset_recover = Gamma(3.0, 1.0)))
 event(tree, :onset_recover)
 event(tree, :admit_path, :admit_death)
+
+# output
+
+LogNormal distribution
+Parameters:
+  μ = 0.5
+  σ = 0.4
 ```
 
 # See also
