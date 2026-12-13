@@ -178,14 +178,13 @@ value with no field, is an `ArgumentError`.
 using ComposedDistributions, Distributions
 
 chain = sequential(:a_b => Gamma(2.0, 1.0), :b_c => Gamma(1.0, 1.0))
-ComposedDistributions.named_value_vector(chain, (c = 3.0, a = 0.0, b = 1.0))
+ComposedDistributions.named_value_vector(chain, (b_c = 1.0, a_b = 2.5))
 
 # output
 
-3-element Vector{Union{Missing, Float64}}:
- 0.0
+2-element Vector{Union{Missing, Float64}}:
+ 2.5
  1.0
- 3.0
 ```
 "
 function named_value_vector(d::Union{Sequential, Parallel}, x::NamedTuple)
