@@ -80,6 +80,9 @@ using ConvolvedDistributions: ConvolvedDistributions, convolved,
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
 using EpiAwareADTools: EpiAwareADTools, logccdf_ad_safe
+# Shared vocabulary owned by EpiAwareADTools, so every EpiAware package extends
+# one function rather than exporting clashing ones of its own.
+import EpiAwareADTools: get_dist, occurrence_probability
 
 # Docstring-template helpers, imported here (centralised) and used by the
 # `@template` blocks in src/docstrings.jl.
