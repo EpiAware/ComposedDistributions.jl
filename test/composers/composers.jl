@@ -1230,15 +1230,7 @@ end
     @test !isdefined(ComposedDistributions, :AbstractSolverMethod)
     @test !isdefined(ComposedDistributions, :AnalyticalSolver)
     @test !isdefined(ComposedDistributions, :NumericSolver)
-    if isdefined(ConvolvedDistributions, :convolve_series)
-        convolve_fn = getfield(ConvolvedDistributions, :convolve_series)
-        for T in (
-                Sequential, Parallel, Choose,
-                ComposedDistributions.AbstractOneOf,
-            )
-            @test !hasmethod(convolve_fn, Tuple{T, AbstractVector{<:Real}})
-        end
-    end
+    @test !isdefined(ConvolvedDistributions, :convolve_series)
 end
 
 @testitem "Compete _HazardCauseDelay direct pdf/cdf and support" begin

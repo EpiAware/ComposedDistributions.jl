@@ -114,7 +114,7 @@ mean.(kernels)                             # the kernel mean drifts with time
 ```
 
 - Each `kernel_at(t)` is an ordinary, stationary `Convolved` distribution: non-stationarity is resolved *before* convolution.
-- A `ConvolvedDistributions`-based renewal step convolves it exactly as it would a fixed kernel.
+- A ComposableRecurrences renewal or convolution step uses it exactly as it would a fixed kernel.
 - `ComposedDistributions` answers *"what is the kernel at time `t`?"*; the renewal layer answers *"apply it across the time axis."*
 
 ## Learning more

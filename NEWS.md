@@ -1,5 +1,10 @@
 ## Unreleased
 
+- **breaking:** the `ConvolvedDistributions.convolve_series` methods for
+  `Sequential`, `Parallel`, `Choose` and one_of nodes (and their `events`
+  keyword) are removed, and ConvolvedDistributions 0.5 is required.
+  Timeseries convolution through a tree moves to a ComposableRecurrences
+  extension (#396, design in #409).
 - **breaking:** `param_names`/`leaf_param_names` derive a leaf's parameter
   names from the leaf's own type (the first `N` fieldnames of `typeof(leaf)`,
   transliterated, where `N` is the arity of `params(leaf)`) instead of a
