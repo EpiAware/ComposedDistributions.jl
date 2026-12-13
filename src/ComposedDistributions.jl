@@ -275,10 +275,7 @@ include("composers/event_times.jl")
 # friends). Last: it uses the whole public surface defined above.
 include("TestUtils.jl")
 
-# Public API - functions that are part of the public interface but not exported
-# (Julia 1.11+).
-@static if VERSION >= v"1.11"
-    include("public.jl")
-end
+# Public API - functions that are part of the public interface but not exported.
+include("public.jl")
 
 end # module ComposedDistributions
