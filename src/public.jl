@@ -1,4 +1,4 @@
-# Public API declarations for Julia 1.11+ (public but not exported).
+# Public API declarations (public but not exported).
 
 # `update`: the tree-edit / value-replace / uncertain-collapse verb (see the
 # umbrella docstring on `function update end` in `composers/introspection.jl`).
