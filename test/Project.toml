@@ -51,5 +51,5 @@ TestItems = "1"
 # TEMPORARY: drop once CensoredDistributions 0.3.0 registers (see root).
 CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "chore/0.3-base"}
 # TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "e63df6807c66517a582602d2bd1946946ec10701"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "ff77d5d615f6832ecc08d5d670910ed517c0d35b"}
 ComposedDistributions = {path = ".."}
