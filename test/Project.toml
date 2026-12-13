@@ -46,4 +46,5 @@ TestItemRunner = "1"
 TestItems = "1"
 
 [sources]
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "fix/main-ci-0.5"}
 ComposedDistributions = {path = ".."}

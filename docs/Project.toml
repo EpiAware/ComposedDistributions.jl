@@ -17,6 +17,7 @@ Literate = "98b081ad-f1c9-55d3-8b20-4c87d4299306"
 ComposedDistributions = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
 
 [sources]
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "fix/main-ci-0.5"}
 ComposedDistributions = {path = ".."}
 ADFixtures = {path = "../test/ADFixtures"}
 
