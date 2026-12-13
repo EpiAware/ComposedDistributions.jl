@@ -48,8 +48,8 @@ TestItemRunner = "1"
 TestItems = "1"
 
 [sources]
-# TEMPORARY: drop once CensoredDistributions 0.3.0 registers (see root).
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "a9df41b34cbeebd42dc553744fa016da5567b9c8"}  # pragma: allowlist secret
+# TEMPORARY: CensoredDistributions.jl#955; drop once 0.3.0 registers (see root).
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "fe6bb14ccb66ef9952381cf93ef035228dd9f2d4"}  # pragma: allowlist secret
 # TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
 ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "ff77d5d615f6832ecc08d5d670910ed517c0d35b"}  # pragma: allowlist secret
 ComposedDistributions = {path = ".."}
