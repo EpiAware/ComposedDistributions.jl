@@ -1616,4 +1616,13 @@ end
     @test_throws ArgumentError occurrence_probability(
         parallel(:a => Gamma(1.0, 1.0), :b => node)
     )
+    @test_throws ArgumentError occurrence_probability(
+        choose(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0))
+    )
+    # An uncertain leaf unwraps to its template, whose occurrence it reports.
+    unsure = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
+    @test ConvolvedDistributions.get_dist(unsure) == Gamma(2.0, 1.0)
+    @test occurrence_probability(unsure) == 1.0
+    unsure_node = uncertain(node; branch_probs = Dirichlet([1.0, 1.0]))
+    @test occurrence_probability(unsure_node) ≈ 0.4
 end
