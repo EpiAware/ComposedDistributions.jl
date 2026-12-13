@@ -27,7 +27,7 @@ CensoredDistributions = "0.3"
 ConvolvedDistributions = "0.5"
 Distributions = "0.25"
 DocStringExtensions = "0.9, 0.10"
-EpiAwareADTools = "0.1.2, 0.2.4"
+EpiAwareADTools = "0.2.6"
 LogExpFunctions = "0.3, 1"
 Mooncake = "0.5"
 Random = "1"
@@ -36,12 +36,14 @@ Tables = "1"
 Test = "1"
 julia = "1.12"
 
-# TEMPORARY: ConvolvedDistributions 0.5.0 (convolve_series removed) is not yet
-# registered. Each project that depends on it directly carries the same pin
-# (root, test, docs, test/ad, benchmark). Drop them once 0.5.0 registers.
+# TEMPORARY: ConvolvedDistributions 0.5.0 and EpiAwareADTools 0.2.6 (shared
+# occurrence_probability/get_dist generics, EpiAwareADTools.jl#137) are not yet
+# registered. Each project that depends on one directly carries the same pin.
+# Drop each pin once its release registers.
 # CensoredDistributions 0.3.0 is a weak dependency, which `[sources]` cannot
 # name here, so its pin is in test/Project.toml only.
 [sources]
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "3b513740a74001a66cead9d62863bb1148445159"}
 ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "fix/main-ci-0.5"}
 
 [workspace]

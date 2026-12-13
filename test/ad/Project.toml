@@ -17,6 +17,8 @@ ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 
 [sources]
+# TEMPORARY: drop once EpiAwareADTools 0.2.6 registers (see root).
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "3b513740a74001a66cead9d62863bb1148445159"}
 # TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
 ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "fix/main-ci-0.5"}
 ADFixtures = {path = "../ADFixtures"}
@@ -24,5 +26,5 @@ ComposedDistributions = {path = "../.."}
 
 [compat]
 ConvolvedDistributions = "0.5"
-EpiAwareADTools = "0.1.2, 0.2.4"
+EpiAwareADTools = "0.2.6"
 EpiAwarePackageTools = "0.5.3"

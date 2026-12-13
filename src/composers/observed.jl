@@ -123,3 +123,23 @@ function _append_observed_leaves!(::Any, ::Parallel)
         )
     )
 end
+
+# --- occurrence probability of a tree ---------------------------------------
+#
+# `occurrence_probability` is EpiAwareADTools' shared generic, whose fallback
+# (1.0) is right for a plain delay but not for a tree holding a no-event
+# outcome. A chain's terminal event occurs only if every step's does, so it is
+# the product over the steps; a tree with several endpoints has no single one.
+occurrence_probability(::NoEvent) = 0.0
+function occurrence_probability(d::Sequential)
+    return prod(occurrence_probability, d.components)
+end
+function occurrence_probability(d::Union{Parallel, Choose})
+    throw(
+        ArgumentError(
+            "a $(nameof(typeof(d))) has several endpoints and no single " *
+                "occurrence probability; ask each branch, e.g. " *
+                "`occurrence_probability(event(d, name))`"
+        )
+    )
+end
