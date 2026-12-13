@@ -837,7 +837,7 @@ ComposedDistributions.param_names(Gamma(2.0, 1.0))
 
 # output
 
-(:shape, :scale)
+(:alpha, :theta)
 ```
 
 # See also
@@ -880,7 +880,7 @@ ComposedDistributions.leaf_param_names(Gamma(2.0, 1.0))
 
 # output
 
-(:shape, :scale)
+(:alpha, :theta)
 ```
 
 # See also
@@ -1475,7 +1475,17 @@ tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
 
 # output
 
-PLACEHOLDER
+10-element Vector{Any}:
+ Parallel
+ LogNormal
+ LogNormal
+ LogNormal
+ Truncated
+ Truncated
+ Truncated
+ Gamma
+ Gamma
+ Gamma
 ```
 
 # See also
@@ -1943,7 +1953,9 @@ update(tree, composed_to_table(tree))   # a no-op round-trip here
 
 # output
 
-PLACEHOLDER
+Parallel (2 branches)
+├─ onset_admit: Gamma(2.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
 ```
 
 # See also

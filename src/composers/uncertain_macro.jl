@@ -92,7 +92,7 @@ using ComposedDistributions, Distributions
 # output
 
 Parallel (2 branches)
-├─ onset: uncertain(Gamma(1.0, 1.0); shape = LogNormal(0.6931471805599453, 0.2))
+├─ onset: uncertain(Gamma(1.0, 1.0); alpha = LogNormal(0.6931471805599453, 0.2))
 └─ admit: LogNormal(0.5, 0.4)
 ```
 

@@ -697,7 +697,7 @@ required_parameters(tree)
 # output
 
 1-element Vector{@NamedTuple{edge::Symbol, param::Symbol}}:
- (edge = :onset, param = :shape)
+ (edge = :onset, param = :alpha)
 ```
 
 # See also

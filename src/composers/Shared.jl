@@ -287,7 +287,24 @@ composed_to_table(tied)
 
 # output
 
-PLACEHOLDER
+composed table (15 rows)
+  edge         param     node                     role       value  support     prior
+  ───────────  ────────  ───────────────────────  ─────────  ─────  ──────────  ─────
+                         Choose                   node
+               selector  Choose                   attribute  kind
+  index                  Parallel                 node
+  index.inc              Shared                   node
+  index.inc    tag       Shared                   attribute  inc
+  index.inc              Distributions.Gamma      node
+  inc          alpha     Distributions.Gamma      param      2.0    (0.0, Inf)
+  inc          theta     Distributions.Gamma      param      1.0    (0.0, Inf)
+  sourced                Parallel                 node
+  sourced.src            Distributions.LogNormal  node
+  sourced.src  mu        Distributions.LogNormal  param      0.5    (0.0, Inf)
+  sourced.src  sigma     Distributions.LogNormal  param      0.4    (0.0, Inf)
+  sourced.inc            Shared                   node
+  sourced.inc  tag       Shared                   attribute  inc
+  sourced.inc            Distributions.Gamma      node
 ```
 
 # See also

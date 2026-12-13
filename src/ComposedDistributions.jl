@@ -33,7 +33,17 @@ composed_to_table(tree)
 
 # output
 
-PLACEHOLDER
+composed table (8 rows)
+  edge                param  node                     role   value  support     prior
+  ──────────────────  ─────  ───────────────────────  ─────  ─────  ──────────  ─────
+                             Parallel                 node
+  onset_admit                Sequential               node
+  onset_admit.step_1         Distributions.Gamma      node
+  onset_admit.step_1  alpha  Distributions.Gamma      param  2.0    (0.0, Inf)
+  onset_admit.step_1  theta  Distributions.Gamma      param  1.0    (0.0, Inf)
+  onset_admit.step_2         Distributions.LogNormal  node
+  onset_admit.step_2  mu     Distributions.LogNormal  param  0.5    (0.0, Inf)
+  onset_admit.step_2  sigma  Distributions.LogNormal  param  0.4    (0.0, Inf)
 ```
 """
 module ComposedDistributions

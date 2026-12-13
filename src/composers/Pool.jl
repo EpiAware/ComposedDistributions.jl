@@ -159,7 +159,7 @@ uncertain(Gamma(2.0, 1.0);
 Uncertain distribution
 Parameters:
   template = Gamma(2.0, 1.0)
-  specs    = (shape = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))),)
+  specs    = (alpha = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))),)
 ```
 
 reading as: *`alpha` is partially pooled across the `:district` leaves — each
@@ -758,8 +758,8 @@ ComposedDistributions.centred_pool_rows(tree)
 # output
 
 2-element Vector{Tuple{Tuple, Symbol, Pool}}:
- ((:north,), :shape, pool(:region, Beta(2.0, 3.0)))
- ((:south,), :shape, pool(:region, Beta(2.0, 3.0)))
+ ((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
+ ((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -804,8 +804,8 @@ ComposedDistributions._centred_pool_rows(tree)
 # output
 
 2-element Vector{Tuple{Tuple, Symbol, Pool}}:
- ((:north,), :shape, pool(:region, Beta(2.0, 3.0)))
- ((:south,), :shape, pool(:region, Beta(2.0, 3.0)))
+ ((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
+ ((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -928,8 +928,8 @@ ComposedDistributions.validate_pool_groups(tree)
 # output
 
 Parallel (2 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))
-└─ south: uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))
+├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
+└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -968,8 +968,8 @@ ComposedDistributions._validate_pool_groups(tree)
 # output
 
 Parallel (2 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))
-└─ south: uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))
+├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
+└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -1054,8 +1054,8 @@ gate a tree before fitting (#212).
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
+        alpha = pool(:region, Beta(2.0, 3.0))),
+    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 isnothing(ComposedDistributions.validate_tree_names(tree))
 
 # output
@@ -1119,8 +1119,8 @@ moved off it.
 using ComposedDistributions, Distributions
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
+        alpha = pool(:region, Beta(2.0, 3.0))),
+    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 isnothing(ComposedDistributions._validate_tree_names(tree))
 
 # output

@@ -228,14 +228,14 @@ uncertain(Gamma, LogNormal(log(2.0), 0.2), 1.0)
 
 # Nested: the alpha's prior location is itself uncertain.
 uncertain(Gamma(2.0, 1.0);
-    shape = uncertain(LogNormal(log(2.0), 0.2); mu = Normal(log(2.0), 0.1)))
+    alpha = uncertain(LogNormal(log(2.0), 0.2); mu = Normal(log(2.0), 0.1)))
 
 # output
 
 Uncertain distribution
 Parameters:
   template = Gamma(2.0, 1.0)
-  specs    = (shape = uncertain(LogNormal(0.6931471805599453, 0.2); mu = Normal(0.6931471805599453, 0.1)),)
+  specs    = (alpha = uncertain(LogNormal(0.6931471805599453, 0.2); mu = Normal(0.6931471805599453, 0.1)),)
 ```
 
 # See also
@@ -419,7 +419,16 @@ composed_to_table(everything).prior
 
 # output
 
-PLACEHOLDER
+9-element Vector{Any}:
+ nothing
+ nothing
+ nothing
+ no_prior()
+ no_prior()
+ nothing
+ nothing
+ no_prior()
+ no_prior()
 ```
 
 # See also
