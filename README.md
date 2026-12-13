@@ -22,13 +22,9 @@ A verb grammar for n-ary composition over any `Distributions.jl` distribution.
 - Parameter uncertainty is an ordinary leaf, not a separate PPL-specific
   layer, so a delay's literature uncertainty is written once and reused
   whether it is sampled or just drawn from.
-- Composing a leaf costs nothing to reimplement, and the composed result is
-  itself a Distributions.jl distribution that drops into code expecting one.
-- A leaf is required to implement the Distributions.jl univariate methods, not
-  to subtype them. The package calls `params`, `logpdf`, `rand`, `minimum` and
-  `maximum` on a leaf and never asks what it subtypes, so a type carrying those
-  methods composes as it stands. The interface tests check the same thing: the
-  methods the package calls and the shapes they return, not a type hierarchy.
+- Any type with the Distributions.jl univariate methods (`params`, `logpdf`,
+  `rand`, `minimum`, `maximum`) composes as a leaf without subtyping, and the
+  composed result is itself a Distributions.jl distribution.
 - A composed tree is inspectable, editable data — a parameter table, a nested
   prior, a rendered tree — rather than an opaque function, so its structure
   and priors can be read and changed without rereading the model code.
