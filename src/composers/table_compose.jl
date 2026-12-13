@@ -75,24 +75,46 @@ trip work with no name-to-type registry anywhere.
   parser says so rather than dropping the rows.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.from_table(Gamma, (alpha = 2.0, theta = 1.0))
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 2.0
+  θ = 1.0
 ```
 
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.from_table(
     Truncated, Gamma(2.0, 1.0), (lower = nothing, upper = 10.0))
+
+# output
+
+Truncated Gamma distribution
+Parameters:
+  α = 2.0
+  θ = 1.0
+Truncation:
+  upper = 10.0
 ```
 
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.from_table(
     Sequential, (:onset, :admit), (Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), (;))
+
+# output
+
+Sequential (2 steps)
+├─ onset: Gamma(2.0, 1.0)
+└─ admit: LogNormal(0.5, 0.4)
 ```
 
 # See also

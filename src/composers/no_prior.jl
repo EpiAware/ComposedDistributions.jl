@@ -48,12 +48,16 @@ estimate-everything path with no guessed prior anywhere — including a
 its `branch_probs` slot exactly like an attached `Dirichlet`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # Mark a parameter estimated with no prior chosen yet.
 u = uncertain(Gamma(2.0, 1.0); alpha = no_prior())
 has_uncertain(u)
+
+# output
+
+true
 ```
 
 # See also
@@ -73,10 +77,17 @@ without choosing its prior. `uncertain(tree)` (bare) applies it to every
 currently-fixed free parameter; write it explicitly to mark just one.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 uncertain(Gamma(2.0, 1.0); alpha = no_prior())
+
+# output
+
+Uncertain distribution
+Parameters:
+  template = Gamma(2.0, 1.0)
+  specs    = (alpha = no_prior(),)
 ```
 
 # See also

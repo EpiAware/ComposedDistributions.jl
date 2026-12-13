@@ -385,11 +385,18 @@ identity is the terminal that stops the peel.
 - `leaf`: the (possibly wrapped) leaf distribution.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
-inner_dist(Gamma(2.0, 1.0)) === Gamma(2.0, 1.0)
-inner_dist(truncated(Gamma(2.0, 1.0); upper = 10.0))
+ComposedDistributions.inner_dist(Gamma(2.0, 1.0)) === Gamma(2.0, 1.0)
+ComposedDistributions.inner_dist(truncated(Gamma(2.0, 1.0); upper = 10.0))
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 2.0
+  θ = 1.0
 ```
 
 # See also
@@ -414,10 +421,17 @@ the same wrapper around a new inner delay.
 - `leaf`: the (possibly wrapped) leaf distribution to peel.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
-free_leaf(truncated(Gamma(2.0, 1.0); upper = 10.0))
+ComposedDistributions.free_leaf(truncated(Gamma(2.0, 1.0); upper = 10.0))
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 2.0
+  θ = 1.0
 ```
 
 # See also
@@ -587,10 +601,17 @@ any other wrapper.
   [`leaf_param_names`](@ref) order.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.rebuild_leaf(Gamma(2.0, 1.0), (3.0, 1.5))
+
+# output
+
+Gamma distribution
+Parameters:
+  α = 3.0
+  θ = 1.5
 ```
 
 # See also
@@ -925,10 +946,14 @@ parameter names.
 - `leaf`: the leaf whose tie-identity signature is read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.leaf_signature(Gamma(2.0, 1.0))
+
+# output
+
+(Gamma, (:alpha, :theta))
 ```
 
 # See also
@@ -1154,11 +1179,15 @@ through [`inner_dist`](@ref), so neither needs a method of its own.
 - `x`: the composer node or (possibly wrapped) leaf layer.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.node_attributes(Gamma(2.0, 1.0))
 ComposedDistributions.node_attributes(truncated(Gamma(2.0, 1.0); upper = 10.0))
+
+# output
+
+(lower = nothing, upper = 10.0)
 ```
 
 # See also
@@ -2439,11 +2468,17 @@ children back together (a leaf recurses no further, so it needs no method).
   [`component_names`](@ref)`(node)`.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0)))
 ComposedDistributions.node_rebuild(node, (LogNormal(0.5, 0.4), Gamma(1.5, 1.0)))
+
+# output
+
+Parallel (2 branches)
+├─ onset: LogNormal(0.5, 0.4)
+└─ report: Gamma(1.5, 1.0)
 ```
 
 # See also
@@ -2495,11 +2530,15 @@ registration to answer either predicate.
 - `node`: the composer node whose children are read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0)))
 ComposedDistributions.node_children(node)
+
+# output
+
+(Gamma(2.0, 1.0), Gamma(1.5, 1.0))
 ```
 
 # See also

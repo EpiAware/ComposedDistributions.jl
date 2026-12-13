@@ -330,14 +330,13 @@ through them rather than called directly. Skipped for a bare leaf
 the `@testset` object.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 using ComposedDistributions.TestUtils: test_estimation_dimension
 
 tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
     alpha = LogNormal(log(2.0), 0.2)), admit_death = LogNormal(0.5, 0.4)))
 test_estimation_dimension(tree)
-nothing # hide
 ```
 """ function test_estimation_dimension end
 
@@ -859,13 +858,12 @@ the way the package's own `Pool`/`Varying` extras are tested. Returns the
 - `wrap`: a one-argument function, `UnivariateDistribution -> leaf wrapper`.
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 using ComposedDistributions.TestUtils: test_leaf_protocol_completeness
 
 # `truncated` is a built-in leaf wrapper implementing the full protocol.
 test_leaf_protocol_completeness(d -> truncated(d; upper = 10.0))
-nothing # hide
 ```
 """ function test_leaf_protocol_completeness end
 
@@ -989,12 +987,11 @@ corrupted) fixture is marginal. Returns the `@testset` object.
 - `d`: the univariate-collapsible distribution to check (`rand(d)` a scalar).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions, Random
 using ComposedDistributions.TestUtils: test_sampling_consistency
 
 test_sampling_consistency(Gamma(2.0, 1.0); rng = Xoshiro(1))
-nothing # hide
 ```
 """ function test_sampling_consistency end
 

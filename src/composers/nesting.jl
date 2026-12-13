@@ -36,17 +36,25 @@ ever needs:
 - `x`: the candidate child (a leaf, a composer node, or neither).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.is_composable(Gamma(2.0, 1.0))
+
+# output
+
+true
 ```
 
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # A branch probability is not a delay.
 ComposedDistributions.is_composable(0.5)
+
+# output
+
+false
 ```
 
 # See also
@@ -77,16 +85,24 @@ support its element type does not imply.
 - `L`: the leaf TYPE (not an instance) whose value support is read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.value_support(Gamma{Float64})
+
+# output
+
+Continuous
 ```
 
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 ComposedDistributions.value_support(Poisson{Float64})
+
+# output
+
+Discrete
 ```
 
 # See also
@@ -117,10 +133,14 @@ naming the type rather than guessing.
 - `node`: the composer node whose child names are read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
-component_names(compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0))))
+ComposedDistributions.component_names(compose((onset = Gamma(2.0, 1.0), report = Gamma(1.5, 1.0))))
+
+# output
+
+(:onset, :report)
 ```
 
 # See also

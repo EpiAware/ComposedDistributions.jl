@@ -283,28 +283,16 @@ using ComposedDistributions, Distributions
 d = choose(:index => compose((inc = Gamma(2.0, 1.0),)),
     :sourced => compose((src = LogNormal(0.5, 0.4), inc = Gamma(2.0, 1.0))))
 tied = tie(d, (:index, :inc), (:sourced, :inc); name = :inc)
-composed_to_table(tied)
+tbl = composed_to_table(tied)
+tbl.param[tbl.role .== :param]  # the tied `inc` parameters appear once
 
 # output
 
-composed table (15 rows)
-  edge         param     node                     role       value  support     prior
-  ───────────  ────────  ───────────────────────  ─────────  ─────  ──────────  ─────
-                         Choose                   node
-               selector  Choose                   attribute  kind
-  index                  Parallel                 node
-  index.inc              Shared                   node
-  index.inc    tag       Shared                   attribute  inc
-  index.inc              Distributions.Gamma      node
-  inc          alpha     Distributions.Gamma      param      2.0    (0.0, Inf)
-  inc          theta     Distributions.Gamma      param      1.0    (0.0, Inf)
-  sourced                Parallel                 node
-  sourced.src            Distributions.LogNormal  node
-  sourced.src  mu        Distributions.LogNormal  param      0.5    (0.0, Inf)
-  sourced.src  sigma     Distributions.LogNormal  param      0.4    (0.0, Inf)
-  sourced.inc            Shared                   node
-  sourced.inc  tag       Shared                   attribute  inc
-  sourced.inc            Distributions.Gamma      node
+4-element Vector{Symbol}:
+ :alpha
+ :theta
+ :mu
+ :sigma
 ```
 
 # See also
