@@ -22,7 +22,7 @@ so a caller can assert on it. The package runs the same checklist over its
 fixture set in `test/interfaces.jl` (see [`example_fixtures`](@ref)).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, Distributions
 using ComposedDistributions.TestUtils
 

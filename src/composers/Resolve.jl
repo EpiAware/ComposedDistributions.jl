@@ -16,11 +16,15 @@ the concrete type only where the scoring arithmetic differs.
 `Sequential` / `Parallel` / `Choose` also sit under.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 r = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => Gamma(2.0, 1.5))
 r isa ComposedDistributions.AbstractOneOf
+
+# output
+
+true
 ```
 
 # See also
@@ -350,13 +354,17 @@ probabilities must each lie in ``[0, 1]`` and sum to one, and at least two
 outcomes are required.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 cfr = 0.3
 node = Resolve(:death => (Gamma(1.5, 1.0), cfr),
     :disch => (Gamma(2.0, 1.5), 1 - cfr))
 mean(node)
+
+# output
+
+2.55
 ```
 
 # See also
@@ -411,16 +419,20 @@ node where the winning probability is derived from the hazards) use
   for hand-written outcomes; use Pairs for data-driven or computed names.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 cfr = 0.3
 node = resolve(:death => (Gamma(1.5, 1.0), cfr),
     :disch => (Gamma(2.0, 1.5), 1 - cfr))
 mean(node)
+
+# output
+
+2.55
 ```
 
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The equivalent named tuple spelling for hand-written outcomes.
@@ -428,9 +440,13 @@ cfr = 0.3
 node = resolve((death = (Gamma(1.5, 1.0), cfr),
     disch = (Gamma(2.0, 1.5), 1 - cfr)))
 mean(node)
+
+# output
+
+2.55
 ```
 
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The discharge probability is the residual `1 - cfr`, so it is omitted.
@@ -438,6 +454,10 @@ cfr = 0.3
 node = resolve(:death => (Gamma(1.5, 1.0), cfr),
     :disch => Gamma(2.0, 1.5))
 mean(node)
+
+# output
+
+2.55
 ```
 
 # See also
@@ -506,19 +526,27 @@ mixture where cause is independent of timing) use [`resolve`](@ref) instead.
   computed names.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 probs(node)
+
+# output
+
+(death = 0.5247999998443356, recover = 0.4751999997734858)
 ```
 
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # The equivalent named tuple spelling for hand-written outcomes.
 node = compete((death = Gamma(2.0, 3.0), recover = Gamma(3.0, 2.0)))
 probs(node)
+
+# output
+
+(death = 0.5247999998443356, recover = 0.4751999997734858)
 ```
 
 # See also
@@ -769,12 +797,21 @@ probabilities, the marginal time-to-resolution regardless of which outcome
 occurs.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = Resolve(:death => (Gamma(1.5, 1.0), 0.3),
     :disch => (Gamma(2.0, 1.5), 0.7))
 as_mixture(node)
+
+# output
+
+MixtureModel distribution
+Components:
+  [1] Gamma(1.5, 1.0)
+  [2] Gamma(2.0, 1.5)
+Prior:
+  Categorical([0.3, 0.7])
 ```
 
 # See also
@@ -964,13 +1001,17 @@ drawing from the node's current fixed `branch_probs` (matching
 [`Uncertain`](@ref)'s leaf-level guard).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions, Random
 
 node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
     :disch => (Gamma(2.0, 1.5), 0.7))
 rand(MersenneTwister(1), node)                      # the named event record
 rand(MersenneTwister(1), node; outcome = true)      # the (name, time) pair
+
+# output
+
+(:death, 2.541234182575806)
 ```
 
 See also: [`event_names`](@ref), [`as_mixture`](@ref)
@@ -1184,12 +1225,16 @@ hazards instead.
 - `c`: the [`Resolve`](@ref) node whose declared branch probabilities to read.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
     :disch => (Gamma(2.0, 1.5), 0.7))
 probs(node)
+
+# output
+
+(death = 0.3, disch = 0.7)
 ```
 
 See also: [`occurrence_probability`](@ref)

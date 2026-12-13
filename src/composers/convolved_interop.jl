@@ -65,7 +65,7 @@ per-event cumulative delays; a chain with a branching step is rejected.
   (the default) convolves to the endpoint (the whole-chain observed total).
 
 # Examples
-```@example
+```julia
 using ComposedDistributions, ConvolvedDistributions, Distributions
 
 chain = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
@@ -96,28 +96,10 @@ function ConvolvedDistributions.convolve_series(
     return _convolve_chain_events(d, series, events)
 end
 
-# A one_of node (`Resolve` / `Compete`) IS a univariate continuous delay — its
-# marginal time to the resolving event — so `observed_distribution` returns it
-# unchanged, and the collapse is handed to `ConvolvedDistributions.convolve_series`
-# unchanged too — but `observed_distribution(d) === d` here (an AbstractOneOf
-# is its own marginal), so a naive `convolve_series(observed_distribution(d),
-# series)` re-dispatches to this same method and recurses forever. `invoke`
-# forces dispatch as `ContinuousUnivariateDistribution` (the supertype
-# `AbstractOneOf` claims, #29), landing on ConvolvedDistributions' own
-# continuous-rejection method (discrete convolves; continuous throws
-# upstream's "discretise first" error, same as the `Sequential` method above).
-function ConvolvedDistributions.convolve_series(
-        d::AbstractOneOf, series::AbstractVector{<:Real}
-    )
-    return invoke(
-        ConvolvedDistributions.convolve_series,
-        Tuple{
-            Distributions.ContinuousUnivariateDistribution,
-            AbstractVector{<:Real},
-        },
-        d, series
-    )
-end
+# A one_of node (`Resolve` / `Compete`) is a `ContinuousUnivariateDistribution`,
+# and `ConvolvedDistributions.convolve_series` only defines methods for discrete
+# delays or explicit PMF vectors, so calling `convolve_series` on a continuous
+# `AbstractOneOf` falls through directly to `MethodError` without an override.
 
 # A `Parallel` has several independent endpoints and so no single observed delay
 # to convolve a series through; direct the caller to its branches. The `events`
@@ -243,12 +225,20 @@ of the two convolved totals; a bare distribution operand is used as-is. This
 extends the univariate ConvolvedDistributions `difference` to composed stacks.
 
 # Examples
-```@example
-using ComposedDistributions, Distributions
+```jldoctest
+using ComposedDistributions, ConvolvedDistributions, Distributions
 
 onset = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 report = Sequential(Gamma(1.5, 1.0), Gamma(1.0, 2.0))
 gap = difference(onset, report)
+
+# output
+
+Difference distribution
+Parameters:
+  x      = Convolved((Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64)), (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false))
+  y      = Convolved((Gamma(1.5, 1.0), Gamma(1.0, 2.0)), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64)), (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false))
+  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
 ```
 
 # See also

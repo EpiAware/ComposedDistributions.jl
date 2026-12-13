@@ -216,7 +216,7 @@ sees through a composite leaf to its component parameters).
   parameter uncertain; a `Real` re-pins the template's fixed value.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 # A literature-reported Gamma delay with an uncertain alpha.
@@ -228,7 +228,14 @@ uncertain(Gamma, LogNormal(log(2.0), 0.2), 1.0)
 
 # Nested: the alpha's prior location is itself uncertain.
 uncertain(Gamma(2.0, 1.0);
-    alpha = uncertain(LogNormal(log(2.0), 0.2); mu = Normal(log(2.0), 0.1)))
+    shape = uncertain(LogNormal(log(2.0), 0.2); mu = Normal(log(2.0), 0.1)))
+
+# output
+
+Uncertain distribution
+Parameters:
+  template = Gamma(2.0, 1.0)
+  specs    = (shape = uncertain(LogNormal(0.6931471805599453, 0.2); mu = Normal(0.6931471805599453, 0.1)),)
 ```
 
 # See also
@@ -396,7 +403,7 @@ promotes anything.
 - `kwargs...`: the same targeting, as keywords (`onset_admit = (alpha = ...,)`).
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
@@ -409,6 +416,10 @@ has_uncertain(u)
 # Mark every free parameter estimated, no prior chosen yet.
 everything = uncertain(tree)
 composed_to_table(everything).prior
+
+# output
+
+PLACEHOLDER
 ```
 
 # See also
@@ -706,8 +717,9 @@ hook so a `shared`/modifier-wrapped uncertain leaf is still seen) and returns
 - `d`: the composed distribution, node, or leaf to check.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: update
 
 u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
 tree = compose((onset_admit = u, admit_death = LogNormal(0.5, 0.4)))
@@ -716,6 +728,10 @@ has_uncertain(tree)   # an uncertain leaf remains
 collapsed = update(tree, (onset_admit = (alpha = 3.0, theta = 1.5),
     admit_death = (mu = 0.7, sigma = 0.5)))
 has_uncertain(collapsed)   # resolved: false
+
+# output
+
+false
 ```
 
 # See also
