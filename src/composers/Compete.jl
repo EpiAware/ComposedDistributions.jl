@@ -15,19 +15,18 @@ difference from the fixed-probability mixture [`Resolve`](@ref).
 Build it with the [`compete`](@ref) constructor by giving bare delays
 (no branch probabilities): `compete(:death => D1, :recover => D2)`.
 
-A cause may be defective: one that occurs only with probability
-`p = occurrence_probability(D)` below one (a thinned delay, say). Its
-survival is then `S(t) = 1 - p F(t)` and its sub-density `p f(t)`, with `F`
-and `f` the delay's distribution and density given that it occurs. A
-defective cause type must follow that contract: its `cdf` and `logpdf` are
-conditional on it firing, and its `rand` returns `missing` with probability
-`1 - p`. A one_of node is not such a cause (its `cdf` is unconditional), so
-nest a race as a tree rather than as a cause. The race
-is then defective too: with probability `∏_k (1 - p_k)` no cause fires, and
-`occurrence_probability` of the node is one minus that. A custom cause type
-also defines `EpiAwareADTools.primal_distribution` when its `params` do not
-match its constructor, because censoring the race on a grid rebuilds each
-cause from AD-stripped parameters (see the extending guide).
+A cause may be a defective law: one that occurs only with probability
+`p = occurrence_probability(D)` below one. Following the ecosystem convention
+(owned by ConvolvedDistributions), a defective law's `cdf` and `pdf` are
+already scaled by `p`, so `cdf(D, ∞) = p`, and its `rand` returns `missing`
+with probability `1 - p`. The race uses each cause's own survival
+`1 - cdf(D, t)` and density as they are. The race is then defective too:
+with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability`
+of the node is one minus that. A series scaling whose `cdf` still reaches
+one (such as ModifiedDistributions' `thin`) is not a race cause. A custom
+cause type also defines `EpiAwareADTools.primal_distribution` when its
+`params` do not match its constructor, because censoring the race on a grid
+rebuilds each cause from AD-stripped parameters (see the extending guide).
 
 Three views must agree: [`rand`](@ref) draws a latent time per cause (a
 `missing` draw is a cause that does not fire) and returns the winning cause's
@@ -163,18 +162,10 @@ function _hazard_logsurvival(c::Compete, t::Real)
     return sum(ntuple(k -> _cause_logsurvival(c.delays[k], t), _n_branches(c)))
 end
 
-# A cause that occurs with probability `p` (its `occurrence_probability`) has
-# survival `1 - p F(t)` and sub-density `p f(t)`; a proper cause (`p` the
-# default `1.0`) keeps the plain AD-safe survival and density.
-_is_proper_cause(p) = p === 1.0
-# `log(1 - p F) = log((1 - p) + p S)`, summed in log space so a far tail keeps
-# its precision (the survival never falls below `1 - p > 0`).
-function _cause_logsurvival(d, t::Real)
-    p = occurrence_probability(d)
-    _is_proper_cause(p) && return logccdf_ad_safe(d, t)
-    return logaddexp(log1p(-p), log(p) + logccdf_ad_safe(d, t))
-end
-_cause_logdensity(d, t::Real) = log(occurrence_probability(d)) + logpdf(d, t)
+# A defective cause's `cdf`/`pdf` are already scaled by its occurrence
+# probability, so its own survival and density are used as they are.
+_cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
+_cause_logdensity(d, t::Real) = logpdf(d, t)
 
 # Cause-resolved log sub-density `log f_j(t) ∏_{k≠j} S_k(t) = log f_j(t) +
 # Σ_{k≠j} logccdf_k(t)`, the likelihood term for an observed `(cause j, time t)`.
@@ -480,7 +471,7 @@ end
 # finite, else a moment-based `mean + 10*std` window, else `Inf` (no usable
 # bound; the caller ignores this cause).
 function _component_quad_window(d)
-    q = _try_or(() -> float(quantile(d, 0.9999)), Inf)
+    q = _try_or(() -> float(quantile(d, _mass_level(d, 0.9999))), Inf)
     isfinite(q) && return q
     return _try_or(() -> float(mean(d) + 10 * std(d)), Inf)
 end
@@ -523,6 +514,10 @@ const _HAZARD_PANEL_PROBS = (0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999
 # parameter would not fit the `Float64` breaks otherwise).
 _break_value(x) = Float64(primal(x))
 
+# A defective cause's `cdf` tops out at its occurrence probability, so a window
+# or break at probability level `q` is taken at `q` of the mass it holds.
+_mass_level(d, q) = q * Float64(primal(occurrence_probability(d)))
+
 function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     breaks = Float64[]
     for bound in (
@@ -533,7 +528,7 @@ function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     end
     got_quantile = false
     for p in _HAZARD_PANEL_PROBS
-        q = _try_or(() -> _break_value(quantile(d, p)), NaN)
+        q = _try_or(() -> _break_value(quantile(d, _mass_level(d, p))), NaN)
         if isfinite(q)
             got_quantile = true
             lo < q < hi && push!(breaks, q)

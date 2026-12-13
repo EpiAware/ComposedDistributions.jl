@@ -61,7 +61,7 @@ using Distributions: Distributions, UnivariateDistribution, Distribution,
     VariateForm, ValueSupport, MixtureModel, Truncated,
     truncated, censored
 
-using LogExpFunctions: log1mexp, logaddexp
+using LogExpFunctions: log1mexp
 
 import Tables
 

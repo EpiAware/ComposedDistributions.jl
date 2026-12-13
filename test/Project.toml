@@ -15,6 +15,7 @@ EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+ModifiedDistributions = "664e6f8c-d74f-44d3-9f37-f82699103046"
 Optimization = "7f7a1694-90dd-40f0-9382-eb1efda571ba"
 OptimizationOptimJL = "36348300-93cb-4f02-beb5-3c3902f8871e"
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
@@ -41,6 +42,7 @@ EpiAwarePackageTools = "0.5.3"
 ExplicitImports = "1"
 ForwardDiff = "0.10, 1"
 LinearAlgebra = "1"
+ModifiedDistributions = "0.2"
 Optimization = "4, 5"
 OptimizationOptimJL = "0.4.3"
 Pkg = "1"
@@ -65,4 +67,7 @@ ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributi
 # `[sources]`; drop once EpiAwareADTools 0.2.5 registers
 # (EpiAwareADTools.jl#136).
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}  # pragma: allowlist secret
+# TEMPORARY: ModifiedDistributions.jl#182 (defective laws with
+# `occurrence_probability`); drop once 0.2.0 registers.
+ModifiedDistributions = {url = "https://github.com/EpiAware/ModifiedDistributions.jl", rev = "b6dd1e104c00d785fb01d1293b8731851b009727"}  # pragma: allowlist secret
 ComposedDistributions = {path = ".."}

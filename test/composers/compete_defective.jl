@@ -1,10 +1,11 @@
-# A race of defective causes: a cause that fires only with probability `p`
-# has survival `1 - p F` and sub-density `p f`, and the race itself fails to
-# fire with probability `∏ (1 - p_k)`.
+# A race of defective causes. Following the ecosystem convention (owned by
+# ConvolvedDistributions), a defective law's `cdf` and `pdf` are already
+# scaled by its occurrence probability `p`, so `cdf(d, ∞) = p`. The race uses
+# each cause's survival `1 - cdf` and density as they are, and fails to fire
+# with probability `∏ (1 - p_k)`.
 
-# A stand-in for a thinned delay (such as ModifiedDistributions' `thin`): its
-# distribution given that it fires is the inner delay's, it fires with
-# probability `p`, and it draws `missing` when it does not.
+# A stand-in for a defective law: it fires with probability `p`, after the
+# inner delay when it does, and draws `missing` when it does not.
 @testsnippet DefectiveCause begin
     using ComposedDistributions
     using Distributions
@@ -15,8 +16,13 @@
         dist::D
         p::Float64
     end
-    for f in (:cdf, :logpdf, :pdf, :quantile)
-        @eval $f(d::MaybeFires, x::Real) = $f(d.dist, x)
+    cdf(d::MaybeFires, x::Real) = d.p * cdf(d.dist, x)
+    pdf(d::MaybeFires, x::Real) = d.p * pdf(d.dist, x)
+    logpdf(d::MaybeFires, x::Real) = log(d.p) + logpdf(d.dist, x)
+    # Defined only up to the mass the law holds.
+    function quantile(d::MaybeFires, q::Real)
+        q <= d.p || throw(DomainError(q, "above the occurrence probability"))
+        return quantile(d.dist, q / d.p)
     end
     minimum(d::MaybeFires) = minimum(d.dist)
     maximum(d::MaybeFires) = maximum(d.dist)
@@ -100,27 +106,30 @@ end
 ] begin
     using ForwardDiff
 
-    # The occurrence probability enters through `occurrence_probability`, so
-    # differentiate through the survival and density helpers directly by
-    # building the node from θ.
+    # The occurrence probability enters through the scaled cdf and density,
+    # so differentiate through the race built from θ.
     struct DualFires{D, P} <: ContinuousUnivariateDistribution
         dist::D
         p::P
     end
-    for f in (:cdf, :logpdf, :pdf, :quantile)
-        @eval Distributions.$f(d::DualFires, x::Real) =
-            Distributions.$f(d.dist, x)
-    end
+    Distributions.logpdf(d::DualFires, x::Real) =
+        log(d.p) + Distributions.logpdf(d.dist, x)
+    Distributions.pdf(d::DualFires, x::Real) = exp(Distributions.logpdf(d, x))
+    Distributions.cdf(d::DualFires, x::Real) =
+        d.p * Distributions.cdf(d.dist, x)
+    Distributions.quantile(d::DualFires, q::Real) =
+        Distributions.quantile(d.dist, q / d.p)
     Distributions.minimum(d::DualFires) = minimum(d.dist)
     Distributions.maximum(d::DualFires) = maximum(d.dist)
     Distributions.params(d::DualFires) = params(d.dist)
     ComposedDistributions.occurrence_probability(d::DualFires) = d.p
-    # A wrapper forwards the AD-safe survival hook to its inner delay, as
-    # ModifiedDistributions' wrappers do.
+    # The AD-safe survival of the scaled law, `log(1 - p F)`, as a defective
+    # wrapper provides it.
     function ComposedDistributions.EpiAwareADTools.logccdf_ad_safe(
             d::DualFires, x::Real
         )
-        return ComposedDistributions.EpiAwareADTools.logccdf_ad_safe(d.dist, x)
+        tools = ComposedDistributions.EpiAwareADTools
+        return log1p(-d.p * exp(tools.logcdf_ad_safe(d.dist, x)))
     end
 
     function f(θ)
@@ -140,4 +149,37 @@ end
         (f(θ .+ e) - f(θ .- e)) / (2h)
     end
     @test g ≈ fd rtol = 1.0e-5
+end
+
+@testitem "Compete: a ModifiedDistributions defective cause" begin
+    using ComposedDistributions
+    using Distributions
+    using ModifiedDistributions
+    using Random
+
+    # `gate` switches the hazard off outside a window, so the event never
+    # occurs with probability 1 - occurrence_probability: a defective law
+    # whose cdf is scaled by its occurrence probability.
+    death = gate(Exponential(2.0), 0.5, 3.0)
+    recover = gate(Gamma(2.0, 1.5), 0.0, 4.0)
+    p1 = occurrence_probability(death)
+    p2 = occurrence_probability(recover)
+    @test p1 < 1 && p2 < 1
+    @test cdf(death, 1.0e3) ≈ p1
+    node = compete(:death => death, :recover => recover)
+    @test occurrence_probability(node) ≈ 1 - (1 - p1) * (1 - p2)
+    @test cdf(node, 1.0e3) ≈ occurrence_probability(node)
+    split = probs(node)
+    @test sum(values(split)) ≈ occurrence_probability(node) atol = 1.0e-3
+
+    # Against Monte Carlo draws of the race.
+    rng = MersenneTwister(20261213)
+    n = 40_000
+    draws = [rand(rng, node) for _ in 1:n]
+    time(r) = r.death === missing ? r.recover : r.death
+    none = count(r -> time(r) === missing, draws)
+    @test none / n ≈ (1 - p1) * (1 - p2) atol = 0.01
+    @test count(r -> r.death !== missing, draws) / n ≈ split.death atol = 0.01
+    survived = count(r -> time(r) === missing || time(r) > 2.0, draws)
+    @test survived / n ≈ ccdf(node, 2.0) atol = 0.01
 end

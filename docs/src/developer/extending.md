@@ -158,7 +158,9 @@ rebuilt = ComposedDistributions.rewrap_leaf(tr, Normal(1.0, 2.0))
 3. Override `leaf_mean` and `leaf_var` only when the wrapper's transform changes the moment, as an affine scale and shift does (or as `Truncated`/`Distributions.Censored` do — see the built-in overrides in `composed_moments.jl` for the fallback rule when the underlying family has no closed form).
 4. Implement `extra_leaf_params` and `set_extra_leaf_params` only when the wrapper owns a free parameter beyond the inner delay's native ones.
 5. Add a `leaf_detail_lines` method when the wrapper's raw struct dump would clutter an `inspect` tree.
-6. Run [`TestUtils.test_leaf_protocol_completeness`](@ref) over a wrapper constructor built from steps 1-4: it names the specific step you skipped.
+6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(inner_dist(w), ctx)` when the wrapper can hold a [`Varying`](@ref) leaf. The default returns a leaf unchanged, so without it a varying delay under the wrapper is never resolved.
+7. Add a `ComposableRecurrences.delay_masses(w, lags; width = 1)` method, in your package's ComposableRecurrences extension, only when the wrapper's masses on a grid are not those of censoring its own `cdf` (a series scaling, say). A tree's kernels then use those masses in a chain or a `Resolve` outcome; a `Compete` rejects such a cause, because the race reads only its causes' cdfs.
+8. Run [`TestUtils.test_leaf_protocol_completeness`](@ref) over a wrapper constructor built from steps 1-4: it names the specific step you skipped.
 
 Every method here dispatches on an instance, and the flat-vector codec (`flat_dimension`, `unflatten`, `flatten`, `reconstruct`) reads the same instance-level hooks at call time, so there is no separate type-level table to keep in step and no registration step.
 
@@ -322,17 +324,20 @@ c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 ### A custom delay as a `Compete` cause
 
 A cause of a [`Compete`](@ref) can be any univariate delay, including a custom leaf or wrapper type.
+A defective cause follows the ecosystem convention that ConvolvedDistributions owns: its `cdf` and `pdf` are already scaled by its occurrence probability `p`, so `cdf(d, Inf) == p`.
+The race uses each cause's survival `1 - cdf` and density as they are, so it is defective too, with occurrence probability `1 - ∏ (1 - p_k)`.
 Such a type provides these methods on top of the univariate interface:
 
 | Method | Role |
 |---|---|
-| `occurrence_probability` (from ConvolvedDistributions) | the probability the cause fires at all; `1.0` by default |
+| `occurrence_probability` (from ConvolvedDistributions) | the mass `cdf` reaches; `1.0` by default |
 | `rand` returning `missing` | a draw where a defective cause does not fire |
+| `quantile` up to `p` | the race's quadrature windows ask for `quantile(d, q * p)` |
 | `EpiAwareADTools.primal_distribution` | the same delay rebuilt from AD-stripped parameters |
 
-A defective cause (occurrence probability `p < 1`) has survival `1 - p F` and sub-density `p f`, so the race is defective too.
 `primal_distribution` is needed because censoring a race on a grid (for example with CensoredDistributions 0.3, which is built on ConvolvedDistributions) rebuilds each cause from its AD-stripped parameters.
 The default reads `params` and calls the type's constructor, so a type whose `params` do not match its constructor defines its own method.
+A series scaling whose `cdf` still reaches one, such as ModifiedDistributions' `thin`, is not a race cause: put it on the chain.
 
 ## The introspection contract
 

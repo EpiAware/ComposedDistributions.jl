@@ -378,8 +378,9 @@ end
     @test g ≈ fd rtol = 1.0e-4
 end
 
-# A stand-in for a leaf with masses of its own (such as a thinned delay from
-# another package): its cdf is the inner delay's, its masses are scaled.
+# A stand-in for a leaf with masses of its own (a series scaling such as
+# ModifiedDistributions' `thin`): its cdf is the inner delay's, its masses are
+# scaled.
 @testsnippet ScaledLeaf begin
     using ComposedDistributions
     using ComposableRecurrences: ComposableRecurrences
@@ -395,25 +396,9 @@ end
     end
     minimum(d::ScaledLeaf) = minimum(d.dist)
     maximum(d::ScaledLeaf) = maximum(d.dist)
-    # The scaling is an occurrence probability: the leaf fires with
-    # probability `factor`, and draws `missing` when it does not.
-    ComposedDistributions.occurrence_probability(d::ScaledLeaf) = d.factor
-    function Base.rand(rng::Distributions.AbstractRNG, d::ScaledLeaf)
-        return rand(rng) < d.factor ? rand(rng, d.dist) : missing
-    end
     function ComposableRecurrences.delay_masses(d::ScaledLeaf, lags; width = 1)
         return d.factor .* ComposableRecurrences.delay_masses(
             d.dist, lags; width
-        )
-    end
-    # A race cause is rebuilt from AD-stripped parameters by the censoring
-    # quadrature, so a custom leaf in a `Compete` provides this method.
-    function ComposedDistributions.EpiAwareADTools.primal_distribution(
-            d::ScaledLeaf
-        )
-        return ScaledLeaf(
-            ComposedDistributions.EpiAwareADTools.primal_distribution(d.dist),
-            d.factor
         )
     end
 end
@@ -429,35 +414,13 @@ end
         0.3 .* masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags)
     @test masses(chain, lags) ≈ kernel(ops.c)
 
-    # In a race the cause is defective: its kernel carries the factor through
-    # its occurrence probability, and the race's kernels add up.
+    # A race reads only its causes' cdfs, so a cause with masses of its own
+    # (shared or not) is rejected rather than silently losing them.
     node = compete(:d => leaf, :r => Gamma(3.0, 2.0))
-    ops = event_convolutions(node; lags)
-    proper = event_convolutions(
-        compete(:d => Gamma(2.0, 1.0), :r => Gamma(3.0, 2.0)); lags
-    )
-    @test kernel(ops.d) ≈ 0.3 .* kernel(proper.d)
-    @test kernel(ops.d) .+ kernel(ops.r) ≈ masses(node, lags)
+    @test_throws ArgumentError event_convolutions(node; lags)
+    @test_throws ArgumentError masses(node, lags)
     tied = compete(:d => shared(:s, leaf), :r => Gamma(3.0, 2.0))
-    @test masses(tied, lags) ≈ masses(node, lags)
-
-    # A leaf with masses of its own that does not report an occurrence
-    # probability would lose them in a race: rejected rather than silent.
-    struct OwnMasses{D} <: ContinuousUnivariateDistribution
-        dist::D
-    end
-    for f in (:cdf, :logpdf, :pdf, :quantile)
-        @eval Distributions.$f(d::OwnMasses, x::Real) =
-            Distributions.$f(d.dist, x)
-    end
-    Distributions.minimum(d::OwnMasses) = minimum(d.dist)
-    Distributions.maximum(d::OwnMasses) = maximum(d.dist)
-    function ComposableRecurrences.delay_masses(d::OwnMasses, lags; width = 1)
-        return 0.5 .* ComposableRecurrences.delay_masses(d.dist, lags; width)
-    end
-    lost = compete(:d => OwnMasses(Gamma(2.0, 1.0)), :r => Gamma(3.0, 2.0))
-    @test_throws ArgumentError event_convolutions(lost; lags)
-    @test_throws ArgumentError masses(lost, lags)
+    @test_throws ArgumentError masses(tied, lags)
 end
 
 @testitem "event_convolutions: a plain Compete under any censoring path" setup = [
