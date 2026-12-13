@@ -62,8 +62,10 @@ Verify a subtype with
 `ComposedDistributions.TestUtils.test_composed_interface` (the fuller public
 checklist too, for a node also exercising `rand`/`logpdf`/moments as a root).
 """
-abstract type AbstractComposedDistribution{F <: VariateForm,
-    S <: ValueSupport} <: Distribution{F, S} end
+abstract type AbstractComposedDistribution{
+    F <: VariateForm,
+    S <: ValueSupport,
+} <: Distribution{F, S} end
 
 @doc """
     AbstractMultiChild{S<:ValueSupport}
@@ -78,4 +80,4 @@ walkers key off). [`Choose`](@ref) (disjoint alternatives) is a sibling, not a
 multi-child node.
 """
 abstract type AbstractMultiChild{S <: ValueSupport} <:
-              AbstractComposedDistribution{Multivariate, S} end
+AbstractComposedDistribution{Multivariate, S} end

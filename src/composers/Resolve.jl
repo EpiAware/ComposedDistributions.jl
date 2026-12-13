@@ -27,7 +27,7 @@ r isa ComposedDistributions.AbstractOneOf
 - [`Resolve`](@ref), [`Compete`](@ref): the concrete one_of nodes.
 "
 abstract type AbstractOneOf <:
-              AbstractComposedDistribution{Univariate, Continuous} end
+AbstractComposedDistribution{Univariate, Continuous} end
 
 # Outcome names, one per one_of outcome. Both concrete types carry `names` as a
 # type parameter (see the per-type `component_names` methods below and in
@@ -61,9 +61,12 @@ struct NoEvent <: UnivariateDistribution{Continuous} end
 # than silently scoring a degenerate term. The one_of scorers special-case the
 # no-event branch (its mass is a survival term, never `logpdf(NoEvent(), .)`).
 function _no_event_error()
-    throw(ArgumentError(
-        "NoEvent is a marker for a one_of no-event branch and has no density or " *
-        "support; its mass is scored as a survival term by the one_of node"))
+    throw(
+        ArgumentError(
+            "NoEvent is a marker for a one_of no-event branch and has no density or " *
+                "support; its mass is scored as a survival term by the one_of node"
+        )
+    )
 end
 logpdf(::NoEvent, ::Real) = _no_event_error()
 pdf(::NoEvent, ::Real) = _no_event_error()
@@ -164,15 +167,20 @@ struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
     # the sum-to-one requirement is enforced at the user-facing `Pair...`
     # constructor and at `as_mixture` (which does need a normalised
     # `Categorical`), not here.
-    function Resolve{names}(delays::D, branch_probs::P,
-            branch_prob_prior::S) where {names, D <: Tuple, P <: Tuple, S}
+    function Resolve{names}(
+            delays::D, branch_probs::P,
+            branch_prob_prior::S
+        ) where {names, D <: Tuple, P <: Tuple, S}
         length(names) >= 2 ||
             throw(ArgumentError("Resolve needs at least two outcomes"))
         (length(names) == length(delays) == length(branch_probs)) ||
-            throw(ArgumentError(
+            throw(
+            ArgumentError(
                 "Resolve names, delays and branch_probs must have equal " *
-                "length; got $(length(names)), $(length(delays)), " *
-                "$(length(branch_probs))"))
+                    "length; got $(length(names)), $(length(delays)), " *
+                    "$(length(branch_probs))"
+            )
+        )
         allunique(names) ||
             throw(ArgumentError("Resolve outcome names must be unique"))
         _validate_branch_prob_bounds(branch_probs)
@@ -184,8 +192,10 @@ end
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `resolve`/`compose` pass, with
 # no call-site change from the field-based constructor.
-function Resolve(names::C, delays::D, branch_probs::P,
-        branch_prob_prior::S) where {C <: Tuple, D <: Tuple, P <: Tuple, S}
+function Resolve(
+        names::C, delays::D, branch_probs::P,
+        branch_prob_prior::S
+    ) where {C <: Tuple, D <: Tuple, P <: Tuple, S}
     return Resolve{names}(delays, branch_probs, branch_prob_prior)
 end
 
@@ -205,8 +215,10 @@ end
 # needs none — its `:param` rows ARE its probabilities, one per outcome.
 function node_attributes(c::Resolve)
     return c.branch_prob_prior === nothing ? (;) :
-           (; branch_prob_prior = c.branch_prob_prior,
-        branch_probs = c.branch_probs)
+        (;
+            branch_prob_prior = c.branch_prob_prior,
+            branch_probs = c.branch_probs,
+        )
 end
 
 # The reverse. Names come first, and the branch probabilities are node-level
@@ -223,13 +235,18 @@ end
 # `update(d, table)` writes the prior back over this afterwards; the
 # probabilities it leaves alone (merge mode keeps the node's own), which is
 # why they have to be right here rather than approximately right.
-function from_table(::Type{<:Resolve}, names::Tuple, children::Tuple,
-        attrs::NamedTuple)
+function from_table(
+        ::Type{<:Resolve}, names::Tuple, children::Tuple,
+        attrs::NamedTuple
+    )
     prior = get(attrs, :branch_prob_prior, nothing)
-    haskey(attrs, :branch_probs) || throw(ArgumentError(
-        "compose(table): a Resolve node has neither `branch_probs` rows nor " *
-        "a `branch_probs` attribute; composed_to_table writes one or the " *
-        "other for every Resolve"))
+    haskey(attrs, :branch_probs) || throw(
+        ArgumentError(
+            "compose(table): a Resolve node has neither `branch_probs` rows nor " *
+                "a `branch_probs` attribute; composed_to_table writes one or the " *
+                "other for every Resolve"
+        )
+    )
     block = attrs.branch_probs
     probs = prior === nothing ? Tuple(block[n] for n in names) : Tuple(block)
     return Resolve(names, children, probs, prior)
@@ -251,12 +268,18 @@ end
 _validate_branch_prob_prior(::Nothing, ::Int) = nothing
 _validate_branch_prob_prior(::NoPrior, ::Int) = nothing
 function _validate_branch_prob_prior(prior, k::Int)
-    prior isa Distributions.Dirichlet || throw(ArgumentError(
-        "the branch-probability prior must be a `Dirichlet` over the $k " *
-        "outcomes, or no_prior() (free, no prior yet); got a $(typeof(prior))"))
-    length(prior) == k || throw(ArgumentError(
-        "the branch-probability `Dirichlet` prior must have one weight per " *
-        "outcome (length $k); got length $(length(prior))"))
+    prior isa Distributions.Dirichlet || throw(
+        ArgumentError(
+            "the branch-probability prior must be a `Dirichlet` over the $k " *
+                "outcomes, or no_prior() (free, no prior yet); got a $(typeof(prior))"
+        )
+    )
+    length(prior) == k || throw(
+        ArgumentError(
+            "the branch-probability `Dirichlet` prior must have one weight per " *
+                "outcome (length $k); got length $(length(prior))"
+        )
+    )
     return nothing
 end
 
@@ -441,18 +464,24 @@ function resolve(outcomes::Pair...)
     elseif _is_residual_shape(payloads)
         return Resolve(_fill_residual_outcome(outcomes)...)
     elseif all(_is_bare_payload, payloads)
-        throw(ArgumentError(
-            "`resolve` builds the fixed-probability split and needs a branch " *
-            "probability on each outcome (`name => (delay, prob)`); every " *
-            "outcome here is a bare delay. For the racing-hazard node (winning " *
-            "probability derived from the hazards) use `compete` instead"))
+        throw(
+            ArgumentError(
+                "`resolve` builds the fixed-probability split and needs a branch " *
+                    "probability on each outcome (`name => (delay, prob)`); every " *
+                    "outcome here is a bare delay. For the racing-hazard node (winning " *
+                    "probability derived from the hazards) use `compete` instead"
+            )
+        )
     end
-    throw(ArgumentError(
-        "`resolve` outcomes must all carry a branch probability " *
-        "(`name => (delay, prob)`), or carry one on every outcome but the " *
-        "last (`name => delay`), which then takes the residual " *
-        "`1 - sum(others)`; the given mix is unclear. For an all-bare-delay " *
-        "racing-hazard node use `compete`"))
+    throw(
+        ArgumentError(
+            "`resolve` outcomes must all carry a branch probability " *
+                "(`name => (delay, prob)`), or carry one on every outcome but the " *
+                "last (`name => delay`), which then takes the residual " *
+                "`1 - sum(others)`; the given mix is unclear. For an all-bare-delay " *
+                "racing-hazard node use `compete`"
+        )
+    )
 end
 
 # Positional NamedTuple spelling: `(a = v1, …)` lowers to `:a => v1, …` Pairs,
@@ -511,11 +540,14 @@ function compete(outcomes::Pair...)
     if all(_is_bare_payload, payloads)
         return Compete(outcomes...)
     end
-    throw(ArgumentError(
-        "`compete` builds the racing-hazard node and needs a bare delay per " *
-        "outcome (`name => delay`, no branch probability); a `(delay, prob)` " *
-        "pair was given. For the fixed-probability split (an explicit per-" *
-        "outcome probability) use `resolve` instead"))
+    throw(
+        ArgumentError(
+            "`compete` builds the racing-hazard node and needs a bare delay per " *
+                "outcome (`name => delay`, no branch probability); a `(delay, prob)` " *
+                "pair was given. For the fixed-probability split (an explicit per-" *
+                "outcome probability) use `resolve` instead"
+        )
+    )
 end
 
 # Positional NamedTuple spelling: `(a = d1, …)` lowers to `:a => d1, …` Pairs.
@@ -530,7 +562,7 @@ compete(outcomes::NamedTuple) = compete(_nt_pairs(outcomes)...)
 # caller's guard, so the leading prob-payload set is non-empty.
 function _is_residual_shape(payloads::Tuple)
     n = length(payloads)
-    all(_is_prob_payload, Base.front(payloads)) &&
+    return all(_is_prob_payload, Base.front(payloads)) &&
         _is_bare_payload(payloads[n])
 end
 
@@ -550,10 +582,13 @@ function _fill_residual_outcome(outcomes::Tuple)
     leading_probs = map(o -> _one_of_prob(o.second), leading)
     _validate_branch_prob_bounds(leading_probs)
     total = sum(leading_probs)
-    (total <= 1 + 1e-6) || throw(ArgumentError(
-        "the leading one_of branch probabilities sum to $total, " *
-        "exceeding one, so the residual last-outcome probability `1 - sum` " *
-        "is negative; the probabilities must leave non-negative residual mass"))
+    (total <= 1 + 1.0e-6) || throw(
+        ArgumentError(
+            "the leading one_of branch probabilities sum to $total, " *
+                "exceeding one, so the residual last-outcome probability `1 - sum` " *
+                "is negative; the probabilities must leave non-negative residual mass"
+        )
+    )
     residual = one(total) - total
     filled_last = last_pair.first => (last_pair.second, residual)
     return (leading..., filled_last)
@@ -577,16 +612,22 @@ _is_prob_payload(::Any) = false
 _is_bare_payload(x) = is_composable(x)
 
 function _one_of_delay(payload::Tuple{Any, <:Real})
-    is_composable(payload[1]) || throw(ArgumentError(
-        "each one_of outcome payload must be a `(delay, branch_prob)` tuple " *
-        "whose delay is a distribution-like leaf or a composer subtree; got " *
-        "$(typeof(payload[1]))"))
+    is_composable(payload[1]) || throw(
+        ArgumentError(
+            "each one_of outcome payload must be a `(delay, branch_prob)` tuple " *
+                "whose delay is a distribution-like leaf or a composer subtree; got " *
+                "$(typeof(payload[1]))"
+        )
+    )
     return payload[1]
 end
 function _one_of_delay(payload)
-    throw(ArgumentError(
-        "each one_of outcome payload must be a `(delay, branch_prob)` " *
-        "tuple; got $(typeof(payload))"))
+    throw(
+        ArgumentError(
+            "each one_of outcome payload must be a `(delay, branch_prob)` " *
+                "tuple; got $(typeof(payload))"
+        )
+    )
 end
 
 _one_of_prob(payload::Tuple{Any, <:Real}) = payload[2]
@@ -597,11 +638,14 @@ _one_of_prob(payload::Tuple{Any, <:Real}) = payload[2]
 # Comparisons are value-based, so an AD `Dual`/tracked `branch_probs` is compared
 # on its value without being stripped of its derivative information.
 function _validate_branch_prob_bounds(branch_probs::Tuple)
-    tol = 1e-6
+    tol = 1.0e-6
     for p in branch_probs
         (p >= -tol && p <= 1 + tol) ||
-            throw(ArgumentError(
-                "each branch probability must lie in [0, 1]; got $p"))
+            throw(
+            ArgumentError(
+                "each branch probability must lie in [0, 1]; got $p"
+            )
+        )
     end
     return nothing
 end
@@ -613,9 +657,12 @@ end
 # The `isapprox` sum check is value-based, so an AD `Dual` is not stripped.
 function _validate_branch_probs_sum(branch_probs::Tuple)
     total = sum(branch_probs)
-    isapprox(total, 1; atol = 1e-6) ||
-        throw(ArgumentError(
-            "one_of branch probabilities sum to $total, not one"))
+    isapprox(total, 1; atol = 1.0e-6) ||
+        throw(
+        ArgumentError(
+            "one_of branch probabilities sum to $total, not one"
+        )
+    )
     return nothing
 end
 
@@ -650,19 +697,25 @@ end
 # so a `logistic(Xβ)` `Dual` flows through.
 function _coerce_branch_probs(c::Resolve, bp::NamedTuple)
     names = component_names(c)
-    Set(keys(bp)) == Set(names) || throw(ArgumentError(
-        "per-record branch_probs must name exactly the outcomes " *
-        "$(collect(names)); got $(collect(keys(bp)))"))
+    Set(keys(bp)) == Set(names) || throw(
+        ArgumentError(
+            "per-record branch_probs must name exactly the outcomes " *
+                "$(collect(names)); got $(collect(keys(bp)))"
+        )
+    )
     probs = map(n -> bp[n], names)
     _validate_record_probs(probs)
     return probs
 end
 
 function _coerce_branch_probs(c::Resolve, p::Real)
-    length(component_names(c)) == 2 || throw(ArgumentError(
-        "a scalar per-record branch_probs is only defined for a two-outcome " *
-        "Resolve (the first outcome's probability); node has " *
-        "$(length(component_names(c))) outcomes, pass a NamedTuple instead"))
+    length(component_names(c)) == 2 || throw(
+        ArgumentError(
+            "a scalar per-record branch_probs is only defined for a two-outcome " *
+                "Resolve (the first outcome's probability); node has " *
+                "$(length(component_names(c))) outcomes, pass a NamedTuple instead"
+        )
+    )
     probs = (p, one(p) - p)
     _validate_record_probs(probs)
     return probs
@@ -695,8 +748,9 @@ function _one_of_logmix(probs, delays, t)
     n = length(probs)
     terms = ntuple(
         i -> _is_no_event(delays[i]) ?
-             oftype(log(probs[i]), -Inf) :
-             log(probs[i]) + logpdf(delays[i], t), n)
+            oftype(log(probs[i]), -Inf) :
+            log(probs[i]) + logpdf(delays[i], t), n
+    )
     m = maximum(terms)
     isfinite(m) || return m
     s = zero(m)
@@ -741,7 +795,8 @@ function as_mixture(c::Resolve)
     # than the confusing `DomainError` `Categorical` would otherwise throw.
     _validate_branch_probs_sum(c.branch_probs)
     return MixtureModel(
-        collect(c.delays), collect(float.(c.branch_probs)))
+        collect(c.delays), collect(float.(c.branch_probs))
+    )
 end
 
 # A defective-marginal (no-event) one_of node has no scalar `logpdf` /
@@ -750,10 +805,13 @@ end
 # exception -- they report a well-defined defective/conditional value
 # instead; see `mean`/`cdf` below). Errors with a clear message.
 function _no_event_marginal_error(what::AbstractString)
-    throw(ArgumentError(
-        "a Resolve node with a no-event branch is a defective marginal " *
-        "(its observed-time mass is < 1) and has no scalar `$(what)`; score it " *
-        "through the event-vector path (its observed-outcome / no-event record)"))
+    throw(
+        ArgumentError(
+            "a Resolve node with a no-event branch is a defective marginal " *
+                "(its observed-time mass is < 1) and has no scalar `$(what)`; score it " *
+                "through the event-vector path (its observed-outcome / no-event record)"
+        )
+    )
 end
 
 # A non-terminal (composer-outcome) one_of node is multivariate: an outcome's
@@ -765,11 +823,14 @@ end
 # `as_mixture` attaches to it (an intervening function definition would steal the
 # docstring and leave `as_mixture` undocumented, an Aqua failure).
 function _nonterminal_marginal_error(what::AbstractString)
-    throw(ArgumentError(
-        "a non-terminal Resolve node (an outcome whose payload is a composer " *
-        "subtree) is multivariate and has no scalar `$(what)`; score it through " *
-        "the event-vector path (nest it in a `compose(...)` tree and pass the " *
-        "outcome subtree's event slots, or use `event_names` / NamedTuple I/O)"))
+    throw(
+        ArgumentError(
+            "a non-terminal Resolve node (an outcome whose payload is a composer " *
+                "subtree) is multivariate and has no scalar `$(what)`; score it through " *
+                "the event-vector path (nest it in a `compose(...)` tree and pass the " *
+                "outcome subtree's event slots, or use `event_names` / NamedTuple I/O)"
+        )
+    )
 end
 
 params(c::Resolve) = (map(params, c.delays), c.branch_probs)
@@ -796,10 +857,13 @@ function mean(c::Resolve)
     _is_nonterminal(c) && _nonterminal_marginal_error("mean")
     _has_no_event(c) || return mean(as_mixture(c))
     occ = occurrence_probability(c)
-    iszero(occ) && throw(ArgumentError(
-        "a Resolve node with occurrence_probability == 0 (every branch is " *
-        "no-event) has no conditional-on-occurrence mean: there is no " *
-        "occurring branch to average over"))
+    iszero(occ) && throw(
+        ArgumentError(
+            "a Resolve node with occurrence_probability == 0 (every branch is " *
+                "no-event) has no conditional-on-occurrence mean: there is no " *
+                "occurring branch to average over"
+        )
+    )
     total = zero(float(eltype(c.branch_probs)))
     @inbounds for i in 1:_n_branches(c)
         _is_no_event(c.delays[i]) && continue
@@ -927,11 +991,14 @@ end
 # refuses.
 function _check_branch_probs_resolved(c::Resolve)
     c.branch_prob_prior isa NoPrior || return nothing
-    throw(ArgumentError(
-        "cannot draw from $(c): branch_probs is marked no_prior() (free, " *
-        "no prior chosen yet); attach a prior with uncertain(tree; " *
-        "branch_probs = prior, ...) or update(tree, table) before " *
-        "drawing, or collapse first with update(tree, params)"))
+    throw(
+        ArgumentError(
+            "cannot draw from $(c): branch_probs is marked no_prior() (free, " *
+                "no prior chosen yet); attach a prior with uncertain(tree; " *
+                "branch_probs = prior, ...) or update(tree, table) before " *
+                "drawing, or collapse first with update(tree, params)"
+        )
+    )
 end
 
 # The scalar marginal draw of a terminal Resolve (its branch-prob-weighted
@@ -1026,9 +1093,12 @@ function _observed_one_of_outcome(c::AbstractOneOf, events)
     names = component_names(c)
     @inbounds for i in 1:_n_branches(c)
         events[i + 1] === missing && continue
-        obs_i == 0 || throw(ArgumentError(
-            "a standalone one_of record may observe at most one outcome; got " *
-            "outcomes $(names[obs_i]) and $(names[i])"))
+        obs_i == 0 || throw(
+            ArgumentError(
+                "a standalone one_of record may observe at most one outcome; got " *
+                    "outcomes $(names[obs_i]) and $(names[i])"
+            )
+        )
         obs_i = i
     end
     return obs_i

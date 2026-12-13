@@ -120,12 +120,15 @@ function _from_table_construct(::Type{T}, values::NamedTuple) where {T}
         return T(values...)
     catch err
         err isa MethodError || rethrow()
-        throw(ArgumentError(
-            "compose(table): cannot rebuild a $(T) leaf by calling it with " *
-            "its parameter values $(values). Define " *
-            "`ComposedDistributions.from_table(::Type{<:$(T)}, values)` " *
-            "for a leaf whose free parameters are not its " *
-            "constructor arguments"))
+        throw(
+            ArgumentError(
+                "compose(table): cannot rebuild a $(T) leaf by calling it with " *
+                    "its parameter values $(values). Define " *
+                    "`ComposedDistributions.from_table(::Type{<:$(T)}, values)` " *
+                    "for a leaf whose free parameters are not its " *
+                    "constructor arguments"
+            )
+        )
     end
 end
 
@@ -137,39 +140,50 @@ end
 function _check_leaf_coordinates(::Type{T}, leaf, values::NamedTuple) where {T}
     got = leaf_param_names(leaf)
     Tuple(got) == keys(values) && Tuple(params(free_leaf(leaf))) ==
-                                  Tuple(values) && return nothing
-    throw(ArgumentError(
-        "compose(table): rebuilding a $(T) leaf from $(values) gave a leaf " *
-        "reporting $(got) = $(params(free_leaf(leaf))) instead, so its free " *
-        "parameters are not its constructor arguments in that order. Define " *
-        "`ComposedDistributions.from_table(::Type{<:$(T)}, values)`"))
+        Tuple(values) && return nothing
+    throw(
+        ArgumentError(
+            "compose(table): rebuilding a $(T) leaf from $(values) gave a leaf " *
+                "reporting $(got) = $(params(free_leaf(leaf))) instead, so its free " *
+                "parameters are not its constructor arguments in that order. Define " *
+                "`ComposedDistributions.from_table(::Type{<:$(T)}, values)`"
+        )
+    )
 end
 
 # The wrapper-layer arity: no default, per the umbrella docstring above. The
 # error lists the attributes recovered, so the author writing the method is
 # told exactly what `attrs` will hold.
 function from_table(::Type{T}, inner, attrs::NamedTuple) where {T}
-    throw(ArgumentError(
-        "compose(table): $(T) is a leaf-wrapper layer with no way to rebuild " *
-        "it. Define `ComposedDistributions.from_table(::Type{<:$(T)}, " *
-        "inner, attrs)`, taking the layer's node_attributes back " *
-        "($(keys(attrs)) here) and re-applying the layer around `inner`"))
+    throw(
+        ArgumentError(
+            "compose(table): $(T) is a leaf-wrapper layer with no way to rebuild " *
+                "it. Define `ComposedDistributions.from_table(::Type{<:$(T)}, " *
+                "inner, attrs)`, taking the layer's node_attributes back " *
+                "($(keys(attrs)) here) and re-applying the layer around `inner`"
+        )
+    )
 end
 
 # The node arity: `T(children, names)` by default. `Choose`, `Compete` and
 # `Resolve` have their own methods, as do the `Convolved`/`Difference`
 # composites, each next to its type.
-function from_table(::Type{T}, names::Tuple, children::Tuple,
-        ::NamedTuple) where {T}
+function from_table(
+        ::Type{T}, names::Tuple, children::Tuple,
+        ::NamedTuple
+    ) where {T}
     try
         return T(children, names)
     catch err
         err isa MethodError || rethrow()
-        throw(ArgumentError(
-            "compose(table): cannot rebuild a $(T) node by calling it with " *
-            "its children and names. Define " *
-            "`ComposedDistributions.from_table(::Type{<:$(T)}, names, " *
-            "children, attrs)`"))
+        throw(
+            ArgumentError(
+                "compose(table): cannot rebuild a $(T) node by calling it with " *
+                    "its children and names. Define " *
+                    "`ComposedDistributions.from_table(::Type{<:$(T)}, names, " *
+                    "children, attrs)`"
+            )
+        )
     end
 end
 
@@ -209,8 +223,10 @@ end
 
 _col(ix::_TableIndex, name::Symbol) = Tables.getcolumn(ix.cols, name)
 function _col(ix::_TableIndex, name::Symbol, default)
-    return name in Tables.columnnames(ix.cols) ? Tables.getcolumn(ix.cols,
-        name) : default
+    return name in Tables.columnnames(ix.cols) ? Tables.getcolumn(
+            ix.cols,
+            name
+        ) : default
 end
 
 # --- the walk --------------------------------------------------------------
@@ -221,9 +237,12 @@ end
 # child), a leaf-wrapper stack otherwise.
 function _build_from_table(ix::_TableIndex, edge::Symbol)
     layers, attrs = _layer_rows(ix, edge)
-    isempty(layers) && throw(ArgumentError(
-        "compose(table): edge $(repr(edge)) has no `:node` row, so the " *
-        "table does not say what kind of node it is"))
+    isempty(layers) && throw(
+        ArgumentError(
+            "compose(table): edge $(repr(edge)) has no `:node` row, so the " *
+                "table does not say what kind of node it is"
+        )
+    )
     kids = get(ix.children, edge, Pair{Symbol, Symbol}[])
     if !isempty(kids)
         names = Tuple(first(k) for k in kids)
@@ -247,7 +266,7 @@ end
 # is emitted later, among the `:param` rows) and is left to the leaf walk.
 function _layer_rows(ix::_TableIndex, edge::Symbol)
     roles, nodes, params_col = _col(ix, :role), _col(ix, :node),
-    _col(ix, :param)
+        _col(ix, :param)
     values = _col(ix, :value)
     layers = Any[]
     attrs = NamedTuple[]
@@ -257,8 +276,10 @@ function _layer_rows(ix::_TableIndex, edge::Symbol)
             push!(layers, nodes[i])
             push!(attrs, (;))
         elseif role === :attribute && nodes[i] !== Pool && !isempty(layers)
-            attrs[end] = merge(attrs[end],
-                NamedTuple{(params_col[i],)}((values[i],)))
+            attrs[end] = merge(
+                attrs[end],
+                NamedTuple{(params_col[i],)}((values[i],))
+            )
         end
     end
     return layers, attrs
@@ -271,7 +292,7 @@ end
 # its own node-level parameters reads back the same way.
 function _node_level_params(ix::_TableIndex, edge::Symbol)
     roles, params_col, values = _col(ix, :role), _col(ix, :param),
-    _col(ix, :value)
+        _col(ix, :value)
     path = _edge_path(edge)
     out = (;)
     for (e, idxs) in ix.rows
@@ -297,11 +318,14 @@ end
 function _build_leaf_from_table(ix::_TableIndex, edge::Symbol, layers, attrs)
     tag = _table_shared_tag(layers, attrs)
     values = _leaf_values(ix, tag === nothing ? edge : tag)
-    isempty(attrs[end]) || throw(ArgumentError(
-        "compose(table): $(layers[end]) is the innermost layer at `$(edge)` " *
-        "but carries attribute rows $(keys(attrs[end])); a leaf with fixed " *
-        "structure of its own is a wrapper layer -- define `inner_dist` for " *
-        "it so the structure is a layer over the free leaf"))
+    isempty(attrs[end]) || throw(
+        ArgumentError(
+            "compose(table): $(layers[end]) is the innermost layer at `$(edge)` " *
+                "but carries attribute rows $(keys(attrs[end])); a leaf with fixed " *
+                "structure of its own is a wrapper layer -- define `inner_dist` for " *
+                "it so the structure is a layer over the free leaf"
+        )
+    )
     leaf = from_table(layers[end], values)
     for i in (length(layers) - 1):-1:1
         layers[i] === Uncertain && continue
@@ -328,8 +352,11 @@ end
 # entry of its `Pool` `:attribute` row, which sits at exactly that parameter's
 # position in the same stream.
 function _leaf_values(ix::_TableIndex, edge::Symbol)
-    haskey(ix.rows, edge) || throw(ArgumentError(
-        "compose(table): no parameter rows at $(repr(edge))"))
+    haskey(ix.rows, edge) || throw(
+        ArgumentError(
+            "compose(table): no parameter rows at $(repr(edge))"
+        )
+    )
     roles, nodes = _col(ix, :role), _col(ix, :node)
     params_col, values = _col(ix, :param), _col(ix, :value)
     out = (;)
@@ -355,22 +382,32 @@ end
 function _compose_round_trip_table(table)
     cols = Tables.columns(table)
     colnames = Tables.columnnames(cols)
-    missing_cols = filter(c -> !(c in colnames), (:edge, :param, :node, :role,
-        :value))
-    isempty(missing_cols) || throw(ArgumentError(
-        "compose(table): a round-trip table needs $(missing_cols) as well as " *
-        "$(intersect((:edge, :param, :node, :role, :value), colnames)); got " *
-        "columns $(collect(colnames)). The parameter-only projection " *
-        "(`role == :param` rows) cannot be composed — it carries no `:node` " *
-        "or `:attribute` rows, so it does not describe the tree's structure"))
+    missing_cols = filter(
+        c -> !(c in colnames), (
+            :edge, :param, :node, :role,
+            :value,
+        )
+    )
+    isempty(missing_cols) || throw(
+        ArgumentError(
+            "compose(table): a round-trip table needs $(missing_cols) as well as " *
+                "$(intersect((:edge, :param, :node, :role, :value), colnames)); got " *
+                "columns $(collect(colnames)). The parameter-only projection " *
+                "(`role == :param` rows) cannot be composed — it carries no `:node` " *
+                "or `:attribute` rows, so it does not describe the tree's structure"
+        )
+    )
     edges = Tables.getcolumn(cols, :edge)
     isempty(edges) && throw(ArgumentError("compose(table): the table is empty"))
     ix = _table_index(cols, edges, Tables.getcolumn(cols, :role))
     root = Symbol("")
-    root in ix.real || throw(ArgumentError(
-        "compose(table): the table has no root `:node` row (an empty `edge`), " *
-        "so it is not a whole tree. `composed_to_table` writes one; a " *
-        "filtered or partial table cannot be composed"))
+    root in ix.real || throw(
+        ArgumentError(
+            "compose(table): the table has no root `:node` row (an empty `edge`), " *
+                "so it is not a whole tree. `composed_to_table` writes one; a " *
+                "filtered or partial table cannot be composed"
+        )
+    )
     _check_table_namespace(ix)
     # `_table_to_nested_updates` rather than `update(tree, table)`: a column
     # table IS a `NamedTuple`, which `update`'s nested-NamedTuple method
@@ -390,11 +427,14 @@ function _check_table_namespace(ix::_TableIndex)
     params_col, values = _col(ix, :param), _col(ix, :value)
     for i in eachindex(roles)
         Symbol(roles[i]) === :attribute && nodes[i] === Shared &&
-        params_col[i] === :tag || continue
-        values[i] in ix.real && throw(ArgumentError(
-            "compose(table): $(repr(values[i])) is used as both a shared tag " *
-            "and a tree edge name, so the two carry rows under one edge and " *
-            "cannot be told apart; rename one"))
+            params_col[i] === :tag || continue
+        values[i] in ix.real && throw(
+            ArgumentError(
+                "compose(table): $(repr(values[i])) is used as both a shared tag " *
+                    "and a tree edge name, so the two carry rows under one edge and " *
+                    "cannot be told apart; rename one"
+            )
+        )
     end
     return nothing
 end

@@ -6,18 +6,20 @@
 # layer itself is handed to a future RenewalDistributions.jl, so here we pin
 # only that the seam it stands on holds. Refs #82.
 
-@testitem "recur seam: per-step kernels drive the convolution surface" setup=[DelayMasses] begin
+@testitem "recur seam: per-step kernels drive the convolution surface" setup = [DelayMasses] begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     # A chain whose onset->admit delay lengthens with calendar time, so the
     # observed onset->death kernel drifts step to step.
-    chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1 * t)),
-        :admit_death => LogNormal(0.5, 0.4))
+    chain = sequential(
+        :onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1 * t)),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
     series = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
     maxlag = length(series) - 1
     times = (0.0, 5.0, 10.0)
@@ -37,7 +39,8 @@
     # straight from the chain resolved at that step: the seam is transparent.
     for (t, k) in zip(times, kernels)
         direct = delay_masses(
-            observed_distribution(instantiate(chain, Context(time = t))), maxlag)
+            observed_distribution(instantiate(chain, Context(time = t))), maxlag
+        )
         @test convolve_series(k, series) == convolve_series(direct, series)
     end
 

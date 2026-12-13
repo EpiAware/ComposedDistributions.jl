@@ -273,8 +273,10 @@ end
 # `flatten`/`unflatten` round-trip the estimated stick subset.
 _branch_prob_params(c::Resolve) = _branch_prob_params(c, c.branch_prob_prior)
 _branch_prob_params(c::Resolve, ::Nothing) = c.branch_probs
-function _branch_prob_params(c::Resolve,
-        ::Union{Distributions.Dirichlet, NoPrior})
+function _branch_prob_params(
+        c::Resolve,
+        ::Union{Distributions.Dirichlet, NoPrior}
+    )
     v = _simplex_to_stick(collect(c.branch_probs))
     names = _stick_param_names(length(component_names(c)))
     return NamedTuple{names}(Tuple(v))
@@ -435,15 +437,20 @@ end
 
 @noinline function _throw_missing_rewrap(leaf)
     T = nameof(typeof(leaf))
-    throw(ArgumentError(
-        "$(T) defines `inner_dist` but not `rewrap_leaf`, so rebuilding it " *
-        "would silently drop the wrapper layer it carries. Define " *
-        "`ComposedDistributions.rewrap_leaf(d::$(T), inner)` returning a " *
-        "$(T) rebuilt around `inner`, keeping the layer's own fixed fields."))
+    throw(
+        ArgumentError(
+            "$(T) defines `inner_dist` but not `rewrap_leaf`, so rebuilding it " *
+                "would silently drop the wrapper layer it carries. Define " *
+                "`ComposedDistributions.rewrap_leaf(d::$(T), inner)` returning a " *
+                "$(T) rebuilt around `inner`, keeping the layer's own fixed fields."
+        )
+    )
 end
 function rewrap_leaf(d::Truncated, inner)
-    return truncated(rewrap_leaf(d.untruncated, inner); lower = d.lower,
-        upper = d.upper)
+    return truncated(
+        rewrap_leaf(d.untruncated, inner); lower = d.lower,
+        upper = d.upper
+    )
 end
 
 @doc raw"
@@ -652,8 +659,10 @@ ComposedDistributions.set_extra_leaf_params(Gamma(2.0, 1.0), (;))
 set_extra_leaf_params(leaf, ::NamedTuple{()}) = leaf
 set_extra_leaf_params(d::Truncated, ::NamedTuple{()}) = d
 function set_extra_leaf_params(d::Truncated, vals::NamedTuple)
-    return truncated(set_extra_leaf_params(d.untruncated, vals);
-        lower = d.lower, upper = d.upper)
+    return truncated(
+        set_extra_leaf_params(d.untruncated, vals);
+        lower = d.lower, upper = d.upper
+    )
 end
 
 # Whether a leaf distribution constructor `ctor` accepts a `check_args` keyword for
@@ -691,7 +700,8 @@ const _GREEK_TO_LATIN = Dict{Char, String}(
     'Ι' => "Iota", 'Κ' => "Kappa", 'Λ' => "Lambda", 'Μ' => "Mu",
     'Ν' => "Nu", 'Ξ' => "Xi", 'Ο' => "Omicron", 'Π' => "Pi",
     'Ρ' => "Rho", 'Σ' => "Sigma", 'Τ' => "Tau", 'Υ' => "Upsilon",
-    'Φ' => "Phi", 'Χ' => "Chi", 'Ψ' => "Psi", 'Ω' => "Omega")
+    'Φ' => "Phi", 'Χ' => "Chi", 'Ψ' => "Psi", 'Ω' => "Omega"
+)
 
 # Transliterate one fieldname, generation-time-only. Plain ASCII names pass
 # straight through with no allocation.
@@ -885,11 +895,14 @@ function _check_leaf_param_alignment(free)
         v = tvals[i]
         v isa Real || continue
         getfield(free, fs[i]) === v && continue
-        throw(ArgumentError(
-            "$(typeof(free)) has parameters $(tvals) whose order does not " *
-            "match its field order $(fs[1:n]); define " *
-            "`ComposedDistributions.param_names` (and `leaf_ctor` in step " *
-            "with it) for $(typeof(free))"))
+        throw(
+            ArgumentError(
+                "$(typeof(free)) has parameters $(tvals) whose order does not " *
+                    "match its field order $(fs[1:n]); define " *
+                    "`ComposedDistributions.param_names` (and `leaf_ctor` in step " *
+                    "with it) for $(typeof(free))"
+            )
+        )
     end
     return nothing
 end
@@ -925,13 +938,19 @@ function _leaf_entry(leaf, ::Val{speckeys}, slots::Tuple) where {speckeys}
 end
 
 @inline _leaf_substitute(::Tuple{}, ::Tuple{}, ::Tuple, ::Tuple) = ()
-@inline function _leaf_substitute(names::Tuple, vals::Tuple, speckeys::Tuple,
-        slots::Tuple)
+@inline function _leaf_substitute(
+        names::Tuple, vals::Tuple, speckeys::Tuple,
+        slots::Tuple
+    )
     hit = names[1] in speckeys
     v = hit ? slots[1] : vals[1]
     rest = hit ? Base.tail(slots) : slots
-    return (v, _leaf_substitute(Base.tail(names), Base.tail(vals), speckeys,
-        rest)...)
+    return (
+        v, _leaf_substitute(
+            Base.tail(names), Base.tail(vals), speckeys,
+            rest
+        )...,
+    )
 end
 
 # A `Pool`-noncentred entry's dual: after `_leaf_entry` builds the leaf's
@@ -944,13 +963,15 @@ end
 # `_leaf_entry` has no notion of `Pool` at all -- codec_gen.jl's
 # `_leaf_unflatten_expr` is the only caller that needs the wrap.
 function _wrap_pool_entries(
-        entry::NamedTuple{names}, ::Val{pool_names}) where {names, pool_names}
+        entry::NamedTuple{names}, ::Val{pool_names}
+    ) where {names, pool_names}
     return NamedTuple{names}(_wrap_pool_vals(names, entry, pool_names))
 end
 
 @inline _wrap_pool_vals(::Tuple{}, ::NamedTuple, ::Tuple) = ()
 @inline function _wrap_pool_vals(
-        names::Tuple, entry::NamedTuple, pool_names::Tuple)
+        names::Tuple, entry::NamedTuple, pool_names::Tuple
+    )
     pname = names[1]
     raw = getproperty(entry, pname)
     v = pname in pool_names ? (z = raw,) : raw
@@ -975,18 +996,22 @@ end
 # `flatten` as a `Union{Vector{Any}, Vector{Float64}}` return type. `leaf` is
 # still taken (unused) so the seam's signature stays the one `codec_gen.jl`
 # emits and `leaf_entry_seam.jl` pins.
-function _leaf_flatten_values(leaf, ::Val{speckeys}, ::Val{pool_names},
-        entry::NamedTuple{names}) where {speckeys, pool_names, names}
+function _leaf_flatten_values(
+        leaf, ::Val{speckeys}, ::Val{pool_names},
+        entry::NamedTuple{names}
+    ) where {speckeys, pool_names, names}
     return _leaf_extract(Val(names), Val(speckeys), Val(pool_names), entry)
 end
 
 @inline _leaf_extract(::Val{()}, ::Val, ::Val, ::NamedTuple) = ()
 @inline function _leaf_extract(
         ::Val{names}, ::Val{speckeys}, ::Val{pool_names},
-        entry::NamedTuple) where {names, speckeys, pool_names}
+        entry::NamedTuple
+    ) where {names, speckeys, pool_names}
     pname = names[1]
     rest = _leaf_extract(
-        Val(Base.tail(names)), Val(speckeys), Val(pool_names), entry)
+        Val(Base.tail(names)), Val(speckeys), Val(pool_names), entry
+    )
     pname in speckeys || return rest
     raw = getproperty(entry, pname)
     v = pname in pool_names ? raw.z : raw
@@ -1119,13 +1144,16 @@ struct _FullSink
 end
 function _FullSink()
     return _FullSink(
-        Symbol[], Symbol[], Any[], Symbol[], Any[], Any[], Any[])
+        Symbol[], Symbol[], Any[], Symbol[], Any[], Any[], Any[]
+    )
 end
 
 # One `:param` row: a scalar free parameter. `node` is the leaf family's type
 # (or `Pool`/`Resolve`) the parameter belongs to; ignored by `_ParamSink`.
-function _push_param!(s::_ParamSink, edge::Symbol, param::Symbol,
-        ::Type, value, support, prior)
+function _push_param!(
+        s::_ParamSink, edge::Symbol, param::Symbol,
+        ::Type, value, support, prior
+    )
     push!(s.edge, edge)
     push!(s.param, param)
     push!(s.value, value)
@@ -1133,8 +1161,10 @@ function _push_param!(s::_ParamSink, edge::Symbol, param::Symbol,
     push!(s.prior, prior)
     return nothing
 end
-function _push_param!(s::_FullSink, edge::Symbol, param::Symbol, node::Type,
-        value, support, prior)
+function _push_param!(
+        s::_FullSink, edge::Symbol, param::Symbol, node::Type,
+        value, support, prior
+    )
     push!(s.edge, edge)
     push!(s.param, param)
     push!(s.node, node)
@@ -1161,12 +1191,16 @@ end
 
 # One `:attribute` row: a node/layer's own fixed-structure attribute (not a
 # free parameter). A no-op on the parameter-only sink.
-@inline function _push_attr!(::_ParamSink, ::Symbol, ::Type, ::Symbol,
-        value)
-    nothing
+@inline function _push_attr!(
+        ::_ParamSink, ::Symbol, ::Type, ::Symbol,
+        value
+    )
+    return nothing
 end
-function _push_attr!(s::_FullSink, edge::Symbol, node::Type, param::Symbol,
-        value)
+function _push_attr!(
+        s::_FullSink, edge::Symbol, node::Type, param::Symbol,
+        value
+    )
     push!(s.edge, edge)
     push!(s.param, param)
     push!(s.node, node)
@@ -1271,11 +1305,17 @@ function Base.show(io::IO, ::MIME"text/plain", t::ComposedTable)
     # prior, renders blank), then size each column to its widest entry.
     cells = [_cell_string.(getindex(cols, nm)) for nm in names]
     headers = string.(names)
-    widths = [maximum(length, vcat(headers[j], cells[j]); init = 0)
-              for j in eachindex(names)]
+    widths = [
+        maximum(length, vcat(headers[j], cells[j]); init = 0)
+            for j in eachindex(names)
+    ]
     pad(s, w) = s * " "^(w - length(s))
-    row(parts) = "  " * join((pad(parts[j], widths[j])
-        for j in eachindex(parts)), "  ")
+    row(parts) = "  " * join(
+        (
+            pad(parts[j], widths[j])
+                for j in eachindex(parts)
+        ), "  "
+    )
     println(io, row(headers))
     println(io, "  " * join(("─"^w for w in widths), "  "))
     for i in 1:n
@@ -1372,8 +1412,12 @@ tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
 function composed_to_table(d::AbstractComposedDistribution)
     s = _FullSink()
     _walk_rows!(s, Set{Symbol}(), d, ())
-    return ComposedTable((edge = s.edge, param = s.param, node = s.node,
-        role = s.role, value = s.value, support = s.support, prior = s.prior))
+    return ComposedTable(
+        (
+            edge = s.edge, param = s.param, node = s.node,
+            role = s.role, value = s.value, support = s.support, prior = s.prior,
+        )
+    )
 end
 
 # Internal convenience: the historical `params_table(d)` shape, run from the
@@ -1388,8 +1432,12 @@ end
 function _param_rows(d::AbstractComposedDistribution)
     s = _ParamSink()
     _walk_rows!(s, Set{Symbol}(), d, ())
-    return ComposedTable((edge = s.edge, param = s.param,
-        value = s.value, support = s.support, prior = s.prior))
+    return ComposedTable(
+        (
+            edge = s.edge, param = s.param,
+            value = s.value, support = s.support, prior = s.prior,
+        )
+    )
 end
 
 # --- a composed distribution as a Tables.jl source (#227 slice 1) -----------
@@ -1576,15 +1624,20 @@ function _walk_rows!(sink, seen, leaf, path)
     # attached this is exactly the plain per-param walk.
     extras = extra_leaf_params(leaf)
     native = params(inner)
-    all(v -> v isa Real, native) || throw(ArgumentError(
-        "$(nameof(typeof(inner))) has vector-valued (non-scalar) " *
-        "parameters $(native); vector-parameter leaves are not " *
-        "representable as the scalar :param rows of composed_to_table " *
-        "(e.g. Categorical's probability vector); read or update this " *
-        "leaf's parameters directly rather than through the table"))
+    all(v -> v isa Real, native) || throw(
+        ArgumentError(
+            "$(nameof(typeof(inner))) has vector-valued (non-scalar) " *
+                "parameters $(native); vector-parameter leaves are not " *
+                "representable as the scalar :param rows of composed_to_table " *
+                "(e.g. Categorical's probability vector); read or update this " *
+                "leaf's parameters directly rather than through the table"
+        )
+    )
     vals = (native..., map(e -> e.value, extras)...)
-    sups = (ntuple(_ -> sup, length(native))...,
-        map(e -> e.support, extras)...)
+    sups = (
+        ntuple(_ -> sup, length(native))...,
+        map(e -> e.support, extras)...,
+    )
     edge = tag === nothing ? edge_path : tag
     tag === nothing || push!(seen, tag)
     leaf_kind = _node_kind(inner)
@@ -1625,8 +1678,10 @@ function _update_leaf(leaf, vals::Tuple)
     native = vals[1:(end - k)]
     extra_vals = vals[(end - k + 1):end]
     rebuilt = rewrap_leaf(leaf, rebuild_leaf(leaf, native))
-    return set_extra_leaf_params(rebuilt,
-        NamedTuple{keys(extras)}(extra_vals))
+    return set_extra_leaf_params(
+        rebuilt,
+        NamedTuple{keys(extras)}(extra_vals)
+    )
 end
 
 @doc "
@@ -1914,11 +1969,14 @@ end
 # naming the fix instead: `composed_to_table` makes the intent to copy rows
 # explicit.
 function update(::AbstractComposedDistribution, other::AbstractComposedDistribution)
-    throw(ArgumentError(
-        "update(d, table): the second argument is a $(nameof(typeof(other))) " *
-        "(a composed distribution), not a table. Composed distributions are " *
-        "now Tables.jl sources, so pass composed_to_table(other) explicitly " *
-        "if you meant to copy its rows."))
+    throw(
+        ArgumentError(
+            "update(d, table): the second argument is a $(nameof(typeof(other))) " *
+                "(a composed distribution), not a table. Composed distributions are " *
+                "now Tables.jl sources, so pass composed_to_table(other) explicitly " *
+                "if you meant to copy its rows."
+        )
+    )
 end
 
 # Whether an `update` NamedTuple carries any spec-valued parameter, which
@@ -1946,8 +2004,10 @@ _has_distribution_value(::Any) = false
 # the composer recursion is mode-agnostic (it already tolerates absent children),
 # only the leaf method and the `Resolve` branch-probability block branch on it.
 
-function _update(d::Union{Sequential, Parallel}, params::NamedTuple, shared,
-        merge::Bool)
+function _update(
+        d::Union{Sequential, Parallel}, params::NamedTuple, shared,
+        merge::Bool
+    )
     names = component_names(d)
     _check_child_keys(params, names, nameof(typeof(d)), shared)
     # A structurally-recursive `map` over the paired (heterogeneous) children/
@@ -1969,16 +2029,20 @@ function _update(d::Choose, params::NamedTuple, shared, merge::Bool)
     names = component_names(d)
     _check_child_keys(params, names, :Choose, shared)
     alts = ntuple(length(names)) do i
-        _update(d.alternatives[i], _child_params(params, names[i]), shared,
-            merge)
+        _update(
+            d.alternatives[i], _child_params(params, names[i]), shared,
+            merge
+        )
     end
     return node_rebuild(d, alts)
 end
 
 function _update(c::Resolve, params::NamedTuple, shared, merge::Bool)
     names = component_names(c)
-    _check_child_keys(params, names, :Resolve, shared;
-        optional = (:branch_probs,))
+    _check_child_keys(
+        params, names, :Resolve, shared;
+        optional = (:branch_probs,)
+    )
     delays = ntuple(length(names)) do i
         _update(c.delays[i], _child_params(params, names[i]), shared, merge)
     end
@@ -1998,12 +2062,16 @@ end
 #   prior/marker), mirroring a leaf collapse.
 # - *strict* mode on a fixed node replaces the probabilities from concrete
 #   per-outcome values, as before.
-function _update_branch_probs(c::Resolve, delays, params::NamedTuple,
-        merge::Bool)
+function _update_branch_probs(
+        c::Resolve, delays, params::NamedTuple,
+        merge::Bool
+    )
     names = component_names(c)
     if merge
-        haskey(params, :branch_probs) || return Resolve(names, delays,
-            c.branch_probs, c.branch_prob_prior)
+        haskey(params, :branch_probs) || return Resolve(
+            names, delays,
+            c.branch_probs, c.branch_prob_prior
+        )
         bp = params.branch_probs
         # A `Dirichlet`/`no_prior()` attaches a spec, making the simplex
         # uncertain.
@@ -2018,19 +2086,27 @@ function _update_branch_probs(c::Resolve, delays, params::NamedTuple,
         # `branch_probs` come back as a per-outcome `NamedTuple` unrelated to
         # that leaf (#219).
         bp isa NamedTuple && return _update_branch_probs_strict(c, delays, bp)
-        throw(ArgumentError(
-            "update(Resolve, ...): a `branch_probs` update in merge mode must " *
-            "be a `Dirichlet` over the outcomes or `no_prior()` (making the " *
-            "simplex uncertain) or a per-outcome `NamedTuple` (pinning fixed " *
-            "probabilities); got a $(typeof(bp))"))
+        throw(
+            ArgumentError(
+                "update(Resolve, ...): a `branch_probs` update in merge mode must " *
+                    "be a `Dirichlet` over the outcomes or `no_prior()` (making the " *
+                    "simplex uncertain) or a per-outcome `NamedTuple` (pinning fixed " *
+                    "probabilities); got a $(typeof(bp))"
+            )
+        )
     end
-    haskey(params, :branch_probs) || return Resolve(names, delays,
-        c.branch_probs, nothing)
+    haskey(params, :branch_probs) || return Resolve(
+        names, delays,
+        c.branch_probs, nothing
+    )
     bp = params.branch_probs
-    bp isa NamedTuple || throw(ArgumentError(
-        "update(Resolve, ...): a strict `branch_probs` update must be a " *
-        "NamedTuple (stick coordinates for an uncertain node, or per-outcome " *
-        "probabilities for a fixed one); got a $(typeof(bp))"))
+    bp isa NamedTuple || throw(
+        ArgumentError(
+            "update(Resolve, ...): a strict `branch_probs` update must be a " *
+                "NamedTuple (stick coordinates for an uncertain node, or per-outcome " *
+                "probabilities for a fixed one); got a $(typeof(bp))"
+        )
+    )
     return _update_branch_probs_strict(c, delays, bp)
 end
 
@@ -2040,7 +2116,7 @@ end
 # path and the merge path's concrete-`NamedTuple` pin (#219).
 function _update_branch_probs_strict(c::Resolve, delays, bp::NamedTuple)
     probs = c.branch_prob_prior !== nothing ?
-            _reconstruct_branch_probs(c, bp) : _replace_branch_probs(c, bp)
+        _reconstruct_branch_probs(c, bp) : _replace_branch_probs(c, bp)
     # `update` is user-facing, so enforce sum-to-one here: the inner `Resolve`
     # constructor deliberately skips it (a prior-sampled/readback weight set is
     # legitimately unnormalised, and `_one_of_logmix` handles it), so a
@@ -2088,8 +2164,10 @@ end
 # for why dispatching on the shared supertype (rather than a closed Union)
 # matters: a node missing a required method gets a `MethodError` here, not a
 # silently-wrong update.
-function _update(d::AbstractComposedDistribution, params::NamedTuple, shared,
-        merge::Bool)
+function _update(
+        d::AbstractComposedDistribution, params::NamedTuple, shared,
+        merge::Bool
+    )
     names = component_names(d)
     _check_child_keys(params, names, nameof(typeof(d)), shared)
     parts = map(node_children(d), names) do child, name
@@ -2119,7 +2197,8 @@ function _update(leaf, params::NamedTuple, shared, merge::Bool)
     # shared tag) and the member's own latent, rather than taking scalar values.
     pooled = _pool_specs(leaf)
     pooled === nothing || return _reconstruct_pooled_leaf(
-        leaf, leaf_params, shared, pooled, pnames)
+        leaf, leaf_params, shared, pooled, pnames
+    )
     _check_update_keys(leaf_params, pnames, nameof(typeof(leaf)))
     vals = ntuple(i -> leaf_params[pnames[i]], length(pnames))
     return _update_leaf(leaf, vals)
@@ -2131,17 +2210,23 @@ end
 # key is fine (that parameter is left untouched).
 function _check_merge_keys(updates::NamedTuple, expected::Tuple, what)
     for k in keys(updates)
-        k in expected || throw(ArgumentError(
-            "update($what, ...) has unexpected parameter $(repr(k)); " *
-            "expected $(collect(expected))"))
+        k in expected || throw(
+            ArgumentError(
+                "update($what, ...) has unexpected parameter $(repr(k)); " *
+                    "expected $(collect(expected))"
+            )
+        )
     end
     for (k, v) in pairs(updates)
         v isa Real || _is_spec_value(v) ||
-            throw(ArgumentError(
+            throw(
+            ArgumentError(
                 "update($what, ...): the value for $(repr(k)) must be a " *
-                "Real (a fixed value), a UnivariateDistribution (an " *
-                "uncertain spec), a `pool(...)` spec (partial pooling), " *
-                "or `no_prior()` (free, no prior yet); got $(typeof(v))"))
+                    "Real (a fixed value), a UnivariateDistribution (an " *
+                    "uncertain spec), a `pool(...)` spec (partial pooling), " *
+                    "or `no_prior()` (free, no prior yet); got $(typeof(v))"
+            )
+        )
     end
     return nothing
 end
@@ -2155,9 +2240,12 @@ end
 
 # The top-level shared entry for a tag, erroring clearly when it is absent.
 function _shared_entry(shared::NamedTuple, tag::Symbol, leaf)
-    haskey(shared, tag) || throw(ArgumentError(
-        "update(...) is missing the shared parameter $(repr(tag)) " *
-        "(a `shared($(repr(tag)), ...)` leaf needs a top-level `$tag` entry)"))
+    haskey(shared, tag) || throw(
+        ArgumentError(
+            "update(...) is missing the shared parameter $(repr(tag)) " *
+                "(a `shared($(repr(tag)), ...)` leaf needs a top-level `$tag` entry)"
+        )
+    )
     return shared[tag]
 end
 
@@ -2166,35 +2254,51 @@ end
 # the top-level shared entry), so missing names are tolerated; an unexpected key
 # (not a child name, a shared tag, or an `optional`) errors. With no shared tags
 # and no all-shared branch this is the same exact-cover check as before.
-function _check_child_keys(params::NamedTuple, names::Tuple, what, shared;
-        optional::Tuple = ())
+function _check_child_keys(
+        params::NamedTuple, names::Tuple, what, shared;
+        optional::Tuple = ()
+    )
     allowed = (names..., optional..., keys(shared)...)
     extra_keys = filter(k -> !(k in allowed), keys(params))
-    isempty(extra_keys) || throw(ArgumentError(
-        "update($what, ...) has unexpected keys $(collect(extra_keys)); " *
-        "expected $(collect(names))"))
+    isempty(extra_keys) || throw(
+        ArgumentError(
+            "update($what, ...) has unexpected keys $(collect(extra_keys)); " *
+                "expected $(collect(names))"
+        )
+    )
     return nothing
 end
 
 # Validate `params` covers exactly `expected` (plus any `optional` keys) at the
 # current node, with a clear error naming the node.
-function _check_update_keys(params::NamedTuple, expected::Tuple, what;
-        optional::Tuple = ())
+function _check_update_keys(
+        params::NamedTuple, expected::Tuple, what;
+        optional::Tuple = ()
+    )
     have = keys(params)
     missing_keys = filter(k -> !(k in have), expected)
     extra_keys = filter(k -> !(k in expected) && !(k in optional), have)
-    isempty(missing_keys) || throw(ArgumentError(
-        "update($what, ...) is missing $(collect(missing_keys)); " *
-        "expected $(collect(expected))"))
-    isempty(extra_keys) || throw(ArgumentError(
-        "update($what, ...) has unexpected keys $(collect(extra_keys)); " *
-        "expected $(collect(expected))"))
+    isempty(missing_keys) || throw(
+        ArgumentError(
+            "update($what, ...) is missing $(collect(missing_keys)); " *
+                "expected $(collect(expected))"
+        )
+    )
+    isempty(extra_keys) || throw(
+        ArgumentError(
+            "update($what, ...) has unexpected keys $(collect(extra_keys)); " *
+                "expected $(collect(expected))"
+        )
+    )
     return nothing
 end
 
 function _check_update_keys(params, ::Tuple, what; optional::Tuple = ())
-    throw(ArgumentError(
-        "update($what, ...) expects a NamedTuple; got $(typeof(params))"))
+    throw(
+        ArgumentError(
+            "update($what, ...) expects a NamedTuple; got $(typeof(params))"
+        )
+    )
 end
 
 @doc """
@@ -2232,14 +2336,16 @@ ComposedDistributions.node_rebuild(node, (LogNormal(0.5, 0.4), Gamma(1.5, 1.0)))
 # children tuple (steps/branches, one_of outcome delays, Choose
 # alternatives); shared by the `update` / `prune` / `splice` structural edits.
 function node_rebuild(d::Sequential, components::Tuple)
-    Sequential(components, component_names(d))
+    return Sequential(components, component_names(d))
 end
 function node_rebuild(d::Parallel, components::Tuple)
-    Parallel(components, component_names(d))
+    return Parallel(components, component_names(d))
 end
 function node_rebuild(c::Resolve, delays::Tuple)
-    Resolve(component_names(c), delays, c.branch_probs,
-        c.branch_prob_prior)
+    return Resolve(
+        component_names(c), delays, c.branch_probs,
+        c.branch_prob_prior
+    )
 end
 node_rebuild(c::Compete, delays::Tuple) = Compete(component_names(c), delays)
 node_rebuild(d::Choose, alts::Tuple) = Choose(component_names(d), alts, d.selector)
@@ -2342,8 +2448,10 @@ _edge_path(edge::Symbol) = edge === Symbol("") ? () : _split_edge(edge)
 # which catches the group's hyperparameter rows too). A table with no
 # `role`/`node` column carries no `:attribute` rows at all and gets an empty
 # set, leaving a hand-built four/five-column table's handling unchanged.
-function _node_level_updates!(tree, edges, params_col, role_col, node_col,
-        values_col)
+function _node_level_updates!(
+        tree, edges, params_col, role_col, node_col,
+        values_col
+    )
     skip = Set{Symbol}()
     (role_col === nothing || node_col === nothing || values_col === nothing) &&
         return skip
@@ -2408,16 +2516,22 @@ end
 # which is the contract this table is built to keep. Both need the `node`
 # column, so a `role`-less hand-built table is unaffected.
 function _table_to_nested_updates(table)
-    Tables.istable(table) || throw(ArgumentError(
-        "update(d, table) needs a Tables.jl table (composed_to_table-shaped: " *
-        "edge/param columns, plus value and/or prior); got $(typeof(table)). " *
-        "Pass a NamedTuple for a single targeted edit, or an " *
-        "AbstractVector{<:Real} for a flat parameter vector."))
+    Tables.istable(table) || throw(
+        ArgumentError(
+            "update(d, table) needs a Tables.jl table (composed_to_table-shaped: " *
+                "edge/param columns, plus value and/or prior); got $(typeof(table)). " *
+                "Pass a NamedTuple for a single targeted edit, or an " *
+                "AbstractVector{<:Real} for a flat parameter vector."
+        )
+    )
     cols = Tables.columns(table)
     colnames = Tables.columnnames(cols)
-    (:edge in colnames && :param in colnames) || throw(ArgumentError(
-        "update(d, table) needs `edge` and `param` columns (as produced by " *
-        "composed_to_table); got columns $(collect(colnames))"))
+    (:edge in colnames && :param in colnames) || throw(
+        ArgumentError(
+            "update(d, table) needs `edge` and `param` columns (as produced by " *
+                "composed_to_table); got columns $(collect(colnames))"
+        )
+    )
     edges = Tables.getcolumn(cols, :edge)
     params_col = Tables.getcolumn(cols, :param)
     has_role = :role in colnames
@@ -2429,7 +2543,8 @@ function _table_to_nested_updates(table)
     node_col = :node in colnames ? Tables.getcolumn(cols, :node) : nothing
     tree = Dict{Symbol, Any}()
     skip_edges = _node_level_updates!(
-        tree, edges, params_col, role_col, node_col, values_col)
+        tree, edges, params_col, role_col, node_col, values_col
+    )
     for i in eachindex(edges)
         has_role && Symbol(role_col[i]) !== :param && continue
         # A pooled parameter's own rows (the group's hyperparameters, the
@@ -2443,10 +2558,13 @@ function _table_to_nested_updates(table)
         elseif has_value
             values_col[i]
         else
-            throw(ArgumentError(
-                "update(d, table) row $(i) (edge=$(edges[i]), " *
-                "param=$(params_col[i])) has neither a usable `prior` nor a " *
-                "`value` entry"))
+            throw(
+                ArgumentError(
+                    "update(d, table) row $(i) (edge=$(edges[i]), " *
+                        "param=$(params_col[i])) has neither a usable `prior` nor a " *
+                        "`value` entry"
+                )
+            )
         end
         _nest_insert!(tree, _split_edge(edges[i]), params_col[i], entry)
     end
@@ -2504,7 +2622,7 @@ function _attach_branch_prob_estimates(nt::NamedTuple, d)
         else
             child = _composer_child_node(d, k)
             child === nothing ? nt[k] :
-            _attach_branch_prob_estimates(nt[k], child)
+                _attach_branch_prob_estimates(nt[k], child)
         end
     end
     return NamedTuple{ks}(vals)
@@ -2593,30 +2711,37 @@ event_tree(tree)
 "
 function event_tree(d::Union{Sequential, Parallel})
     names = component_names(d)
-    vals = ntuple(i -> _event_tree_child(names[i], d.components[i]),
-        length(names))
+    vals = ntuple(
+        i -> _event_tree_child(names[i], d.components[i]),
+        length(names)
+    )
     return NamedTuple{names}(vals)
 end
 
 function event_tree(c::AbstractOneOf)
     names = component_names(c)
-    vals = ntuple(i -> _event_tree_child(names[i], c.delays[i]),
-        length(names))
+    vals = ntuple(
+        i -> _event_tree_child(names[i], c.delays[i]),
+        length(names)
+    )
     return NamedTuple{names}(vals)
 end
 
 function event_tree(d::Choose)
     names = component_names(d)
-    vals = ntuple(i -> _event_tree_child(names[i], d.alternatives[i]),
-        length(names))
+    vals = ntuple(
+        i -> _event_tree_child(names[i], d.alternatives[i]),
+        length(names)
+    )
     return NamedTuple{names}(vals)
 end
 
 # A composer child recurses to its own nested NamedTuple; a leaf is keyed by its
 # parent under its own name, so its value is just that name (the leaf event).
 function _event_tree_child(
-        ::Symbol, c::Union{Sequential, Parallel, AbstractOneOf, Choose})
-    event_tree(c)
+        ::Symbol, c::Union{Sequential, Parallel, AbstractOneOf, Choose}
+    )
+    return event_tree(c)
 end
 _event_tree_child(name::Symbol, ::Any) = name
 
@@ -2624,9 +2749,12 @@ _event_tree_child(name::Symbol, ::Any) = name
 # have [...]" style `edit`/`prune`/`splice`/`_pick` use, rather than a bare
 # `KeyError` with no hint about the valid alternatives.
 function _no_event_child_error(d, name::Symbol, names::Tuple)
-    throw(ArgumentError(
-        "event($(nameof(typeof(d))), ...): no child named $(repr(name)); " *
-        "have $(collect(names))"))
+    throw(
+        ArgumentError(
+            "event($(nameof(typeof(d))), ...): no child named $(repr(name)); " *
+                "have $(collect(names))"
+        )
+    )
 end
 
 # Direct-child lookup by a single (un-dotted) name. Internal so the public

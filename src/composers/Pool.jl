@@ -83,7 +83,8 @@ end
 # instantiates them directly from the runtime `pool(...)` call, with no
 # call-site change from the field-based constructor.
 function Pool{group, noncentred}(population::P) where {
-        group, noncentred, P}
+        group, noncentred, P,
+    }
     return Pool{group, noncentred, P}(population)
 end
 
@@ -121,10 +122,13 @@ pool_noncentred(::Pool{group, noncentred}) where {group, noncentred} = noncentre
 # The default population: a `LogNormal` whose location `mu` and scale `sigma`
 # are both estimated (weakly-informative priors), reparameterised non-centred.
 function _default_pool_population()
-    return uncertain(Distributions.LogNormal(0.0, 1.0);
+    return uncertain(
+        Distributions.LogNormal(0.0, 1.0);
         mu = Distributions.Normal(0.0, 1.0),
         sigma = Distributions.truncated(
-            Distributions.Normal(0.0, 1.0); lower = 0.0))
+            Distributions.Normal(0.0, 1.0); lower = 0.0
+        )
+    )
 end
 
 @doc raw"
@@ -192,15 +196,20 @@ ComposedDistributions.flat_dimension(model)
 - [`uncertain`](@ref): builds the population with hyperparameter priors.
 - [`shared`](@ref)/[`tie`](@ref): the complete-pooling (tied) extreme.
 "
-function pool(group::Symbol,
+function pool(
+        group::Symbol,
         population = _default_pool_population();
-        noncentred::Union{Bool, Nothing} = nothing)
+        noncentred::Union{Bool, Nothing} = nothing
+    )
     ls = _is_location_scale(_population_family(population))
     nc = noncentred === nothing ? ls : noncentred
-    (nc && !ls) && throw(ArgumentError(
-        "non-centred pooling is only available for a location-scale population " *
-        "(Normal or LogNormal); a $(nameof(_population_family(population))) " *
-        "population must use the centred parameterisation (noncentred = false)"))
+    (nc && !ls) && throw(
+        ArgumentError(
+            "non-centred pooling is only available for a location-scale population " *
+                "(Normal or LogNormal); a $(nameof(_population_family(population))) " *
+                "population must use the centred parameterisation (noncentred = false)"
+        )
+    )
     return Pool{group, nc}(population)
 end
 
@@ -233,7 +242,7 @@ end
 function _noncentred_link(spec::Pool, loc, scale, z)
     fam = _population_family(spec.population)
     return fam === Distributions.LogNormal ? exp(loc + scale * z) :
-           loc + scale * z
+        loc + scale * z
 end
 
 # The per-member latent's prior in the non-centred parameterisation: a standard
@@ -250,7 +259,7 @@ _pool_seen_key(group::Symbol) = Symbol("pool.", group)
 # the template); a plain population is already concrete. Reused by both the
 # non-centred reconstruction (to read `(loc, scale)`) and the centred prior term.
 function _collapse_population(pop::Uncertain, hyper::NamedTuple)
-    _uncertain_leaf(pop.template, hyper)
+    return _uncertain_leaf(pop.template, hyper)
 end
 _collapse_population(pop, ::NamedTuple) = pop
 
@@ -314,8 +323,10 @@ struct CentredPoolPrior{P <: Pool}
 end
 
 function Base.show(io::IO, p::CentredPoolPrior)
-    print(io, "centred-pool(", repr(pool_group(p.pool)), ", ",
-        p.pool.population, ")")
+    print(
+        io, "centred-pool(", repr(pool_group(p.pool)), ", ",
+        p.pool.population, ")"
+    )
     return nothing
 end
 
@@ -356,9 +367,13 @@ function _pool_rows!(sink, seen, p::Pool, leaf_edge, pname, v, s)
         push!(seen, gkey)
         _pool_hyper_rows!(sink, p)
     end
-    _push_attr!(sink, leaf_edge, Pool, pname,
-        (; group = pool_group(p), noncentred = pool_noncentred(p),
-            spec = p, template = v))
+    _push_attr!(
+        sink, leaf_edge, Pool, pname,
+        (;
+            group = pool_group(p), noncentred = pool_noncentred(p),
+            spec = p, template = v,
+        )
+    )
     if pool_noncentred(p)
         edge = _join_path((_split_edge(leaf_edge)..., pname))
         _push_param!(sink, edge, :z, Pool, 0.0, (-Inf, Inf), _pool_z_prior(p))
@@ -449,24 +464,31 @@ end
 # when every key is a literal, and the generated codec then reads each group
 # off that result (`codec_gen.jl`'s `_leaf_unflatten_expr`), so a single
 # widened field there costs `unflatten` its concrete return type tree-wide.
-function _leaf_entry_grouped(leaf, ::Val{speckeys}, ::Val{pool_names},
-        ::Val{materialize}, slots::Tuple) where {speckeys, pool_names, materialize}
+function _leaf_entry_grouped(
+        leaf, ::Val{speckeys}, ::Val{pool_names},
+        ::Val{materialize}, slots::Tuple
+    ) where {speckeys, pool_names, materialize}
     names = leaf_param_names(leaf)
     vals = leaf_param_values(leaf)
     specs = uncertain_specs(leaf)
     entry_vals, group_keys, group_vals, _ = _leaf_walk_grouped(
-        names, vals, speckeys, materialize, specs, slots)
+        names, vals, speckeys, materialize, specs, slots
+    )
     entry = NamedTuple{names}(entry_vals)
     entry = isempty(pool_names) ? entry : _wrap_pool_entries(entry, Val(pool_names))
     return entry, NamedTuple{group_keys}(group_vals)
 end
 
-@inline function _leaf_walk_grouped(::Tuple{}, ::Tuple{}, ::Tuple, ::Tuple,
-        specs, slots::Tuple)
+@inline function _leaf_walk_grouped(
+        ::Tuple{}, ::Tuple{}, ::Tuple, ::Tuple,
+        specs, slots::Tuple
+    )
     return (), (), (), slots
 end
-@inline function _leaf_walk_grouped(names::Tuple, vals::Tuple, speckeys::Tuple,
-        materialize::Tuple, specs, slots::Tuple)
+@inline function _leaf_walk_grouped(
+        names::Tuple, vals::Tuple, speckeys::Tuple,
+        materialize::Tuple, specs, slots::Tuple
+    )
     pname = names[1]
     hit = pname in speckeys
     group_key, group_val, slots = if hit && pname in materialize
@@ -478,7 +500,8 @@ end
     end
     v, slots = hit ? (slots[1], Base.tail(slots)) : (vals[1], slots)
     rest_vals, rest_keys, rest_hypers, slots = _leaf_walk_grouped(
-        Base.tail(names), Base.tail(vals), speckeys, materialize, specs, slots)
+        Base.tail(names), Base.tail(vals), speckeys, materialize, specs, slots
+    )
     entry_vals = (v, rest_vals...)
     group_keys = (group_key..., rest_keys...)
     group_hypers = (group_val..., rest_hypers...)
@@ -502,7 +525,8 @@ end
     pname = pnames[1]
     if haskey(specs, pname)
         rest_k, rest_v, rest_slots = _hyper_walk(
-            Base.tail(pnames), specs, Base.tail(slots))
+            Base.tail(pnames), specs, Base.tail(slots)
+        )
         return (pname, rest_k...), (slots[1], rest_v...), rest_slots
     end
     return _hyper_walk(Base.tail(pnames), specs, slots)
@@ -530,23 +554,32 @@ end
 # and boxed gradient. Driving the recursion off `Val{names}` sidesteps this
 # entirely: `pname` is part of the TYPE at every step, so it is a `Core.Const`
 # regardless of whether `leaf_param_names` itself folds.
-function _leaf_flatten_grouped(leaf, ::Val{speckeys}, ::Val{pool_names},
+function _leaf_flatten_grouped(
+        leaf, ::Val{speckeys}, ::Val{pool_names},
         ::Val{materialize}, entry::NamedTuple{names},
-        nt::NamedTuple) where
-        {speckeys, pool_names, materialize, names}
+        nt::NamedTuple
+    ) where
+    {speckeys, pool_names, materialize, names}
     specs = uncertain_specs(leaf)
     return _leaf_flatten_walk_grouped(
         Val(names), Val(speckeys), Val(pool_names), Val(materialize),
-        specs, entry, nt)
+        specs, entry, nt
+    )
 end
 
-@inline _leaf_flatten_walk_grouped(::Val{()}, ::Val, ::Val, ::Val,
-    specs, entry::NamedTuple, nt::NamedTuple) = ()
-@inline function _leaf_flatten_walk_grouped(::Val{names}, ::Val{speckeys},
+@inline _leaf_flatten_walk_grouped(
+    ::Val{()}, ::Val, ::Val, ::Val,
+    specs, entry::NamedTuple, nt::NamedTuple
+) = ()
+@inline function _leaf_flatten_walk_grouped(
+        ::Val{names}, ::Val{speckeys},
         ::Val{pool_names}, ::Val{materialize}, specs, entry::NamedTuple,
-        nt::NamedTuple) where {names, speckeys, pool_names, materialize}
-    rest = _leaf_flatten_walk_grouped(Val(Base.tail(names)), Val(speckeys),
-        Val(pool_names), Val(materialize), specs, entry, nt)
+        nt::NamedTuple
+    ) where {names, speckeys, pool_names, materialize}
+    rest = _leaf_flatten_walk_grouped(
+        Val(Base.tail(names)), Val(speckeys),
+        Val(pool_names), Val(materialize), specs, entry, nt
+    )
     pname = names[1]
     pname in speckeys || return rest
     hyper_vals = if pname in materialize
@@ -581,12 +614,14 @@ function _pool_hyper_flatten(pop::Uncertain, hyper_nt::NamedTuple)
 end
 
 @inline function _hyper_flatten_walk(
-        specs, hyper_nt::NamedTuple{names}) where {names}
+        specs, hyper_nt::NamedTuple{names}
+    ) where {names}
     return _hyper_flatten_walk(Val(names), specs, hyper_nt)
 end
 @inline _hyper_flatten_walk(::Val{()}, specs, nt::NamedTuple) = ()
 @inline function _hyper_flatten_walk(
-        ::Val{names}, specs, nt::NamedTuple) where {names}
+        ::Val{names}, specs, nt::NamedTuple
+    ) where {names}
     rest = _hyper_flatten_walk(Val(Base.tail(names)), specs, nt)
     haskey(specs, names[1]) || return rest
     return (getproperty(nt, names[1]), rest...)
@@ -629,21 +664,30 @@ end
 function _pool_hyper(shared, p::Pool)
     uncertain_specs(p.population) === nothing && return NamedTuple()
     group = pool_group(p)
-    (shared isa NamedTuple && haskey(shared, group)) || throw(ArgumentError(
-        "update(...) is missing the pooled population $(repr(group)); a " *
-        "`pool($(repr(group)), ...)` leaf needs a top-level `$(group)` " *
-        "entry with the population hyperparameters"))
+    (shared isa NamedTuple && haskey(shared, group)) || throw(
+        ArgumentError(
+            "update(...) is missing the pooled population $(repr(group)); a " *
+                "`pool($(repr(group)), ...)` leaf needs a top-level `$(group)` " *
+                "entry with the population hyperparameters"
+        )
+    )
     return shared[group]
 end
 
 # The member's non-centred latent, read from its `(param = (z = ...,),)` slot.
 function _pool_z(leaf_params::NamedTuple, pname::Symbol)
-    haskey(leaf_params, pname) || throw(ArgumentError(
-        "pooled parameter $(repr(pname)) is missing its latent in the update"))
+    haskey(leaf_params, pname) || throw(
+        ArgumentError(
+            "pooled parameter $(repr(pname)) is missing its latent in the update"
+        )
+    )
     entry = leaf_params[pname]
-    (entry isa NamedTuple && haskey(entry, :z)) || throw(ArgumentError(
-        "pooled parameter $(repr(pname)) must be updated with a `(z = ...,)` " *
-        "latent; got $(entry)"))
+    (entry isa NamedTuple && haskey(entry, :z)) || throw(
+        ArgumentError(
+            "pooled parameter $(repr(pname)) must be updated with a `(z = ...,)` " *
+                "latent; got $(entry)"
+        )
+    )
     return entry.z
 end
 
@@ -768,8 +812,10 @@ ComposedDistributions.pool_centred_logprior(rows, nt)
 function pool_centred_logprior(rows, nt)
     isempty(rows) && return 0.0
     return sum(rows) do (path, param, pool)
-        logpdf(_collapse_population(pool.population, _pool_hyper(nt, pool)),
-            _read_path(nt, path, param))
+        logpdf(
+            _collapse_population(pool.population, _pool_hyper(nt, pool)),
+            _read_path(nt, path, param)
+        )
     end
 end
 
@@ -878,8 +924,10 @@ ComposedDistributions._validate_pool_groups(tree)
 "
 const _validate_pool_groups = validate_pool_groups
 
-function _collect_pools!(acc::Dict,
-        d::Union{Sequential, Parallel, AbstractOneOf, Choose})
+function _collect_pools!(
+        acc::Dict,
+        d::Union{Sequential, Parallel, AbstractOneOf, Choose}
+    )
     for c in node_children(d)
         _collect_pools!(acc, c)
     end
@@ -903,10 +951,13 @@ end
 
 function _assert_pool_compatible(a::Pool, b::Pool)
     (a.population == b.population && pool_noncentred(a) == pool_noncentred(b)) ||
-        throw(ArgumentError(
+        throw(
+        ArgumentError(
             "pool($(repr(pool_group(a)))) is declared inconsistently across " *
-            "leaves: every member of a pooled group must share the same " *
-            "population distribution and parameterisation (one population)"))
+                "leaves: every member of a pooled group must share the same " *
+                "population distribution and parameterisation (one population)"
+        )
+    )
     return nothing
 end
 
@@ -964,20 +1015,29 @@ function validate_tree_names(d)
     shared_tags = _collect_shared(d)
     roots = Set(_root_edge_names(d))
     for group in keys(pools)
-        group in roots && throw(ArgumentError(
-            "$(repr(group)) is used as both a pool group and a top-level " *
-            "edge name in the same tree; rename one to avoid a readback " *
-            "namespace collision"))
+        group in roots && throw(
+            ArgumentError(
+                "$(repr(group)) is used as both a pool group and a top-level " *
+                    "edge name in the same tree; rename one to avoid a readback " *
+                    "namespace collision"
+            )
+        )
     end
     for (tag, _) in shared_tags
-        haskey(pools, tag) && throw(ArgumentError(
-            "$(repr(tag)) is used as both a shared tag and a pool group in " *
-            "the same tree; rename one to avoid a readback namespace " *
-            "collision"))
-        tag in roots && throw(ArgumentError(
-            "$(repr(tag)) is used as both a shared tag and a top-level edge " *
-            "name in the same tree; rename one to avoid a readback " *
-            "namespace collision"))
+        haskey(pools, tag) && throw(
+            ArgumentError(
+                "$(repr(tag)) is used as both a shared tag and a pool group in " *
+                    "the same tree; rename one to avoid a readback namespace " *
+                    "collision"
+            )
+        )
+        tag in roots && throw(
+            ArgumentError(
+                "$(repr(tag)) is used as both a shared tag and a top-level edge " *
+                    "name in the same tree; rename one to avoid a readback " *
+                    "namespace collision"
+            )
+        )
     end
     return nothing
 end
@@ -1059,16 +1119,22 @@ Print a [`Pool`](@ref) spec as its constructor form.
 See also: [`pool`](@ref)
 "
 function Base.show(io::IO, p::Pool)
-    print(io, "pool(", repr(pool_group(p)), ", ",
-        _leaf_label(p.population), ")")
+    print(
+        io, "pool(", repr(pool_group(p)), ", ",
+        _leaf_label(p.population), ")"
+    )
     return nothing
 end
 
 function Base.:(==)(a::Pool, b::Pool)
     return pool_group(a) == pool_group(b) && a.population == b.population &&
-           pool_noncentred(a) == pool_noncentred(b)
+        pool_noncentred(a) == pool_noncentred(b)
 end
 function Base.hash(p::Pool, h::UInt)
-    return hash(pool_group(p), hash(p.population,
-        hash(pool_noncentred(p), hash(:Pool, h))))
+    return hash(
+        pool_group(p), hash(
+            p.population,
+            hash(pool_noncentred(p), hash(:Pool, h))
+        )
+    )
 end

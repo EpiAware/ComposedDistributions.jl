@@ -32,8 +32,10 @@ using Random
 
 cfr = 0.3
 
-outcome = resolve(:death => (Gamma(1.5, 1.0), cfr),
-    :recover => Gamma(2.0, 1.5))
+outcome = resolve(
+    :death => (Gamma(1.5, 1.0), cfr),
+    :recover => Gamma(2.0, 1.5)
+)
 
 # Its marginal is the time to resolution, whichever outcome occurs.
 
@@ -61,8 +63,10 @@ count(==(:death), draws) / length(draws)     # ≈ cfr
 # A [`NoEvent`](@ref) branch carries the mass of cases that never resolve, so its
 # probability is the residual and a draw of that branch has no event time.
 
-with_survivors = resolve(:death => (Gamma(1.5, 1.0), 0.2),
-    :recover => (Gamma(2.0, 1.5), 0.5), :survive => NoEvent())
+with_survivors = resolve(
+    :death => (Gamma(1.5, 1.0), 0.2),
+    :recover => (Gamma(2.0, 1.5), 0.5), :survive => NoEvent()
+)
 
 # A no-event draw returns a `missing` time.
 
@@ -79,15 +83,19 @@ racing = compete(:death => Gamma(1.5, 1.0), :recover => Gamma(2.0, 1.5))
 # is the product of the per-cause survivals.
 
 t = 3.0
-(racing_ccdf = ccdf(racing, t),
-    product_ccdf = ccdf(Gamma(1.5, 1.0), t) * ccdf(Gamma(2.0, 1.5), t))
+(
+    racing_ccdf = ccdf(racing, t),
+    product_ccdf = ccdf(Gamma(1.5, 1.0), t) * ccdf(Gamma(2.0, 1.5), t),
+)
 
 # Because the split follows from the delays, the death frequency is a consequence
 # of the hazards rather than a set parameter.
 
 race_rng = Xoshiro(2024)
-races = [first(rand(race_rng, racing; outcome = true))
-         for _ in 1:5000]
+races = [
+    first(rand(race_rng, racing; outcome = true))
+        for _ in 1:5000
+]
 count(==(:death), races) / length(races)
 
 # ## Which to use
@@ -102,9 +110,14 @@ count(==(:death), races) / length(races)
 # A one_of node is a valid step in a larger tree, so a chain can end in a
 # resolution: onset, then admission, then a death-versus-recovery outcome.
 
-history = compose((
-    path = sequential(:onset_admit => LogNormal(1.5, 0.4),
-    :admit_resolve => outcome),))
+history = compose(
+    (
+        path = sequential(
+            :onset_admit => LogNormal(1.5, 0.4),
+            :admit_resolve => outcome
+        ),
+    )
+)
 
 event_names(history)
 

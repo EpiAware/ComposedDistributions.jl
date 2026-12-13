@@ -39,7 +39,7 @@ end
     # with itself. Gamma/LogNormal outcomes have unbounded support, so the
     # upper bracket is a wide moment-based window rather than `maximum(d)`
     # (which is `Inf`).
-    function bisect_quantile(d, p::Real; tol = 1e-12)
+    function bisect_quantile(d, p::Real; tol = 1.0e-12)
         flo = float(minimum(d))
         fhi = float(mean(d) + 50 * std(d))
         for _ in 1:200
@@ -50,15 +50,17 @@ end
         return (flo + fhi) / 2
     end
 
-    r = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7))
+    r = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3),
+        :disch => (Gamma(2.0, 1.5), 0.7)
+    )
     for p in (0.001, 0.1, 0.25, 0.5, 0.75, 0.9, 0.999)
         q = quantile(r, p)
         # The bisection resolves to floating-point precision, so both the
         # round trip and the agreement with the reference are pinned far
         # tighter than the 1e-3 the solver-backed inversion could hold.
-        @test cdf(r, q) ≈ p atol = 1e-10
-        @test q ≈ bisect_quantile(r, p) rtol = 1e-8
+        @test cdf(r, q) ≈ p atol = 1.0e-10
+        @test q ≈ bisect_quantile(r, p) rtol = 1.0e-8
     end
 
     # Boundary shortcuts return the support ends exactly.
@@ -72,7 +74,7 @@ end
 @testitem "Compete quantile inverts cdf" begin
     using Distributions
 
-    function bisect_quantile(d, p::Real; tol = 1e-12)
+    function bisect_quantile(d, p::Real; tol = 1.0e-12)
         flo = float(minimum(d))
         fhi = float(mean(d) + 50 * std(d))
         for _ in 1:200
@@ -86,8 +88,8 @@ end
     c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     for p in (0.001, 0.1, 0.25, 0.5, 0.75, 0.9, 0.999)
         q = quantile(c, p)
-        @test cdf(c, q) ≈ p atol = 1e-10
-        @test q ≈ bisect_quantile(c, p) rtol = 1e-8
+        @test cdf(c, q) ≈ p atol = 1.0e-10
+        @test q ≈ bisect_quantile(c, p) rtol = 1.0e-8
     end
 
     @test quantile(c, 0.0) == minimum(c)
@@ -105,8 +107,10 @@ end
     # starting point (#344, diagnosed as the mechanism behind the #356 CI
     # hang). The bracketed inversion never asks for a mean: it grows a finite
     # bracket from the support by doubling.
-    r = resolve(:death => (Cauchy(0.0, 1.0), 0.5),
-        :disch => (Gamma(2.0, 1.5), 0.5))
+    r = resolve(
+        :death => (Cauchy(0.0, 1.0), 0.5),
+        :disch => (Gamma(2.0, 1.5), 0.5)
+    )
     c = compete(:death => Cauchy(0.0, 1.0), :recover => Gamma(2.0, 1.5))
     heavy = compete(:heavy => Pareto(0.5, 1.0), :b => Gamma(3.0, 2.0))
 
@@ -123,7 +127,7 @@ end
         for p in (0.01, 0.1, 0.5, 0.9, 0.99)
             q = quantile(d, p)
             @test isfinite(q)
-            @test cdf(d, q) ≈ p atol = 1e-9
+            @test cdf(d, q) ≈ p atol = 1.0e-9
         end
     end
 end
@@ -137,7 +141,7 @@ end
     @test minimum(b) == 0.0
     @test maximum(b) == 2.0
     for p in (0.1, 0.5, 0.9)
-        @test cdf(b, quantile(b, p)) ≈ p atol = 1e-10
+        @test cdf(b, quantile(b, p)) ≈ p atol = 1.0e-10
     end
 
     # A defective race: each cause fires with probability 1/2 and never
@@ -149,13 +153,13 @@ end
     Base.minimum(::HalfFiring) = 0.0
     Base.maximum(::HalfFiring) = Inf
     Distributions.logccdf(::HalfFiring, t::Real) = t <= 0 ? 0.0 :
-                                                   log(0.5 + 0.5 * exp(-t))
+        log(0.5 + 0.5 * exp(-t))
     Distributions.ccdf(d::HalfFiring, t::Real) = exp(logccdf(d, t))
     Distributions.cdf(d::HalfFiring, t::Real) = -expm1(logccdf(d, t))
 
     defective = compete(:a => HalfFiring(), :b => HalfFiring())
     @test cdf(defective, 1.0e6) ≈ 0.75
-    @test cdf(defective, quantile(defective, 0.5)) ≈ 0.5 atol = 1e-10
+    @test cdf(defective, quantile(defective, 0.5)) ≈ 0.5 atol = 1.0e-10
     @test quantile(defective, 0.9) == maximum(defective)
 
     # The inverse of a monotone cdf is monotone: a solver could return a
@@ -180,13 +184,15 @@ end
     # ConvolvedDistributions' Nelder-Mead solve, so this arm still needs the
     # solver stack loaded (see EpiAware/ConvolvedDistributions.jl: the same
     # bracketed root find belongs there).
-    chain = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4))
+    chain = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
     total = observed_distribution(chain)
     for p in (0.1, 0.5, 0.9)
         q = quantile(chain, p)
-        @test q ≈ quantile(total, p) atol = 1e-8
-        @test cdf(total, q) ≈ p atol = 1e-3
+        @test q ≈ quantile(total, p) atol = 1.0e-8
+        @test cdf(total, q) ≈ p atol = 1.0e-3
     end
 end
 
@@ -203,8 +209,12 @@ end
     # `_component_quad_window`/`_cause_panel_breaks` take the quantile-ladder
     # branch instead of the `mean + 10*std` fallback that sibling test
     # exercises; the split stays at least as accurate.
-    composite = observed_distribution(sequential(Gamma(2.0, 1.0),
-        LogNormal(0.5, 0.4)))
+    composite = observed_distribution(
+        sequential(
+            Gamma(2.0, 1.0),
+            LogNormal(0.5, 0.4)
+        )
+    )
     bad = compete(:composite => composite, :b => Gamma(3.0, 2.0))
 
     # The composite cause answers quantile directly once the solver stack is
@@ -218,9 +228,11 @@ end
         rule = GaussLegendre(; n = n)
         names = ComposedDistributions.component_names(c)
         vals = ntuple(length(names)) do j
-            integrate(rule,
+            integrate(
+                rule,
                 t -> exp(ComposedDistributions._hazard_cause_logpdf(c, j, t)),
-                0.0, hi)
+                0.0, hi
+            )
         end
         return NamedTuple{names}(vals)
     end
@@ -229,6 +241,6 @@ end
     # The same 1e-6 tolerance the sibling non-solver test pins the moment-
     # window fallback's own accuracy to, against the same independent
     # reference: the quantile-driven path agrees with it for sanity.
-    @test p_quantile_path.composite ≈ ref.composite atol = 1e-6
-    @test p_quantile_path.b ≈ ref.b atol = 1e-6
+    @test p_quantile_path.composite ≈ ref.composite atol = 1.0e-6
+    @test p_quantile_path.b ≈ ref.b atol = 1.0e-6
 end

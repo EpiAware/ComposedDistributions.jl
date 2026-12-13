@@ -68,19 +68,29 @@ end
     # side untouched, and `child_logpdf` is a finite scalar over that slot,
     # independent of the surrounding padding.
     leaf = Gamma(2.0, 1.0)
-    seq = sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4))
+    seq = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_death => LogNormal(0.5, 0.4)
+    )
     par = parallel(:admit => Gamma(2.0, 1.0), :notif => LogNormal(1.0, 0.5))
-    res = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7))
+    res = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3),
+        :disch => (Gamma(2.0, 1.5), 0.7)
+    )
     com = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     cho = choose(:short => Gamma(2.0, 1.0), :long => Gamma(5.0, 1.0))
-    nested = compose((path = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
-        other = Gamma(3.0, 1.0)))
+    nested = compose(
+        (
+            path = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
+            other = Gamma(3.0, 1.0),
+        )
+    )
 
-    cases = (("leaf", leaf), ("Sequential", seq), ("Parallel", par),
+    cases = (
+        ("leaf", leaf), ("Sequential", seq), ("Parallel", par),
         ("Resolve", res), ("Compete", com), ("Choose", cho),
-        ("nested", nested))
+        ("nested", nested),
+    )
     for (name, node) in cases
         test_node_interface(node; name = name)
     end
@@ -123,14 +133,22 @@ end
 
     # `test_composed_interface` wraps the node-extension checklist and the public
     # checklist, and asserts the node subtypes `AbstractComposedDistribution`.
-    node = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
-    test_composed_interface(node; draw = [1.5, 0.8], path = (:onset_admit,),
-        overall = :vector, has_endpoint = false)
+    node = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
+    test_composed_interface(
+        node; draw = [1.5, 0.8], path = (:onset_admit,),
+        overall = :vector, has_endpoint = false
+    )
     # The keyword entry, as a downstream author would call it on a bare
     # Distributions.jl leaf (a valid univariate member).
-    test_interface(Gamma(2.0, 1.0); draw = 3.0, univariate = true,
-        has_endpoint = false)
+    test_interface(
+        Gamma(2.0, 1.0); draw = 3.0, univariate = true,
+        has_endpoint = false
+    )
 end
 
 @testitem "a leaf costs zero ComposedDistributions methods, given a \
@@ -166,14 +184,17 @@ Distributions.jl-conforming leaf" begin
     # row per field, at the right edge, value and (unbounded) support.
     tree = compose((onset = Zilch(1.0, 2.0), admit = LogNormal(0.5, 0.4)))
     tbl = composed_to_table(tree)
-    onset_params = [i
-                    for i in eachindex(tbl.edge)
-                    if tbl.role[i] == :param && tbl.edge[i] == :onset]
+    onset_params = [
+        i
+            for i in eachindex(tbl.edge)
+            if tbl.role[i] == :param && tbl.edge[i] == :onset
+    ]
     @test tbl.param[onset_params] == [:m, :s]
     @test tbl.value[onset_params] == [1.0, 2.0]
     @test all(==((-Inf, Inf)), tbl.support[onset_params])
     onset_node = findfirst(
-        i -> tbl.role[i] == :node && tbl.edge[i] == :onset, eachindex(tbl.edge))
+        i -> tbl.role[i] == :node && tbl.edge[i] == :onset, eachindex(tbl.edge)
+    )
     @test tbl.node[onset_node] === Zilch
 
     # It scores and samples through the flat codec, unchanged.
@@ -182,8 +203,13 @@ Distributions.jl-conforming leaf" begin
 
     # It takes an attached prior through `uncertain`, and the codec sees the
     # one estimable parameter with no further method.
-    uncertain_tree = compose((onset = uncertain(
-        Zilch(1.0, 2.0); m = Normal(0.0, 1.0)),))
+    uncertain_tree = compose(
+        (
+            onset = uncertain(
+                Zilch(1.0, 2.0); m = Normal(0.0, 1.0)
+            ),
+        )
+    )
     @test ComposedDistributions.flat_dimension(uncertain_tree) == 1
     nt = ComposedDistributions.unflatten(uncertain_tree, [3.0])
     @test nt == (onset = (m = 3.0, s = 2.0),)
@@ -199,8 +225,8 @@ end
     using ComposedDistributions, Distributions, Random
     using ComposedDistributions.TestUtils: test_node_interface
     import ComposedDistributions: child_nleaves, child_logpdf, child_rand!,
-                                  node_children, node_rebuild, component_names,
-                                  AbstractComposedDistribution
+        node_children, node_rebuild, component_names,
+        AbstractComposedDistribution
 
     # A minimal user node combining two named branches side by side (the
     # worked example from the extending-guide docs, #374). Subtyping
@@ -216,7 +242,7 @@ end
     # three `child_*` methods directly, as the old hand-rolled version of this
     # example used to.
     struct Both{names, C <: Tuple} <:
-           AbstractComposedDistribution{Multivariate, Continuous}
+        AbstractComposedDistribution{Multivariate, Continuous}
         children::C
         function Both{names}(children::C) where {names, C <: Tuple}
             length(names) == length(children) ||
@@ -224,8 +250,11 @@ end
             new{names, C}(children)
         end
     end
-    Both(children::C, names::NTuple{
-        N, Symbol}) where {N, C <: Tuple} = Both{names}(children)
+    Both(
+        children::C, names::NTuple{
+            N, Symbol,
+        }
+    ) where {N, C <: Tuple} = Both{names}(children)
 
     node_children(d::Both) = d.children
     node_rebuild(d::Both, children::Tuple) = Both(children, component_names(d))
@@ -264,7 +293,7 @@ end
     @test length(tree) == 3
     flat = [1.0, 2.0, 0.5]
     @test logpdf(tree, flat) ≈
-          child_logpdf(node, flat, 0, 2) + logpdf(Gamma(1.0, 1.0), flat[3])
+        child_logpdf(node, flat, 0, 2) + logpdf(Gamma(1.0, 1.0), flat[3])
     @test has_varying(tree) == false
     @test has_uncertain(tree) == false
     @test parallel(:a => node, :b => Gamma(1.0, 1.0)) isa Parallel
@@ -275,11 +304,11 @@ end
 fits" begin
     using ComposedDistributions, Distributions
     import ComposedDistributions: node_children, node_rebuild, component_names,
-                                  AbstractComposedDistribution, flat_dimension,
-                                  unflatten, flatten, reconstruct
+        AbstractComposedDistribution, flat_dimension,
+        unflatten, flatten, reconstruct
 
     struct Both{names, C <: Tuple} <:
-           AbstractComposedDistribution{Multivariate, Continuous}
+        AbstractComposedDistribution{Multivariate, Continuous}
         children::C
         function Both{names}(children::C) where {names, C <: Tuple}
             length(names) == length(children) ||
@@ -287,16 +316,24 @@ fits" begin
             new{names, C}(children)
         end
     end
-    Both(children::C, names::NTuple{
-        N, Symbol}) where {N, C <: Tuple} = Both{names}(children)
+    Both(
+        children::C, names::NTuple{
+            N, Symbol,
+        }
+    ) where {N, C <: Tuple} = Both{names}(children)
     node_children(d::Both) = d.children
     node_rebuild(d::Both, children::Tuple) = Both(children, component_names(d))
     component_names(::Both{names}) where {names} = names
 
     both = Both(
-        (uncertain(Gamma(2.0, 1.0);
-                alpha = LogNormal(log(2.0), 0.2)), Gamma(1.5, 1.0)),
-        (:leg, :tail))
+        (
+            uncertain(
+                Gamma(2.0, 1.0);
+                alpha = LogNormal(log(2.0), 0.2)
+            ), Gamma(1.5, 1.0),
+        ),
+        (:leg, :tail)
+    )
 
     # Tables: composed_to_table walks the node generically (no method of its
     # own beyond the three above), reporting one estimated row for the
@@ -309,8 +346,12 @@ fits" begin
     # parameters at compile time and the estimated flat vector round-trips.
     @test flat_dimension(both) == 1
     nt = unflatten(both, [3.0])
-    @test nt == (leg = (alpha = 3.0, theta = 1.0), tail = (alpha = 1.5,
-        theta = 1.0))
+    @test nt == (
+        leg = (alpha = 3.0, theta = 1.0), tail = (
+            alpha = 1.5,
+            theta = 1.0,
+        ),
+    )
     @test flatten(both, nt) == [3.0]
 
     # Fits: reconstruct/update collapse the tree at an estimated draw, the
@@ -318,9 +359,11 @@ fits" begin
     fitted = reconstruct(both, [4.0])
     @test fitted isa Both
     @test params(node_children(fitted)[1]) == (4.0, 1.0)
-    @test ComposedDistributions.update(both,
-        (leg = (alpha = 5.0, theta = 1.0), tail = (alpha = 1.5, theta = 1.0))) isa
-          Both
+    @test ComposedDistributions.update(
+        both,
+        (leg = (alpha = 5.0, theta = 1.0), tail = (alpha = 1.5, theta = 1.0))
+    ) isa
+        Both
 
     # Composes: Both nests as a named child of a built-in composer (and a
     # built-in nests under Both, both directions of the same contract), and
@@ -333,7 +376,7 @@ fits" begin
 end
 
 @testitem "an incomplete composer node fails loudly, not silently \
-(#374)" setup=[ExpectedFailureSink] begin
+(#374)" setup = [ExpectedFailureSink] begin
     using ComposedDistributions, Distributions, Test
     import ComposedDistributions: AbstractComposedDistribution, flat_dimension
 
@@ -351,7 +394,8 @@ end
 
     incomplete = NoMethods(
         uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2)),
-        Gamma(1.5, 1.0))
+        Gamma(1.5, 1.0)
+    )
 
     # An `ArgumentError` naming the type and the missing layout, not a bare
     # `MethodError`: `component_names` is derived from the node's first type
@@ -365,8 +409,10 @@ end
     @test err isa ArgumentError
     @test occursin("NoMethods", sprint(showerror, err))
     @test occursin("component_names", sprint(showerror, err))
-    @test_throws ArgumentError ComposedDistributions.update(incomplete,
-        (a = (alpha = 3.0, theta = 1.0), b = (alpha = 1.5, theta = 1.0)))
+    @test_throws ArgumentError ComposedDistributions.update(
+        incomplete,
+        (a = (alpha = 3.0, theta = 1.0), b = (alpha = 1.5, theta = 1.0))
+    )
     # `flat_dimension` never even reaches `node_children`/`component_names`
     # for a type with no (names, children-types) type-parameter shape at
     # all -- the codec's own generation-time layout check catches it first,
@@ -391,7 +437,7 @@ end
     # `@test_throws` isolates an expected exception. See the
     # `ExpectedFailureSink` snippet for `scoped_failures`/`failure_count`.
     using ComposedDistributions.TestUtils: test_node_interface,
-                                           test_estimation_dimension
+        test_estimation_dimension
 
     node_ts = scoped_failures(() -> test_node_interface(incomplete))
     @test failure_count(node_ts) > 0
@@ -445,8 +491,12 @@ end
     using ComposedDistributions, Distributions
     import ComposedDistributions: component_names
 
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
 
     # `component_names` returns a Tuple of the child names.
     @test component_names(tree) isa Tuple
@@ -537,7 +587,8 @@ dropped" begin
     # The same refusal reaches the tree path rather than dropping the layer.
     tree = compose((a = w, b = LogNormal(0.5, 0.4)))
     @test_throws ArgumentError ComposedDistributions.update(
-        tree, (a = (alpha = 5.0, theta = 1.0), b = (mu = 0.5, sigma = 0.4)))
+        tree, (a = (alpha = 5.0, theta = 1.0), b = (mu = 0.5, sigma = 0.4))
+    )
 
     # A wrapper that completes the pair rebuilds and keeps its fixed field.
     ComposedDistributions.rewrap_leaf(d::HalfWrap, inner) = HalfWrap(inner, d.scale)
@@ -548,7 +599,7 @@ dropped" begin
 
     # A bare leaf is its own inner distribution, so the base case is unchanged.
     @test ComposedDistributions.rewrap_leaf(Gamma(2.0, 1.0), Gamma(5.0, 1.0)) ==
-          Gamma(5.0, 1.0)
+        Gamma(5.0, 1.0)
 end
 
 @testitem "leaf-wrapper contract: free_leaf / rewrap_leaf round-trip" begin
@@ -567,7 +618,7 @@ end
     rw = rewrap_leaf(tr, Gamma(3.0, 1.5))
     @test free_leaf(rw) == Gamma(3.0, 1.5)
     @test logpdf(rw, 2.0) ≈
-          logpdf(truncated(Gamma(3.0, 1.5); upper = 10.0), 2.0)
+        logpdf(truncated(Gamma(3.0, 1.5); upper = 10.0), 2.0)
 
     # A `Shared` tie peels through to its inner leaf, rewrap rebuilds the tie.
     sh = shared(:inc, Gamma(2.0, 1.0))
@@ -583,7 +634,7 @@ end
     rwc = rewrap_leaf(cs, Gamma(3.0, 1.5))
     @test free_leaf(rwc) == Gamma(3.0, 1.5)
     @test logpdf(rwc, 2.0) ≈
-          logpdf(censored(Gamma(3.0, 1.5); upper = 10.0), 2.0)
+        logpdf(censored(Gamma(3.0, 1.5); upper = 10.0), 2.0)
 end
 
 @testitem "composed_to_table reports a censored leaf's inner params, not its bounds" begin
@@ -595,8 +646,12 @@ end
     # bounds as if they were free parameters (a spurious `nothing` row for an
     # absent bound, and the fixed bound itself as a "value"), with the wrong
     # support. This is the regression guard for that gap.
-    tree = compose((onset = censored(Gamma(2.0, 3.0); upper = 10.0),
-        admit = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset = censored(Gamma(2.0, 3.0); upper = 10.0),
+            admit = LogNormal(0.5, 0.4),
+        )
+    )
     tbl = _param_rows(tree)
     onset_rows = findall(==(:onset), tbl.edge)
     @test length(onset_rows) == 2
@@ -610,7 +665,7 @@ end
 @testitem "compose()'s NamedTuple/pairs front ends accept a downstream node" begin
     using ComposedDistributions, Distributions
     import ComposedDistributions: child_nleaves, child_logpdf, child_rand!,
-                                  node_children, AbstractComposedDistribution
+        node_children, AbstractComposedDistribution
 
     # `compose`'s own `_compose_child` lowering has to widen alongside
     # `_is_composable` (`Sequential`/`Parallel`/`Choose`'s inner-constructor
@@ -624,7 +679,7 @@ end
     function child_logpdf(b::Pair2, x, offset, ::Int)
         n1 = child_nleaves(b.first)
         return child_logpdf(b.first, x, offset, n1) +
-               child_logpdf(b.second, x, offset + n1, child_nleaves(b.second))
+            child_logpdf(b.second, x, offset + n1, child_nleaves(b.second))
     end
     function child_rand!(out, offset, rng, b::Pair2)
         n1 = child_nleaves(b.first)
@@ -690,14 +745,18 @@ end
     # leaf-protocol surface for a plain leaf, so the completeness check passes
     # cleanly for each: an attached prior, a shared tie, and the moments all
     # survive the wrapper.
-    test_leaf_protocol_completeness(d -> truncated(d; upper = 10.0);
-        name = "truncated")
-    test_leaf_protocol_completeness(d -> censored(d; upper = 10.0);
-        name = "censored")
+    test_leaf_protocol_completeness(
+        d -> truncated(d; upper = 10.0);
+        name = "truncated"
+    )
+    test_leaf_protocol_completeness(
+        d -> censored(d; upper = 10.0);
+        name = "censored"
+    )
 end
 
 @testitem "leaf-protocol completeness (#277): an incomplete wrapper fails, \
-naming the hook" setup=[ExpectedFailureSink] begin
+naming the hook" setup = [ExpectedFailureSink] begin
     using ComposedDistributions, Distributions, Random, Test
     using ComposedDistributions.TestUtils: test_leaf_protocol_completeness
     import ComposedDistributions: free_leaf, rewrap_leaf
@@ -727,13 +786,15 @@ naming the hook" setup=[ExpectedFailureSink] begin
     # below (expected -- that IS the demonstration).
     result = scoped_failures(
         () -> test_leaf_protocol_completeness(
-        d -> IncompleteWrap(d); name = "IncompleteWrap"))
+            d -> IncompleteWrap(d); name = "IncompleteWrap"
+        )
+    )
     # Both dropped hooks are caught (uncertain_specs and shared_tag).
     @test failure_count(result) >= 2
 end
 
 @testitem "sampling-vs-density consistency (#278): built-ins pass, a \
-corrupted rand fails" setup=[ExpectedFailureSink] begin
+corrupted rand fails" setup = [ExpectedFailureSink] begin
     using ComposedDistributions, Distributions, Random, Test
     using ComposedDistributions.TestUtils: test_sampling_consistency
 
@@ -745,7 +806,8 @@ corrupted rand fails" setup=[ExpectedFailureSink] begin
     test_sampling_consistency(Gamma(2.0, 1.0); nsamples = 20_000, name = "leaf")
     seq = sequential(:onset => Gamma(2.0, 1.0), :admit => LogNormal(0.5, 0.4))
     test_sampling_consistency(
-        observed_distribution(seq); nsamples = 20_000, name = "Sequential")
+        observed_distribution(seq); nsamples = 20_000, name = "Sequential"
+    )
 
     # A deliberately corrupted `rand` (drawn from a scaled distribution while
     # `logpdf`/`cdf`/`mean`/`var` still describe the unscaled one) must fail:
@@ -764,6 +826,8 @@ corrupted rand fails" setup=[ExpectedFailureSink] begin
 
     result = scoped_failures(
         () -> test_sampling_consistency(
-        BrokenGamma(Gamma(2.0, 1.0)); nsamples = 20_000, name = "broken"))
+            BrokenGamma(Gamma(2.0, 1.0)); nsamples = 20_000, name = "broken"
+        )
+    )
     @test failure_count(result) >= 1
 end

@@ -163,7 +163,7 @@ function _is_column_table(nt::NamedTuple)
 end
 
 function _is_authoring_column_table(nt::NamedTuple)
-    haskey(nt, :name) && haskey(nt, :dist) &&
+    return haskey(nt, :name) && haskey(nt, :dist) &&
         nt.name isa AbstractVector && nt.dist isa AbstractVector &&
         all(is_composable, nt.dist) && !any(is_composable, nt.name)
 end
@@ -207,8 +207,10 @@ end
 # labels the row branches and `step_names` labels the columns within each
 # multi-step row. Both fall back to positional defaults (`:branch_i` /
 # `:step_j`) when omitted, so the matrix form still works name-free.
-function compose(m::AbstractMatrix;
-        names = nothing, step_names = nothing)
+function compose(
+        m::AbstractMatrix;
+        names = nothing, step_names = nothing
+    )
     nrows, ncols = size(m)
     (nrows >= 1 && ncols >= 1) ||
         throw(ArgumentError("the matrix needs at least one row and column"))
@@ -246,9 +248,12 @@ function compose(table; branches...)
     Tables.istable(table) && return _compose_table(table)
     is_composable(table) &&
         throw(ArgumentError("compose(origin; branches...) needs ≥1 branch"))
-    throw(ArgumentError(
-        "compose expects a NamedTuple, a Tables.jl table with `name` and " *
-        "`dist` columns, or a nested Matrix; got $(typeof(table))"))
+    throw(
+        ArgumentError(
+            "compose expects a NamedTuple, a Tables.jl table with `name` and " *
+                "`dist` columns, or a nested Matrix; got $(typeof(table))"
+        )
+    )
 end
 
 # `compose` reads TWO table shapes, told apart by their columns rather than by
@@ -274,47 +279,65 @@ function _compose_table(table)
     authoring = :name in names && :dist in names
     round_trip = :edge in names && :param in names && :role in names
     authoring && round_trip &&
-        throw(ArgumentError(
+        throw(
+        ArgumentError(
             "compose(table): the table has both the authoring columns " *
-            "(`name`/`dist`) and the round-trip columns (`edge`/`param`/`role`), " *
-            "so which shape it is meant to be is ambiguous; drop one set"))
+                "(`name`/`dist`) and the round-trip columns (`edge`/`param`/`role`), " *
+                "so which shape it is meant to be is ambiguous; drop one set"
+        )
+    )
     round_trip && return _compose_round_trip_table(table)
     # The parameter-only projection (`edge`/`param`, no `role`) is the shape a
     # reader most plausibly reaches for, and it is exactly the one that cannot
     # work: it carries no `:node` or `:attribute` rows, so it says nothing
     # about the tree's structure. Say that rather than list columns.
-    (:edge in names && :param in names) && throw(ArgumentError(
-        "compose(table): this looks like the parameter-only projection of a " *
-        "composed table (`edge`/`param` but no `role` column), which cannot " *
-        "be composed — it carries only `:param` rows, so it records the " *
-        "tree's parameters but not its structure. Pass the whole " *
-        "composed_to_table(d) instead, or use update(d, table) to write " *
-        "these values onto an existing tree"))
+    (:edge in names && :param in names) && throw(
+        ArgumentError(
+            "compose(table): this looks like the parameter-only projection of a " *
+                "composed table (`edge`/`param` but no `role` column), which cannot " *
+                "be composed — it carries only `:param` rows, so it records the " *
+                "tree's parameters but not its structure. Pass the whole " *
+                "composed_to_table(d) instead, or use update(d, table) to write " *
+                "these values onto an existing tree"
+        )
+    )
     authoring ||
-        throw(ArgumentError(
+        throw(
+        ArgumentError(
             "compose(table): the table needs either `name` and `dist` " *
-            "columns (the authoring shape) or the `edge`/`param`/`node`/" *
-            "`role`/`value` columns composed_to_table writes (the round-trip " *
-            "shape); got columns $(collect(names))"))
+                "columns (the authoring shape) or the `edge`/`param`/`node`/" *
+                "`role`/`value` columns composed_to_table writes (the round-trip " *
+                "shape); got columns $(collect(names))"
+        )
+    )
     dists = Tables.getcolumn(cols, :dist)
     row_names = Tables.getcolumn(cols, :name)
     all(is_composable, dists) ||
-        throw(ArgumentError(
-            "every `dist` entry must be a distribution-like leaf"))
+        throw(
+        ArgumentError(
+            "every `dist` entry must be a distribution-like leaf"
+        )
+    )
     # A `prob` column only makes sense alongside `compete`, which marks the rows
     # the probabilities apply to; reject it alone rather than silently ignoring.
     (:prob in names && !(:compete in names)) &&
-        throw(ArgumentError(
-            "a `prob` column needs a `compete` column to mark its outcome set"))
+        throw(
+        ArgumentError(
+            "a `prob` column needs a `compete` column to mark its outcome set"
+        )
+    )
     if :compete in names
-        return _compose_table_one_of(dists, row_names,
+        return _compose_table_one_of(
+            dists, row_names,
             Tables.getcolumn(cols, :compete),
             :prob in names ? Tables.getcolumn(cols, :prob) : nothing,
-            :chain in names ? Tables.getcolumn(cols, :chain) : nothing)
+            :chain in names ? Tables.getcolumn(cols, :chain) : nothing
+        )
     end
     if :chain in names
         return _compose_table_chained(
-            dists, row_names, Tables.getcolumn(cols, :chain))
+            dists, row_names, Tables.getcolumn(cols, :chain)
+        )
     end
     # Flat table: each row is a branch, the `name` column its branch name.
     return Parallel(Tuple(dists), _coerce_names(row_names, :branch, length(dists)))
@@ -327,8 +350,11 @@ end
 # row order of each group's first member — so the Parallel reads down the table,
 # named by that first row, mirroring `_compose_table_chained`.
 function _compose_table_one_of(dists, row_names, compete, prob, chain)
-    all(g -> g === missing || g >= 0, compete) || throw(ArgumentError(
-        "`compete` group ids must be non-negative or missing"))
+    all(g -> g === missing || g >= 0, compete) || throw(
+        ArgumentError(
+            "`compete` group ids must be non-negative or missing"
+        )
+    )
     # One first-seen pass assigns each row a branch key: a `compete:id` for a
     # one_of group, else `chain:id` for a chained leaf (a zero/`missing`
     # `compete` and `chain` both make a fresh singleton key). The branch order is
@@ -345,13 +371,16 @@ function _compose_table_one_of(dists, row_names, compete, prob, chain)
         else
             ch = chain === nothing ? missing : chain[i]
             key = (ch === missing || ch == 0) ? (:leaf, leaf_counter -= 1) :
-                  (:chain, Int(ch))
+                (:chain, Int(ch))
         end
         key in order || push!(order, key)
         push!(get!(members, key, Int[]), i)
     end
-    has_compete || throw(ArgumentError(
-        "the `compete` column marks no one_of rows (all zero/missing)"))
+    has_compete || throw(
+        ArgumentError(
+            "the `compete` column marks no one_of rows (all zero/missing)"
+        )
+    )
     branches = map(order) do key
         idx = members[key]
         if key[1] === :compete
@@ -371,13 +400,19 @@ end
 # per row. The constructor validates the branch probabilities sum to one and lie
 # in `[0, 1]`; a missing `prob` in a compete row is an error (it is required).
 function _one_of_from_rows(dists, row_names, prob, idx, gid)
-    prob === nothing && throw(ArgumentError(
-        "a `compete` group needs a `prob` column of branch probabilities"))
+    prob === nothing && throw(
+        ArgumentError(
+            "a `compete` group needs a `prob` column of branch probabilities"
+        )
+    )
     outcomes = map(idx) do i
         p = prob[i]
-        p === missing && throw(ArgumentError(
-            "row $(row_names[i]) is in compete group $gid but has a missing " *
-            "`prob`"))
+        p === missing && throw(
+            ArgumentError(
+                "row $(row_names[i]) is in compete group $gid but has a missing " *
+                    "`prob`"
+            )
+        )
         Symbol(row_names[i]) => (dists[i], p)
     end
     return Resolve(outcomes...)

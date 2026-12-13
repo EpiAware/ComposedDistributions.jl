@@ -41,7 +41,7 @@ end
 # tells nobody anything, which is the whole point of printing it.
 function announce(msg)
     println(stdout, Libc.strftime("%H:%M:%S", time()), "  ", msg)
-    flush(stdout)
+    return flush(stdout)
 end
 
 # What would run, per file, without running any of it: the filter records and
@@ -78,8 +78,10 @@ function main()
         started = time()
         mark = "✓"
         try
-            TestItemRunner.run_tests(PACKAGE_ROOT;
-                filter = ti -> SELECT(ti) && ti.filename == file)
+            TestItemRunner.run_tests(
+                PACKAGE_ROOT;
+                filter = ti -> SELECT(ti) && ti.filename == file
+            )
         catch err
             err isa InterruptException && rethrow()
             mark = "✗"
