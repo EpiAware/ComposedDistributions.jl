@@ -127,7 +127,7 @@ inner_dist(d::Shared) = d.dist
 function EpiAwareADTools.primal_distribution(d::Shared{tag}) where {tag}
     return Shared{tag}(EpiAwareADTools.primal_distribution(d.dist))
 end
-# One layer of the shared `EpiAwareADTools.get_dist` unwrap protocol.
+# One layer of the shared `get_dist` unwrap protocol (ConvolvedDistributions).
 get_dist(d::Shared) = d.dist
 occurrence_probability(d::Shared) = occurrence_probability(d.dist)
 function rewrap_leaf(d::Shared{tag}, inner) where {tag}

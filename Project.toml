@@ -27,7 +27,7 @@ ComposableRecurrences = "0.2"
 ConvolvedDistributions = "0.5"
 Distributions = "0.25"
 DocStringExtensions = "0.9, 0.10"
-EpiAwareADTools = "0.2.6"
+EpiAwareADTools = "0.1.2, 0.2.4"
 LogExpFunctions = "0.3, 1"
 Mooncake = "0.5"
 Random = "1"
@@ -36,13 +36,12 @@ Tables = "1"
 Test = "1"
 julia = "1.12"
 
-# TEMPORARY: ConvolvedDistributions 0.5.0 and EpiAwareADTools 0.2.6 (shared
-# occurrence_probability/get_dist generics, EpiAwareADTools.jl#137) are not yet
-# registered. Each project that depends on one directly carries the same pin.
-# Drop each pin once its release registers.
+# TEMPORARY: ConvolvedDistributions 0.5.0 (convolve_series removed; owns the
+# shared get_dist/occurrence_probability vocabulary) is not yet registered,
+# so it is pinned by commit (ConvolvedDistributions.jl#251). Each project that
+# depends on it directly carries the same pin. Drop them once 0.5.0 registers.
 [sources]
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "3b513740a74001a66cead9d62863bb1148445159"}
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "fix/main-ci-0.5"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "e63df6807c66517a582602d2bd1946946ec10701"}
 
 [workspace]
 projects = ["test", "docs"]

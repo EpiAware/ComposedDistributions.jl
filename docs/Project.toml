@@ -18,7 +18,7 @@ ComposedDistributions = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
 
 [sources]
 # TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "fix/main-ci-0.5"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "e63df6807c66517a582602d2bd1946946ec10701"}
 ComposedDistributions = {path = ".."}
 ADFixtures = {path = "../test/ADFixtures"}
 
