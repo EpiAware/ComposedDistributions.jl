@@ -33,7 +33,7 @@ sum of the step values.
 - [`Resolve`](@ref): exactly one of several outcomes
 "
 struct Sequential{names, C <: Tuple} <:
-       AbstractMultiChild{Continuous}
+    AbstractMultiChild{Continuous}
     "Tuple of the step distributions ``D_1, \\dots, D_k`` (each univariate or a
     nested composer)."
     components::C
@@ -42,17 +42,23 @@ struct Sequential{names, C <: Tuple} <:
         length(components) >= 1 ||
             throw(ArgumentError("Sequential needs at least one component"))
         all(is_composable, components) ||
-            throw(ArgumentError(
+            throw(
+            ArgumentError(
                 "every Sequential component must be a distribution-like leaf " *
-                "or a nested composer; got $(map(typeof, components))"))
+                    "or a nested composer; got $(map(typeof, components))"
+            )
+        )
         length(names) == length(components) ||
-            throw(ArgumentError(
-                "Sequential names must match the number of components"))
+            throw(
+            ArgumentError(
+                "Sequential names must match the number of components"
+            )
+        )
         all(n -> n isa Symbol, names) ||
             throw(ArgumentError("every Sequential name must be a Symbol"))
         allunique(names) ||
             throw(ArgumentError("Sequential step names must be unique"))
-        new{names, C}(components)
+        return new{names, C}(components)
     end
 end
 
@@ -60,7 +66,8 @@ end
 # instantiates it directly from the runtime tuple `compose`/`sequential` pass,
 # with no call-site change from the field-based constructor.
 function Sequential(components::C, names::NTuple{N, Symbol}) where {
-        C <: Tuple, N}
+        C <: Tuple, N,
+    }
     return Sequential{names}(components)
 end
 

@@ -74,8 +74,10 @@ logpdf(d, rand(Xoshiro(1), d, 4))
 
 See also: [`rand`](@ref), [`Choose`](@ref)
 "
-function logpdf(d::Choose, x::AbstractVector{<:NamedTuple};
-        kind::Union{Symbol, Nothing} = nothing)
+function logpdf(
+        d::Choose, x::AbstractVector{<:NamedTuple};
+        kind::Union{Symbol, Nothing} = nothing
+    )
     kind === nothing || return logpdf(_pick(d, kind), x)
     return sum(logpdf(d, r) for r in x)
 end

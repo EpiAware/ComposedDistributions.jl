@@ -20,7 +20,7 @@
 # `Base.Gamma` is an `Expr(:., ...)` head, not a distribution literal here).
 function _is_dist_call(a)
     return a isa Expr && a.head === :call && !isempty(a.args) &&
-           a.args[1] isa Symbol && isuppercase(first(string(a.args[1])))
+        a.args[1] isa Symbol && isuppercase(first(string(a.args[1])))
 end
 
 # Rewrite one already-child-rewritten node: turn `D(pos...)` into

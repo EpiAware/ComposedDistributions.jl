@@ -17,10 +17,10 @@ end
 @testitem "difference(chain, chain): difference of observed totals" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     onset = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
     report = Sequential(Gamma(1.5, 1.0), Gamma(1.0, 2.0))
@@ -28,22 +28,22 @@ end
     d = difference(onset, report)
     @test d isa Difference
     @test mean(d) ≈ mean(observed_distribution(onset)) -
-                    mean(observed_distribution(report))
+        mean(observed_distribution(report))
     # Mixed operands: a chain against a bare distribution, either order.
     g = Gamma(3.0, 1.0)
     @test mean(difference(onset, g)) ≈
-          mean(observed_distribution(onset)) - mean(g)
+        mean(observed_distribution(onset)) - mean(g)
     @test mean(difference(g, onset)) ≈
-          mean(g) - mean(observed_distribution(onset))
+        mean(g) - mean(observed_distribution(onset))
 end
 
 @testitem "product / Product: no longer re-exported via ComposedDistributions (#228)" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     # #139 re-exported ConvolvedDistributions' surface through this package;
     # #228 dropped that (a downstream now sits on ConvolvedDistributions
@@ -61,10 +61,10 @@ end
 @testitem "Convolved leaf in a tree: rand / logpdf / moments" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
     using Random
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
@@ -89,10 +89,10 @@ end
 @testitem "Difference leaf in a tree: logpdf flows through" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     diff = difference(Gamma(2.0, 1.0), Gamma(1.5, 2.0))
     par = parallel(:gap => diff, :other => LogNormal(0.5, 0.4))
@@ -103,10 +103,10 @@ end
 @testitem "free_leaf / rewrap_leaf: a composite leaf is its own free leaf" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
     using ComposedDistributions: free_leaf, rewrap_leaf
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
@@ -119,10 +119,10 @@ end
 @testitem "Convolved leaf: composed_to_table sees through to component params" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
     using ComposedDistributions: Tables, _param_rows
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
@@ -137,7 +137,7 @@ end
     # the leaf's own scalar params and value.
     comp_rows = filter(r -> r.edge != :report, rows)
     @test Set(r.edge for r in comp_rows) ==
-          Set((Symbol("total.component_1"), Symbol("total.component_2")))
+        Set((Symbol("total.component_1"), Symbol("total.component_2")))
     c1 = filter(r -> r.edge == Symbol("total.component_1"), comp_rows)
     @test [(r.param, r.value) for r in c1] == [(:alpha, 2.0), (:theta, 1.0)]
     c2 = filter(r -> r.edge == Symbol("total.component_2"), comp_rows)
@@ -147,8 +147,10 @@ end
     # the composite leaf.
     promoted = uncertain(seq)
     ptbl = composed_to_table(promoted)
-    prow = Dict((r.edge, r.param) => r.prior
-    for r in Tables.rows(ptbl) if r.role == :param)
+    prow = Dict(
+        (r.edge, r.param) => r.prior
+            for r in Tables.rows(ptbl) if r.role == :param
+    )
     @test prow[(:report, :mu)] == no_prior()
     @test prow[(Symbol("total.component_1"), :alpha)] == no_prior()
     @test prow[(Symbol("total.component_2"), :theta)] == no_prior()
@@ -157,10 +159,10 @@ end
 @testitem "Difference leaf: composed_to_table sees through to (x, y) params" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
     using ComposedDistributions: Tables, _param_rows
 
     diff = difference(Gamma(2.0, 1.0), Normal(1.0, 0.5))
@@ -170,32 +172,40 @@ end
     rows = collect(Tables.rows(tbl))
     comp_rows = filter(r -> r.edge != :other, rows)
     @test Set(r.edge for r in comp_rows) ==
-          Set((Symbol("gap.component_1"), Symbol("gap.component_2")))
+        Set((Symbol("gap.component_1"), Symbol("gap.component_2")))
     # component_1 is the minuend (Gamma), component_2 the subtrahend (Normal).
-    @test Set((r.edge, r.param) for r in comp_rows) == Set([
-        (Symbol("gap.component_1"), :alpha), (Symbol("gap.component_1"), :theta),
-        (Symbol("gap.component_2"), :mu), (Symbol("gap.component_2"), :sigma)])
+    @test Set((r.edge, r.param) for r in comp_rows) == Set(
+        [
+            (Symbol("gap.component_1"), :alpha), (Symbol("gap.component_1"), :theta),
+            (Symbol("gap.component_2"), :mu), (Symbol("gap.component_2"), :sigma),
+        ]
+    )
 end
 
 @testitem "update round-trips a Convolved leaf's component params" begin
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
     seq = sequential(:total => conv, :report => LogNormal(0.5, 0.4))
 
     # A concrete update replaces every component parameter, rebuilding the
     # composite from the pinned components (the solver method is preserved).
-    seq2 = update(seq,
+    seq2 = update(
+        seq,
         (
-            total = (component_1 = (alpha = 3.0, theta = 2.0),
-                component_2 = (alpha = 1.2, theta = 0.8)),
-            report = (mu = 0.8, sigma = 0.6)))
+            total = (
+                component_1 = (alpha = 3.0, theta = 2.0),
+                component_2 = (alpha = 1.2, theta = 0.8),
+            ),
+            report = (mu = 0.8, sigma = 0.6),
+        )
+    )
     total2 = event(seq2, :total)
     @test total2 isa Convolved
     @test total2.components[1] == Gamma(3.0, 2.0)
@@ -209,18 +219,20 @@ end
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
     seq = sequential(:total => conv, :report => LogNormal(0.5, 0.4))
 
     # A distribution in one component slot makes just that parameter uncertain;
     # untouched components and siblings keep their values.
-    est = update(seq,
-        (total = (component_1 = (alpha = LogNormal(log(2.0), 0.2),),),))
+    est = update(
+        seq,
+        (total = (component_1 = (alpha = LogNormal(log(2.0), 0.2),),),)
+    )
     @test has_uncertain(est)
     @test has_uncertain(event(est, :total))
     total_est = event(est, :total)
@@ -232,19 +244,24 @@ end
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     diff = difference(Gamma(2.0, 1.0), Normal(1.0, 0.5))
     par = parallel(:gap => diff, :other => LogNormal(0.5, 0.4))
 
-    par2 = update(par,
+    par2 = update(
+        par,
         (
-            gap = (component_1 = (alpha = 3.0, theta = 2.0),
-                component_2 = (mu = 0.5, sigma = 1.0)),
-            other = (mu = 0.8, sigma = 0.6)))
+            gap = (
+                component_1 = (alpha = 3.0, theta = 2.0),
+                component_2 = (mu = 0.5, sigma = 1.0),
+            ),
+            other = (mu = 0.8, sigma = 0.6),
+        )
+    )
     g2 = event(par2, :gap)
     @test g2 isa Difference
     @test g2.x == Gamma(3.0, 2.0)
@@ -255,18 +272,21 @@ end
 @testitem "deferred-leaf see-through: a Convolved with a varying component" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     # A composite rides the shared deferred-leaf walk, so a Varying COMPONENT is
     # visible to has_varying and resolved in place by instantiate (mirroring the
     # has_uncertain see-through), while a plain composite stays inert.
     vc = convolved(
-        varying(t -> Gamma(2.0, 1.0 + 0.1t);
-            covariate = :time, reference = Gamma(2.0, 1.0)),
-        Gamma(1.0, 1.5))
+        varying(
+            t -> Gamma(2.0, 1.0 + 0.1t);
+            covariate = :time, reference = Gamma(2.0, 1.0)
+        ),
+        Gamma(1.0, 1.5)
+    )
     seq = sequential(:total => vc, :report => LogNormal(0.5, 0.4))
 
     @test has_varying(vc)
@@ -289,16 +309,18 @@ end
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
     using ComposedDistributions: flat_dimension, unflatten, flatten
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
     seq = sequential(:total => conv, :report => LogNormal(0.5, 0.4))
-    est = update(seq,
-        (total = (component_1 = (alpha = LogNormal(log(2.0), 0.2),),),))
+    est = update(
+        seq,
+        (total = (component_1 = (alpha = LogNormal(log(2.0), 0.2),),),)
+    )
 
     # Exactly one estimated parameter: total.component_1.alpha.
     @test flat_dimension(est) == 1
@@ -317,14 +339,16 @@ end
 @testitem "structural edits around a Convolved leaf: prune / splice" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
-    seq = sequential(:total => conv, :report => LogNormal(0.5, 0.4),
-        :tail => Gamma(1.2, 1.0))
+    seq = sequential(
+        :total => conv, :report => LogNormal(0.5, 0.4),
+        :tail => Gamma(1.2, 1.0)
+    )
 
     # Prune the Convolved leaf itself: the rest of the tree survives.
     pruned = prune(seq, :total)
@@ -345,10 +369,10 @@ end
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
     using ComposedDistributions: flat_dimension, flatten, unflatten
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
@@ -383,10 +407,10 @@ end
 @testitem "uncertain(...) wrapping a Convolved/Difference template errors informatively" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
     # A Convolved's `params` are its components' own parameter tuples (a
@@ -404,15 +428,17 @@ end
     using ComposedDistributions: _param_rows
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     conv_early = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
     conv_late = convolved(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
-    v = varying(t -> t < 5 ? conv_early : conv_late;
-        covariate = :time, reference = conv_early)
+    v = varying(
+        t -> t < 5 ? conv_early : conv_late;
+        covariate = :time, reference = conv_early
+    )
     seq = sequential(:total => v, :report => LogNormal(0.5, 0.4))
 
     @test has_varying(seq)
@@ -428,17 +454,17 @@ end
     @test ComposedDistributions.flat_dimension(resolved) == 0
     x = [2.3, 0.9]
     @test logpdf(resolved, x) ≈
-          logpdf(conv_late, 2.3) + logpdf(LogNormal(0.5, 0.4), 0.9)
+        logpdf(conv_late, 2.3) + logpdf(LogNormal(0.5, 0.4), 0.9)
 end
 
 @testitem "update at a composite leaf's own level errors informatively" begin
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
-                                  Difference, difference, product, Product,
-                                  Convolved, AnalyticalSolver, NumericSolver,
-                                  GaussLegendre, integrate, gl_integrate,
-                                  AbstractSolverMethod
+        Difference, difference, product, Product,
+        Convolved, AnalyticalSolver, NumericSolver,
+        GaussLegendre, integrate, gl_integrate,
+        AbstractSolverMethod
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
     seq = sequential(:total => conv, :report => LogNormal(0.5, 0.4))
@@ -448,18 +474,24 @@ end
     # unexpected-key check and errors, listing the component keys. This holds
     # for a distribution (a mis-aimed bid to make it uncertain) ...
     @test_throws r"(?=.*component_1)(?=.*component_2)" update(
-        seq, (total = (alpha = Normal(1.0, 2.0),),
-            report = (mu = 0.1, sigma = 0.2)))
+        seq, (
+            total = (alpha = Normal(1.0, 2.0),),
+            report = (mu = 0.1, sigma = 0.2),
+        )
+    )
 
     # ... and for a `Real` re-pin (no no-op survives: a Real at a valid
     # component path pins that component, see the round-trip testitem, but a
     # Real at the composite level with no component segment errors just the same).
     @test_throws r"(?=.*component_1)(?=.*component_2)" update(
-        seq, (total = (alpha = 9.0,), report = (mu = 0.1, sigma = 0.2)))
+        seq, (total = (alpha = 9.0,), report = (mu = 0.1, sigma = 0.2))
+    )
 
     # Same contract for a Difference composite.
     diff = difference(Gamma(2.0, 1.0), Gamma(1.5, 2.0))
     par = parallel(:gap => diff, :other => LogNormal(0.5, 0.4))
-    @test_throws ArgumentError update(par,
-        (gap = (alpha = Normal(1.0, 2.0),), other = (mu = 0.1, sigma = 0.2)))
+    @test_throws ArgumentError update(
+        par,
+        (gap = (alpha = Normal(1.0, 2.0),), other = (mu = 0.1, sigma = 0.2))
+    )
 end

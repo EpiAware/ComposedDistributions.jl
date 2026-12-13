@@ -53,9 +53,11 @@
 # multivariate composer is excluded: a prior is over ONE scalar parameter, and
 # `is_composable` admits composer nodes as well as leaves.
 function _is_spec_value(v)
-    v isa Union{Pool, NoPrior} ||
-        (is_composable(v) &&
-         !(v isa AbstractComposedDistribution{Multivariate}))
+    return v isa Union{Pool, NoPrior} ||
+        (
+        is_composable(v) &&
+            !(v isa AbstractComposedDistribution{Multivariate})
+    )
 end
 
 @doc raw"
@@ -101,7 +103,7 @@ with [`update`](@ref)`(tree, params)`.
 - [`update`](@ref): collapse an uncertain leaf to a concrete distribution.
 "
 struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
-       UnivariateDistribution{VS}
+    UnivariateDistribution{VS}
     "The concrete (possibly wrapped) template leaf: family, fixed parameter
     values, and fixed wrapper structure (truncation / censoring)."
     template::L
@@ -110,32 +112,47 @@ struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
     specs::S
 
     function Uncertain(template::L, specs::S) where {L, S <: NamedTuple}
-        template isa Uncertain && throw(ArgumentError(
-            "the template of an Uncertain must be a concrete distribution; " *
-            "nest uncertainty in the parameter specs instead"))
-        isempty(specs) && throw(ArgumentError(
-            "Uncertain needs at least one distribution-valued parameter; " *
-            "use the plain distribution for a fully fixed leaf"))
+        template isa Uncertain && throw(
+            ArgumentError(
+                "the template of an Uncertain must be a concrete distribution; " *
+                    "nest uncertainty in the parameter specs instead"
+            )
+        )
+        isempty(specs) && throw(
+            ArgumentError(
+                "Uncertain needs at least one distribution-valued parameter; " *
+                    "use the plain distribution for a fully fixed leaf"
+            )
+        )
         tvals = params(free_leaf(template))
-        all(v -> v isa Real, tvals) || throw(ArgumentError(
-            "the template of an Uncertain must have scalar parameters; " *
-            "$(template) has composite (non-scalar) parameters $(tvals) " *
-            "(e.g. a Convolved/Difference leaf, whose parameters are its " *
-            "components' own parameter tuples); make an individual component " *
-            "uncertain instead — build the composite from uncertain components, " *
-            "or target one via `update(tree, (leaf = (component_1 = " *
-            "(param = prior,),),))`"))
+        all(v -> v isa Real, tvals) || throw(
+            ArgumentError(
+                "the template of an Uncertain must have scalar parameters; " *
+                    "$(template) has composite (non-scalar) parameters $(tvals) " *
+                    "(e.g. a Convolved/Difference leaf, whose parameters are its " *
+                    "components' own parameter tuples); make an individual component " *
+                    "uncertain instead — build the composite from uncertain components, " *
+                    "or target one via `update(tree, (leaf = (component_1 = " *
+                    "(param = prior,),),))`"
+            )
+        )
         _check_leaf_param_alignment(free_leaf(template))
         pnames = leaf_param_names(template)
         for (k, v) in pairs(specs)
-            k in pnames || throw(ArgumentError(
-                "unknown uncertain parameter $(repr(k)); the template " *
-                "$(template) has parameters $(collect(pnames))"))
-            _is_spec_value(v) || throw(ArgumentError(
-                "the spec for $(repr(k)) must be a distribution-like leaf " *
-                "(a distribution over the parameter), a `pool(...)` spec " *
-                "(partial pooling across a group), or `no_prior()` (free, " *
-                "no prior yet); got $(typeof(v))"))
+            k in pnames || throw(
+                ArgumentError(
+                    "unknown uncertain parameter $(repr(k)); the template " *
+                        "$(template) has parameters $(collect(pnames))"
+                )
+            )
+            _is_spec_value(v) || throw(
+                ArgumentError(
+                    "the spec for $(repr(k)) must be a distribution-like leaf " *
+                        "(a distribution over the parameter), a `pool(...)` spec " *
+                        "(partial pooling across a group), or `no_prior()` (free, " *
+                        "no prior yet); got $(typeof(v))"
+                )
+            )
         end
         return new{value_support(L), L, S}(template, specs)
     end
@@ -222,15 +239,21 @@ function uncertain(template; kwargs...)
     nt = values(kwargs)
     pnames = leaf_param_names(template)
     for (k, v) in pairs(nt)
-        k in pnames || throw(ArgumentError(
-            "unknown parameter $(repr(k)) for $(template); expected one of " *
-            "$(collect(pnames))"))
+        k in pnames || throw(
+            ArgumentError(
+                "unknown parameter $(repr(k)) for $(template); expected one of " *
+                    "$(collect(pnames))"
+            )
+        )
         v isa Real || _is_spec_value(v) ||
-            throw(ArgumentError(
+            throw(
+            ArgumentError(
                 "the value for $(repr(k)) must be a Real (a fixed value), " *
-                "a distribution-like leaf (an uncertain parameter), a " *
-                "`pool(...)` spec (partial pooling), or `no_prior()` " *
-                "(free, no prior yet); got $(typeof(v))"))
+                    "a distribution-like leaf (an uncertain parameter), a " *
+                    "`pool(...)` spec (partial pooling), or `no_prior()` " *
+                    "(free, no prior yet); got $(typeof(v))"
+            )
+        )
     end
     spec_keys = Tuple(k for (k, v) in pairs(nt) if _is_spec_value(v))
     specs = NamedTuple{spec_keys}(Tuple(nt[k] for k in spec_keys))
@@ -267,16 +290,22 @@ function uncertain(::Type{D}, arg1, args...) where {D}
     probe = try
         D()
     catch
-        throw(ArgumentError(
-            "$(D) has no default template; pass a concrete template " *
-            "instead, e.g. uncertain($(nameof(D))(...); ...)"))
+        throw(
+            ArgumentError(
+                "$(D) has no default template; pass a concrete template " *
+                    "instead, e.g. uncertain($(nameof(D))(...); ...)"
+            )
+        )
     end
     positional = (arg1, args...)
     pnames = leaf_param_names(probe)
-    length(positional) == length(pnames) || throw(ArgumentError(
-        "uncertain($(nameof(D)), ...) needs one positional argument per " *
-        "parameter; $(D) has parameters $(collect(pnames)) but got " *
-        "$(length(positional)) argument(s)"))
+    length(positional) == length(pnames) || throw(
+        ArgumentError(
+            "uncertain($(nameof(D)), ...) needs one positional argument per " *
+                "parameter; $(D) has parameters $(collect(pnames)) but got " *
+                "$(length(positional)) argument(s)"
+        )
+    )
     kwargs = NamedTuple{pnames}(positional)
     return uncertain(probe; kwargs...)
 end
@@ -285,16 +314,22 @@ function uncertain(::Type{D}; kwargs...) where {D}
     probe = try
         D()
     catch
-        throw(ArgumentError(
-            "$(D) has no default template; pass a concrete template " *
-            "instead, e.g. uncertain($(nameof(D))(...); ...)"))
+        throw(
+            ArgumentError(
+                "$(D) has no default template; pass a concrete template " *
+                    "instead, e.g. uncertain($(nameof(D))(...); ...)"
+            )
+        )
     end
     nt = values(kwargs)
     pnames = leaf_param_names(probe)
     for n in pnames
-        haskey(nt, n) || throw(ArgumentError(
-            "uncertain($(nameof(D)); ...) needs every parameter given " *
-            "explicitly; missing $(repr(n)) (expected $(collect(pnames)))"))
+        haskey(nt, n) || throw(
+            ArgumentError(
+                "uncertain($(nameof(D)); ...) needs every parameter given " *
+                    "explicitly; missing $(repr(n)) (expected $(collect(pnames)))"
+            )
+        )
     end
     return uncertain(probe; kwargs...)
 end
@@ -385,10 +420,13 @@ composed_to_table(everything).prior
 - [`has_uncertain`](@ref): check whether any promotion remains unresolved.
 "
 function uncertain(d::AbstractComposedDistribution, params::NamedTuple)
-    _has_distribution_value(params) || throw(ArgumentError(
-        "uncertain(tree, params) needs at least one spec-valued parameter " *
-        "(a distribution or no_prior()); use update(tree, params) to set " *
-        "concrete values"))
+    _has_distribution_value(params) || throw(
+        ArgumentError(
+            "uncertain(tree, params) needs at least one spec-valued parameter " *
+                "(a distribution or no_prior()); use update(tree, params) to set " *
+                "concrete values"
+        )
+    )
     return _update(d, params, params, true)
 end
 
@@ -453,7 +491,7 @@ uncertain_specs(d::Shared) = uncertain_specs(d.dist)
 
 # Shared stays outermost: peel the tag, merge the inner leaf, re-apply the tag.
 function _merge_leaf(leaf::Shared{tag}, updates::NamedTuple) where {tag}
-    Shared{tag}(_merge_leaf(leaf.dist, updates))
+    return Shared{tag}(_merge_leaf(leaf.dist, updates))
 end
 
 function _merge_leaf(leaf, updates::NamedTuple)
@@ -543,14 +581,21 @@ See also: [`Uncertain`](@ref), [`update`](@ref), [`no_prior`](@ref)
 "
 function Base.rand(rng::AbstractRNG, d::Uncertain)
     unresolved = Tuple(k for (k, v) in pairs(d.specs) if v isa NoPrior)
-    isempty(unresolved) || throw(ArgumentError(
-        "cannot draw from $(d): $(join(unresolved, ", ")) " *
-        (length(unresolved) == 1 ? "is" : "are") * " marked no_prior() " *
-        "(free, no prior chosen yet); attach a prior with uncertain(tree; " *
-        "param = prior, ...) or update(tree, table) before drawing, or " *
-        "collapse first with update(tree, params)"))
-    return rand(rng, _uncertain_leaf(d.template,
-        map(spec -> rand(rng, spec), d.specs)))
+    isempty(unresolved) || throw(
+        ArgumentError(
+            "cannot draw from $(d): $(join(unresolved, ", ")) " *
+                (length(unresolved) == 1 ? "is" : "are") * " marked no_prior() " *
+                "(free, no prior chosen yet); attach a prior with uncertain(tree; " *
+                "param = prior, ...) or update(tree, table) before drawing, or " *
+                "collapse first with update(tree, params)"
+        )
+    )
+    return rand(
+        rng, _uncertain_leaf(
+            d.template,
+            map(spec -> rand(rng, spec), d.specs)
+        )
+    )
 end
 
 # Rebuild the concrete leaf implied by drawn scalar parameter values: the
@@ -593,9 +638,13 @@ end
 # Structural equality/hash (the composers' equality.jl loads before this type
 # exists, so the methods live here): same template, same specs.
 Base.:(==)(a::Uncertain, b::Uncertain) = a.template == b.template &&
-                                         a.specs == b.specs
-Base.hash(d::Uncertain, h::UInt) = hash(d.specs, hash(d.template,
-    hash(:Uncertain, h)))
+    a.specs == b.specs
+Base.hash(d::Uncertain, h::UInt) = hash(
+    d.specs, hash(
+        d.template,
+        hash(:Uncertain, h)
+    )
+)
 
 # --- truncation pushes inside ------------------------------------------------
 #
@@ -607,8 +656,10 @@ Base.hash(d::Uncertain, h::UInt) = hash(d.specs, hash(d.template,
 # `truncated` signatures, so both the positional and `lower =`/`upper =` keyword
 # forms route here.
 
-function Distributions.truncated(d::Uncertain, lower::T,
-        upper::T) where {T <: Real}
+function Distributions.truncated(
+        d::Uncertain, lower::T,
+        upper::T
+    ) where {T <: Real}
     return Uncertain(truncated(d.template, lower, upper), d.specs)
 end
 function Distributions.truncated(d::Uncertain, lower::Real, ::Nothing)

@@ -197,16 +197,22 @@ end
 # per-branch `Parallel` methods above and the marginal `Compete` / `Resolve`
 # methods are more specific and still win.
 function Base.minimum(d::AbstractComposedDistribution)
-    throw(ArgumentError(
-        "minimum(::$(nameof(typeof(d)))) is not defined for this composed " *
-        "distribution; take it per-branch (`minimum(event(d, name))`), " *
-        "per-step, or on the collapsed `observed_distribution(d)`"))
+    throw(
+        ArgumentError(
+            "minimum(::$(nameof(typeof(d)))) is not defined for this composed " *
+                "distribution; take it per-branch (`minimum(event(d, name))`), " *
+                "per-step, or on the collapsed `observed_distribution(d)`"
+        )
+    )
 end
 function Base.maximum(d::AbstractComposedDistribution)
-    throw(ArgumentError(
-        "maximum(::$(nameof(typeof(d)))) is not defined for this composed " *
-        "distribution; take it per-branch (`maximum(event(d, name))`), " *
-        "per-step, or on the collapsed `observed_distribution(d)`"))
+    throw(
+        ArgumentError(
+            "maximum(::$(nameof(typeof(d)))) is not defined for this composed " *
+                "distribution; take it per-branch (`maximum(event(d, name))`), " *
+                "per-step, or on the collapsed `observed_distribution(d)`"
+        )
+    )
 end
 
 # `Resolve` already defines the scalar univariate moment (the marginal
@@ -216,19 +222,28 @@ end
 # A `Choose` has no single layout (the active alternative is data-selected), so a
 # whole-tree moment is ill-defined; direct the caller to the chosen alternative.
 function mean(::Choose)
-    throw(ArgumentError(
-        "mean(::Choose) needs a selection; take the moment of the chosen " *
-        "alternative, e.g. `mean(event(d, :index))`"))
+    throw(
+        ArgumentError(
+            "mean(::Choose) needs a selection; take the moment of the chosen " *
+                "alternative, e.g. `mean(event(d, :index))`"
+        )
+    )
 end
 function var(::Choose)
-    throw(ArgumentError(
-        "var(::Choose) needs a selection; take the moment of the chosen " *
-        "alternative, e.g. `var(event(d, :index))`"))
+    throw(
+        ArgumentError(
+            "var(::Choose) needs a selection; take the moment of the chosen " *
+                "alternative, e.g. `var(event(d, :index))`"
+        )
+    )
 end
 function std(::Choose)
-    throw(ArgumentError(
-        "std(::Choose) needs a selection; take the moment of the chosen " *
-        "alternative, e.g. `std(event(d, :index))`"))
+    throw(
+        ArgumentError(
+            "std(::Choose) needs a selection; take the moment of the chosen " *
+                "alternative, e.g. `std(event(d, :index))`"
+        )
+    )
 end
 
 # --- the overall scalar moment of a univariate-collapsible node -------------
@@ -240,7 +255,7 @@ end
 # of `observed_distribution(d)`, computed free-delay-transparently). `f` is
 # `leaf_mean` or `leaf_var`.
 function _overall_moment(d::Sequential, f::F) where {F}
-    sum(_overall_moment(c, f) for c in d.components)
+    return sum(_overall_moment(c, f) for c in d.components)
 end
 _overall_moment(c::Resolve, ::typeof(leaf_mean)) = _one_of_mix_mean(c)
 _overall_moment(c::Resolve, ::typeof(leaf_var)) = _one_of_mix_var(c)
@@ -251,9 +266,12 @@ _overall_moment(c::Compete, ::typeof(leaf_var)) = var(c)
 # has no single observed scalar to collapse to (mirroring `observed_distribution`,
 # which rejects a `Sequential` whose step is a `Parallel`).
 function _overall_moment(::Parallel, ::F) where {F}
-    throw(ArgumentError(
-        "cannot collapse a composer with a Parallel branch to a single overall " *
-        "moment; take the moment of each `event(d, name)` branch instead"))
+    throw(
+        ArgumentError(
+            "cannot collapse a composer with a Parallel branch to a single overall " *
+                "moment; take the moment of each `event(d, name)` branch instead"
+        )
+    )
 end
 _overall_moment(leaf, f::F) where {F} = float(f(leaf))
 
@@ -271,12 +289,14 @@ function _endpoint_moment_vector(d::Parallel, f::F) where {F}
 end
 
 function _append_endpoint_moments!(out, branch::Parallel, f::F) where {F}
-    (for b in branch.components
+    (
+        for b in branch.components
             _append_endpoint_moments!(out, b, f)
-        end; out)
+        end; out
+    )
 end
 function _append_endpoint_moments!(out, branch, f::F) where {F}
-    push!(out, _overall_moment(branch, f))
+    return push!(out, _overall_moment(branch, f))
 end
 
 # --- scalar marginal moment of an outcome / value child ---------------------

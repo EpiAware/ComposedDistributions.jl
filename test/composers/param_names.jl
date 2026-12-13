@@ -13,28 +13,28 @@
 
     @test ComposedDistributions.param_names(Normal(0.0, 1.0)) == (:mu, :sigma)
     @test ComposedDistributions.param_names(LogNormal(0.0, 1.0)) ==
-          (:mu, :sigma)
+        (:mu, :sigma)
     @test ComposedDistributions.param_names(Gamma(2.0, 1.0)) ==
-          (:alpha, :theta)
+        (:alpha, :theta)
     @test ComposedDistributions.param_names(Weibull(2.0, 1.0)) ==
-          (:alpha, :theta)
+        (:alpha, :theta)
     @test ComposedDistributions.param_names(Erlang(2, 1.0)) == (:alpha, :theta)
     @test ComposedDistributions.param_names(Exponential(1.0)) == (:theta,)
     @test ComposedDistributions.param_names(Uniform(0.0, 1.0)) == (:a, :b)
     @test ComposedDistributions.param_names(Beta(1.0, 1.0)) == (:alpha, :beta)
     @test ComposedDistributions.param_names(Cauchy(0.0, 1.0)) == (:mu, :sigma)
     @test ComposedDistributions.param_names(Laplace(0.0, 1.0)) ==
-          (:mu, :theta)
+        (:mu, :theta)
     @test ComposedDistributions.param_names(TDist(3.0)) == (:nu,)
     @test ComposedDistributions.param_names(Poisson(1.0)) == (:lambda,)
     @test ComposedDistributions.param_names(VonMises(1.0, 1.0)) ==
-          (:mu, :kappa)
+        (:mu, :kappa)
     @test ComposedDistributions.param_names(NormalCanon(1.0, 1.0)) ==
-          (:eta, :lambda)
+        (:eta, :lambda)
     @test ComposedDistributions.param_names(JohnsonSU(0.0, 1.0, 0.0, 1.0)) ==
-          (:xi, :lambda, :gamma, :delta)
+        (:xi, :lambda, :gamma, :delta)
     @test ComposedDistributions.param_names(TriangularDist(0.0, 1.0, 0.5)) ==
-          (:a, :b, :c)
+        (:a, :b, :c)
 end
 
 @testitem "param_names: stable under value ties" begin
@@ -46,14 +46,14 @@ end
     @test ComposedDistributions.param_names(Gamma(2.0, 2.0)) == (:alpha, :theta)
     @test ComposedDistributions.param_names(DiscreteUniform(1, 1)) == (:a, :b)
     @test ComposedDistributions.param_names(NormalCanon(1.0, 1.0)) ==
-          (:eta, :lambda)
+        (:eta, :lambda)
     @test ComposedDistributions.param_names(VonMises(1.0, 1.0)) ==
-          (:mu, :kappa)
+        (:mu, :kappa)
     @test ComposedDistributions.param_names(Beta(1.0, 1.0)) == (:alpha, :beta)
     @test ComposedDistributions.param_names(TriangularDist(1.0, 1.0, 1.0)) ==
-          (:a, :b, :c)
+        (:a, :b, :c)
     @test ComposedDistributions.param_names(Hypergeometric(2, 2, 2)) ==
-          (:ns, :nf, :n)
+        (:ns, :nf, :n)
 end
 
 @testitem "param_names: structural fallbacks" begin
@@ -61,11 +61,11 @@ end
 
     # `params` arity does not line up 1:1 with the struct's own fields.
     @test ComposedDistributions.param_names(Categorical([0.5, 0.5])) ==
-          (:param_1,)
+        (:param_1,)
     @test ComposedDistributions.param_names(InverseGamma(2.0, 1.0)) ==
-          (:param_1, :param_2)
+        (:param_1, :param_2)
     @test ComposedDistributions.param_names(OrderStatistic(Normal(), 5, 2)) ==
-          (:param_1, :param_2, :param_3, :param_4)
+        (:param_1, :param_2, :param_3, :param_4)
     # Zero parameters derives the empty tuple, not a fallback.
     @test ComposedDistributions.param_names(Kolmogorov()) == ()
 end
@@ -81,16 +81,18 @@ end
     ComposedDistributions.param_names(::P372MomentLeaf) = (:mean, :sd)
 
     @test ComposedDistributions.param_names(P372MomentLeaf(1.0, 2.0)) ==
-          (:mean, :sd)
+        (:mean, :sd)
 end
 
 @testitem "param_names: reads through wrapper layers via inner_dist" begin
     using Distributions
 
     @test ComposedDistributions.param_names(
-        truncated(Gamma(2.0, 1.0); upper = 10.0)) == (:alpha, :theta)
+        truncated(Gamma(2.0, 1.0); upper = 10.0)
+    ) == (:alpha, :theta)
     @test ComposedDistributions.param_names(
-        censored(Gamma(2.0, 1.0); upper = 10.0)) == (:alpha, :theta)
+        censored(Gamma(2.0, 1.0); upper = 10.0)
+    ) == (:alpha, :theta)
     u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     @test ComposedDistributions.param_names(u) == (:alpha, :theta)
 end
@@ -128,7 +130,7 @@ end
     # The derivation itself gives the wrong labels (measured, documented
     # behaviour of a type-only rule).
     @test ComposedDistributions.param_names(P372Swapped(1.0, 2.0)) ==
-          (:sigma, :mu)
+        (:sigma, :mu)
 
     err = try
         uncertain(P372Swapped(1.0, 2.0); sigma = LogNormal(0.0, 1.0))

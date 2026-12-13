@@ -71,9 +71,12 @@ Context(; covariates...) = Context(NamedTuple(covariates))
 # the context actually carries (a missing covariate is a caller mistake, not a
 # silent fallback).
 function _covariate(ctx::Context, name::Symbol)
-    haskey(ctx.covariates, name) || throw(ArgumentError(
-        "context has no covariate $(repr(name)); it carries " *
-        "$(collect(keys(ctx.covariates)))"))
+    haskey(ctx.covariates, name) || throw(
+        ArgumentError(
+            "context has no covariate $(repr(name)); it carries " *
+                "$(collect(keys(ctx.covariates)))"
+        )
+    )
     return ctx.covariates[name]
 end
 
@@ -203,9 +206,12 @@ mean(instantiate(d, Context(time = 5.0))) # the delay at t = 5
 - [`instantiate`](@ref): resolve against a context.
 "
 function varying(f; covariate::Symbol = :time, reference = f(0.0))
-    is_composable(reference) || throw(ArgumentError(
-        "varying `reference` must be a distribution-like leaf; got " *
-        "$(typeof(reference))"))
+    is_composable(reference) || throw(
+        ArgumentError(
+            "varying `reference` must be a distribution-like leaf; got " *
+                "$(typeof(reference))"
+        )
+    )
     return Varying(f, covariate, reference)
 end
 
@@ -244,8 +250,10 @@ instantiate(sw, Context(x = 15.0))   # the `above` subtree
 # See also
 - [`varying`](@ref): the general covariate-indexed map this specialises.
 "
-function threshold(covariate::Symbol, cutoff::Real;
-        below, above, reference = below)
+function threshold(
+        covariate::Symbol, cutoff::Real;
+        below, above, reference = below
+    )
     return varying(x -> x < cutoff ? below : above; covariate, reference)
 end
 
@@ -374,7 +382,8 @@ end
 # method (via `Varying <: UnivariateDistribution`) and the generic one
 # just above equally specifically. Delegates the same way.
 function child_logpdf(
-        d::Varying, x::AbstractVector{>:Missing}, offset, n::Int)
+        d::Varying, x::AbstractVector{>:Missing}, offset, n::Int
+    )
     return child_logpdf(d.reference, x, offset, n)
 end
 function child_rand!(out, offset, rng::AbstractRNG, d::Varying)
@@ -392,11 +401,13 @@ function _edge_origin_pair(edge_name::Symbol, child::Varying)
     return _edge_origin_pair(edge_name, child.reference)
 end
 function _walk_edge!(
-        names, edge_name::Symbol, child::Varying, origin::Symbol, counter)
+        names, edge_name::Symbol, child::Varying, origin::Symbol, counter
+    )
     return _walk_edge!(names, edge_name, child.reference, origin, counter)
 end
 function _walk_one_of_outcome!(
-        names, oname::Symbol, delay::Varying, origin::Symbol, counter)
+        names, oname::Symbol, delay::Varying, origin::Symbol, counter
+    )
     return _walk_one_of_outcome!(names, oname, delay.reference, origin, counter)
 end
 
@@ -453,8 +464,10 @@ end
 # share, so
 # resolution is not a third hand-rolled tree walk. `Resolve` / `Compete` are
 # `UnivariateDistribution`s, so these node methods win over the leaf identity.
-function instantiate(d::Union{Sequential, Parallel, Resolve, Compete},
-        ctx::AbstractContext)
+function instantiate(
+        d::Union{Sequential, Parallel, Resolve, Compete},
+        ctx::AbstractContext
+    )
     return node_rebuild(d, map(c -> instantiate(c, ctx), node_children(d)))
 end
 
@@ -660,9 +673,11 @@ required_parameters(tree)
 function required_parameters(d)
     s = _ParamSink()
     _walk_rows!(s, Set{Symbol}(), d, ())
-    return [(edge = e, param = p)
+    return [
+        (edge = e, param = p)
             for (e, p, prior) in zip(s.edge, s.param, s.prior)
-            if prior !== nothing]
+            if prior !== nothing
+    ]
 end
 
 @doc "

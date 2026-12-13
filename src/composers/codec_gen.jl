@@ -34,9 +34,12 @@
 # reports its `reference` only, so the codec would otherwise silently ignore
 # the covariate dependence rather than score it.
 function _reject_varying(d, what)
-    has_varying(d) && throw(ArgumentError(
-        "cannot $what a tree with varying leaves; resolve them with " *
-        "`instantiate(tree, context)` first"))
+    has_varying(d) && throw(
+        ArgumentError(
+            "cannot $what a tree with varying leaves; resolve them with " *
+                "`instantiate(tree, context)` first"
+        )
+    )
     return nothing
 end
 
@@ -47,9 +50,12 @@ end
 # `UnitRange` here, since the generated caller has only the count, not the
 # table).
 @noinline function _throw_unflatten_dimmismatch(x, est, d)
-    throw(DimensionMismatch(
-        "flat vector has length $(length(x)) but $d has " *
-        "$(length(est)) estimated parameters"))
+    throw(
+        DimensionMismatch(
+            "flat vector has length $(length(x)) but $d has " *
+                "$(length(est)) estimated parameters"
+        )
+    )
 end
 
 # Read the value at `(path..., param)` of a nested NamedTuple. Still used by
@@ -79,8 +85,10 @@ mutable struct _CodecCtx
     group_keys::Vector{Symbol}
     group_vals::Vector{Any}
 end
-_CodecCtx() = _CodecCtx(0, Set{Symbol}(), Set{Symbol}(), Symbol[], Any[],
-    Symbol[], Any[])
+_CodecCtx() = _CodecCtx(
+    0, Set{Symbol}(), Set{Symbol}(), Symbol[], Any[],
+    Symbol[], Any[]
+)
 
 # --- the shared walk: build an `unflatten` NamedTuple-construction Expr -----
 #
@@ -146,23 +154,29 @@ end
 function _generic_node_layout(::Type{T}) where {T}
     P = T.parameters
     if length(P) < 2 || !(P[1] isa Tuple) || !all(n -> n isa Symbol, P[1]) ||
-       !(P[2] isa Type) || !(P[2] <: Tuple)
-        throw(ArgumentError(
-            "$T subtypes AbstractComposedDistribution but does not expose " *
-            "a (names::Tuple{Vararg{Symbol}}, children::Tuple-type) layout " *
-            "as its first two type parameters, so the flat-vector codec " *
-            "cannot read its layout at compile time. Give it that shape " *
-            "(see the \"Writing a new composer node\" developer docs " *
-            "section on node_children/node_rebuild), or avoid calling " *
-            "flat_dimension/flatten/unflatten/reconstruct on a tree " *
-            "containing it."))
+            !(P[2] isa Type) || !(P[2] <: Tuple)
+        throw(
+            ArgumentError(
+                "$T subtypes AbstractComposedDistribution but does not expose " *
+                    "a (names::Tuple{Vararg{Symbol}}, children::Tuple-type) layout " *
+                    "as its first two type parameters, so the flat-vector codec " *
+                    "cannot read its layout at compile time. Give it that shape " *
+                    "(see the \"Writing a new composer node\" developer docs " *
+                    "section on node_children/node_rebuild), or avoid calling " *
+                    "flat_dimension/flatten/unflatten/reconstruct on a tree " *
+                    "containing it."
+            )
+        )
     end
     names = P[1]::Tuple
     ctypes = P[2].parameters
-    length(names) == length(ctypes) || throw(ArgumentError(
-        "$T declares $(length(names)) names but $(length(ctypes)) child " *
-        "types; node_children(::$(nameof(T))) must return one child per " *
-        "name, matching component_names(::$(nameof(T)))"))
+    length(names) == length(ctypes) || throw(
+        ArgumentError(
+            "$T declares $(length(names)) names but $(length(ctypes)) child " *
+                "types; node_children(::$(nameof(T))) must return one child per " *
+                "name, matching component_names(::$(nameof(T)))"
+        )
+    )
     return names, ctypes
 end
 
@@ -295,7 +309,8 @@ function _leaf_unflatten_expr(access, ::Type{L}, ctx::_CodecCtx) where {L}
         specvaltypes = ()
     end
     pool_names, materialize, materialize_groups, extra_slots = _leaf_pool_layout!(
-        ctx, speckeys, specvaltypes)
+        ctx, speckeys, specvaltypes
+    )
     slot_exprs = Any[]
     for _ in 1:(length(speckeys) + extra_slots)
         ctx.idx += 1
@@ -303,16 +318,25 @@ function _leaf_unflatten_expr(access, ::Type{L}, ctx::_CodecCtx) where {L}
     end
 
     if isempty(materialize)
-        entry_expr = :(ComposedDistributions._leaf_entry(
-            $access, Val($speckeys), ($(slot_exprs...),)))
+        entry_expr = :(
+            ComposedDistributions._leaf_entry(
+                $access, Val($speckeys), ($(slot_exprs...),)
+            )
+        )
         isempty(pool_names) && return entry_expr
-        return :(ComposedDistributions._wrap_pool_entries(
-            $entry_expr, Val($(Tuple(pool_names)))))
+        return :(
+            ComposedDistributions._wrap_pool_entries(
+                $entry_expr, Val($(Tuple(pool_names)))
+            )
+        )
     end
 
-    call_expr = :(ComposedDistributions._leaf_entry_grouped(
-        $access, Val($speckeys), Val($(Tuple(pool_names))),
-        Val($(Tuple(materialize))), ($(slot_exprs...),)))
+    call_expr = :(
+        ComposedDistributions._leaf_entry_grouped(
+            $access, Val($speckeys), Val($(Tuple(pool_names))),
+            Val($(Tuple(materialize))), ($(slot_exprs...),)
+        )
+    )
     for group in materialize_groups
         push!(ctx.group_keys, group)
         push!(ctx.group_vals, :(last($call_expr).$group))
@@ -336,7 +360,8 @@ end
 # identically so `ctx.seen_groups` advances in lockstep between the two
 # generated walks.
 function _leaf_pool_layout!(
-        ctx::_CodecCtx, speckeys::Tuple, specvaltypes::Tuple)
+        ctx::_CodecCtx, speckeys::Tuple, specvaltypes::Tuple
+    )
     pool_names = Symbol[]
     materialize = Symbol[]
     materialize_groups = Symbol[]
@@ -366,12 +391,16 @@ end
 function _root_merge_expr(root_expr, ctx::_CodecCtx)
     parts = Any[root_expr]
     if !isempty(ctx.tag_keys)
-        push!(parts,
-            :(NamedTuple{$(Tuple(ctx.tag_keys))}(($(ctx.tag_vals...),))))
+        push!(
+            parts,
+            :(NamedTuple{$(Tuple(ctx.tag_keys))}(($(ctx.tag_vals...),)))
+        )
     end
     if !isempty(ctx.group_keys)
-        push!(parts,
-            :(NamedTuple{$(Tuple(ctx.group_keys))}(($(ctx.group_vals...),))))
+        push!(
+            parts,
+            :(NamedTuple{$(Tuple(ctx.group_keys))}(($(ctx.group_vals...),)))
+        )
     end
     length(parts) == 1 && return root_expr
     return :(merge($(parts...)))
@@ -414,8 +443,10 @@ update(tree, ComposedDistributions.unflatten(tree, [3.0]))
 - [`reconstruct`](@ref): flat vector straight to a rebuilt distribution.
 - [`update`](@ref): rebuild the distribution from the result.
 "
-@generated function unflatten(d::T, x::AbstractVector) where {T <:
-                                                              AbstractComposedDistribution}
+@generated function unflatten(d::T, x::AbstractVector) where {
+        T <:
+        AbstractComposedDistribution,
+    }
     ctx = _CodecCtx()
     root_expr = _unflatten_expr(:d, T, ctx)
     merged = _root_merge_expr(root_expr, ctx)
@@ -494,8 +525,10 @@ end
 # introspection.jl) -- `flatten(d::T, nt::NamedTuple)` already receives `d`,
 # this walk just needed to carry an access path into it down to each leaf.
 
-function _flatten_reads!(exprs::Vector, d_access, nt_access, ::Type{T},
-        ctx::_CodecCtx) where {T}
+function _flatten_reads!(
+        exprs::Vector, d_access, nt_access, ::Type{T},
+        ctx::_CodecCtx
+    ) where {T}
     if T <: Resolve
         _resolve_flatten_reads!(exprs, d_access, nt_access, T, ctx)
     elseif T <: Union{Convolved, Difference}
@@ -512,38 +545,48 @@ end
 # type-parameter layout read, same `node_children` runtime access, appending
 # NamedTuple-read expressions instead of building NamedTuple-construction
 # ones.
-function _generic_node_flatten_reads!(exprs::Vector, d_access, nt_access,
-        ::Type{T}, ctx::_CodecCtx) where {T}
+function _generic_node_flatten_reads!(
+        exprs::Vector, d_access, nt_access,
+        ::Type{T}, ctx::_CodecCtx
+    ) where {T}
     names, ctypes = _generic_node_layout(T)
     for i in eachindex(names)
-        _flatten_reads!(exprs,
+        _flatten_reads!(
+            exprs,
             :(ComposedDistributions.node_children($d_access)[$i]),
-            :($nt_access.$(names[i])), ctypes[i], ctx)
+            :($nt_access.$(names[i])), ctypes[i], ctx
+        )
     end
     return nothing
 end
 
 function _composite_flatten_reads!(
-        exprs::Vector, d_access, nt_access, ::Type{T}, ctx::_CodecCtx) where {T}
+        exprs::Vector, d_access, nt_access, ::Type{T}, ctx::_CodecCtx
+    ) where {T}
     ctypes = _composite_child_types(T)
     for i in eachindex(ctypes)
         child_access = :(ComposedDistributions.node_children($d_access)[$i])
-        _flatten_reads!(exprs, child_access,
-            :($nt_access.$(Symbol(:component_, i))), ctypes[i], ctx)
+        _flatten_reads!(
+            exprs, child_access,
+            :($nt_access.$(Symbol(:component_, i))), ctypes[i], ctx
+        )
     end
     return nothing
 end
 
 function _resolve_flatten_reads!(
-        exprs::Vector, d_access, nt_access, ::Type{T}, ctx::_CodecCtx) where {T}
+        exprs::Vector, d_access, nt_access, ::Type{T}, ctx::_CodecCtx
+    ) where {T}
     names = T.parameters[1]::Tuple
     D = T.parameters[2]
     S = T.parameters[4]
     dtypes = D.parameters
     for i in eachindex(names)
         dtypes[i] <: NoEvent && continue
-        _flatten_reads!(exprs, :($d_access.delays[$i]),
-            :($nt_access.$(names[i])), dtypes[i], ctx)
+        _flatten_reads!(
+            exprs, :($d_access.delays[$i]),
+            :($nt_access.$(names[i])), dtypes[i], ctx
+        )
     end
     if S <: Union{Distributions.Dirichlet, NoPrior}
         K = length(names)
@@ -581,8 +624,10 @@ end
 # interleaves those values with this leaf's own, in `leaf_param_names`
 # native order, so the flat sequence this leaf-visit contributes lines up
 # `_leaf_entry_grouped`'s consumption order value-for-value.
-function _leaf_flatten_reads!(exprs::Vector, d_access, nt_access, ::Type{L},
-        ctx::_CodecCtx) where {L}
+function _leaf_flatten_reads!(
+        exprs::Vector, d_access, nt_access, ::Type{L},
+        ctx::_CodecCtx
+    ) where {L}
     if L <: Shared
         tag = L.parameters[1]::Symbol
         D = L.parameters[2]
@@ -602,19 +647,30 @@ function _leaf_flatten_reads!(exprs::Vector, d_access, nt_access, ::Type{L},
     end
     isempty(speckeys) && return nothing
     pool_names, materialize, _, extra_slots = _leaf_pool_layout!(
-        ctx, speckeys, specvaltypes)
+        ctx, speckeys, specvaltypes
+    )
     ctx.idx += length(speckeys) + extra_slots
 
     if isempty(materialize)
-        push!(exprs,
-            :(ComposedDistributions._leaf_flatten_values(
-                $d_access, Val($speckeys), Val($(Tuple(pool_names))),
-                $nt_access)...))
+        push!(
+            exprs,
+            :(
+                ComposedDistributions._leaf_flatten_values(
+                    $d_access, Val($speckeys), Val($(Tuple(pool_names))),
+                    $nt_access
+                )...
+            )
+        )
     else
-        push!(exprs,
-            :(ComposedDistributions._leaf_flatten_grouped(
-                $d_access, Val($speckeys), Val($(Tuple(pool_names))),
-                Val($(Tuple(materialize))), $nt_access, nt)...))
+        push!(
+            exprs,
+            :(
+                ComposedDistributions._leaf_flatten_grouped(
+                    $d_access, Val($speckeys), Val($(Tuple(pool_names))),
+                    Val($(Tuple(materialize))), $nt_access, nt
+                )...
+            )
+        )
     end
     return nothing
 end
@@ -654,8 +710,10 @@ ComposedDistributions.flatten(tree, nt)
 - [`unflatten`](@ref): the inverse, flat vector -> nested NamedTuple.
 - [`flat_dimension`](@ref): the estimated length.
 "
-@generated function flatten(d::T, nt::NamedTuple) where {T <:
-                                                         AbstractComposedDistribution}
+@generated function flatten(d::T, nt::NamedTuple) where {
+        T <:
+        AbstractComposedDistribution,
+    }
     ctx = _CodecCtx()
     exprs = Any[]
     _flatten_reads!(exprs, :d, :nt, T, ctx)

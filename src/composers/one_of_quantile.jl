@@ -47,7 +47,7 @@ function _one_of_quantile_bracket(d, p::Real)
     support_lo = float(minimum(d))
     support_hi = float(maximum(d))
     base = isfinite(support_lo) ? support_lo :
-           (isfinite(support_hi) ? support_hi : zero(support_lo))
+        (isfinite(support_hi) ? support_hi : zero(support_lo))
 
     a = support_lo
     if !isfinite(a)

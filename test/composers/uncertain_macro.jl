@@ -20,10 +20,12 @@ end
     tbl = composed_to_table(tree)
     alpha_idx = findfirst(
         i -> tbl.edge[i] == :onset &&
-             tbl.param[i] == :alpha, eachindex(tbl.edge))
+            tbl.param[i] == :alpha, eachindex(tbl.edge)
+    )
     theta_idx = findfirst(
         i -> tbl.edge[i] == :onset &&
-             tbl.param[i] == :theta, eachindex(tbl.edge))
+            tbl.param[i] == :theta, eachindex(tbl.edge)
+    )
     @test tbl.prior[alpha_idx] == Normal(0.7, 0.2)
     @test tbl.prior[theta_idx] === nothing
 
@@ -38,13 +40,19 @@ end
     using Distributions
     using ComposedDistributions: flat_dimension
 
-    tree = @uncertain compose((
-        onset = Gamma(LogNormal(log(2.0), 0.2), 1.0),
-        admit = LogNormal(0.5, 0.4)))
+    tree = @uncertain compose(
+        (
+            onset = Gamma(LogNormal(log(2.0), 0.2), 1.0),
+            admit = LogNormal(0.5, 0.4),
+        )
+    )
 
-    explicit = compose((
-        onset = uncertain(Gamma, LogNormal(log(2.0), 0.2), 1.0),
-        admit = LogNormal(0.5, 0.4)))
+    explicit = compose(
+        (
+            onset = uncertain(Gamma, LogNormal(log(2.0), 0.2), 1.0),
+            admit = LogNormal(0.5, 0.4),
+        )
+    )
     @test tree == explicit
 
     # onset uncertain (one estimated param), admit fully fixed.
@@ -52,7 +60,8 @@ end
     tbl = composed_to_table(tree)
     onset_alpha = findfirst(
         i -> tbl.edge[i] == :onset &&
-             tbl.param[i] == :alpha, eachindex(tbl.edge))
+            tbl.param[i] == :alpha, eachindex(tbl.edge)
+    )
     @test tbl.prior[onset_alpha] == LogNormal(log(2.0), 0.2)
     admit_rows = findall(i -> tbl.edge[i] == :admit, eachindex(tbl.edge))
     @test all(tbl.prior[i] === nothing for i in admit_rows)

@@ -37,9 +37,12 @@ end
 # `codec_gen.jl`'s analogous helpers) and shielded from Mooncake in the
 # `ComposedDistributionsMooncakeExt` extension.
 @noinline function _throw_as_named_dimmismatch(names, v)
-    throw(DimensionMismatch(
-        "labelled output has $(length(v)) values but $(length(names)) " *
-        "names $(collect(names))"))
+    throw(
+        DimensionMismatch(
+            "labelled output has $(length(v)) values but $(length(names)) " *
+                "names $(collect(names))"
+        )
+    )
 end
 
 # Wrap a vector-valued output `v` into a `NamedTuple` keyed by `names`. The
@@ -76,8 +79,10 @@ function _value_names(d::Union{Sequential, Parallel})
     return Tuple(out)
 end
 
-function _append_value_names!(out, path::Tuple,
-        child::Union{Sequential, Parallel})
+function _append_value_names!(
+        out, path::Tuple,
+        child::Union{Sequential, Parallel}
+    )
     cnames = component_names(child)
     for i in eachindex(child.components)
         _append_value_names!(out, (path..., cnames[i]), child.components[i])
@@ -94,8 +99,8 @@ end
 # underscored ("_" separator) event/value namespace, distinct from the dotted
 # ("." separator) parameter-path namespace (`_join_path` in introspection.jl).
 function _join_value_path(path::Tuple)
-    length(path) == 1 ? path[1] :
-    Symbol(join(string.(path), "_"))
+    return length(path) == 1 ? path[1] :
+        Symbol(join(string.(path), "_"))
 end
 
 # --- per-endpoint names of a Parallel (the multivariate marginal) -----------
@@ -160,15 +165,21 @@ end
 function _named_value_vector(d::Union{Sequential, Parallel}, x::NamedTuple)
     vnames = _value_names(d)
     for k in keys(x)
-        k in vnames || throw(ArgumentError(
-            "draw field $(repr(k)) is not a value of this composer; expected " *
-            "$(collect(vnames)) (reordering is allowed; names are not)"))
+        k in vnames || throw(
+            ArgumentError(
+                "draw field $(repr(k)) is not a value of this composer; expected " *
+                    "$(collect(vnames)) (reordering is allowed; names are not)"
+            )
+        )
     end
     out = Vector{Union{Missing, Float64}}(undef, length(vnames))
     for (i, name) in enumerate(vnames)
-        haskey(x, name) || throw(ArgumentError(
-            "draw is missing required value $(repr(name)); expected " *
-            "$(collect(vnames))"))
+        haskey(x, name) || throw(
+            ArgumentError(
+                "draw is missing required value $(repr(name)); expected " *
+                    "$(collect(vnames))"
+            )
+        )
         v = x[name]
         out[i] = v === missing ? missing : Float64(v)
     end

@@ -9,69 +9,151 @@
     # says which shape broke rather than which index.
     function round_trip_fixtures()
         inc = shared(:inc, Gamma(2.0, 1.0))
-        pair = resolve(:mild => (Gamma(2.0, 1.0), 0.7),
-            :severe => (LogNormal(0.5, 0.4), 0.3))
-        triple = resolve(:a => (Gamma(2.0, 1.0), 0.5),
-            :b => (LogNormal(0.5, 0.4), 0.2), :c => (Gamma(1.0, 2.0), 0.3))
+        pair = resolve(
+            :mild => (Gamma(2.0, 1.0), 0.7),
+            :severe => (LogNormal(0.5, 0.4), 0.3)
+        )
+        triple = resolve(
+            :a => (Gamma(2.0, 1.0), 0.5),
+            :b => (LogNormal(0.5, 0.4), 0.2), :c => (Gamma(1.0, 2.0), 0.3)
+        )
         return [
-            :sequential => sequential(:a => Gamma(2.0, 1.0),
-                :b => LogNormal(0.5, 0.4)),
-            :parallel => parallel(:a => Gamma(2.0, 1.0),
-                :b => LogNormal(0.5, 0.4)),
-            :nested => compose((a = Gamma(2.0, 1.0),
-                c = compose((x = Gamma(3.0, 1.0), y = LogNormal(0.1, 0.5))))),
-            :deeply_nested => compose((a = compose((b = compose((
-                c = Gamma(2.0, 1.0), d = LogNormal(0.2, 0.3))),)),)),
-            :truncated => compose((a = truncated(Gamma(2.0, 1.0);
-                upper = 10.0),)),
+            :sequential => sequential(
+                :a => Gamma(2.0, 1.0),
+                :b => LogNormal(0.5, 0.4)
+            ),
+            :parallel => parallel(
+                :a => Gamma(2.0, 1.0),
+                :b => LogNormal(0.5, 0.4)
+            ),
+            :nested => compose(
+                (
+                    a = Gamma(2.0, 1.0),
+                    c = compose((x = Gamma(3.0, 1.0), y = LogNormal(0.1, 0.5))),
+                )
+            ),
+            :deeply_nested => compose(
+                (
+                    a = compose(
+                        (
+                            b = compose(
+                                (
+                                    c = Gamma(2.0, 1.0), d = LogNormal(0.2, 0.3),
+                                )
+                            ),
+                        )
+                    ),
+                )
+            ),
+            :truncated => compose(
+                (
+                    a = truncated(
+                        Gamma(2.0, 1.0);
+                        upper = 10.0
+                    ),
+                )
+            ),
             :censored => compose((a = censored(Gamma(2.0, 1.0); upper = 5.0),)),
-            :choose => choose(:index => Gamma(2.0, 1.0),
-                :sourced => LogNormal(0.5, 0.4)),
-            :compete => compete(:a => Gamma(2.0, 1.0),
-                :b => LogNormal(0.5, 0.4)),
-            :shared => choose(:index => inc,
-                :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))),
+            :choose => choose(
+                :index => Gamma(2.0, 1.0),
+                :sourced => LogNormal(0.5, 0.4)
+            ),
+            :compete => compete(
+                :a => Gamma(2.0, 1.0),
+                :b => LogNormal(0.5, 0.4)
+            ),
+            :shared => choose(
+                :index => inc,
+                :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))
+            ),
             :resolve_fixed => pair,
             # An uncertain Resolve's `:param` rows are stick coordinates, so
             # its probabilities have to survive by another route.
-            :resolve_dirichlet => update(pair,
-                (branch_probs = Dirichlet([1.0, 1.0]),)),
+            :resolve_dirichlet => update(
+                pair,
+                (branch_probs = Dirichlet([1.0, 1.0]),)
+            ),
             :resolve_no_prior => update(pair, (branch_probs = no_prior(),)),
-            :resolve_three_outcomes => update(triple,
-                (branch_probs = Dirichlet(ones(3)),)),
-            :no_event => resolve(:event => (Gamma(1.5, 1.0), 0.4),
-                :none => (NoEvent(), 0.6)),
-            :uncertain => compose((
-                u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.5, 0.2)),
-                v = update(Gamma(2.0, 1.0), (theta = no_prior(),)))),
-            :uncertain_under_wrapper => compose((a = truncated(
-                uncertain(Gamma(2.0, 1.0); alpha = Normal(2.0, 0.5));
-                upper = 9.0),)),
-            :varying => compose((v = varying(x -> Gamma(2.0, x);
-                covariate = :temp, reference = Gamma(2.0, 1.0)),)),
-            :convolved => compose((
-                c = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4)),)),
+            :resolve_three_outcomes => update(
+                triple,
+                (branch_probs = Dirichlet(ones(3)),)
+            ),
+            :no_event => resolve(
+                :event => (Gamma(1.5, 1.0), 0.4),
+                :none => (NoEvent(), 0.6)
+            ),
+            :uncertain => compose(
+                (
+                    u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.5, 0.2)),
+                    v = update(Gamma(2.0, 1.0), (theta = no_prior(),)),
+                )
+            ),
+            :uncertain_under_wrapper => compose(
+                (
+                    a = truncated(
+                        uncertain(Gamma(2.0, 1.0); alpha = Normal(2.0, 0.5));
+                        upper = 9.0
+                    ),
+                )
+            ),
+            :varying => compose(
+                (
+                    v = varying(
+                        x -> Gamma(2.0, x);
+                        covariate = :temp, reference = Gamma(2.0, 1.0)
+                    ),
+                )
+            ),
+            :convolved => compose(
+                (
+                    c = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4)),
+                )
+            ),
             # The solver is fixed structure no other row records.
-            :convolved_numeric => compose((c = convolved(Gamma(2.0, 1.0),
-                LogNormal(0.5, 0.4); method = NumericSolver()),)),
-            :difference => compose((
-                d = difference(Gamma(3.0, 1.0), Gamma(2.0, 1.0)),)),
-            :pool_noncentred => compose((
-                w = uncertain(Gamma(2.0, 1.0); alpha = pool(:d)),)),
-            :pool_centred => compose((w = uncertain(Gamma(2.0, 1.0);
-                alpha = pool(:d, LogNormal(0.0, 1.0); noncentred = false)),)),
-            :pool_two_groups => compose((
-                north = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_a)),
-                south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_a)),
-                east = uncertain(Gamma(3.0, 1.0); alpha = pool(:region_b)))),
-            :shared_and_pooled => compose((
-                a = shared(:g, uncertain(Gamma(2.0, 1.0); alpha = pool(:d))),
-                b = shared(:g, uncertain(Gamma(2.0, 1.0); alpha = pool(:d)))))
+            :convolved_numeric => compose(
+                (
+                    c = convolved(
+                        Gamma(2.0, 1.0),
+                        LogNormal(0.5, 0.4); method = NumericSolver()
+                    ),
+                )
+            ),
+            :difference => compose(
+                (
+                    d = difference(Gamma(3.0, 1.0), Gamma(2.0, 1.0)),
+                )
+            ),
+            :pool_noncentred => compose(
+                (
+                    w = uncertain(Gamma(2.0, 1.0); alpha = pool(:d)),
+                )
+            ),
+            :pool_centred => compose(
+                (
+                    w = uncertain(
+                        Gamma(2.0, 1.0);
+                        alpha = pool(:d, LogNormal(0.0, 1.0); noncentred = false)
+                    ),
+                )
+            ),
+            :pool_two_groups => compose(
+                (
+                    north = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_a)),
+                    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_a)),
+                    east = uncertain(Gamma(3.0, 1.0); alpha = pool(:region_b)),
+                )
+            ),
+            :shared_and_pooled => compose(
+                (
+                    a = shared(:g, uncertain(Gamma(2.0, 1.0); alpha = pool(:d))),
+                    b = shared(:g, uncertain(Gamma(2.0, 1.0); alpha = pool(:d))),
+                )
+            ),
         ]
     end
 end
 
-@testitem "compose(table): the round trip is an identity on every shape" setup=[RoundTripFixtures] begin
+@testitem "compose(table): the round trip is an identity on every shape" setup = [RoundTripFixtures] begin
     for (name, tree) in round_trip_fixtures()
         @testset "$(name)" begin
             rebuilt = compose(composed_to_table(tree))
@@ -85,7 +167,7 @@ end
     end
 end
 
-@testitem "compose(table): the round trip goes through any Tables.jl source" setup=[RoundTripFixtures] begin
+@testitem "compose(table): the round trip goes through any Tables.jl source" setup = [RoundTripFixtures] begin
     using Tables
 
     # `composed_to_table` returns a column table; a row table (what a
@@ -112,7 +194,7 @@ end
     rows = [NamedTuple(r) for r in Tables.rows(tbl)]
     edited = map(rows) do r
         r.role == :param && r.edge == :onset && r.param == :alpha ?
-        merge(r, (value = 5.0,)) : r
+            merge(r, (value = 5.0,)) : r
     end
     rebuilt = compose(edited)
     @test event(rebuilt, :onset) == Gamma(5.0, 1.0)
@@ -122,7 +204,7 @@ end
     # exactly as it does through `update(tree, table)`.
     with_prior = map(rows) do r
         r.role == :param && r.edge == :admit && r.param == :mu ?
-        merge(r, (prior = Normal(0.5, 0.1),)) : r
+            merge(r, (prior = Normal(0.5, 0.1),)) : r
     end
     @test has_uncertain(compose(with_prior))
 end
@@ -138,10 +220,11 @@ end
     # `from_table` here: the default covers it, so adding a node does not
     # get more expensive.
     struct Both{names, C <: Tuple} <:
-           AbstractComposedDistribution{Multivariate, Continuous}
+        AbstractComposedDistribution{Multivariate, Continuous}
         children::C
         Both{names}(children::C) where {names, C <: Tuple} = new{names, C}(
-            children)
+            children
+        )
     end
     function Both(children::C, names::NTuple{N, Symbol}) where {N, C <: Tuple}
         return Both{names}(children)
@@ -153,7 +236,7 @@ end
     both = Both((Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), (:first, :second))
     @test compose(composed_to_table(both)) == both
     @test component_names(compose(composed_to_table(both))) ==
-          (:first, :second)
+        (:first, :second)
 
     # And nested under a built-in, both directions of the same contract.
     seq = Sequential((both, Gamma(1.0, 1.0)), (:branch, :tail))
@@ -162,9 +245,14 @@ end
     # A Distributions.jl family is a leaf with no methods of its own, so the
     # default `from_table` rebuilds it from its parameter values.
     @test ComposedDistributions.from_table(
-        Gamma, (alpha = 2.0, theta = 1.0)) == Gamma(2.0, 1.0)
-    exotic = compose((a = Weibull(2.0, 1.0), b = Beta(2.0, 3.0),
-        c = Uniform(0.0, 4.0)))
+        Gamma, (alpha = 2.0, theta = 1.0)
+    ) == Gamma(2.0, 1.0)
+    exotic = compose(
+        (
+            a = Weibull(2.0, 1.0), b = Beta(2.0, 3.0),
+            c = Uniform(0.0, 4.0),
+        )
+    )
     @test compose(composed_to_table(exotic)) == exotic
 end
 
@@ -172,8 +260,14 @@ end
     using Distributions
 
     # The authoring shape is unchanged: a whole distribution per `dist` cell.
-    authored = compose((name = [:a, :b], dist = [Gamma(2.0, 1.0),
-        LogNormal(0.5, 0.4)]))
+    authored = compose(
+        (
+            name = [:a, :b], dist = [
+                Gamma(2.0, 1.0),
+                LogNormal(0.5, 0.4),
+            ],
+        )
+    )
     @test authored == compose((a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4)))
     # ... and it is still not the inverse of `composed_to_table`; the
     # round-trip shape is.
@@ -181,9 +275,14 @@ end
 
     # A table carrying both column sets is ambiguous and is refused rather
     # than guessed at.
-    @test_throws r"both the authoring columns" compose([(
-        name = :a, dist = Gamma(2.0, 1.0), edge = :a, param = :alpha,
-        role = :param, node = Gamma, value = 2.0)])
+    @test_throws r"both the authoring columns" compose(
+        [
+            (
+                name = :a, dist = Gamma(2.0, 1.0), edge = :a, param = :alpha,
+                role = :param, node = Gamma, value = 2.0,
+            ),
+        ]
+    )
 end
 
 @testitem "compose(table): an unusable table is refused, not half-built" begin
@@ -201,13 +300,19 @@ end
     @test_throws r"either .name. and .dist." compose([(foo = 1, bar = 2)])
 
     # A partial table with no root row is not a whole tree.
-    @test_throws r"no root" compose([(edge = :a, param = Symbol(""),
-        node = Gamma, role = :node, value = nothing)])
+    @test_throws r"no root" compose(
+        [
+            (
+                edge = :a, param = Symbol(""),
+                node = Gamma, role = :node, value = nothing,
+            ),
+        ]
+    )
 end
 
 @testitem "compose(table): an unsupported type errors naming its missing method" begin
     import ComposedDistributions: inner_dist, rewrap_leaf, node_attributes,
-                                  param_names, rebuild_leaf
+        param_names, rebuild_leaf
     using Distributions, Random
 
     # A leaf-wrapper layer has no default rebuild -- its fixed structure is its
@@ -235,25 +340,34 @@ end
         alpha::Float64
         theta::Float64
     end
-    Distributions.params(d::MomGamma) = (d.alpha * d.theta,
-        sqrt(d.alpha) * d.theta)
+    Distributions.params(d::MomGamma) = (
+        d.alpha * d.theta,
+        sqrt(d.alpha) * d.theta,
+    )
     param_names(::MomGamma) = (:m, :s)
-    rebuild_leaf(::MomGamma, v::Tuple) = MomGamma((v[1] / v[2])^2,
-        v[2]^2 / v[1])
+    rebuild_leaf(::MomGamma, v::Tuple) = MomGamma(
+        (v[1] / v[2])^2,
+        v[2]^2 / v[1]
+    )
     Distributions.logpdf(d::MomGamma, x) = logpdf(Gamma(d.alpha, d.theta), x)
     Base.minimum(::MomGamma) = 0.0
     Base.maximum(::MomGamma) = Inf
-    Base.rand(rng::AbstractRNG, d::MomGamma) = rand(rng,
-        Gamma(d.alpha, d.theta))
+    Base.rand(rng::AbstractRNG, d::MomGamma) = rand(
+        rng,
+        Gamma(d.alpha, d.theta)
+    )
 
     moment = compose((a = MomGamma(4.0, 0.5),))
     @test_throws r"from_table" compose(composed_to_table(moment))
 
     # The one method it needs, and it round-trips.
     ComposedDistributions.from_table(::Type{MomGamma}, v::NamedTuple) = MomGamma(
-        (v.m /
-         v.s)^2, v.s^2 /
-                 v.m)
+        (
+            v.m /
+                v.s
+        )^2, v.s^2 /
+            v.m
+    )
     @test compose(composed_to_table(moment)) == moment
 end
 
@@ -265,8 +379,12 @@ end
     # is no tree yet, so the rows are checked directly and refused with the
     # same advice rather than mis-parsed (the tag edge and the real edge would
     # otherwise carry two different leaves' rows under one name).
-    colliding = compose((inc = LogNormal(1.0, 1.0),
-        b = shared(:inc, LogNormal(1.5, 0.4))))
+    colliding = compose(
+        (
+            inc = LogNormal(1.0, 1.0),
+            b = shared(:inc, LogNormal(1.5, 0.4)),
+        )
+    )
     @test_throws r"shared tag" compose(composed_to_table(colliding))
     @test_throws ArgumentError validate_tree_names(colliding)
 end
@@ -283,15 +401,23 @@ end
     @test compose(composed_to_table(par)) isa Parallel
 
     # A wrapper stack, in order, with its bounds.
-    stacked = compose((a = truncated(Gamma(2.0, 1.0); lower = 0.5,
-        upper = 10.0),))
+    stacked = compose(
+        (
+            a = truncated(
+                Gamma(2.0, 1.0); lower = 0.5,
+                upper = 10.0
+            ),
+        )
+    )
     rebuilt = event(compose(composed_to_table(stacked)), :a)
     @test rebuilt isa Truncated
     @test (rebuilt.lower, rebuilt.upper) == (0.5, 10.0)
 
     # A Choose's selector.
-    picked = choose(:index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4);
-        selector = :severity)
+    picked = choose(
+        :index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4);
+        selector = :severity
+    )
     @test compose(composed_to_table(picked)).selector == :severity
 
     # A shared tie: one leaf object reached from two places, still tied.

@@ -50,7 +50,8 @@ function ConvolvedDistributions.difference(a, b::Sequential; kwargs...)
 end
 
 function ConvolvedDistributions.difference(
-        a::Sequential, b::Sequential; kwargs...)
+        a::Sequential, b::Sequential; kwargs...
+    )
     return difference(_observed_operand(a), _observed_operand(b); kwargs...)
 end
 
@@ -83,8 +84,10 @@ node_children(d::Convolved) = d.components
 node_children(d::Difference) = (d.x, d.y)
 node_rebuild(d::Convolved, comps::Tuple) = Convolved(comps; method = d.method)
 function node_rebuild(d::Difference, comps::Tuple)
-    Difference(comps[1], comps[2];
-        method = d.method)
+    return Difference(
+        comps[1], comps[2];
+        method = d.method
+    )
 end
 
 # The solver is the composite's fixed structure -- the one thing `node_rebuild`
@@ -101,12 +104,16 @@ node_attributes(d::Difference) = (; method = d.method)
 # a keyword, not the `(children, names)` the default `from_table` calls.
 # The `component_i` names are positional labels the walk generates and carry no
 # information, so they are discarded here rather than restored.
-function from_table(::Type{<:Convolved}, ::Tuple, children::Tuple,
-        attrs::NamedTuple)
+function from_table(
+        ::Type{<:Convolved}, ::Tuple, children::Tuple,
+        attrs::NamedTuple
+    )
     return Convolved(children; method = attrs.method)
 end
-function from_table(::Type{<:Difference}, ::Tuple, children::Tuple,
-        attrs::NamedTuple)
+function from_table(
+        ::Type{<:Difference}, ::Tuple, children::Tuple,
+        attrs::NamedTuple
+    )
     return Difference(children[1], children[2]; method = attrs.method)
 end
 
@@ -140,8 +147,10 @@ end
 # aimed at the composite's own level (no `component_i` segment, whether a `Real`
 # or a distribution) hits the shared unexpected-key check and errors informatively
 # listing the component keys, rather than vanishing as a silent no-op.
-function _update(d::Union{Convolved, Difference}, params::NamedTuple, shared,
-        merge::Bool)
+function _update(
+        d::Union{Convolved, Difference}, params::NamedTuple, shared,
+        merge::Bool
+    )
     children = node_children(d)
     names = _composite_component_names(length(children))
     _check_child_keys(params, names, nameof(typeof(d)), shared)
@@ -158,10 +167,14 @@ end
 # component), and `instantiate` resolves each component against the context and
 # reassembles the composite. These win over the univariate-leaf base cases
 # (`false` / identity) because the concrete-type union is more specific.
-has_uncertain(d::Union{Convolved, Difference}) = any(has_uncertain,
-    node_children(d))
-has_varying(d::Union{Convolved, Difference}) = any(has_varying,
-    node_children(d))
+has_uncertain(d::Union{Convolved, Difference}) = any(
+    has_uncertain,
+    node_children(d)
+)
+has_varying(d::Union{Convolved, Difference}) = any(
+    has_varying,
+    node_children(d)
+)
 function instantiate(d::Union{Convolved, Difference}, ctx::AbstractContext)
     return node_rebuild(d, map(c -> instantiate(c, ctx), node_children(d)))
 end

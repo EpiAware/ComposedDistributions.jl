@@ -12,8 +12,10 @@
     @test u.specs == (; alpha = LogNormal(log(2.0), 0.2))
 
     # A Real keyword re-pins the template's fixed value.
-    u2 = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2),
-        theta = 2.5)
+    u2 = uncertain(
+        Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2),
+        theta = 2.5
+    )
     @test u2.template == Gamma(2.0, 2.5)
 
     # Positional family form: both parameters uncertain (the family's default
@@ -38,19 +40,26 @@
     # swapped guard order or a reworded message is caught (the #217 lesson).
     delay = Gamma(2.0, 1.0)
     @test_throws "unknown parameter :rate" uncertain(
-        delay; rate = LogNormal(0.0, 1.0))
+        delay; rate = LogNormal(0.0, 1.0)
+    )
     @test_throws "the value for :alpha must be a Real" uncertain(
-        delay; alpha = "no")
+        delay; alpha = "no"
+    )
     @test_throws "needs at least one distribution-valued parameter" uncertain(
-        delay)
-    @test_throws "missing :theta" uncertain(Gamma;
-        alpha = LogNormal(log(2.0), 0.2))
+        delay
+    )
+    @test_throws "missing :theta" uncertain(
+        Gamma;
+        alpha = LogNormal(log(2.0), 0.2)
+    )
     # Positional form needs one argument per parameter.
     @test_throws "needs one positional argument per parameter" uncertain(
-        Gamma, LogNormal(log(2.0), 0.2))
+        Gamma, LogNormal(log(2.0), 0.2)
+    )
     # Nesting goes in the specs, not the template.
     @test_throws "template of an Uncertain must be a concrete" Uncertain(
-        u, (; alpha = LogNormal(0.0, 1.0)))
+        u, (; alpha = LogNormal(0.0, 1.0))
+    )
 end
 
 @testitem "uncertain: equality, hash, show" begin
@@ -123,8 +132,10 @@ end
 @testitem "rand: a wrapped template re-applies its fixed structure" begin
     using Distributions, Random
 
-    tu = uncertain(truncated(Gamma(2.0, 1.0); upper = 10.0);
-        alpha = LogNormal(log(2.0), 0.2))
+    tu = uncertain(
+        truncated(Gamma(2.0, 1.0); upper = 10.0);
+        alpha = LogNormal(log(2.0), 0.2)
+    )
     draws = [rand(Xoshiro(i), tu) for i in 1:200]
     @test all(x -> 0.0 <= x <= 10.0, draws)
 end
@@ -132,9 +143,13 @@ end
 @testitem "rand: nested uncertainty draws the whole stack" begin
     using Distributions, Random
 
-    nested = uncertain(Gamma(2.0, 1.0);
-        alpha = uncertain(LogNormal(log(2.0), 0.2);
-            mu = Normal(log(2.0), 0.1)))
+    nested = uncertain(
+        Gamma(2.0, 1.0);
+        alpha = uncertain(
+            LogNormal(log(2.0), 0.2);
+            mu = Normal(log(2.0), 0.1)
+        )
+    )
     @test rand(Xoshiro(2), nested) isa Real
     @test rand(Xoshiro(2), nested) == rand(Xoshiro(2), nested)
     @test all(>=(0), [rand(Xoshiro(i), nested) for i in 1:50])
@@ -159,8 +174,10 @@ end
     # A resolved sibling parameter alongside the unresolved one still names
     # only the unresolved one: the eager check runs before any spec is drawn,
     # so `alpha`'s real prior is never reached.
-    mixed = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2),
-        theta = no_prior())
+    mixed = uncertain(
+        Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2),
+        theta = no_prior()
+    )
     @test_throws "theta" rand(Xoshiro(1), mixed)
 
     # A fully resolved leaf still draws normally (the guard is not a blanket
@@ -232,18 +249,24 @@ end
     u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     tree = compose((onset_admit = u, admit_death = LogNormal(0.5, 0.4)))
 
-    tree2 = update(tree, (onset_admit = (alpha = 3.0, theta = 1.5),
-        admit_death = (mu = 0.7, sigma = 0.5)))
+    tree2 = update(
+        tree, (
+            onset_admit = (alpha = 3.0, theta = 1.5),
+            admit_death = (mu = 0.7, sigma = 0.5),
+        )
+    )
     @test event(tree2, :onset_admit) == Gamma(3.0, 1.5)
     @test !has_uncertain(tree2)
     # The collapsed tree scores with the ordinary surface: a sum of the two
     # steps' own logpdfs at the collapsed (concrete) parameters.
     @test logpdf(tree2, [1.5, 0.8]) ≈
-          logpdf(Gamma(3.0, 1.5), 1.5) + logpdf(LogNormal(0.7, 0.5), 0.8)
+        logpdf(Gamma(3.0, 1.5), 1.5) + logpdf(LogNormal(0.7, 0.5), 0.8)
 
     # A wrapped uncertain leaf keeps its fixed structure through the update.
-    tu = uncertain(truncated(Gamma(2.0, 1.0); upper = 10.0);
-        alpha = LogNormal(log(2.0), 0.2))
+    tu = uncertain(
+        truncated(Gamma(2.0, 1.0); upper = 10.0);
+        alpha = LogNormal(log(2.0), 0.2)
+    )
     ttree = compose((onset_admit = tu,))
     ttree2 = update(ttree, (onset_admit = (alpha = 3.0, theta = 1.5),))
     leaf = event(ttree2, :onset_admit)
@@ -253,8 +276,10 @@ end
 
     # A censored uncertain leaf keeps its fixed structure through the update,
     # exactly like the truncated case above.
-    cu = uncertain(censored(Gamma(2.0, 1.0); upper = 10.0);
-        alpha = LogNormal(log(2.0), 0.2))
+    cu = uncertain(
+        censored(Gamma(2.0, 1.0); upper = 10.0);
+        alpha = LogNormal(log(2.0), 0.2)
+    )
     ctree = compose((onset_admit = cu,))
     ctree2 = update(ctree, (onset_admit = (alpha = 3.0, theta = 1.5),))
     cleaf = event(ctree2, :onset_admit)
@@ -267,8 +292,12 @@ end
     using ComposedDistributions: update
     using Distributions, Random
 
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
     u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
 
     utree = update(tree, :onset_admit => u)
@@ -311,13 +340,17 @@ end
     @test :prior in propertynames(tbl)
 
     # The uncertain alpha row carries its spec; fixed rows carry nothing.
-    idx = findfirst(i -> tbl.edge[i] == :onset_admit &&
-                         tbl.param[i] == :alpha,
-        eachindex(tbl.edge))
+    idx = findfirst(
+        i -> tbl.edge[i] == :onset_admit &&
+            tbl.param[i] == :alpha,
+        eachindex(tbl.edge)
+    )
     @test tbl.prior[idx] == LogNormal(log(2.0), 0.2)
-    fixed = findfirst(i -> tbl.edge[i] == :onset_admit &&
-                           tbl.param[i] == :theta,
-        eachindex(tbl.edge))
+    fixed = findfirst(
+        i -> tbl.edge[i] == :onset_admit &&
+            tbl.param[i] == :theta,
+        eachindex(tbl.edge)
+    )
     @test tbl.prior[fixed] === nothing
 
     # Bare uncertain(tree) keeps the attached spec and marks the rest
@@ -341,8 +374,12 @@ end
     @test_throws "update(tree, params)" observed_distribution(seq)
 
     # After collapsing with `update`, the chain lowers to its convolved total.
-    collapsed = update(seq, (onset_admit = (alpha = 2.0, theta = 1.0),
-        admit_death = (mu = 0.5, sigma = 0.4)))
+    collapsed = update(
+        seq, (
+            onset_admit = (alpha = 2.0, theta = 1.0),
+            admit_death = (mu = 0.5, sigma = 0.4),
+        )
+    )
     @test observed_distribution(collapsed) isa UnivariateDistribution
 end
 
@@ -373,16 +410,22 @@ end
     r = resolve(:death => (u, 0.3), :disch => Gamma(2.0, 1.5))
     @test isfinite(logpdf(r, rand(Xoshiro(1), r)))
     @test isfinite(rand(Xoshiro(1), as_mixture(r)))
-    rc = update(r, (death = (alpha = 2.0, theta = 1.0),
-        disch = (alpha = 2.0, theta = 1.5)))
+    rc = update(
+        r, (
+            death = (alpha = 2.0, theta = 1.0),
+            disch = (alpha = 2.0, theta = 1.5),
+        )
+    )
     @test !has_uncertain(rc)
     @test isfinite(logpdf(rc, rand(Xoshiro(1), rc)))
 
     # Choose: it composes, and its prior column carries the spec.
     ch = choose(:index => u, :sourced => Gamma(2.0, 1.0))
     tbl = composed_to_table(ch)
-    idx = findfirst(i -> tbl.edge[i] == :index && tbl.param[i] == :alpha,
-        eachindex(tbl.edge))
+    idx = findfirst(
+        i -> tbl.edge[i] == :index && tbl.param[i] == :alpha,
+        eachindex(tbl.edge)
+    )
     @test tbl.prior[idx] == LogNormal(log(2.0), 0.2)
 
     # event / show / event_names see the uncertain leaf like any leaf.
@@ -402,8 +445,12 @@ end
 
     s = sequential(:onset_admit => u, :admit_death => LogNormal(0.5, 0.4))
     @test has_uncertain(s)
-    @test !has_uncertain(sequential(:onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4)))
+    @test !has_uncertain(
+        sequential(
+            :onset_admit => Gamma(2.0, 1.0),
+            :admit_death => LogNormal(0.5, 0.4)
+        )
+    )
 
     p = parallel(:admit => u, :notif => LogNormal(1.0, 0.5))
     @test has_uncertain(p)
@@ -421,8 +468,12 @@ end
     @test has_uncertain(shared(:inc, u))
 
     # Collapsing with `update` removes the uncertainty from the tree.
-    rc = update(r, (death = (alpha = 2.0, theta = 1.0),
-        disch = (alpha = 2.0, theta = 1.5)))
+    rc = update(
+        r, (
+            death = (alpha = 2.0, theta = 1.0),
+            disch = (alpha = 2.0, theta = 1.5),
+        )
+    )
     @test !has_uncertain(rc)
 end
 
@@ -431,8 +482,12 @@ end
     using Distributions
     using ComposedDistributions: flat_dimension
 
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
 
     # A distribution in a parameter slot makes just that parameter uncertain;
     # a partial NamedTuple leaves the rest of the tree fixed.
@@ -477,8 +532,12 @@ end
     using Distributions
     using ComposedDistributions: flat_dimension
 
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
     promoted = uncertain(tree)
 
     @test has_uncertain(promoted)
@@ -495,8 +554,14 @@ end
     using ComposedDistributions: update
     using Distributions
 
-    tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
-        alpha = LogNormal(log(2.0), 0.2)),))
+    tree = compose(
+        (
+            onset_admit = uncertain(
+                Gamma(2.0, 1.0);
+                alpha = LogNormal(log(2.0), 0.2)
+            ),
+        )
+    )
     promoted = uncertain(tree)
     oa = event(promoted, :onset_admit)
     @test keys(oa.specs) == (:alpha, :theta)
@@ -510,8 +575,12 @@ end
     using Distributions
     using ComposedDistributions: flat_dimension, shared_tag
 
-    d = compose((a = shared(:g, Gamma(2.0, 1.0)),
-        b = shared(:g, Gamma(2.0, 1.0))))
+    d = compose(
+        (
+            a = shared(:g, Gamma(2.0, 1.0)),
+            b = shared(:g, Gamma(2.0, 1.0)),
+        )
+    )
     promoted = uncertain(d)
 
     @test has_uncertain(promoted)
@@ -522,12 +591,16 @@ end
     @test has_uncertain(la)
     # Collapsing the promoted tree from a flat draw keeps the tie: both
     # occurrences are the same shared leaf at the drawn values.
-    collapsed = update(promoted, ComposedDistributions.unflatten(promoted,
-        [2.5, 1.2]))
+    collapsed = update(
+        promoted, ComposedDistributions.unflatten(
+            promoted,
+            [2.5, 1.2]
+        )
+    )
     @test !has_uncertain(collapsed)
     @test event(collapsed, :a) == event(collapsed, :b)
     @test ComposedDistributions.free_leaf(event(collapsed, :a)) ==
-          Gamma(2.5, 1.2)
+        Gamma(2.5, 1.2)
 end
 
 @testitem "update merge rejects an unknown or ill-typed parameter" begin
@@ -536,11 +609,15 @@ end
 
     tree = compose((onset_admit = Gamma(2.0, 1.0),))
     # An unknown parameter name in a merge update errors.
-    @test_throws ArgumentError update(tree,
-        (onset_admit = (rate = LogNormal(0.0, 1.0),),))
+    @test_throws ArgumentError update(
+        tree,
+        (onset_admit = (rate = LogNormal(0.0, 1.0),),)
+    )
     # A non-Real, non-distribution value errors.
-    @test_throws ArgumentError update(tree,
-        (onset_admit = (alpha = LogNormal(0.0, 1.0), theta = "no"),))
+    @test_throws ArgumentError update(
+        tree,
+        (onset_admit = (alpha = LogNormal(0.0, 1.0), theta = "no"),)
+    )
 end
 
 @testitem "rand/logpdf round trip through a nested uncertain leaf" begin
@@ -564,9 +641,13 @@ end
     flat = collect(values(draw))
     @test isfinite(logpdf(tree, flat))
 
-    tmpl_tree = sequential(:onset => Gamma(1.5, 1.0),
-        :branch => parallel(:admit => Gamma(2.0, 1.0),
-            :notif => LogNormal(1.0, 0.5)))
+    tmpl_tree = sequential(
+        :onset => Gamma(1.5, 1.0),
+        :branch => parallel(
+            :admit => Gamma(2.0, 1.0),
+            :notif => LogNormal(1.0, 0.5)
+        )
+    )
     @test logpdf(tree, flat) == logpdf(tmpl_tree, flat)
 end
 
@@ -574,22 +655,31 @@ end
     using ComposedDistributions: update
     using Distributions
 
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
 
     # Keyword form: a targeted promotion, matching update's merge mode.
     u1 = uncertain(tree; onset_admit = (alpha = LogNormal(log(2.0), 0.2),))
     @test has_uncertain(u1)
-    @test u1 == update(tree,
-        (onset_admit = (alpha = LogNormal(log(2.0), 0.2),),))
+    @test u1 == update(
+        tree,
+        (onset_admit = (alpha = LogNormal(log(2.0), 0.2),),)
+    )
 
     # Positional NamedTuple form is equivalent.
     u2 = uncertain(tree, (onset_admit = (alpha = LogNormal(log(2.0), 0.2),),))
     @test u1 == u2
 
     # A Real sibling in the same call re-pins without becoming uncertain.
-    u3 = uncertain(tree; onset_admit = (
-        alpha = LogNormal(log(2.0), 0.2), theta = 2.5))
+    u3 = uncertain(
+        tree; onset_admit = (
+            alpha = LogNormal(log(2.0), 0.2), theta = 2.5,
+        )
+    )
     @test u3.components[1].template.θ == 2.5
 
     # Bare `uncertain(tree)` promotes every free parameter to `no_prior()`
@@ -614,8 +704,14 @@ end
 @testitem "uncertain(tree, ...) replaces an already-uncertain parameter" begin
     using Distributions
 
-    tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
-        alpha = LogNormal(log(2.0), 0.2)),))
+    tree = compose(
+        (
+            onset_admit = uncertain(
+                Gamma(2.0, 1.0);
+                alpha = LogNormal(log(2.0), 0.2)
+            ),
+        )
+    )
 
     replaced = uncertain(tree; onset_admit = (alpha = Normal(2.0, 0.5),))
     spec = ComposedDistributions.uncertain_specs(replaced.components[1])

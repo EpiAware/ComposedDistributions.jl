@@ -14,7 +14,7 @@
     # appears as one opaque node row rather than a peeled one (the "structure
     # is now recoverable" testitem below asserts this explicitly).
     struct ToyWrap{D <: UnivariateDistribution} <:
-           ContinuousUnivariateDistribution
+        ContinuousUnivariateDistribution
         dist::D
     end
     ComposedDistributions.free_leaf(d::ToyWrap) = ComposedDistributions.free_leaf(d.dist)
@@ -22,53 +22,96 @@
         return ToyWrap(ComposedDistributions.rewrap_leaf(d.dist, inner))
     end
 
-    fixed_resolve = resolve(:death => (Gamma(2.0, 3.5), 0.3),
-        :discharge => (Gamma(1.0, 8.0), 0.7))
+    fixed_resolve = resolve(
+        :death => (Gamma(2.0, 3.5), 0.3),
+        :discharge => (Gamma(1.0, 8.0), 0.7)
+    )
     uncertain_resolve = update(
-        resolve(:death => (Gamma(2.0, 3.5), 0.3),
-            :discharge => (Gamma(1.0, 8.0), 0.7)),
-        (branch_probs = Dirichlet(ones(2)),))
+        resolve(
+            :death => (Gamma(2.0, 3.5), 0.3),
+            :discharge => (Gamma(1.0, 8.0), 0.7)
+        ),
+        (branch_probs = Dirichlet(ones(2)),)
+    )
     noevent_resolve = resolve(
-        :event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6))
+        :event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6)
+    )
     inc = shared(:inc, Gamma(2.0, 1.0))
-    shared_tree = choose(:index => inc,
-        :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc)))
-    noncentred_pool = compose((
-        north = uncertain(Gamma(2.0, 1.0); alpha = pool(:region)),
-        south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region))))
-    centred_pool = compose((
-        north = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, Beta(2.0, 3.0))),
-        south = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, Beta(2.0, 3.0)))))
+    shared_tree = choose(
+        :index => inc,
+        :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))
+    )
+    noncentred_pool = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); alpha = pool(:region)),
+            south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region)),
+        )
+    )
+    centred_pool = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, Beta(2.0, 3.0))),
+            south = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, Beta(2.0, 3.0))),
+        )
+    )
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
 
     fixtures = [
         "bare Sequential" => sequential(
-            :a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
+            :a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)
+        ),
         "Parallel" => parallel(
-            :a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
+            :a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)
+        ),
         "Resolve, fixed probs" => fixed_resolve,
         "Resolve, Dirichlet (stick rows)" => uncertain_resolve,
         "Resolve with a NoEvent branch" => noevent_resolve,
         "Compete" => compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         "Choose" => choose(
-            :index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4)),
+            :index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4)
+        ),
         "nested Sequential-of-Parallel" => sequential(
             :step1 => parallel(:x => Gamma(2.0, 1.0), :y => LogNormal(0.5, 0.4)),
-            :step2 => Gamma(1.0, 1.0)),
+            :step2 => Gamma(1.0, 1.0)
+        ),
         "shared(:g, ...) tied across two branches" => shared_tree,
         "non-centred pool, two members" => noncentred_pool,
         "centred pool, two members" => centred_pool,
-        "uncertain leaf" => compose((onset = uncertain(
-            Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2)),)),
-        "truncated leaf" => compose((onset = truncated(
-            Gamma(2.0, 1.0); upper = 10.0),)),
-        "censored leaf" => compose((onset = censored(
-            Gamma(2.0, 1.0); lower = 0.5),)),
-        "varying leaf" => compose((onset = varying(
-            t -> Gamma(2.0, 1.0 + 0.1 * t); covariate = :time),)),
+        "uncertain leaf" => compose(
+            (
+                onset = uncertain(
+                    Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2)
+                ),
+            )
+        ),
+        "truncated leaf" => compose(
+            (
+                onset = truncated(
+                    Gamma(2.0, 1.0); upper = 10.0
+                ),
+            )
+        ),
+        "censored leaf" => compose(
+            (
+                onset = censored(
+                    Gamma(2.0, 1.0); lower = 0.5
+                ),
+            )
+        ),
+        "varying leaf" => compose(
+            (
+                onset = varying(
+                    t -> Gamma(2.0, 1.0 + 0.1 * t); covariate = :time
+                ),
+            )
+        ),
         "Convolved composite leaf" => compose((total = conv,)),
-        "opaque third-party leaf wrapper" => compose((a = ToyWrap(
-            Gamma(2.0, 1.0)),))
+        "opaque third-party leaf wrapper" => compose(
+            (
+                a = ToyWrap(
+                    Gamma(2.0, 1.0)
+                ),
+            )
+        ),
     ]
 
     for (label, tree) in fixtures
@@ -87,8 +130,9 @@
         @test p.support == full.support[idx]
         @test all(
             i -> p.prior[i] === full.prior[idx][i] ||
-                 isequal(p.prior[i], full.prior[idx][i]),
-            eachindex(p.prior))
+                isequal(p.prior[i], full.prior[idx][i]),
+            eachindex(p.prior)
+        )
 
         # eltype parity: the projection is a straight column drop, not a
         # rebuild, so the column element types must match exactly.
@@ -111,16 +155,20 @@ end
     fixtures = [
         sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         parallel(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
-        resolve(:death => (Gamma(2.0, 3.5), 0.3),
-            :discharge => (Gamma(1.0, 8.0), 0.7)),
+        resolve(
+            :death => (Gamma(2.0, 3.5), 0.3),
+            :discharge => (Gamma(1.0, 8.0), 0.7)
+        ),
         resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6)),
         compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         choose(:index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4)),
-        choose(:index => inc,
-            :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))),
+        choose(
+            :index => inc,
+            :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))
+        ),
         compose((onset = truncated(Gamma(2.0, 1.0); upper = 10.0),)),
         compose((onset = censored(Gamma(2.0, 1.0); lower = 0.5),)),
-        compose((total = conv,))
+        compose((total = conv,)),
     ]
 
     for tree in fixtures
@@ -172,7 +220,7 @@ end
     # that starts routing one of them back through the `_FullSink` walk fails
     # this test.
     mutable struct CountingLeaf{D <: UnivariateDistribution} <:
-                   ContinuousUnivariateDistribution
+        ContinuousUnivariateDistribution
         dist::D
         calls::Int
     end
@@ -223,8 +271,10 @@ end
     wtree = compose((a = Weibull(2.0, 1.0),))
     leaf_node(tree) = begin
         tbl = composed_to_table(tree)
-        i = findfirst(k -> tbl.role[k] == :node && tbl.edge[k] == :a,
-            eachindex(tbl.edge))
+        i = findfirst(
+            k -> tbl.role[k] == :node && tbl.edge[k] == :a,
+            eachindex(tbl.edge)
+        )
         tbl.node[i]
     end
     @test leaf_node(gtree) === Gamma
@@ -234,9 +284,11 @@ end
     # attribute rows that a bare leaf does not.
     ttree = compose((a = truncated(Gamma(2.0, 1.0); upper = 10.0),))
     tfull = composed_to_table(ttree)
-    attrs = [(tfull.node[i], tfull.param[i])
-             for i in eachindex(tfull.node)
-             if tfull.role[i] == :attribute]
+    attrs = [
+        (tfull.node[i], tfull.param[i])
+            for i in eachindex(tfull.node)
+            if tfull.role[i] == :attribute
+    ]
     @test (Truncated, :lower) in attrs
     @test (Truncated, :upper) in attrs
     plain = composed_to_table(gtree)
@@ -245,33 +297,44 @@ end
     # A Choose carries a `(Choose, :selector)` attribute row.
     ctree = choose(:index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4))
     cfull = composed_to_table(ctree)
-    cattrs = [(cfull.node[i], cfull.param[i])
-              for i in eachindex(cfull.node)
-              if cfull.role[i] == :attribute]
+    cattrs = [
+        (cfull.node[i], cfull.param[i])
+            for i in eachindex(cfull.node)
+            if cfull.role[i] == :attribute
+    ]
     @test (Choose, :selector) in cattrs
 
     # Both members of a `shared(:g, ...)` pair get node rows at their real
     # paths, while the param rows stay once under `:g`.
     inc = shared(:inc, Gamma(2.0, 1.0))
-    stree = choose(:index => inc,
-        :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc)))
+    stree = choose(
+        :index => inc,
+        :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))
+    )
     sfull = composed_to_table(stree)
-    node_edges = [sfull.edge[i]
-                  for i in eachindex(sfull.edge)
-                  if sfull.role[i] == :node && sfull.node[i] === Shared]
+    node_edges = [
+        sfull.edge[i]
+            for i in eachindex(sfull.edge)
+            if sfull.role[i] == :node && sfull.node[i] === Shared
+    ]
     @test Set(node_edges) == Set([:index, Symbol("sourced.inc")])
-    inc_param_edges = [sfull.edge[i]
-                       for i in eachindex(sfull.edge)
-                       if sfull.role[i] == :param && sfull.node[i] === Gamma]
+    inc_param_edges = [
+        sfull.edge[i]
+            for i in eachindex(sfull.edge)
+            if sfull.role[i] == :param && sfull.node[i] === Gamma
+    ]
     @test inc_param_edges == [:inc, :inc]
 
     # A two-group non-centred pool gives each member's `z` row a
     # `(Pool, pname)` attribute row naming its group.
-    ptree = compose((
-        north = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_a)),
-        south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_a)),
-        east = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_b)),
-        west = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_b))))
+    ptree = compose(
+        (
+            north = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_a)),
+            south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_a)),
+            east = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_b)),
+            west = uncertain(Gamma(2.0, 1.0); alpha = pool(:region_b)),
+        )
+    )
     pfull = composed_to_table(ptree)
     pool_attrs = Dict{Symbol, Any}()
     for i in eachindex(pfull.edge)
@@ -289,19 +352,23 @@ end
     # its inner delay's node/attribute rows are not separately visible, but
     # its parameters still are.
     struct OpaqueWrap{D <: UnivariateDistribution} <:
-           ContinuousUnivariateDistribution
+        ContinuousUnivariateDistribution
         dist::D
     end
     ComposedDistributions.free_leaf(d::OpaqueWrap) = ComposedDistributions.free_leaf(d.dist)
     otree = compose((a = OpaqueWrap(Gamma(2.0, 1.0)),))
     ofull = composed_to_table(otree)
-    node_rows = [(ofull.edge[i], ofull.node[i])
-                 for i in eachindex(ofull.edge)
-                 if ofull.role[i] == :node]
+    node_rows = [
+        (ofull.edge[i], ofull.node[i])
+            for i in eachindex(ofull.edge)
+            if ofull.role[i] == :node
+    ]
     @test (:a, OpaqueWrap) in node_rows
     @test !((:a, Gamma) in node_rows)
-    oparams = [ofull.param[i] for i in eachindex(ofull.edge)
-               if ofull.role[i] == :param]
+    oparams = [
+        ofull.param[i] for i in eachindex(ofull.edge)
+            if ofull.role[i] == :param
+    ]
     @test Set(oparams) == Set((:alpha, :theta))
 end
 
@@ -309,14 +376,22 @@ end
     using ComposedDistributions: update
     using Distributions, Tables
 
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
-    other = compose((onset_admit = Gamma(3.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
+    other = compose(
+        (
+            onset_admit = Gamma(3.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
 
     @test Tables.istable(tree)
     @test Tables.columnnames(tree) ==
-          (:edge, :param, :node, :role, :value, :support, :prior)
+        (:edge, :param, :node, :role, :value, :support, :prior)
     @test Tables.schema(tree) !== nothing
     @test length(Tables.rowtable(tree)) == length(composed_to_table(tree).edge)
 
@@ -331,11 +406,15 @@ end
     fixtures = [
         sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         parallel(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
-        resolve(:death => (Gamma(2.0, 3.5), 0.3),
-            :discharge => (Gamma(1.0, 8.0), 0.7)),
-        choose(:index => inc,
-            :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))),
-        compose((onset = truncated(Gamma(2.0, 1.0); upper = 10.0),))
+        resolve(
+            :death => (Gamma(2.0, 3.5), 0.3),
+            :discharge => (Gamma(1.0, 8.0), 0.7)
+        ),
+        choose(
+            :index => inc,
+            :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))
+        ),
+        compose((onset = truncated(Gamma(2.0, 1.0); upper = 10.0),)),
     ]
 
     for tree in fixtures
@@ -347,13 +426,17 @@ end
 
     # An edited full table (change one `:param` row's value) writes exactly
     # that parameter, leaving the node/attribute rows inert.
-    tree = compose((onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = Gamma(2.0, 1.0),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
     full = composed_to_table(tree)
     rows = Tables.rowtable(full)
     edited = map(rows) do row
         row.role == :param && row.edge == :onset_admit && row.param == :alpha ?
-        merge(row, (; value = 5.0)) : row
+            merge(row, (; value = 5.0)) : row
     end
     written = update(tree, edited)
     @test event(written, :onset_admit) == Gamma(5.0, 1.0)
@@ -368,17 +451,26 @@ end
     using ComposedDistributions: update
     using Distributions
 
-    tree = compose((
-        onset_admit = uncertain(Gamma(2.0, 1.0);
-            alpha = LogNormal(log(2.0), 0.2)),
-        admit_death = LogNormal(0.5, 0.4)))
+    tree = compose(
+        (
+            onset_admit = uncertain(
+                Gamma(2.0, 1.0);
+                alpha = LogNormal(log(2.0), 0.2)
+            ),
+            admit_death = LogNormal(0.5, 0.4),
+        )
+    )
 
     # DistributionsInference's dotted-`name` row convention (DI#20), now with
     # a `role` column too: it must still be refused for lacking `edge`/`param`,
     # not silently accepted because `role` happens to be present.
-    di_shaped_rows = [(name = :onset_admit_alpha, value = 2.0,
-        prior = LogNormal(log(2.0), 0.2), support = (0.0, Inf),
-        role = "param")]
+    di_shaped_rows = [
+        (
+            name = :onset_admit_alpha, value = 2.0,
+            prior = LogNormal(log(2.0), 0.2), support = (0.0, Inf),
+            role = "param",
+        ),
+    ]
     @test_throws r"(?=.*edge)(?=.*param)" update(tree, di_shaped_rows)
 end
 
@@ -388,42 +480,79 @@ end
     using ConvolvedDistributions: convolved, NumericSolver
 
     inc = shared(:inc, Gamma(2.0, 1.0))
-    fixed = resolve(:mild => (Gamma(2.0, 1.0), 0.7),
-        :severe => (LogNormal(0.5, 0.4), 0.3))
+    fixed = resolve(
+        :mild => (Gamma(2.0, 1.0), 0.7),
+        :severe => (LogNormal(0.5, 0.4), 0.3)
+    )
     fixtures = Dict(
         :plain => sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         :truncated => compose((a = truncated(Gamma(2.0, 1.0); upper = 10.0),)),
         :censored => compose((a = censored(Gamma(2.0, 1.0); upper = 5.0),)),
-        :shared => choose(:index => inc,
-            :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))),
-        :choose => choose(:index => Gamma(2.0, 1.0),
-            :sourced => LogNormal(0.5, 0.4)),
+        :shared => choose(
+            :index => inc,
+            :sourced => compose((src = LogNormal(0.5, 0.4), inc = inc))
+        ),
+        :choose => choose(
+            :index => Gamma(2.0, 1.0),
+            :sourced => LogNormal(0.5, 0.4)
+        ),
         :compete => compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
-        :no_event => resolve(:event => (Gamma(1.5, 1.0), 0.4),
-            :none => (NoEvent(), 0.6)),
+        :no_event => resolve(
+            :event => (Gamma(1.5, 1.0), 0.4),
+            :none => (NoEvent(), 0.6)
+        ),
         :resolve_fixed => fixed,
         # The two node-level shapes: an uncertain `Resolve`'s simplex prior
         # rides an `:attribute` row (its `:param` rows are stick coordinates),
         # as does a pooled parameter's spec, under both parameterisations.
-        :resolve_dirichlet => update(fixed,
-            (branch_probs = Dirichlet([1.0, 1.0]),)),
+        :resolve_dirichlet => update(
+            fixed,
+            (branch_probs = Dirichlet([1.0, 1.0]),)
+        ),
         :resolve_no_prior => update(fixed, (branch_probs = no_prior(),)),
-        :pool_noncentred => compose((
-            w = uncertain(Gamma(2.0, 1.0); alpha = pool(:d)),)),
-        :pool_centred => compose((
-            w = uncertain(Gamma(2.0, 1.0);
-            alpha = pool(:d, LogNormal(0.0, 1.0); noncentred = false)),)),
-        :uncertain => compose((
-            u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.5, 0.2)),
-            v = update(Gamma(2.0, 1.0), (theta = no_prior(),)))),
-        :varying => compose((v = varying(x -> Gamma(2.0, x);
-            covariate = :temp, reference = Gamma(2.0, 1.0)),)),
-        :convolved => compose((
-            c = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4)),)),
+        :pool_noncentred => compose(
+            (
+                w = uncertain(Gamma(2.0, 1.0); alpha = pool(:d)),
+            )
+        ),
+        :pool_centred => compose(
+            (
+                w = uncertain(
+                    Gamma(2.0, 1.0);
+                    alpha = pool(:d, LogNormal(0.0, 1.0); noncentred = false)
+                ),
+            )
+        ),
+        :uncertain => compose(
+            (
+                u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.5, 0.2)),
+                v = update(Gamma(2.0, 1.0), (theta = no_prior(),)),
+            )
+        ),
+        :varying => compose(
+            (
+                v = varying(
+                    x -> Gamma(2.0, x);
+                    covariate = :temp, reference = Gamma(2.0, 1.0)
+                ),
+            )
+        ),
+        :convolved => compose(
+            (
+                c = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4)),
+            )
+        ),
         # A non-default solver: the `method` attribute row is the only place
         # the table records it.
-        :convolved_numeric => compose((c = convolved(Gamma(2.0, 1.0),
-            LogNormal(0.5, 0.4); method = NumericSolver()),)))
+        :convolved_numeric => compose(
+            (
+                c = convolved(
+                    Gamma(2.0, 1.0),
+                    LogNormal(0.5, 0.4); method = NumericSolver()
+                ),
+            )
+        )
+    )
 
     for (name, tree) in fixtures
         @test update(tree, composed_to_table(tree)) == tree
@@ -434,17 +563,26 @@ end
     using ComposedDistributions: Pool, update
     using Distributions, ConvolvedDistributions
     using ConvolvedDistributions: convolved, Convolved, AnalyticalSolver,
-                                  NumericSolver
+        NumericSolver
 
-    attr(tbl, edge, param) = tbl.value[findfirst(
-        i -> tbl.role[i] == :attribute && tbl.edge[i] == edge &&
-             tbl.param[i] == param, eachindex(tbl.edge))]
+    attr(tbl, edge, param) = tbl.value[
+        findfirst(
+            i -> tbl.role[i] == :attribute && tbl.edge[i] == edge &&
+                tbl.param[i] == param, eachindex(tbl.edge)
+        ),
+    ]
 
     # A composite's solver is fixed structure that no other row records: two
     # trees differing only in it must differ in the table.
     analytic = compose((c = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4)),))
-    numeric = compose((c = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4);
-        method = NumericSolver()),))
+    numeric = compose(
+        (
+            c = convolved(
+                Gamma(2.0, 1.0), LogNormal(0.5, 0.4);
+                method = NumericSolver()
+            ),
+        )
+    )
     atbl, ntbl = composed_to_table(analytic), composed_to_table(numeric)
     @test attr(atbl, :c, :method) isa AnalyticalSolver
     @test attr(ntbl, :c, :method) isa NumericSolver
@@ -455,39 +593,73 @@ end
     # latent, so the spec and the member's own value ride the `:attribute` row.
     # Two populations of different families with identically-named parameters
     # would otherwise be indistinguishable.
-    normal_pop = compose((w = uncertain(Gamma(2.0, 1.0);
-        alpha = pool(:d,
-            uncertain(Normal(0.0, 1.0); mu = Normal(0, 1),
-                sigma = truncated(Normal(0, 1); lower = 0.0)))),))
-    lognormal_pop = compose((w = uncertain(Gamma(2.0, 1.0);
-        alpha = pool(:d,
-            uncertain(LogNormal(0.0, 1.0); mu = Normal(0, 1),
-                sigma = truncated(Normal(0, 1); lower = 0.0)))),))
+    normal_pop = compose(
+        (
+            w = uncertain(
+                Gamma(2.0, 1.0);
+                alpha = pool(
+                    :d,
+                    uncertain(
+                        Normal(0.0, 1.0); mu = Normal(0, 1),
+                        sigma = truncated(Normal(0, 1); lower = 0.0)
+                    )
+                )
+            ),
+        )
+    )
+    lognormal_pop = compose(
+        (
+            w = uncertain(
+                Gamma(2.0, 1.0);
+                alpha = pool(
+                    :d,
+                    uncertain(
+                        LogNormal(0.0, 1.0); mu = Normal(0, 1),
+                        sigma = truncated(Normal(0, 1); lower = 0.0)
+                    )
+                )
+            ),
+        )
+    )
     ntbl2 = composed_to_table(normal_pop)
     ltbl2 = composed_to_table(lognormal_pop)
     @test attr(ntbl2, :w, :alpha).spec.population isa Uncertain{
-        <:Any, <:Normal}
+        <:Any, <:Normal,
+    }
     @test attr(ltbl2, :w, :alpha).spec.population isa Uncertain{
-        <:Any, <:LogNormal}
+        <:Any, <:LogNormal,
+    }
     # The member's own template value, which the `z` row (always `0.0`) drops.
     @test attr(ntbl2, :w, :alpha).template == 2.0
     # A fully FIXED population contributes no hyperparameter rows at all, so
     # the spec on the attribute row is the table's only record of it.
-    fixed_pop = compose((
-        w = uncertain(Gamma(2.0, 1.0); alpha = pool(:d, Normal(0.0, 1.0))),))
+    fixed_pop = compose(
+        (
+            w = uncertain(Gamma(2.0, 1.0); alpha = pool(:d, Normal(0.0, 1.0))),
+        )
+    )
     ftbl = composed_to_table(fixed_pop)
     @test !any(==(:d), ftbl.edge)
     @test attr(ftbl, :w, :alpha).spec.population == Normal(0.0, 1.0)
 
     # An uncertain `Resolve`'s simplex prior rides its own attribute row; a
     # fixed one has none (its per-outcome probabilities are `:param` rows).
-    fixed = resolve(:mild => (Gamma(2.0, 1.0), 0.7),
-        :severe => (LogNormal(0.5, 0.4), 0.3))
-    utbl = composed_to_table(update(fixed,
-        (branch_probs = Dirichlet([1.0, 1.0]),)))
-    @test utbl.value[findfirst(
-        i -> utbl.param[i] == :branch_prob_prior, eachindex(utbl.edge))] isa
-          Dirichlet
+    fixed = resolve(
+        :mild => (Gamma(2.0, 1.0), 0.7),
+        :severe => (LogNormal(0.5, 0.4), 0.3)
+    )
+    utbl = composed_to_table(
+        update(
+            fixed,
+            (branch_probs = Dirichlet([1.0, 1.0]),)
+        )
+    )
+    @test utbl.value[
+        findfirst(
+            i -> utbl.param[i] == :branch_prob_prior, eachindex(utbl.edge)
+        ),
+    ] isa
+        Dirichlet
     ftbl2 = composed_to_table(fixed)
     @test !any(==(:branch_prob_prior), ftbl2.param)
 end

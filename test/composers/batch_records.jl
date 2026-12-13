@@ -9,12 +9,23 @@
     import Tables
 
     trees = (
-        compose((onset_fever = Gamma(2.0, 1.0),
-            onset_rash = LogNormal(0.5, 0.4))),
+        compose(
+            (
+                onset_fever = Gamma(2.0, 1.0),
+                onset_rash = LogNormal(0.5, 0.4),
+            )
+        ),
         sequential(:a => Gamma(2.0, 1.0), :b => Gamma(1.5, 1.0)),
-        compose((path = sequential(:s1 => LogNormal(0.5, 0.4),
-                :s2 => Gamma(2.0, 1.0)),
-            side = Gamma(1.5, 1.0))))
+        compose(
+            (
+                path = sequential(
+                    :s1 => LogNormal(0.5, 0.4),
+                    :s2 => Gamma(2.0, 1.0)
+                ),
+                side = Gamma(1.5, 1.0),
+            )
+        ),
+    )
     for tree in trees
         tbl = rand(Xoshiro(1), tree, 6)
         @test Tables.istable(tbl)
@@ -32,13 +43,19 @@ end
     using Distributions, Random
     import Tables
 
-    tree = compose((path = sequential(:s1 => LogNormal(0.5, 0.4),
-            :s2 => Gamma(2.0, 1.0)),
-        side = Gamma(1.5, 1.0)))
+    tree = compose(
+        (
+            path = sequential(
+                :s1 => LogNormal(0.5, 0.4),
+                :s2 => Gamma(2.0, 1.0)
+            ),
+            side = Gamma(1.5, 1.0),
+        )
+    )
     tbl = rand(Xoshiro(7), tree, 4)
     @test Tuple(Tables.columnnames(tbl)) == _value_names(tree)
     @test Tables.getcolumn(tbl, :side) ==
-          rand(Xoshiro(7), tree, 4).side          # same seed, same draws
+        rand(Xoshiro(7), tree, 4).side          # same seed, same draws
 end
 
 @testitem "rand(d, n): the rng-less form threads the default RNG" begin
@@ -52,7 +69,8 @@ end
     # arms of the method's Union take this path.
     trees = (
         compose((onset = Gamma(2.0, 1.0), rash = LogNormal(0.5, 0.4))),
-        sequential(:a => Gamma(2.0, 1.0), :b => Gamma(1.5, 1.0)))
+        sequential(:a => Gamma(2.0, 1.0), :b => Gamma(1.5, 1.0)),
+    )
     for tree in trees
         tbl = rand(tree, 5)
         @test Tables.istable(tbl)
@@ -78,11 +96,18 @@ end
     using Distributions, Random
     import Tables
 
-    tree = compose((
-        path = sequential(:step_a => LogNormal(0.5, 0.4),
-            :split => resolve(:left => (Gamma(1.5, 1.0), 0.3),
-                :right => Gamma(2.0, 1.5))),
-        side = Gamma(1.5, 1.0)))
+    tree = compose(
+        (
+            path = sequential(
+                :step_a => LogNormal(0.5, 0.4),
+                :split => resolve(
+                    :left => (Gamma(1.5, 1.0), 0.3),
+                    :right => Gamma(2.0, 1.5)
+                )
+            ),
+            side = Gamma(1.5, 1.0),
+        )
+    )
     tbl = rand(Xoshiro(2), tree, 5)
     rows = collect(Tables.namedtupleiterator(tbl))
     @test isfinite(logpdf(tree, tbl))
@@ -146,7 +171,7 @@ end
     @test xs isa Vector{Float64}
     @test logpdf(d, xs; kind = :leaf) isa Real
     @test logpdf(d, xs; kind = :leaf) ≈
-          sum(logpdf(Gamma(2.0, 1.0), x) for x in xs)
+        sum(logpdf(Gamma(2.0, 1.0), x) for x in xs)
 
     # Kind = composer alternative: the column table scores through that
     # alternative's own batch logpdf.
@@ -160,7 +185,7 @@ end
     # batch — the batch reading applies only to univariate alternatives.
     @test logpdf(d, [1.0, 2.0]; kind = :nested) ≈ logpdf(s, [1.0, 2.0])
     @test logpdf(d, (a = 1.0, b = 2.0); kind = :nested) ≈
-          logpdf(s, [1.0, 2.0])
+        logpdf(s, [1.0, 2.0])
 
     # A bare value still needs a kind.
     @test_throws ArgumentError logpdf(d, [1.0, 2.0])
@@ -205,7 +230,7 @@ end
     # Direction 2: a Vector of records is a batch — NOT the flat method.
     batch = [(a = 1.0, b = 2.0), (a = 1.5, b = 2.5)]
     @test logpdf(tree, batch) ≈
-          logpdf(tree, (a = 1.0, b = 2.0)) + logpdf(tree, (a = 1.5, b = 2.5))
+        logpdf(tree, (a = 1.0, b = 2.0)) + logpdf(tree, (a = 1.5, b = 2.5))
     # a one-row batch equals the single record
     @test logpdf(tree, [(a = 1.0, b = 2.0)]) ≈ logpdf(tree, (a = 1.0, b = 2.0))
 end

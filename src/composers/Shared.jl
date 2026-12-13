@@ -282,30 +282,44 @@ composed_to_table(tied)
 - [`shared`](@ref): the leaf-local spelling of the same tie.
 - [`event`](@ref), [`update`](@ref): share the path forms `tie` accepts.
 "
-function tie(d::Union{Sequential, Parallel, AbstractOneOf, Choose},
-        paths...; name::Symbol)
-    isempty(paths) && throw(ArgumentError(
-        "tie needs at least one path to a leaf"))
+function tie(
+        d::Union{Sequential, Parallel, AbstractOneOf, Choose},
+        paths...; name::Symbol
+    )
+    isempty(paths) && throw(
+        ArgumentError(
+            "tie needs at least one path to a leaf"
+        )
+    )
     norm = map(_tie_path, paths)
     sig = nothing
     out = d
     for (raw, path) in zip(paths, norm)
-        isempty(path) && throw(ArgumentError(
-            "tie path $(repr(raw)) is empty; a path must name a leaf"))
+        isempty(path) && throw(
+            ArgumentError(
+                "tie path $(repr(raw)) is empty; a path must name a leaf"
+            )
+        )
         # Resolve the leaf first so a bad path or a subtree errors loudly,
         # before any rebuild. `event` descends the same name path forms.
         leaf = event(d, path...)
-        _is_composer_node(leaf) && throw(ArgumentError(
-            "tie path $(repr(raw)) points at a composer subtree " *
-            "($(nameof(typeof(leaf)))), not a leaf; tie groups leaves"))
+        _is_composer_node(leaf) && throw(
+            ArgumentError(
+                "tie path $(repr(raw)) points at a composer subtree " *
+                    "($(nameof(typeof(leaf)))), not a leaf; tie groups leaves"
+            )
+        )
         leafsig = _tie_signature(leaf)
         if sig === nothing
             sig = leafsig
         elseif leafsig != sig
-            throw(ArgumentError(
-                "tie(:$name): leaf at $(repr(raw)) is not parameter-" *
-                "compatible with the others (family/params $(leafsig) " *
-                "vs $(sig)); tied leaves become one parameter group"))
+            throw(
+                ArgumentError(
+                    "tie(:$name): leaf at $(repr(raw)) is not parameter-" *
+                        "compatible with the others (family/params $(leafsig) " *
+                        "vs $(sig)); tied leaves become one parameter group"
+                )
+            )
         end
         out = _edit_at(out, path, leaf -> shared(name, leaf))
     end
