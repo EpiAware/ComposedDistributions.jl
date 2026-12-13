@@ -582,7 +582,10 @@ leaf is reached through any wrapper (`Truncated`, `Uncertain`, `Shared`, a
 censored or modified leaf), exactly like [`leaf_ctor`](@ref)'s own peeling.
 Once the leaf is its own free delay, the default composes `leaf_ctor` with the
 value tuple, `leaf_ctor(leaf)(vals...)`, so a native-family leaf needs no
-method here.
+method here. Where that constructor takes a `check_args` keyword, the rebuild
+passes `check_args = false`: a proposal at the support boundary (a parameter
+underflowed to zero during AD or HMC) then gives a non-finite log density
+rather than throwing. The user-facing constructors keep their checks.
 
 A leaf type whose free parameters are not its native constructor arguments —
 a moment-parameterised wrapper reporting a mean and a standard deviation
@@ -621,8 +624,17 @@ Parameters:
 "
 function rebuild_leaf(leaf, vals::Tuple)
     inner = free_leaf(leaf)
-    inner === leaf && return leaf_ctor(leaf)(vals...)
+    inner === leaf && return _unchecked_build(leaf_ctor(leaf), vals)
     return rebuild_leaf(inner, vals)
+end
+
+# Build without the argument check where the constructor supports it, so a
+# sampler or AD proposal at the support boundary (a parameter underflowed to
+# zero, say) gives a non-finite log density rather than throwing mid-gradient.
+# User-facing constructors keep their validation.
+function _unchecked_build(ctor, vals::Tuple)
+    _ctor_has_check_args(ctor, vals) && return ctor(vals...; check_args = false)
+    return ctor(vals...)
 end
 
 @doc raw"
@@ -749,10 +761,10 @@ function set_extra_leaf_params(d::Truncated, vals::NamedTuple)
 end
 
 # Whether a leaf distribution constructor `ctor` accepts a `check_args` keyword for
-# the sampled value tuple `vals`. Dormant reflection for a future leaf
-# reconstruction (issue #9) that would skip the argument check (so a sampler
-# probing an out-of-support point yields `-Inf` rather than throwing
-# mid-gradient) only where the family supports it. Pure reflection returning a
+# the sampled value tuple `vals`. `_unchecked_build` uses it so leaf
+# reconstruction skips the argument check (a sampler probing an out-of-support
+# point yields a non-finite log density rather than throwing mid-gradient)
+# only where the family supports it. Pure reflection returning a
 # `Bool` (constant w.r.t. the params), so
 # `ComposedDistributionsMooncakeExt` shields it with a Mooncake `@zero_adjoint`,
 # keeping the reconstruction AD-safe under Mooncake reverse.
