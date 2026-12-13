@@ -333,7 +333,7 @@ pooled parameter's row.
 It is not a fixed distribution (the population depends on the estimated
 hyperparameters), so DistributionsInference.jl's
 `distribution_to_logdensity`/`logdensity` scores it separately
-([`_pool_centred_logprior`](@ref)) and skips it in the fixed per-row prior
+([`pool_centred_logprior`](@ref)) and skips it in the fixed per-row prior
 sum.
 A non-`nothing` entry, so the row still counts as estimated.
 
@@ -341,7 +341,7 @@ Reached by qualified name from outside this package — DistributionsInference.j
 fit-protocol extension pattern-matches on this marker to translate a
 centred-pooled row's prior to `nothing`.
 
-See also: [`_centred_pool_rows`](@ref), [`_pool_centred_logprior`](@ref),
+See also: [`centred_pool_rows`](@ref), [`pool_centred_logprior`](@ref),
 [`pool`](@ref)
 "
 struct CentredPoolPrior{P <: Pool}
@@ -781,43 +781,6 @@ function centred_pool_rows(dist)
     return rows
 end
 
-# The rename away from the leading-underscore name was made in issue #212.
-@doc raw"
-
-Deprecated alias for [`centred_pool_rows`](@ref); kept transitionally so a
-caller already qualifying it (`ComposedDistributions._centred_pool_rows`, or
-an explicit `using ComposedDistributions: _centred_pool_rows`) keeps working
-across the rename to a leading-underscore-free `public` name (the org's
-naming convention reserves a leading underscore for internal-only names).
-New code should call `centred_pool_rows`; this alias is removed in a future
-cleanup once DistributionsInference.jl's fit-protocol extension has moved
-off it.
-
-# Arguments
-- the composed tree whose centred-pooled rows are collected; see
-  [`centred_pool_rows`](@ref).
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        alpha = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
-ComposedDistributions._centred_pool_rows(tree)
-
-# output
-
-2-element Vector{Tuple{Tuple, Symbol, Pool}}:
- ((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
- ((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
-```
-
-# See also
-- [`centred_pool_rows`](@ref)
-"
-const _centred_pool_rows = centred_pool_rows
-
 @doc raw"
 
 Sum each centred member's log-density against its population reconstructed at
@@ -860,44 +823,6 @@ function pool_centred_logprior(rows, nt)
         )
     end
 end
-
-# The rename away from the leading-underscore name was made in issue #212.
-@doc raw"
-
-Deprecated alias for [`pool_centred_logprior`](@ref); kept transitionally so a
-caller already qualifying it (`ComposedDistributions._pool_centred_logprior`,
-or an explicit `using ComposedDistributions: _pool_centred_logprior`) keeps
-working across the rename to a leading-underscore-free `public` name (the
-org's naming convention reserves a leading underscore for internal-only
-names). New code should call `pool_centred_logprior`; this alias is removed in
-a future cleanup once DistributionsInference.jl's fit-protocol extension has
-moved off it.
-
-# Arguments
-- `rows`: the `(path, param, pool)` triples from [`centred_pool_rows`](@ref).
-- `nt`: the nested `NamedTuple` from `unflatten` at the same draw.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        alpha = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
-rows = ComposedDistributions.centred_pool_rows(tree)
-x = fill(0.5, ComposedDistributions.flat_dimension(tree))
-nt = ComposedDistributions.unflatten(tree, x)
-ComposedDistributions._pool_centred_logprior(rows, nt)
-
-# output
-
-0.8109302162163292
-```
-
-# See also
-- [`pool_centred_logprior`](@ref)
-"
-const _pool_centred_logprior = pool_centred_logprior
 
 # --- group consistency gate --------------------------------------------------
 #
@@ -945,42 +870,6 @@ function validate_pool_groups(d)
     _collect_pools!(acc, d)
     return d
 end
-
-@doc raw"
-
-Deprecated alias for [`validate_pool_groups`](@ref); kept transitionally so a
-caller already qualifying it (`ComposedDistributions._validate_pool_groups`,
-or an explicit `using ComposedDistributions: _validate_pool_groups`) keeps
-working across the rename (this was declared `public` with the leading
-underscore, which the org's naming convention reserves for internal-only
-names). New code should call `validate_pool_groups`; this alias is removed in
-a future cleanup once DistributionsInference.jl's fit-protocol extension has
-moved off it.
-
-# Arguments
-- `d`: the composed tree whose pool groups are checked; see
-  [`validate_pool_groups`](@ref).
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        alpha = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
-ComposedDistributions._validate_pool_groups(tree)
-
-# output
-
-Parallel (2 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
-└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
-```
-
-# See also
-- [`validate_pool_groups`](@ref)
-"
-const _validate_pool_groups = validate_pool_groups
 
 function _collect_pools!(
         acc::Dict,
@@ -1103,40 +992,6 @@ function validate_tree_names(d)
     end
     return nothing
 end
-
-@doc raw"
-
-Deprecated alias for [`validate_tree_names`](@ref); kept transitionally so a
-caller already qualifying it (`ComposedDistributions._validate_tree_names`,
-or an explicit `using ComposedDistributions: _validate_tree_names`) keeps
-working across the rename (this was declared `public` with the leading
-underscore, which the org's naming convention reserves for internal-only
-names). New code should call `validate_tree_names`; this alias is removed in
-a future cleanup once DistributionsInference.jl's fit-protocol extension has
-moved off it.
-
-# Arguments
-- `d`: the composed tree whose pool/shared/root names are checked; see
-  [`validate_tree_names`](@ref).
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        alpha = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
-isnothing(ComposedDistributions._validate_tree_names(tree))
-
-# output
-
-true
-```
-
-# See also
-- [`validate_tree_names`](@ref)
-"
-const _validate_tree_names = validate_tree_names
 
 # The direct child names at the root of a composer tree, the level the
 # codec's root-lift merge (see `validate_tree_names` above) lifts pool/shared

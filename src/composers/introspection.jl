@@ -883,12 +883,6 @@ function param_names(d)
     return _derived_param_names(typeof(d), typeof(params(d)))
 end
 
-# The underscored alias retained for the package's existing internal callers
-# and the leaf-wrapper method definitions (censoring / modifiers); `const`
-# makes it the same function object, so dropping the underscore is
-# source-compatible.
-const _param_names = param_names
-
 @doc raw"
 The estimable parameter names of a (possibly wrapped) leaf.
 
@@ -2566,11 +2560,6 @@ ComposedDistributions.node_children(node)
 node_children(d::Union{Sequential, Parallel}) = d.components
 node_children(c::AbstractOneOf) = c.delays
 node_children(d::Choose) = d.alternatives
-
-# A transitional alias for this accessor's original (leading-underscore)
-# internal name, kept — like `_centred_pool_rows` in `public.jl` — so a
-# downstream package reaching in by the old qualified name keeps working.
-# `node_children` is the public name.
 
 # --- nested-tree assembly: flat table rows -> nested NamedTuple ------------
 #

@@ -42,6 +42,32 @@ A [`Sequential`](@ref) chain models each step separately; to collapse it to the 
 For two standalone delays that are not part of a tree, ConvolvedDistributions.jl's `convolved` gives their sum `X + Y` directly.
 See [Delay chains, additive moments, and collapsing](@ref linear-chain) for a worked example.
 
+## How do I push a time series through a tree?
+
+Load ComposableRecurrences and call [`event_convolutions`](@ref) on the tree.
+It returns one `Convolution` operator per output event, keyed by event name, and each applies to a series of origin events:
+
+```julia
+using ComposedDistributions, ComposableRecurrences, CensoredDistributions
+using Distributions
+
+tree = sequential(
+    :onset_admit => Gamma(2.0, 1.5),
+    :outcome => resolve(
+        :death => (LogNormal(1.0, 0.5), 0.2),
+        :discharge => (Gamma(3.0, 1.0), 0.8)
+    )
+)
+ops = event_convolutions(tree; lags = 20)
+onsets = fill(10.0, 40)
+expected = map(op -> op(onsets), ops)   # admit, death and discharge series
+```
+
+Each link of a chain is censored on the grid and the links are convolved, so loading CensoredDistributions supplies the default double interval censoring.
+A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay.
+A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly.
+Resolve uncertain or varying leaves first with [`update`](@ref) or [`instantiate`](@ref).
+
 ## How do I fix a parameter across branches?
 
 Use [`shared`](@ref) or [`tie`](@ref) to make several leaves one free parameter: `shared` tags a leaf where it is built, `tie` walks an assembled tree to named leaves and ties them.

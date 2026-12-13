@@ -158,7 +158,12 @@ rebuilt = ComposedDistributions.rewrap_leaf(tr, Normal(1.0, 2.0))
 3. Override `leaf_mean` and `leaf_var` only when the wrapper's transform changes the moment, as an affine scale and shift does (or as `Truncated`/`Distributions.Censored` do — see the built-in overrides in `composed_moments.jl` for the fallback rule when the underlying family has no closed form).
 4. Implement `extra_leaf_params` and `set_extra_leaf_params` only when the wrapper owns a free parameter beyond the inner delay's native ones.
 5. Add a `leaf_detail_lines` method when the wrapper's raw struct dump would clutter an `inspect` tree.
-6. Run [`TestUtils.test_leaf_protocol_completeness`](@ref) over a wrapper constructor built from steps 1-4: it names the specific step you skipped.
+6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(inner_dist(w), ctx)` when the wrapper can hold a [`Varying`](@ref) leaf.
+   The default returns a leaf unchanged, so without it a varying delay under the wrapper is never resolved.
+7. Add a `ComposableRecurrences.delay_masses(w, lags; width = 1)` method, in your package's ComposableRecurrences extension, when the wrapper's masses on a grid are not those of censoring its own `cdf` (a series scaling, say).
+   A tree's kernels then use those masses in a chain or a `Resolve` outcome.
+   A `Compete` rejects a cause whose own masses differ from its censored `cdf`, because the race reads only its causes' cdfs.
+8. Run [`TestUtils.test_leaf_protocol_completeness`](@ref) over a wrapper constructor built from steps 1-4: it names the specific step you skipped.
 
 Every method here dispatches on an instance, and the flat-vector codec (`flat_dimension`, `unflatten`, `flatten`, `reconstruct`) reads the same instance-level hooks at call time, so there is no separate type-level table to keep in step and no registration step.
 
@@ -318,6 +323,34 @@ r = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
 c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 (r isa ComposedDistributions.AbstractOneOf, c isa ComposedDistributions.AbstractOneOf)
 ```
+
+### A custom delay as a `Compete` cause
+
+A cause of a [`Compete`](@ref) can be any univariate delay, including a custom leaf or wrapper type.
+A defective cause follows the ecosystem convention that ConvolvedDistributions owns: its `cdf` and `pdf` are already scaled by its occurrence probability `p`, so `cdf(d, Inf) == p`.
+The race uses each cause's survival `1 - cdf` and density as they are, so it is defective too, with occurrence probability `1 - ∏ (1 - p_k)`.
+Such a type provides these methods on top of the univariate interface:
+
+| Method | Role |
+|---|---|
+| `occurrence_probability` (from ConvolvedDistributions) | the mass `cdf` reaches; `1.0` by default |
+| `rand` returning `missing` | a draw where a defective cause does not fire |
+| `quantile` up to `p` | the race's quadrature windows ask for `quantile(d, q * p)` |
+| `EpiAwareADTools.primal_distribution` | the same delay rebuilt from AD-stripped parameters |
+
+`primal_distribution` is needed because censoring a race on a grid (for example with CensoredDistributions 0.3, which is built on ConvolvedDistributions) rebuilds each cause from its AD-stripped parameters.
+The default reads `params` and calls the type's constructor, so a type whose `params` do not match its constructor defines its own method.
+A series scaling whose `cdf` still reaches one, such as ModifiedDistributions' `thin`, is not a race cause: put it on the chain.
+It reports occurrence probability one, so the race would ignore its factor, and `event_convolutions` rejects it.
+
+### A branch whose `logpdf` is not its density
+
+A [`Resolve`](@ref) mixture and a [`Compete`](@ref) race form their model quantities (marginal density, `cdf`, `quantile`, `probs` and the cause kernels behind `event_convolutions`) from each branch's density, read through [`ComposedDistributions.branch_logdensity`](@ref).
+The default is the branch's own `logpdf`.
+A wrapper whose `logpdf` is not the density of its `cdf`, such as a likelihood weight, adds a `branch_logdensity` method returning the density underneath, so the model quantities ignore the weight.
+The record likelihood of an observed outcome, `logpdf(node, record)`, still uses the branch's own `logpdf`, so a weight there still weights that record.
+An outcome a record does not observe is marginalised with the model density.
+A weight meant for the whole node belongs on the node instead.
 
 ## The introspection contract
 

@@ -122,6 +122,11 @@ end
 # leaf, so the hot path (logpdf/rand/cdf/quantile/...) is unchanged and AD flows
 # straight through. Only the introspection/reconstruction layers read the tag.
 inner_dist(d::Shared) = d.dist
+# Rebuild with AD-stripped parameters (e.g. a shared cause inside a race whose
+# quadrature window needs a primal copy).
+function EpiAwareADTools.primal_distribution(d::Shared{tag}) where {tag}
+    return Shared{tag}(EpiAwareADTools.primal_distribution(d.dist))
+end
 # One layer of the shared `get_dist` unwrap protocol (ConvolvedDistributions).
 get_dist(d::Shared) = d.dist
 occurrence_probability(d::Shared) = occurrence_probability(d.dist)
@@ -159,6 +164,8 @@ insupport(d::Shared, x::Real) = insupport(d.dist, x)
 params(d::Shared) = params(d.dist)
 
 logpdf(d::Shared, x::Real) = logpdf(d.dist, x)
+# A tie is transparent to the branch density too, so a weight under it peels.
+branch_logdensity(d::Shared, t::Real) = branch_logdensity(d.dist, t)
 pdf(d::Shared, x::Real) = pdf(d.dist, x)
 cdf(d::Shared, x::Real) = cdf(d.dist, x)
 logcdf(d::Shared, x::Real) = logcdf(d.dist, x)

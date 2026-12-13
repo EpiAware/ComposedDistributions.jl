@@ -49,6 +49,7 @@ pages = [
         "Internal API" => "lib/internals.md",
         "Extensions" => [
             "CensoredDistributions" => "extensions/censored-distributions.md",
+            "ComposableRecurrences" => "extensions/composable-recurrences.md",
             "Mooncake" => "extensions/mooncake.md",
         ],
     ],

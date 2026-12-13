@@ -759,9 +759,10 @@ end
 
 # Marginalise an unknown outcome at a resolution time `t`: the branch-prob-
 # weighted mixture log-density `log Σ_i p_i f_i(t)` via the log-sum-exp of
-# `log p_i + logpdf(delay_i, t)`. `delays` may be pre-censored/truncated by the
-# caller (matching the conditioned path's per-record horizon), else the node's
-# delays.
+# `log p_i + branch_logdensity(delay_i, t)` (the branch's model density, so a
+# likelihood weight on a branch does not distort the mixture). `delays` may be
+# pre-censored/truncated by the caller (matching the conditioned path's
+# per-record horizon), else the node's delays.
 #
 # Computed directly, not via `MixtureModel(delays, float.(probs))`: `float.`
 # strips an AD `Dual`/tracked type from the probabilities, breaking the gradient
@@ -777,7 +778,7 @@ function _one_of_logmix(probs, delays, t)
     terms = ntuple(
         i -> _is_no_event(delays[i]) ?
             oftype(log(probs[i]), -Inf) :
-            log(probs[i]) + logpdf(delays[i], t), n
+            log(probs[i]) + branch_logdensity(delays[i], t), n
     )
     m = maximum(terms)
     isfinite(m) || return m
