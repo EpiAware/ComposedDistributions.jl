@@ -25,7 +25,8 @@ using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
     Varying, _HazardCauseDelay, _flat_event_names, has_uncertain,
     has_varying
 using ComposableRecurrences: ComposableRecurrences, Convolution
-using Distributions: ContinuousUnivariateDistribution
+using Distributions: ContinuousUnivariateDistribution,
+    DiscreteUnivariateDistribution
 
 # --- guards ------------------------------------------------------------------
 
@@ -127,6 +128,7 @@ const _CHOOSE_WHY =
 # A Compete's marginal takes CR's own continuous path, once its causes are
 # checked: the race is defined on leaf causes only.
 function ComposableRecurrences.delay_masses(d::Compete, lags; width = 1)
+    _check_fixed(d)
     _check_leaf_causes(d)
     return invoke(
         ComposableRecurrences.delay_masses,
@@ -142,8 +144,26 @@ function _check_leaf_causes(d::Compete)
             "cause $k is a tree, and the race is on its total time, so it " *
                 "has no per-link kernel"
         )
+        _has_own_masses(delay) && _no_masses(
+            d,
+            "cause $k is a $(nameof(typeof(delay))), which has its own " *
+                "`delay_masses` (e.g. a thinned delay); the race reads only " *
+                "its cdf, so that scaling would be lost. Apply it to the " *
+                "cause's output series instead"
+        )
     end
     return nothing
+end
+
+# Whether a leaf's masses come from a method of its own rather than from
+# censoring its cdf (CR's generic continuous or discrete path). Such a leaf,
+# e.g. a thinned delay, means something the race in `Compete` cannot see.
+_has_own_masses(d::Shared) = _has_own_masses(d.dist)
+function _has_own_masses(d::T) where {T}
+    masses = ComposableRecurrences.delay_masses
+    m = which(masses, Tuple{T, Int})
+    return m !== which(masses, Tuple{ContinuousUnivariateDistribution, Int}) &&
+        m !== which(masses, Tuple{DiscreteUnivariateDistribution, Int})
 end
 
 # These are continuous distributions, so without a method CR would censor a

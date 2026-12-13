@@ -377,3 +377,46 @@ end
     end
     @test g ≈ fd rtol = 1.0e-4
 end
+
+# A stand-in for a leaf with masses of its own (such as a thinned delay from
+# another package): its cdf is the inner delay's, its masses are scaled.
+@testsnippet ScaledLeaf begin
+    using ComposableRecurrences: ComposableRecurrences
+    using Distributions
+    import Distributions: cdf, logpdf, minimum, maximum, pdf, quantile
+
+    struct ScaledLeaf{D} <: ContinuousUnivariateDistribution
+        dist::D
+        factor::Float64
+    end
+    for f in (:cdf, :logpdf, :pdf, :quantile)
+        @eval $f(d::ScaledLeaf, x::Real) = $f(d.dist, x)
+    end
+    minimum(d::ScaledLeaf) = minimum(d.dist)
+    maximum(d::ScaledLeaf) = maximum(d.dist)
+    function ComposableRecurrences.delay_masses(d::ScaledLeaf, lags; width = 1)
+        return d.factor .* ComposableRecurrences.delay_masses(
+            d.dist, lags; width
+        )
+    end
+end
+
+@testitem "event_convolutions: a leaf's own delay_masses" setup = [
+    RecurrenceTrees, ScaledLeaf,
+] begin
+    leaf = ScaledLeaf(Gamma(2.0, 1.0), 0.3)
+    # In a chain or a Resolve outcome, the leaf's own masses are used.
+    chain = sequential(:a_b => Gamma(1.0, 1.0), :b_c => leaf)
+    ops = event_convolutions(chain; lags)
+    @test kernel(ops.c) ≈
+        0.3 .* masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags)
+    @test masses(chain, lags) ≈ kernel(ops.c)
+
+    # A race reads only a cause's cdf, so the scaling would be lost: rejected.
+    node = compete(:d => leaf, :r => Gamma(3.0, 2.0))
+    @test_throws ArgumentError event_convolutions(node; lags)
+    @test_throws ArgumentError masses(node, lags)
+    @test_throws ArgumentError masses(
+        compete(:d => shared(:s, leaf), :r => Gamma(3.0, 2.0)), lags
+    )
+end
