@@ -112,7 +112,6 @@ const EXPLANATION = [
     "Concepts" => "concepts.md",
 ]
 
-const REFERENCE = [
-    "Interface contracts" => "interface-contracts.md",
-    "Leaf protocol" => "leaf-protocol.md",
-]
+const REFERENCE = Pair{String, String}[]
+
+const DEVELOPMENT_EXTEND_PAGE = "Extending" => "developer/extending.md"

@@ -49,10 +49,7 @@ pages = [
         "Internal API" => "lib/internals.md",
         "Extensions" => [
             "Mooncake" => "extensions/mooncake.md",
-            "Optimization + OptimizationOptimJL" => "extensions/optimization.md",
         ],
-        "Interface contracts" => "reference/interface-contracts.md",
-        "Leaf protocol" => "reference/leaf-protocol.md",
     ],
     "Benchmarks" => [
         "Performance over time" => "benchmarks/over-time.md",
@@ -61,6 +58,7 @@ pages = [
     "Development" => [
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",
+        "Extending" => "developer/extending.md",
         "Release process" => "developer/release-process.md",
         "Developer FAQ" => "developer/faq.md",
     ],
