@@ -50,8 +50,8 @@ TestItemRunner = "1"
 TestItems = "1"
 
 [sources]
-# TEMPORARY: drop once CensoredDistributions 0.3.0 registers.
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "a9df41b34cbeebd42dc553744fa016da5567b9c8"}  # pragma: allowlist secret
+# TEMPORARY: CensoredDistributions.jl#955; drop once 0.3.0 registers.
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "fe6bb14ccb66ef9952381cf93ef035228dd9f2d4"}  # pragma: allowlist secret
 # TEMPORARY: drop once a ComposableRecurrences release accepting
 # CensoredDistributions 0.3 registers (ComposableRecurrences.jl#1105).
 ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "fix/cd-ext-no-double-censoring"}

@@ -406,6 +406,16 @@ end
             d.dist, lags; width
         )
     end
+    # A race cause is rebuilt from AD-stripped parameters by the censoring
+    # quadrature, so a custom leaf in a `Compete` provides this method.
+    function ComposedDistributions.EpiAwareADTools.primal_distribution(
+            d::ScaledLeaf
+        )
+        return ScaledLeaf(
+            ComposedDistributions.EpiAwareADTools.primal_distribution(d.dist),
+            d.factor
+        )
+    end
 end
 
 @testitem "event_convolutions: a leaf's own delay_masses" setup = [
