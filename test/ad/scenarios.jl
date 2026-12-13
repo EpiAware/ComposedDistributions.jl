@@ -34,32 +34,41 @@ end
 # from any scored path in this package — it is dormant reflection for a
 # future leaf reconstruction (the DynamicPPL composer-half extension, issue
 # #9) — so it never appears inside the `scenarios()` above. This item drives
-# it directly through Mooncake reverse to prove
-# `ComposedDistributionsMooncakeExt`'s `@zero_adjoint` shield holds ahead of
-# that caller landing: without the shield, Mooncake reverse errors tracing
+# it directly through Mooncake, in both directions, to prove
+# `ComposedDistributionsMooncakeExt`'s `@zero_derivative` shield holds ahead of
+# that caller landing: without the shield, Mooncake errors tracing
 # `hasmethod`'s internals.
-@testitem "Mooncake extension: _ctor_has_check_args is AD-safe" tags = [
-    :ad, :mooncake, :mooncake_reverse, :mooncake_forward,
-] begin
-    using ADTypes: AutoMooncake, AutoMooncakeForward
+@testsnippet CtorCheckAD begin
     using ComposedDistributions
     using ComposedDistributions: _ctor_has_check_args
     using DifferentiationInterface: gradient
     using Distributions: Gamma
     using Mooncake
 
-    @test Base.get_extension(
-        ComposedDistributions,
-        :ComposedDistributionsMooncakeExt
-    ) !== nothing
-
-    f(θ) = (_ctor_has_check_args(Gamma, (θ[1], θ[2])) ? 1.0 : 0.0) *
+    f_ctor(θ) = (_ctor_has_check_args(Gamma, (θ[1], θ[2])) ? 1.0 : 0.0) *
         sum(abs2, θ)
-    θ0 = [2.0, 1.5]
-    grev = gradient(f, AutoMooncake(config = nothing), θ0)
-    @test grev ≈ 2 .* θ0
-    gfwd = gradient(f, AutoMooncakeForward(), θ0)
-    @test gfwd ≈ 2 .* θ0
+    θ_ctor = [2.0, 1.5]
+end
+
+@testitem "Mooncake reverse: _ctor_has_check_args is AD-safe" setup = [
+    CtorCheckAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    @test Base.get_extension(
+        ComposedDistributions, :ComposedDistributionsMooncakeExt
+    ) !== nothing
+    using ADTypes: AutoMooncake
+    @test gradient(f_ctor, AutoMooncake(config = nothing), θ_ctor) ≈
+        2 .* θ_ctor
+end
+
+@testitem "Mooncake forward: _ctor_has_check_args is AD-safe" setup = [
+    CtorCheckAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    @test Base.get_extension(
+        ComposedDistributions, :ComposedDistributionsMooncakeExt
+    ) !== nothing
+    using ADTypes: AutoMooncakeForward
+    @test gradient(f_ctor, AutoMooncakeForward(), θ_ctor) ≈ 2 .* θ_ctor
 end
 
 # Constructing a `Resolve` / `Compete` from a heterogeneous outcome tuple must be
@@ -68,20 +77,15 @@ end
 # `collect_to!` building a non-concrete `Array` temporary Enzyme's type analysis
 # rejects (`IllegalTypeAnalysisException`), so differentiating through the
 # construction proves the `map` form holds (finding C8). The gradient matches
-# ForwardDiff.
-@testitem "Enzyme differentiates Resolve/Compete construction (#96)" tags = [
-    :ad, :enzyme, :enzyme_reverse, :enzyme_forward,
-] begin
+# ForwardDiff. One item per direction, so each backend cell runs only its own.
+@testsnippet OneOfConstructionAD begin
     using ADTypes: AutoEnzyme, AutoForwardDiff
     using ComposedDistributions
     using DifferentiationInterface: gradient
     using Distributions: Gamma, logpdf
     using Enzyme, ForwardDiff
 
-    eref = AutoForwardDiff()
-    erev = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
-    efwd = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
-    θ0 = [1.5, 1.0, 2.0, 1.5]
+    θ_oneof = [1.5, 1.0, 2.0, 1.5]
 
     # A Resolve built (map-constructed) from θ-parameterised delays, scored
     # through its mixture marginal.
@@ -93,17 +97,28 @@ end
             )
         ), 2.0
     )
-    gref_resolve = gradient(fresolve, eref, θ0)
-    @test gradient(fresolve, erev, θ0) ≈ gref_resolve
-    @test gradient(fresolve, efwd, θ0) ≈ gref_resolve
-
     # A Compete built from θ-parameterised racing delays, scored at a time.
     fcompete(θ) = logpdf(
         compete(:a => Gamma(θ[1], θ[2]), :b => Gamma(θ[3], θ[4])), 2.0
     )
-    gref_compete = gradient(fcompete, eref, θ0)
-    @test gradient(fcompete, erev, θ0) ≈ gref_compete
-    @test gradient(fcompete, efwd, θ0) ≈ gref_compete
+    gref_resolve = gradient(fresolve, AutoForwardDiff(), θ_oneof)
+    gref_compete = gradient(fcompete, AutoForwardDiff(), θ_oneof)
+end
+
+@testitem "Enzyme reverse differentiates Resolve/Compete construction (#96)" setup = [
+    OneOfConstructionAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+    @test gradient(fresolve, backend, θ_oneof) ≈ gref_resolve
+    @test gradient(fcompete, backend, θ_oneof) ≈ gref_compete
+end
+
+@testitem "Enzyme forward differentiates Resolve/Compete construction (#96)" setup = [
+    OneOfConstructionAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
+    @test gradient(fresolve, backend, θ_oneof) ≈ gref_resolve
+    @test gradient(fcompete, backend, θ_oneof) ≈ gref_compete
 end
 
 # `unflatten` (`src/composers/codec_gen.jl`) must differentiate under Mooncake,
@@ -116,10 +131,8 @@ end
 # pooled reconstructions (#99). Drives `unflatten`/`update` directly rather
 # than through the (now DistributionsInference-owned)
 # `distribution_to_logdensity`/`logdensity` log-density layer (#185, #317).
-@testitem "Mooncake differentiates unflatten/update past the length guard (#146)" tags = [
-    :ad, :mooncake, :mooncake_reverse, :mooncake_forward,
-] begin
-    using ADTypes: AutoMooncake, AutoMooncakeForward, AutoForwardDiff
+@testsnippet UnflattenAD begin
+    using ADTypes: AutoForwardDiff
     using ComposedDistributions
     using ComposedDistributions: update, unflatten
     using DifferentiationInterface: gradient
@@ -136,20 +149,29 @@ end
         )
     )
     data = [[0.5, 2.0], [1.0, 3.0]]
-    function f(x)
+    function f_unflatten(x)
         d = update(tree, unflatten(tree, x))
         return logpdf(LogNormal(log(2.0), 0.2), x[1]) +
             sum(record -> logpdf(d, record), data)
     end
-    θ0 = [2.0]
+    θ_unflatten = [2.0]
+    gref_unflatten = gradient(f_unflatten, AutoForwardDiff(), θ_unflatten)
+end
 
-    gref = gradient(f, AutoForwardDiff(), θ0)
+@testitem "Mooncake reverse differentiates unflatten/update (#146)" setup = [
+    UnflattenAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ADTypes: AutoMooncake
+    @test gradient(f_unflatten, AutoMooncake(config = nothing), θ_unflatten) ≈
+        gref_unflatten
+end
 
-    grev = gradient(f, AutoMooncake(config = nothing), θ0)
-    @test grev ≈ gref
-
-    gfwd = gradient(f, AutoMooncakeForward(), θ0)
-    @test gfwd ≈ gref
+@testitem "Mooncake forward differentiates unflatten/update (#146)" setup = [
+    UnflattenAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using ADTypes: AutoMooncakeForward
+    @test gradient(f_unflatten, AutoMooncakeForward(), θ_unflatten) ≈
+        gref_unflatten
 end
 
 # A Gamma-family shape landing exactly on `1.0` routes a nonzero cotangent into
@@ -162,10 +184,8 @@ end
 # rather than `@from_rrule` (reverse only) closes the forward-mode gap too, so
 # this exercises `shape == 1.0` under Mooncake forward as well as reverse
 # (#214).
-@testitem "Mooncake differentiates a Gamma logpdf at shape == 1.0, both directions (#214)" tags = [
-    :ad, :mooncake, :mooncake_reverse, :mooncake_forward,
-] begin
-    using ADTypes: AutoMooncake, AutoMooncakeForward, AutoForwardDiff
+@testsnippet GammaShapeOneAD begin
+    using ADTypes: AutoForwardDiff
     using DifferentiationInterface: gradient
     using Distributions: Gamma, logpdf
     using ForwardDiff, Mooncake
@@ -177,14 +197,22 @@ end
     obs = [0.5, 1.2, 2.5, 3.8, 5.1]
     # `θ[1]` is the Gamma shape, evaluated at exactly `1.0`, so the reverse pass
     # sends a nonzero cotangent through `xlogy(0.0, x)`.
-    f(θ) = sum(x -> logpdf(Gamma(θ[1], 1.0), x), obs)
-    θ0 = [1.0]
+    f_shape(θ) = sum(x -> logpdf(Gamma(θ[1], 1.0), x), obs)
+    θ_shape = [1.0]
+    gref_shape = gradient(f_shape, AutoForwardDiff(), θ_shape)
+end
 
-    gref = gradient(f, AutoForwardDiff(), θ0)
+@testitem "Mooncake reverse: Gamma logpdf at shape == 1.0 (#214)" setup = [
+    GammaShapeOneAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ADTypes: AutoMooncake
+    @test gradient(f_shape, AutoMooncake(config = nothing), θ_shape) ≈
+        gref_shape
+end
 
-    grev = gradient(f, AutoMooncake(config = nothing), θ0)
-    @test grev ≈ gref
-
-    gfwd = gradient(f, AutoMooncakeForward(), θ0)
-    @test gfwd ≈ gref
+@testitem "Mooncake forward: Gamma logpdf at shape == 1.0 (#214)" setup = [
+    GammaShapeOneAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using ADTypes: AutoMooncakeForward
+    @test gradient(f_shape, AutoMooncakeForward(), θ_shape) ≈ gref_shape
 end
