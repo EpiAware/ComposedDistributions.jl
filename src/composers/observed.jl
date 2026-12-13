@@ -126,9 +126,9 @@ end
 
 # --- occurrence probability of a tree ---------------------------------------
 #
-# `occurrence_probability` is EpiAwareADTools' shared generic, whose fallback
-# (1.0) is right for a plain delay but not for a tree holding a no-event
-# outcome. A chain's terminal event occurs only if every step's does, so it is
+# `occurrence_probability` is ConvolvedDistributions' shared generic, whose
+# fallback (1.0) is right for a plain delay but not for a tree holding a
+# no-event outcome. A chain's terminal event occurs only if every step's does, so it is
 # the product over the steps; a tree with several endpoints has no single one.
 occurrence_probability(::NoEvent) = 0.0
 function occurrence_probability(d::Sequential)

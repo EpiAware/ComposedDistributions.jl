@@ -1594,12 +1594,16 @@ end
 
 @testitem "occurrence_probability: the shared generic on trees" begin
     using Distributions
-    using ComposedDistributions: EpiAwareADTools
+    using ConvolvedDistributions: ConvolvedDistributions
 
-    # Composed extends EpiAwareADTools' generic, still exported from here.
-    @test occurrence_probability === EpiAwareADTools.occurrence_probability
-    @test EpiAwareADTools.get_dist(shared(:s, Gamma(2.0, 1.0))) ==
+    # Composed extends ConvolvedDistributions' generic, still exported here.
+    @test occurrence_probability ===
+        ConvolvedDistributions.occurrence_probability
+    @test ConvolvedDistributions.get_dist(shared(:s, Gamma(2.0, 1.0))) ==
         Gamma(2.0, 1.0)
+    @test ConvolvedDistributions.get_dist_recursive(
+        shared(:s, truncated(Gamma(2.0, 1.0); upper = 10.0))
+    ) == Gamma(2.0, 1.0)
 
     node = resolve(:a => (Gamma(1.0, 1.0), 0.4), :none => (NoEvent(), 0.6))
     @test occurrence_probability(node) ≈ 0.4

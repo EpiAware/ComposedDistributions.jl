@@ -468,7 +468,7 @@ end
 # uncertain leaf to its concrete distribution.
 
 inner_dist(d::Uncertain) = d.template
-# One layer of the shared `EpiAwareADTools.get_dist` unwrap protocol; the
+# One layer of the shared `get_dist` unwrap protocol; the
 # occurrence probability is the template's (its parameters only move delays).
 get_dist(d::Uncertain) = d.template
 occurrence_probability(d::Uncertain) = occurrence_probability(d.template)
