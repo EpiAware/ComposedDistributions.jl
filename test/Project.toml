@@ -58,7 +58,7 @@ CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistribution
 # CensoredDistributions 0.3 registers (ComposableRecurrences.jl#1105).
 ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "fix/cd-ext-no-double-censoring"}
 # TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "ff77d5d615f6832ecc08d5d670910ed517c0d35b"}  # pragma: allowlist secret
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "3f655ad56adce15c43d64288c28725676dc8746c"}  # pragma: allowlist secret
 # TEMPORARY: ConvolvedDistributions' quadrature needs EpiAwareADTools 0.2.5
 # (`primal_distribution` of a mixture), and Pkg does not follow its
 # `[sources]`; drop once EpiAwareADTools 0.2.5 registers
