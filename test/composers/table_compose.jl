@@ -484,6 +484,7 @@ end
 @testitem "compose(table) round-trips a leaf with an extra parameter" setup = [
     ExtraParamLeaves,
 ] begin
+    using Tables
     thinned = ExtraThin(LogNormal(1.0, 0.5), 0.3)
     tree = compose((onset = thinned, other = Gamma(2.0, 1.0)))
     tbl = composed_to_table(tree)
@@ -501,6 +502,13 @@ end
     tie = shared(:inc, thinned)
     tied = compose((a = tie, b = compose((c = tie, d = Gamma(1.0, 1.0)))))
     tied_back = compose(composed_to_table(tied))
+    # A table whose extra row no layer owns is refused, naming both sets.
+    plain = compose((a = LogNormal(1.0, 0.5),))
+    bad = composed_to_table(compose((a = thinned,)))
+    keep = findall(n -> n !== ExtraThin, bad.node)
+    bad_tbl = map(c -> c[keep], Tables.columntable(bad))
+    @test_throws ArgumentError compose(bad_tbl)
+    @test compose(composed_to_table(plain)) == plain
     @test inner_dist(event(tied_back, :a)) == thinned
     @test ComposedDistributions.shared_tag(event(tied_back, Symbol("b.c"))) ==
         :inc

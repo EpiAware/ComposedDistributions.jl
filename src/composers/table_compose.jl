@@ -66,6 +66,12 @@ Each arity is the type-dispatched counterpart of an instance hook —
 [`node_rebuild`](@ref) — and dispatching on the type is what lets the round
 trip work with no name-to-type registry anywhere.
 
+A leaf's rows list its own parameters, then any extra parameters a wrapper
+layer owns ([`extra_leaf_params`](@ref)), all on the leaf's node. The reader
+takes the longest leading run of values the leaf arity accepts and hands the
+rest to the wrapper stack, so a custom leaf method must reject parameter names
+it does not know rather than ignore them.
+
 # Arguments
 - `T`: the component's type, as carried by the table's `node` column.
 - the middle arguments select the arity, as above.
@@ -372,6 +378,7 @@ end
 # leaf's parameter names equal the prefix, so a shorter prefix the constructor
 # happens to accept is never taken for the wrong family.
 function _leaf_and_extras(::Type{T}, values::NamedTuple) where {T}
+    isempty(values) && return from_table(T, values), (;)
     ks, vs = keys(values), Tuple(values)
     first_err = nothing
     for n in length(ks):-1:1
@@ -385,7 +392,6 @@ function _leaf_and_extras(::Type{T}, values::NamedTuple) where {T}
         end
         return leaf, NamedTuple{ks[(n + 1):end]}(vs[(n + 1):end])
     end
-    first_err === nothing && return from_table(T, values), (;)
     throw(first_err)
 end
 
