@@ -21,7 +21,7 @@ Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 ComposedDistributionsMooncakeExt = "Mooncake"
 
 [compat]
-ConvolvedDistributions = "0.4.1, 0.5, 1"
+ConvolvedDistributions = "0.5"
 Distributions = "0.25"
 DocStringExtensions = "0.9, 0.10"
 EpiAwareADTools = "0.1.2, 0.2.4"
@@ -32,6 +32,12 @@ Statistics = "1"
 Tables = "1"
 Test = "1"
 julia = "1.12"
+
+# TEMPORARY: ConvolvedDistributions 0.5.0 (convolve_series removed) is not yet
+# registered. A workspace member's `[sources]` is not honoured for a root-level
+# dependency, so the pin lives here. Drop once Convolved 0.5.0 registers.
+[sources]
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "fix/main-ci-0.5"}
 
 [workspace]
 projects = ["test", "docs"]

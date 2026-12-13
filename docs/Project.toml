@@ -24,7 +24,7 @@ ADFixtures = {path = "../test/ADFixtures"}
 AlgebraOfGraphics = "0.13"
 CairoMakie = "0.15"
 Chairmarks = "1"
-ConvolvedDistributions = "0.4.1, 0.5, 1"
+ConvolvedDistributions = "0.5"
 DataFramesMeta = "0.15"
 EpiAwarePackageTools = "0.5.3"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"

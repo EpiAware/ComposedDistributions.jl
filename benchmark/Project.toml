@@ -15,11 +15,12 @@ Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
 [sources]
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "fix/main-ci-0.5"}
 ADFixtures = {path = "../test/ADFixtures"}
 ComposedDistributions = {path = ".."}
 
 [compat]
 BenchmarkTools = "1"
-ConvolvedDistributions = "0.4.1, 0.5, 1"
+ConvolvedDistributions = "0.5"
 EpiAwareADTools = "0.1.2, 0.2.4"
 EpiAwarePackageTools = "0.5.3"
