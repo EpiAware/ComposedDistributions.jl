@@ -1,5 +1,12 @@
 ## Unreleased
 
+- **feature:** `ComposedDistributionsCensoredDistributionsExt` (weak
+  dependency CensoredDistributions 0.3) makes `primary_censored`,
+  `interval_censored` and `double_interval_censored` leaves first-class in a
+  tree: table round-trip, codec, `instantiate`, moments and display.
+  Censoring an `uncertain` or `shared` leaf keeps that wrapper outermost.
+  Ported from CensoredDistributions.jl#951, using CensoredDistributions'
+  public accessors.
 - **breaking:** Julia 1.12 is the minimum supported version.
 - **breaking:** `ComposedDistributionsOptimizationExt` is removed.
   `quantile` of a `Resolve`/`Compete` node is built in (bisection), so it no
