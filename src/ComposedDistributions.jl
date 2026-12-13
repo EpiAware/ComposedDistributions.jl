@@ -101,6 +101,10 @@ include("interface.jl")
 # `Compete`. `NoEvent` marks an absorbing no-event branch; `Distributions.probs`
 # (extended, not re-exported) reads the per-outcome split of either node and
 # `occurrence_probability` its sum (the any-event probability).
+# Push a series through a tree with ComposableRecurrences (method in the
+# extension).
+export event_convolutions
+
 export Sequential, Parallel, Resolve, Compete, NoEvent,
     sequential, parallel, compete, resolve,
     compose, as_mixture, occurrence_probability
@@ -257,6 +261,9 @@ include("composers/table_compose.jl")
 # observed.jl (`_observed_leaves`), introspection.jl (`event_names`) and the
 # `convolved` re-export, whose public verbs it reads.
 include("composers/event_intervals.jl")
+# The tree -> ComposableRecurrences seam (generic only; the method is in the
+# ComposableRecurrences extension).
+include("composers/event_convolutions.jl")
 # Per-edge delay moments: after the composers it walks and observed.jl.
 include("composers/composed_moments.jl")
 # Labelled NamedTuple outputs + the generic realisation seam. Last: wraps the

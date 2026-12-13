@@ -1,5 +1,15 @@
 ## Unreleased
 
+- **feature:** `ComposedDistributionsComposableRecurrencesExt` (weak
+  dependency ComposableRecurrences 0.2) makes trees work in
+  ComposableRecurrences operators (#396, design in #409).
+  `event_convolutions(tree; lags, width)` returns one `Convolution` per
+  output event, and `ComposableRecurrences.delay_masses(tree, lags)` makes a
+  single-output tree a delay for `Convolution`, `Recurrence` and
+  `TimeVarying`.
+  Kernels are per-link tuple chains built from ComposableRecurrences
+  primitives; `Resolve` outcomes are scaled by their probabilities and
+  `Compete` causes use their cause-resolved delays.
 - **breaking:** Julia 1.12 is the minimum supported version.
 - **breaking:** `ComposedDistributionsOptimizationExt` is removed.
   `quantile` of a `Resolve`/`Compete` node is built in (bisection), so it no
