@@ -26,5 +26,5 @@ ComposedDistributions = {path = ".."}
 [compat]
 BenchmarkTools = "1"
 ConvolvedDistributions = "0.5"
-EpiAwareADTools = "0.1.2, 0.2.4"
+EpiAwareADTools = "0.2.5"
 EpiAwarePackageTools = "0.5.3"
