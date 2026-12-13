@@ -66,6 +66,12 @@ Each arity is the type-dispatched counterpart of an instance hook —
 [`node_rebuild`](@ref) — and dispatching on the type is what lets the round
 trip work with no name-to-type registry anywhere.
 
+A leaf's rows list its own parameters, then any extra parameters a wrapper
+layer owns ([`extra_leaf_params`](@ref)), all on the leaf's node. The reader
+takes the longest leading run of values the leaf arity accepts and hands the
+rest to the wrapper stack, so a custom leaf method must reject parameter names
+it does not know rather than ignore them.
+
 # Arguments
 - `T`: the component's type, as carried by the table's `node` column.
 - the middle arguments select the arity, as above.
@@ -348,12 +354,45 @@ function _build_leaf_from_table(ix::_TableIndex, edge::Symbol, layers, attrs)
                 "it so the structure is a layer over the free leaf"
         )
     )
-    leaf = from_table(layers[end], values)
+    leaf, extras = _leaf_and_extras(layers[end], values)
     for i in (length(layers) - 1):-1:1
         layers[i] === Uncertain && continue
         leaf = from_table(layers[i], leaf, attrs[i])
     end
-    return leaf
+    isempty(extras) && return leaf
+    keys(extra_leaf_params(leaf)) == keys(extras) || throw(
+        ArgumentError(
+            "compose(table): the rows at `$(edge)` name $(keys(extras)) " *
+                "after the parameters of $(layers[end]), but the rebuilt " *
+                "leaf's extra parameters are $(keys(extra_leaf_params(leaf)))"
+        )
+    )
+    return set_extra_leaf_params(leaf, extras)
+end
+
+# The innermost leaf from the leading `values`, and the trailing values it does
+# not take. A leaf's rows list its own parameters first, then the extra
+# parameters a wrapper layer owns (`extra_leaf_params`, e.g. a thinning
+# factor), all on the innermost leaf's node, so the split is found by building
+# from the longest prefix the leaf accepts. `from_table` checks that the rebuilt
+# leaf's parameter names equal the prefix, so a shorter prefix the constructor
+# happens to accept is never taken for the wrong family.
+function _leaf_and_extras(::Type{T}, values::NamedTuple) where {T}
+    isempty(values) && return from_table(T, values), (;)
+    ks, vs = keys(values), Tuple(values)
+    first_err = nothing
+    for n in length(ks):-1:1
+        native = NamedTuple{ks[1:n]}(vs[1:n])
+        leaf = try
+            from_table(T, native)
+        catch err
+            err isa Union{ArgumentError, MethodError} || rethrow()
+            first_err === nothing && (first_err = err)
+            continue
+        end
+        return leaf, NamedTuple{ks[(n + 1):end]}(vs[(n + 1):end])
+    end
+    throw(first_err)
 end
 
 # The `tag` attribute of a `Shared` layer in this stack, or `nothing`. A shared
