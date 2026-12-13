@@ -23,9 +23,10 @@ module ComposedDistributionsComposableRecurrencesExt
 using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
     Varying, _HazardCauseDelay, _flat_event_names, has_uncertain,
-    has_varying
+    has_varying, occurrence_probability
 using ComposableRecurrences: ComposableRecurrences, Convolution
-using Distributions: ContinuousUnivariateDistribution
+using Distributions: ContinuousUnivariateDistribution,
+    DiscreteUnivariateDistribution
 
 # --- guards ------------------------------------------------------------------
 
@@ -143,8 +144,26 @@ function _check_leaf_causes(d::Compete)
             "cause $k is a tree, and the race is on its total time, so it " *
                 "has no per-link kernel"
         )
+        _has_own_masses(delay) &&
+            occurrence_probability(delay) === 1.0 && _no_masses(
+            d,
+            "cause $k is a $(nameof(typeof(delay))), which has its own " *
+                "`delay_masses` but reports `occurrence_probability` 1; the " *
+                "race reads only its cdf, so its masses would be lost. A " *
+                "thinned cause reports its occurrence probability instead"
+        )
     end
     return nothing
+end
+
+# Whether a leaf's masses come from a method of its own rather than from
+# censoring its cdf (CR's generic continuous or discrete path).
+_has_own_masses(d::Shared) = _has_own_masses(d.dist)
+function _has_own_masses(d::T) where {T}
+    masses = ComposableRecurrences.delay_masses
+    m = which(masses, Tuple{T, Int})
+    return m !== which(masses, Tuple{ContinuousUnivariateDistribution, Int}) &&
+        m !== which(masses, Tuple{DiscreteUnivariateDistribution, Int})
 end
 
 # These are continuous distributions, so without a method CR would censor a

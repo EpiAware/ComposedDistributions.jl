@@ -430,6 +430,24 @@ end
     @test kernel(ops.d) .+ kernel(ops.r) ≈ masses(node, lags)
     tied = compete(:d => shared(:s, leaf), :r => Gamma(3.0, 2.0))
     @test masses(tied, lags) ≈ masses(node, lags)
+
+    # A leaf with masses of its own that does not report an occurrence
+    # probability would lose them in a race: rejected rather than silent.
+    struct OwnMasses{D} <: ContinuousUnivariateDistribution
+        dist::D
+    end
+    for f in (:cdf, :logpdf, :pdf, :quantile)
+        @eval Distributions.$f(d::OwnMasses, x::Real) =
+            Distributions.$f(d.dist, x)
+    end
+    Distributions.minimum(d::OwnMasses) = minimum(d.dist)
+    Distributions.maximum(d::OwnMasses) = maximum(d.dist)
+    function ComposableRecurrences.delay_masses(d::OwnMasses, lags; width = 1)
+        return 0.5 .* ComposableRecurrences.delay_masses(d.dist, lags; width)
+    end
+    lost = compete(:d => OwnMasses(Gamma(2.0, 1.0)), :r => Gamma(3.0, 2.0))
+    @test_throws ArgumentError event_convolutions(lost; lags)
+    @test_throws ArgumentError masses(lost, lags)
 end
 
 @testitem "event_convolutions: a plain Compete under any censoring path" setup = [
@@ -446,6 +464,8 @@ end
     @test keys(ops) == (:death, :recover)
     @test all(isfinite, kernel(ops.death))
     @test EpiAwareADTools.primal_distribution(node) == node
+    shared_cause = compete(:a => shared(:s, Gamma(2, 1)), :b => Gamma(3, 1))
+    @test EpiAwareADTools.primal_distribution(shared_cause) == shared_cause
     cause = _HazardCauseDelay(node, 1)
     rebuilt = EpiAwareADTools.primal_distribution(cause)
     @test rebuilt.node == node

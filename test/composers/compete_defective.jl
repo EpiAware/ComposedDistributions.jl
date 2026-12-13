@@ -87,11 +87,12 @@ end
     deaths = count(r -> r.death !== missing, draws)
     @test none / n ≈ (1 - 0.3) * (1 - 0.6) atol = 0.01
     @test deaths / n ≈ probs(both).death atol = 0.01
-    # A draw with no event scores without error.
+    # A draw with no event is a latent non-occurrence: it contributes no
+    # likelihood term, as for a no-event Resolve outcome.
     rec = first(
         filter(r -> r.death === missing && r.recover === missing, draws)
     )
-    @test isfinite(logpdf(both, rec))
+    @test logpdf(both, rec) == 0.0
 end
 
 @testitem "Compete: defective causes differentiate" setup = [
@@ -114,12 +115,12 @@ end
     Distributions.maximum(d::DualFires) = maximum(d.dist)
     Distributions.params(d::DualFires) = params(d.dist)
     ComposedDistributions.occurrence_probability(d::DualFires) = d.p
-    # A wrapper forwards the AD-safe cdf hook to its inner delay, as
+    # A wrapper forwards the AD-safe survival hook to its inner delay, as
     # ModifiedDistributions' wrappers do.
-    function ComposedDistributions.EpiAwareADTools.cdf_ad_safe(
+    function ComposedDistributions.EpiAwareADTools.logccdf_ad_safe(
             d::DualFires, x::Real
         )
-        return ComposedDistributions.EpiAwareADTools.cdf_ad_safe(d.dist, x)
+        return ComposedDistributions.EpiAwareADTools.logccdf_ad_safe(d.dist, x)
     end
 
     function f(θ)

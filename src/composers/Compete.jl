@@ -18,7 +18,11 @@ Build it with the [`compete`](@ref) constructor by giving bare delays
 A cause may be defective: one that occurs only with probability
 `p = occurrence_probability(D)` below one (a thinned delay, say). Its
 survival is then `S(t) = 1 - p F(t)` and its sub-density `p f(t)`, with `F`
-and `f` the delay's distribution and density given that it occurs. The race
+and `f` the delay's distribution and density given that it occurs. A
+defective cause type must follow that contract: its `cdf` and `logpdf` are
+conditional on it firing, and its `rand` returns `missing` with probability
+`1 - p`. A one_of node is not such a cause (its `cdf` is unconditional), so
+nest a race as a tree rather than as a cause. The race
 is then defective too: with probability `∏_k (1 - p_k)` no cause fires, and
 `occurrence_probability` of the node is one minus that.
 
@@ -160,16 +164,14 @@ end
 # survival `1 - p F(t)` and sub-density `p f(t)`; a proper cause (`p` the
 # default `1.0`) keeps the plain AD-safe survival and density.
 _is_proper_cause(p) = p === 1.0
+# `log(1 - p F) = log((1 - p) + p S)`, summed in log space so a far tail keeps
+# its precision (the survival never falls below `1 - p > 0`).
 function _cause_logsurvival(d, t::Real)
     p = occurrence_probability(d)
     _is_proper_cause(p) && return logccdf_ad_safe(d, t)
-    return log1p(-p * cdf_ad_safe(d, t))
+    return logaddexp(log1p(-p), log(p) + logccdf_ad_safe(d, t))
 end
-function _cause_logdensity(d, t::Real)
-    p = occurrence_probability(d)
-    _is_proper_cause(p) && return logpdf(d, t)
-    return log(p) + logpdf(d, t)
-end
+_cause_logdensity(d, t::Real) = log(occurrence_probability(d)) + logpdf(d, t)
 
 # Cause-resolved log sub-density `log f_j(t) ∏_{k≠j} S_k(t) = log f_j(t) +
 # Σ_{k≠j} logccdf_k(t)`, the likelihood term for an observed `(cause j, time t)`.
@@ -337,9 +339,8 @@ end
 function _rand_outcome(rng::AbstractRNG, c::Compete)
     n = _n_branches(c)
     best_i = 0
-    best_t = rand(rng, c.delays[1])
-    best_t === missing || (best_i = 1)
-    @inbounds for k in 2:n
+    best_t = missing
+    @inbounds for k in 1:n
         t = rand(rng, c.delays[k])
         # A defective cause draws `missing` when it does not fire.
         t === missing && continue
@@ -665,9 +666,9 @@ function EpiAwareADTools.primal_distribution(d::_HazardCauseDelay)
 end
 
 # A window for quadrature over the cause-resolved delay (ConvolvedDistributions
-# asks for one): it lives on the race's time axis, so use the race time's
-# quantile given that the race occurs, which stays finite when causes are
-# defective.
+# asks for one), not a true quantile: `cdf(d, quantile(d, p)) != p`. The delay
+# lives on the race's time axis, so use the race time's quantile given that the
+# race occurs, which stays finite when causes are defective.
 function quantile(d::_HazardCauseDelay, p::Real)
     return quantile(d.node, p * occurrence_probability(d.node))
 end
