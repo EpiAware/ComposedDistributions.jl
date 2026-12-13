@@ -23,7 +23,8 @@ with probability `1 - p`. The race uses each cause's own survival
 `1 - cdf(D, t)` and density as they are. The race is then defective too:
 with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability`
 of the node is one minus that. A series scaling whose `cdf` still reaches
-one (such as ModifiedDistributions' `thin`) is not a race cause. A custom
+one (such as ModifiedDistributions' `thin`) is not a race cause: it reports
+occurrence probability one, so the race would ignore its factor. A custom
 cause type also defines `EpiAwareADTools.primal_distribution` when its
 `params` do not match its constructor, because censoring the race on a grid
 rebuilds each cause from AD-stripped parameters (see the extending guide).
@@ -402,7 +403,7 @@ function probs(c::Compete)
     # Computed once and shared across every cause's integral below: the
     # breaks depend only on `c`'s causes and the window, not on which cause
     # is winning (#294).
-    breaks = _hazard_panel_breaks(c, float(lo), float(hi))
+    breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
     winning = ntuple(n) do j
         _hazard_integrate_over_breaks(
             t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks
@@ -446,11 +447,11 @@ end
 # quantile of the soonest-firing marginal, so the tail beyond it carries
 # negligible mass for the winning-probability integral. Falls back to a
 # moment-based window (`mean + 10*std`) when a cause has no `quantile` method
-# (e.g. a composite/convolved cause) or its `0.9999` quantile is itself
-# non-finite; a cause with neither a usable `quantile` nor usable moments
-# (e.g. a defective node, whose true upper quantile is infinite) is ignored
-# rather than letting it poison the shared window. Errors only if no cause
-# has any usable bound.
+# (e.g. a composite/convolved cause) or the quantile at `0.9999` of the mass
+# it holds (`0.9999 p` for a defective cause) is itself non-finite; a cause
+# with neither a usable `quantile` nor usable moments is ignored rather than
+# letting it poison the shared window. Errors only if no cause has any usable
+# bound.
 #
 # This only chooses the window's SIZE. Making the quadrature accurate over
 # that window (however wide) is `_hazard_panelled_integrate`'s job, below.
@@ -459,7 +460,8 @@ function _hazard_quad_window(c::Compete)
     isempty(windows) && throw(
         ArgumentError(
             "no cause of this Compete node has a usable quadrature window " *
-                "(a finite `quantile(cause, 0.9999)` and a finite `mean`/`std` are " *
+                "(a finite `quantile(cause, 0.9999 * p)` and a finite " *
+                "`mean`/`std` are " *
                 "both unavailable for every cause); provide at least one cause " *
                 "with one of these"
         )
@@ -467,8 +469,8 @@ function _hazard_quad_window(c::Compete)
     return maximum(windows)
 end
 
-# The quadrature window bound for one cause: its own `0.9999` quantile when
-# finite, else a moment-based `mean + 10*std` window, else `Inf` (no usable
+# The quadrature window bound for one cause: its own quantile at `0.9999` of
+# its mass when finite, else a moment-based `mean + 10*std` window, else `Inf` (no usable
 # bound; the caller ignores this cause).
 function _component_quad_window(d)
     q = _try_or(() -> float(quantile(d, _mass_level(d, 0.9999))), Inf)
@@ -589,7 +591,7 @@ narrow, or every cause lacking a usable quantile/moment marker).
 See also: [`probs`](@ref), [`mean`](@ref), [`var`](@ref)
 "
 function _hazard_panelled_integrate(f::F, lo, hi, c::Compete) where {F}
-    breaks = _hazard_panel_breaks(c, float(lo), float(hi))
+    breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
     return _hazard_integrate_over_breaks(f, lo, hi, breaks)
 end
 
@@ -668,7 +670,7 @@ end
 # lives on the race's time axis, so use the race time's quantile given that the
 # race occurs, which stays finite when causes are defective.
 function quantile(d::_HazardCauseDelay, p::Real)
-    return quantile(d.node, p * occurrence_probability(d.node))
+    return quantile(d.node, _mass_level(d.node, p))
 end
 
 Base.minimum(d::_HazardCauseDelay) = minimum(d.node)

@@ -144,13 +144,14 @@ function _check_leaf_causes(d::Compete)
             "cause $k is a tree, and the race is on its total time, so it " *
                 "has no per-link kernel"
         )
-        _has_own_masses(delay) && _no_masses(
+        _loses_own_masses(delay) && _no_masses(
             d,
-            "cause $k is a $(nameof(typeof(delay))), which has its own " *
-                "`delay_masses`; the race reads only its cdf, so those masses " *
-                "would be lost. A defective cause scales its cdf by its " *
-                "occurrence probability instead, and a series scaling (such " *
-                "as `thin`) belongs on the chain, not in the race"
+            "cause $k is a $(nameof(typeof(delay))), whose own " *
+                "`delay_masses` differ from censoring its cdf; the race " *
+                "reads only its cdf, so they would be lost. A defective " *
+                "cause scales its cdf by its occurrence probability " *
+                "instead, and a series scaling (such as `thin`) belongs " *
+                "on the chain, not in the race"
         )
     end
     return nothing
@@ -164,6 +165,29 @@ function _has_own_masses(d::T) where {T}
     m = which(masses, Tuple{T, Int})
     return m !== which(masses, Tuple{ContinuousUnivariateDistribution, Int}) &&
         m !== which(masses, Tuple{DiscreteUnivariateDistribution, Int})
+end
+
+# A race cause with masses of its own is fine when they are just its censored
+# cdf (a wrapper forwarding to CR's generic path, say). They are compared on a
+# probe grid; any other masses (a series scaling) would be lost in the race.
+const _PROBE_LAGS = 64
+_loses_own_masses(d::Shared) = _loses_own_masses(d.dist)
+function _loses_own_masses(d)
+    _has_own_masses(d) || return false
+    own = ComposableRecurrences.delay_masses(d, _PROBE_LAGS)
+    return !isapprox(own, _generic_masses(d); rtol = 1.0e-6, atol = 1.0e-10)
+end
+function _generic_masses(d::ContinuousUnivariateDistribution)
+    return invoke(
+        ComposableRecurrences.delay_masses,
+        Tuple{ContinuousUnivariateDistribution, Any}, d, _PROBE_LAGS
+    )
+end
+function _generic_masses(d::DiscreteUnivariateDistribution)
+    return invoke(
+        ComposableRecurrences.delay_masses,
+        Tuple{DiscreteUnivariateDistribution, Any}, d, _PROBE_LAGS
+    )
 end
 
 # These are continuous distributions, so without a method CR would censor a

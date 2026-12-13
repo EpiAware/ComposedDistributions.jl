@@ -20,8 +20,8 @@
   Kernels are per-link tuple chains built from ComposableRecurrences
   primitives; `Resolve` outcomes are scaled by their probabilities and
   `Compete` causes use their cause-resolved delays.
-  A race cause with its own `delay_masses` is rejected, because the race
-  reads only its causes' cdfs.
+  A race cause whose own `delay_masses` differ from its censored cdf is
+  rejected, because the race reads only its causes' cdfs.
 - **feature:** a `Compete` cause may be a defective law. Following the
   ConvolvedDistributions convention, its `cdf` and `pdf` are already scaled by
   its `occurrence_probability` `p`, so `cdf(d, ∞) = p`, and its `rand`
@@ -30,7 +30,8 @@
   record with every time `missing` when no cause fires, and `mean`/`var`
   refuse a defective race. A series scaling whose `cdf` still reaches one,
   such as ModifiedDistributions' `thin`, is not a race cause; it belongs on a
-  chain.
+  chain. The race would ignore its factor, and `event_convolutions` rejects
+  it.
 - **breaking:** Julia 1.12 is the minimum supported version.
 - **breaking:** `ComposedDistributionsOptimizationExt` is removed.
   `quantile` of a `Resolve`/`Compete` node is built in (bisection), so it no

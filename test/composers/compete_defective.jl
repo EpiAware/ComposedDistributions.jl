@@ -183,3 +183,24 @@ end
     survived = count(r -> time(r) === missing || time(r) > 2.0, draws)
     @test survived / n ≈ ccdf(node, 2.0) atol = 0.01
 end
+
+@testitem "Compete: probs differentiates with unbounded causes" begin
+    using ComposedDistributions
+    using Distributions
+    using ForwardDiff
+
+    # The quadrature window's upper end carries the parameters' duals; the
+    # panel breaks are placed at its primal value.
+    f(θ) = probs(
+        compete(:death => Exponential(θ[1]), :recover => Gamma(2.0, θ[2]))
+    ).death
+    θ = [2.0, 1.5]
+    g = ForwardDiff.gradient(f, θ)
+    h = 1.0e-6
+    fd = map(eachindex(θ)) do i
+        e = zeros(length(θ))
+        e[i] = h
+        (f(θ .+ e) - f(θ .- e)) / (2h)
+    end
+    @test g ≈ fd rtol = 1.0e-4
+end

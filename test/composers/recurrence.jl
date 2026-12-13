@@ -401,6 +401,15 @@ end
             d.dist, lags; width
         )
     end
+    # Censoring rebuilds the delay from AD-stripped parameters.
+    function ComposedDistributions.EpiAwareADTools.primal_distribution(
+            d::ScaledLeaf
+        )
+        return ScaledLeaf(
+            ComposedDistributions.EpiAwareADTools.primal_distribution(d.dist),
+            d.factor
+        )
+    end
 end
 
 @testitem "event_convolutions: a leaf's own delay_masses" setup = [
