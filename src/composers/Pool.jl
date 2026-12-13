@@ -303,12 +303,17 @@ verbs remaining for a caller needing one gate without the other.
 - `d`: the composed tree to check.
 
 # Examples
-```@example
+```jldoctest
 using ComposedDistributions, Distributions
 
 tree = compose((onset = Gamma(2.0, 1.0), admit = LogNormal(0.5, 0.4)))
 ComposedDistributions.validate_tree(tree)
-nothing # hide
+
+# output
+
+Parallel (2 branches)
+├─ onset: Gamma(2.0, 1.0)
+└─ admit: LogNormal(0.5, 0.4)
 ```
 
 # See also
