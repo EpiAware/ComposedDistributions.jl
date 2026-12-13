@@ -27,18 +27,23 @@ censoring: this is the generic composition layer.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-# A two-step delay chain, then the parameters in its structural table.
+# A two-step delay chain, then its structural table.
 tree = compose((onset_admit = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],))
-tbl = composed_to_table(tree)
-tbl.param[tbl.role .== :param]
+composed_to_table(tree)
 
 # output
 
-4-element Vector{Symbol}:
- :alpha
- :theta
- :mu
- :sigma
+composed table (8 rows)
+  edge                param  node        role   value  support     prior
+  ──────────────────  ─────  ──────────  ─────  ─────  ──────────  ─────
+                             Parallel    node
+  onset_admit                Sequential  node
+  onset_admit.step_1         Gamma       node
+  onset_admit.step_1  alpha  Gamma       param  2.0    (0.0, Inf)
+  onset_admit.step_1  theta  Gamma       param  1.0    (0.0, Inf)
+  onset_admit.step_2         LogNormal   node
+  onset_admit.step_2  mu     LogNormal   param  0.5    (0.0, Inf)
+  onset_admit.step_2  sigma  LogNormal   param  0.4    (0.0, Inf)
 ```
 """
 module ComposedDistributions

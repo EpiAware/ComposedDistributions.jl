@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **breaking:** Julia 1.12 is the minimum supported version.
+- **breaking:** `ComposedDistributionsOptimizationExt` is removed.
+  `quantile` of a `Resolve`/`Compete` node is built in (bisection), so it no
+  longer needs Optimization.jl or OptimizationOptimJL.jl loaded.
 - **breaking:** `param_names`/`leaf_param_names` derive a leaf's parameter
   names from the leaf's own type (the first `N` fieldnames of `typeof(leaf)`,
   transliterated, where `N` is the arity of `params(leaf)`) instead of a
