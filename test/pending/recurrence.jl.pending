@@ -1,4 +1,4 @@
-# Acceptance tests for the ComposableRecurrences extension (#396).
+# Acceptance tests for the ComposableRecurrences extension (#396, design in #409).
 #
 # Ported from `test/composers/recur_seam.jl` and the "renewal convolution
 # through a delay chain" scenario in `test/composers/stack_scenarios.jl`, which
@@ -66,7 +66,7 @@ end
     infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
     lags = length(infections)
 
-    ops = to_recurrence(chain; lags)
+    ops = event_convolutions(chain; lags)
     @test keys(ops) == (:admit, :death)
     by_event = map(op -> op(infections), ops)
     @test all(s -> length(s) == length(infections), by_event)
