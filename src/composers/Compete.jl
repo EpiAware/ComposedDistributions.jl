@@ -391,14 +391,7 @@ See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
 "
 function probs(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("probs")
-    lo = _hazard_support_floor(c)
-    hi_raw = _hazard_support_ceiling(c)
-    # Bind `hi` unconditionally (a ternary, not `isfinite(hi) || (hi = ...)`): the
-    # short-circuit-assignment form leaves `hi` only conditionally assigned, and the
-    # `ntuple` closure below that captures it then trips JET's `local variable hi is
-    # not defined` (the closure cannot prove the assignment branch ran). An
-    # unbounded cause support falls back to a finite high-quantile quad window.
-    hi = isfinite(hi_raw) ? hi_raw : lo + _hazard_quad_window(c)
+    lo, hi = _hazard_window(c)
     n = _n_branches(c)
     # Computed once and shared across every cause's integral below: the
     # breaks depend only on `c`'s causes and the window, not on which cause
@@ -417,6 +410,17 @@ function probs(c::Compete)
     total = sum(winning)
     winning = total > one(total) ? winning ./ total : winning
     return NamedTuple{component_names(c)}(winning)
+end
+
+# The race's quadrature domain: its support floor to its ceiling, or, for an
+# unbounded cause support, to a finite high-quantile window. Bound
+# unconditionally (a ternary, not `isfinite(hi) || (hi = ...)`), so a closure
+# capturing `hi` passes JET's `local variable hi is not defined` check.
+function _hazard_window(c::Compete)
+    lo = _hazard_support_floor(c)
+    hi_raw = _hazard_support_ceiling(c)
+    hi = isfinite(hi_raw) ? hi_raw : lo + _hazard_quad_window(c)
+    return lo, hi
 end
 
 # Evaluate `f()`, returning `default` instead of propagating an exception. Used
@@ -665,12 +669,20 @@ function EpiAwareADTools.primal_distribution(d::_HazardCauseDelay)
     )
 end
 
+# The cause-resolved delay is defective: its mass is the cause's winning
+# probability, so `cdf(d, Inf) == occurrence_probability(d)`.
+function occurrence_probability(d::_HazardCauseDelay)
+    return probs(d.node)[d.cause]
+end
+
 # A window for quadrature over the cause-resolved delay (ConvolvedDistributions
-# asks for one), not a true quantile: `cdf(d, quantile(d, p)) != p`. The delay
-# lives on the race's time axis, so use the race time's quantile given that the
-# race occurs, which stays finite when causes are defective.
+# asks for one at a level `p` of the mass it holds), not a true quantile:
+# `cdf(d, quantile(d, p)) != p`. The delay lives on the race's time axis, so use
+# the race time's quantile at the same fraction of the race's own mass, which
+# stays finite when causes are defective.
 function quantile(d::_HazardCauseDelay, p::Real)
-    return quantile(d.node, _mass_level(d.node, p))
+    q = min(p / Float64(primal(occurrence_probability(d))), 1.0)
+    return quantile(d.node, _mass_level(d.node, q))
 end
 
 Base.minimum(d::_HazardCauseDelay) = minimum(d.node)
@@ -689,12 +701,15 @@ pdf(d::_HazardCauseDelay, t::Real) = exp(logpdf(d, t))
 # arbitrarily far out for a heavy-tailed node, so a single fixed-node rule over
 # `[lo, t]` is exactly the wide-window failure mode `_hazard_panelled_integrate`
 # guards against. A `t` at or below the floor has zero mass.
+# Integrated over the same window as `probs`, so beyond it (and at `Inf`) the
+# cdf is the cause's winning probability rather than a wider, less accurate
+# integral.
 function cdf(d::_HazardCauseDelay, t::Real)
-    lo = float(minimum(d.node))
+    lo, hi = _hazard_window(d.node)
     t <= lo && return zero(float(t))
     return _hazard_panelled_integrate(
         u -> exp(_hazard_cause_logpdf(d.node, d.cause, u)),
-        lo, float(t), d.node
+        lo, float(min(t, hi)), d.node
     )
 end
 

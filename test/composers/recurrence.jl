@@ -452,9 +452,11 @@ end
     rebuilt = EpiAwareADTools.primal_distribution(cause)
     @test rebuilt.node == node
     @test rebuilt.cause == 1
-    # A finite quadrature window on the race's time axis.
-    @test quantile(cause, 0.5) ≈ quantile(node, 0.5)
-    @test isfinite(quantile(cause, 0.99))
+    # A finite quadrature window on the race's time axis, at the same
+    # fraction of the cause's mass as of the race's.
+    p = occurrence_probability(cause)
+    @test quantile(cause, 0.5 * p) ≈ quantile(node, 0.5)
+    @test isfinite(quantile(cause, 0.99 * p))
 end
 
 @testitem "event_convolutions: a ModifiedDistributions defective cause" setup = [

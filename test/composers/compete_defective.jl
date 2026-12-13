@@ -204,3 +204,30 @@ end
     end
     @test g ≈ fd rtol = 1.0e-4
 end
+
+@testitem "Compete: a cause-resolved delay holds its winning probability" setup = [
+    DefectiveCause,
+] begin
+    using ComposedDistributions: _HazardCauseDelay
+
+    # Each cause's delay is defective, with mass its winning probability, for
+    # a proper race and for one of defective causes alike.
+    for node in (
+            compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0)),
+            compete(
+                :death => MaybeFires(Exponential(2.0), 0.3),
+                :recover => MaybeFires(Gamma(2.0, 1.5), 0.6)
+            ),
+        )
+        split = probs(node)
+        for (j, name) in enumerate(keys(split))
+            d = _HazardCauseDelay(node, j)
+            @test occurrence_probability(d) == split[name]
+            @test cdf(d, Inf) ≈ occurrence_probability(d)
+            @test cdf(d, 1.0e4) ≈ occurrence_probability(d)
+            @test isfinite(quantile(d, 0.99 * occurrence_probability(d)))
+        end
+        @test sum(d -> occurrence_probability(_HazardCauseDelay(node, d)), 1:2) ≈
+            occurrence_probability(node) atol = 1.0e-3
+    end
+end
