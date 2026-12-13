@@ -48,6 +48,7 @@ pages = [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
         "Extensions" => [
+            "CensoredDistributions" => "extensions/censored-distributions.md",
             "Mooncake" => "extensions/mooncake.md",
         ],
     ],
