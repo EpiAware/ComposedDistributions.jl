@@ -427,3 +427,89 @@ end
     @test shared_tag(event(back, :a)) == :inc
     @test shared_tag(event(back, Symbol("b.c"))) == :inc
 end
+
+# A wrapper layer that owns an extra parameter (like a thinning factor), and a
+# plain wrapper layer around it (like an affine shift): stand-ins for
+# ModifiedDistributions' `thin` and `affine`, without depending on it.
+@testsnippet ExtraParamLeaves begin
+    using ComposedDistributions
+    using Distributions
+    import ComposedDistributions: extra_leaf_params, from_table, inner_dist,
+        node_attributes, rewrap_leaf, set_extra_leaf_params
+    import Distributions: cdf, logpdf, maximum, minimum, params, pdf
+
+    struct ExtraThin{D} <: ContinuousUnivariateDistribution
+        dist::D
+        p::Float64
+    end
+    struct ExtraShift{D} <: ContinuousUnivariateDistribution
+        dist::D
+        shift::Float64
+    end
+    for W in (:ExtraThin, :ExtraShift), f in (:cdf, :logpdf, :pdf)
+        @eval $f(d::$W, x::Real) = $f(d.dist, x)
+    end
+    for W in (:ExtraThin, :ExtraShift)
+        @eval begin
+            minimum(d::$W) = minimum(d.dist)
+            maximum(d::$W) = maximum(d.dist)
+            params(d::$W) = params(d.dist)
+            inner_dist(d::$W) = d.dist
+        end
+    end
+    function rewrap_leaf(d::ExtraThin, inner)
+        return ExtraThin(rewrap_leaf(d.dist, inner), d.p)
+    end
+    function rewrap_leaf(d::ExtraShift, inner)
+        return ExtraShift(rewrap_leaf(d.dist, inner), d.shift)
+    end
+    function extra_leaf_params(d::ExtraThin)
+        return (thin = (value = d.p, support = (0.0, 1.0)),)
+    end
+    set_extra_leaf_params(d::ExtraThin, ::NamedTuple{()}) = d
+    function set_extra_leaf_params(d::ExtraThin, v::NamedTuple)
+        return ExtraThin(d.dist, v.thin)
+    end
+    function set_extra_leaf_params(d::ExtraShift, v::NamedTuple)
+        return ExtraShift(set_extra_leaf_params(d.dist, v), d.shift)
+    end
+    set_extra_leaf_params(d::ExtraShift, ::NamedTuple{()}) = d
+    node_attributes(d::ExtraShift) = (; shift = d.shift)
+    from_table(::Type{<:ExtraThin}, inner, ::NamedTuple) = ExtraThin(inner, NaN)
+    function from_table(::Type{<:ExtraShift}, inner, attrs::NamedTuple)
+        return ExtraShift(inner, attrs.shift)
+    end
+end
+
+@testitem "compose(table) round-trips a leaf with an extra parameter" setup = [
+    ExtraParamLeaves,
+] begin
+    using Tables
+    thinned = ExtraThin(LogNormal(1.0, 0.5), 0.3)
+    tree = compose((onset = thinned, other = Gamma(2.0, 1.0)))
+    tbl = composed_to_table(tree)
+    # The extra parameter rides with the leaf's own parameters...
+    @test :thin in tbl.param
+    back = compose(tbl)
+    # ...and goes back to its owning layer, not into the leaf constructor.
+    @test event(back, :onset) == thinned
+    @test composed_to_table(back).value == tbl.value
+
+    # Nested under a plain wrapper layer, and tied across branches.
+    shifted = ExtraShift(ExtraThin(Gamma(2.0, 1.0), 0.4), 1.5)
+    nested = compose((a = shifted, b = LogNormal(0.5, 0.4)))
+    @test event(compose(composed_to_table(nested)), :a) == shifted
+    tie = shared(:inc, thinned)
+    tied = compose((a = tie, b = compose((c = tie, d = Gamma(1.0, 1.0)))))
+    tied_back = compose(composed_to_table(tied))
+    # A table whose extra row no layer owns is refused, naming both sets.
+    plain = compose((a = LogNormal(1.0, 0.5),))
+    bad = composed_to_table(compose((a = thinned,)))
+    keep = findall(n -> n !== ExtraThin, bad.node)
+    bad_tbl = map(c -> c[keep], Tables.columntable(bad))
+    @test_throws ArgumentError compose(bad_tbl)
+    @test compose(composed_to_table(plain)) == plain
+    @test inner_dist(event(tied_back, :a)) == thinned
+    @test ComposedDistributions.shared_tag(event(tied_back, Symbol("b.c"))) ==
+        :inc
+end
