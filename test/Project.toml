@@ -47,5 +47,5 @@ TestItems = "1"
 
 [sources]
 # TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "3f655ad56adce15c43d64288c28725676dc8746c"}  # pragma: allowlist secret
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "65268a7a5aed46f7dff037a23ea4bca64d5897bf"}  # pragma: allowlist secret
 ComposedDistributions = {path = ".."}
