@@ -649,6 +649,29 @@ struct _HazardCauseDelay{H <: Compete} <: UnivariateDistribution{Continuous}
     cause::Int
 end
 
+# Quadrature elsewhere (ConvolvedDistributions' window, used by
+# CensoredDistributions' primary censoring) evaluates its window on a copy with
+# AD-stripped parameters. Neither node round-trips through `params`, so rebuild
+# each cause from its own primal copy.
+function EpiAwareADTools.primal_distribution(c::Compete)
+    return Compete{component_names(c)}(
+        map(EpiAwareADTools.primal_distribution, c.delays)
+    )
+end
+function EpiAwareADTools.primal_distribution(d::_HazardCauseDelay)
+    return _HazardCauseDelay(
+        EpiAwareADTools.primal_distribution(d.node), d.cause
+    )
+end
+
+# A window for quadrature over the cause-resolved delay (ConvolvedDistributions
+# asks for one): it lives on the race's time axis, so use the race time's
+# quantile given that the race occurs, which stays finite when causes are
+# defective.
+function quantile(d::_HazardCauseDelay, p::Real)
+    return quantile(d.node, p * occurrence_probability(d.node))
+end
+
 Base.minimum(d::_HazardCauseDelay) = minimum(d.node)
 Base.maximum(d::_HazardCauseDelay) = maximum(d.node)
 function insupport(d::_HazardCauseDelay, x::Real)

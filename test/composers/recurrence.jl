@@ -431,3 +431,26 @@ end
     tied = compete(:d => shared(:s, leaf), :r => Gamma(3.0, 2.0))
     @test masses(tied, lags) ≈ masses(node, lags)
 end
+
+@testitem "event_convolutions: a plain Compete under any censoring path" setup = [
+    RecurrenceTrees,
+] begin
+    using ComposedDistributions: EpiAwareADTools, _HazardCauseDelay
+
+    # Reported from ModifiedDistributions' tests: with primary censoring built
+    # on ConvolvedDistributions, the quadrature window rebuilds each delay
+    # from AD-stripped parameters, which needs a method for the race and its
+    # cause-resolved delays.
+    node = compete(:death => Gamma(2, 1), :recover => Gamma(3, 1))
+    ops = event_convolutions(node; lags = 10)
+    @test keys(ops) == (:death, :recover)
+    @test all(isfinite, kernel(ops.death))
+    @test EpiAwareADTools.primal_distribution(node) == node
+    cause = _HazardCauseDelay(node, 1)
+    rebuilt = EpiAwareADTools.primal_distribution(cause)
+    @test rebuilt.node == node
+    @test rebuilt.cause == 1
+    # A finite quadrature window on the race's time axis.
+    @test quantile(cause, 0.5) ≈ quantile(node, 0.5)
+    @test isfinite(quantile(cause, 0.99))
+end
