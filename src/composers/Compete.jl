@@ -470,25 +470,30 @@ end
 # density jumps from zero at its lower bound), not just a quantile.
 const _HAZARD_PANEL_PROBS = (0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999)
 
+# A break is where a panel starts, not part of the integrand: the integral does
+# not depend on it, so it is taken at its primal value (a dual-number cause
+# parameter would not fit the `Float64` breaks otherwise).
+_break_value(x) = Float64(primal(x))
+
 function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     breaks = Float64[]
     for bound in (
-            _try_or(() -> float(minimum(d)), NaN),
-            _try_or(() -> float(maximum(d)), NaN),
+            _try_or(() -> _break_value(minimum(d)), NaN),
+            _try_or(() -> _break_value(maximum(d)), NaN),
         )
         isfinite(bound) && lo < bound < hi && push!(breaks, bound)
     end
     got_quantile = false
     for p in _HAZARD_PANEL_PROBS
-        q = _try_or(() -> float(quantile(d, p)), NaN)
+        q = _try_or(() -> _break_value(quantile(d, p)), NaN)
         if isfinite(q)
             got_quantile = true
             lo < q < hi && push!(breaks, q)
         end
     end
     got_quantile && return breaks
-    m = _try_or(() -> float(mean(d)), NaN)
-    s = _try_or(() -> float(std(d)), NaN)
+    m = _try_or(() -> _break_value(mean(d)), NaN)
+    s = _try_or(() -> _break_value(std(d)), NaN)
     (isfinite(m) && isfinite(s) && s > 0) || return breaks
     for k in (0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0)
         b = m + k * s

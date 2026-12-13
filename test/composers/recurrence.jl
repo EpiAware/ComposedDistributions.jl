@@ -2,9 +2,7 @@
 #
 # Ported from `test/composers/recur_seam.jl` and the "renewal convolution
 # through a delay chain" scenario in `test/composers/stack_scenarios.jl`, which
-# exercised the removed `convolve_series` forwarding. They are activated by the
-# PR that adds `ComposedDistributionsComposableRecurrencesExt`; see
-# `test/pending/README.md`.
+# exercised the removed `convolve_series` forwarding (#403).
 
 @testitem "recur seam: per-step tree kernels drive a CR convolution" begin
     using ComposableRecurrences: ComposableRecurrences, Convolution, TimeVarying
@@ -41,12 +39,13 @@
         @test Convolution(d; lags)(series) ≈ Convolution(k)(series)
     end
 
-    # One renewal step off the last kernel matches the explicit lag sum.
+    # The last output of the CR convolution off the last kernel matches the
+    # explicit lag sum (lag 0 first).
     g = kernels[end]
     incidence = [1.0, 2.0, 4.0, 7.0, 9.0]
-    n = min(length(g) - 1, length(incidence))
-    manual = sum(g[s + 1] * incidence[end - s + 1] for s in 1:n)
-    @test isfinite(manual)
+    n = length(incidence)
+    manual = sum(g[l + 1] * incidence[end - l] for l in 0:(n - 1))
+    @test Convolution(g)(incidence)[end] ≈ manual
     @test manual > 0
 end
 
@@ -150,7 +149,7 @@ end
     )
 end
 
-@testitem "event_convolutions: Resolve scales outcomes, keeps the NoEvent deficit" setup = [
+@testitem "event_convolutions: Resolve weights and NoEvent deficit" setup = [
     RecurrenceTrees,
 ] begin
     node = resolve(
@@ -189,13 +188,17 @@ end
     @test keys(ops) == (:death, :recover)
     # The defective per-cause kernels add up to the marginal's kernel.
     @test kernel(ops.death) .+ kernel(ops.recover) ≈ masses(node, lags)
-    @test sum(kernel(ops.death)) < sum(kernel(ops.recover)) + 1
+    # Each is its cause-resolved delay, defective (not renormalised).
+    cause = ComposedDistributions._HazardCauseDelay(node, 1)
+    @test kernel(ops.death) ≈ masses(cause, lags)
+    @test sum(kernel(ops.death)) < sum(masses(node, lags))
 
     nested = compete(
         :death => sequential(:a => Gamma(1.0, 1.0), :b => Gamma(1.0, 1.0)),
         :recover => Gamma(3.0, 2.0)
     )
     @test_throws ArgumentError event_convolutions(nested; lags)
+    @test_throws ArgumentError masses(nested, lags)
 end
 
 @testitem "event_convolutions: rejected trees" setup = [RecurrenceTrees] begin
@@ -235,7 +238,7 @@ end
     @test masses(tree, lags) ≈ kernel(ops.death)
 end
 
-@testitem "event_convolutions: gradients reach leaf and outcome parameters" setup = [
+@testitem "event_convolutions: gradients reach leaf and outcome" setup = [
     RecurrenceTrees,
 ] begin
     using ForwardDiff
@@ -259,6 +262,118 @@ end
         e = zeros(length(θ))
         e[i] = h
         (total(θ .+ e) - total(θ .- e)) / (2h)
+    end
+    @test g ≈ fd rtol = 1.0e-4
+end
+
+@testitem "event_convolutions: event order on a mixed tree" setup = [
+    RecurrenceTrees,
+] begin
+    # A Resolve with a chain outcome and a nested Resolve outcome: the
+    # kernels must line up with event_names, not just match in number.
+    inner = resolve(
+        :z => (Gamma(1.0, 1.0), 0.4),
+        :x => (Gamma(2.0, 1.0), 0.6)
+    )
+    node = resolve(
+        :ad => (Gamma(1.5, 1.0), 0.5),
+        :chain => (
+            sequential(
+                :ad_burial => LogNormal(0.5, 0.4),
+                :burial_w => Gamma(3.0, 1.0)
+            ),
+            0.3,
+        ),
+        :later => (inner, 0.2)
+    )
+    tree = sequential(:onset_admit => Gamma(2.0, 1.0), :outcome => node)
+    ops = event_convolutions(tree; lags)
+    @test keys(ops) == Base.tail(event_names(tree))
+    k = Dict(pairs(map(kernel, ops)))
+    first_link = Gamma(2.0, 1.0)
+    @test k[:admit] ≈ masses(first_link, lags)
+    @test k[:ad] ≈ 0.5 .* masses((first_link, Gamma(1.5, 1.0)), lags)
+    @test k[:burial] ≈ 0.3 .* masses((first_link, LogNormal(0.5, 0.4)), lags)
+    @test k[:z] ≈ 0.2 .* 0.4 .* masses((first_link, Gamma(1.0, 1.0)), lags)
+end
+
+@testitem "event_convolutions: more rejections and edge cases" setup = [
+    RecurrenceTrees,
+] begin
+    using Distributions: Dirichlet
+
+    # A Resolve whose branch probabilities carry a prior is uncertain.
+    using ComposedDistributions: update
+    priored = update(
+        resolve(:a => (Gamma(1.0, 1.0), 0.5), :b => (Gamma(2.0, 1.0), 0.5)),
+        (branch_probs = Dirichlet(2, 1.0),)
+    )
+    @test_throws ArgumentError event_convolutions(priored; lags)
+    @test_throws ArgumentError masses(priored, lags)
+
+    # A nested Choose, and a chain step after a one_of, have no fixed events,
+    # for both the per-event and the single-kernel views.
+    nested_choose = sequential(
+        :a_b => Gamma(1.0, 1.0),
+        :pick => choose(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0))
+    )
+    @test_throws ArgumentError event_convolutions(nested_choose; lags)
+    after_oneof = sequential(
+        :a_b => Gamma(1.0, 1.0),
+        :o => resolve(
+            :c => (Gamma(1.0, 1.0), 0.5), :d => (Gamma(2.0, 1.0), 0.5)
+        ),
+        :z => Gamma(1.0, 1.0)
+    )
+    @test_throws ArgumentError event_convolutions(after_oneof; lags)
+    @test_throws ArgumentError masses(after_oneof, lags)
+
+    # A single delay is not a tree.
+    @test_throws ArgumentError event_convolutions(Gamma(2.0, 1.0); lags)
+
+    # A composite Resolve outcome keeps the per-link chain in the kernel.
+    node = resolve(
+        :a => (sequential(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0)), 0.4),
+        :b => (Gamma(3.0, 1.0), 0.6)
+    )
+    @test masses(node, lags) ≈
+        0.4 .* masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags) .+
+        0.6 .* masses(Gamma(3.0, 1.0), lags)
+
+    # `width` reaches every link.
+    chain = sequential(:a_b => Gamma(2.0, 1.0), :b_c => LogNormal(0.5, 0.4))
+    ops = event_convolutions(chain; lags, width = 0.5)
+    @test kernel(ops.c) ≈ ComposableRecurrences.delay_masses(
+        (Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), lags; width = 0.5
+    )
+end
+
+@testitem "delay_masses on a tree is inferred" setup = [RecurrenceTrees] begin
+    chain = sequential(
+        :a_b => Gamma(2.0, 1.0),
+        :b_c => sequential(:c_d => LogNormal(0.5, 0.4), :d_e => Gamma(1.0, 1.0))
+    )
+    @inferred masses(chain, lags)
+    node = resolve(:a => (Gamma(1.0, 1.0), 0.4), :b => (Gamma(3.0, 1.0), 0.6))
+    @inferred masses(node, lags)
+end
+
+@testitem "event_convolutions: gradients reach Compete cause params" setup = [
+    RecurrenceTrees,
+] begin
+    using ForwardDiff
+
+    function f(θ)
+        node = compete(:d => Gamma(θ[1], 3.0), :r => Gamma(3.0, θ[2]))
+        return sum(event_convolutions(node; lags = 8).d.kernel)
+    end
+    θ = [2.0, 2.0]
+    g = ForwardDiff.gradient(f, θ)
+    h = 1.0e-5
+    fd = map(eachindex(θ)) do i
+        e = zeros(length(θ))
+        e[i] = h
+        (f(θ .+ e) - f(θ .- e)) / (2h)
     end
     @test g ≈ fd rtol = 1.0e-4
 end

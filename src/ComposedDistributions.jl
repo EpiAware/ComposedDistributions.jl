@@ -79,7 +79,7 @@ using ConvolvedDistributions: ConvolvedDistributions, convolved,
 # `logccdf_ad_safe` is called by the racing-hazard node and both it and
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
-using EpiAwareADTools: EpiAwareADTools, logccdf_ad_safe
+using EpiAwareADTools: EpiAwareADTools, logccdf_ad_safe, primal
 
 # Docstring-template helpers, imported here (centralised) and used by the
 # `@template` blocks in src/docstrings.jl.

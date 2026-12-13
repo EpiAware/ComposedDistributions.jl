@@ -32,8 +32,9 @@ To censor a chain's collapsed total once instead, use
 `ComposableRecurrences.delay_masses(observed_distribution(chain), lags)`, or
 [`elapsed_between`](@ref) for an intermediate event.
 A tree is also a ComposableRecurrences delay with a single output:
-`ComposableRecurrences.delay_masses(tree, lags)` is its terminal event's
-kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it.
+`ComposableRecurrences.delay_masses(tree, lags)` is the kernel of its
+terminal event (summed over one_of outcomes; intermediate events are not
+included), so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it.
 
 A tree with an uncertain or varying leaf is rejected: pin it with
 [`update`](@ref) or resolve it with [`instantiate`](@ref) first (per time,

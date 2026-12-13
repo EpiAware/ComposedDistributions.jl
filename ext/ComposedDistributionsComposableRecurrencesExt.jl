@@ -22,9 +22,10 @@ module ComposedDistributionsComposableRecurrencesExt
 
 using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
-    Varying, _HazardCauseDelay, _flat_event_names, _observed_leaves,
-    has_uncertain, has_varying
+    Varying, _HazardCauseDelay, _flat_event_names, has_uncertain,
+    has_varying
 using ComposableRecurrences: ComposableRecurrences, Convolution
+using Distributions: ContinuousUnivariateDistribution
 
 # --- guards ------------------------------------------------------------------
 
@@ -57,13 +58,35 @@ end
 
 # --- (i) a tree is a kernel --------------------------------------------------
 
-# A chain is the tuple of its leaves, each censored on the grid. A one_of step
-# is kept as one link (its `delay_masses` below), and a `Parallel` step is
-# rejected by `_observed_leaves`.
+# A chain is the tuple of its leaves, each censored on the grid; a nested
+# chain is flattened into it. Built by recursion over the tuple so the link
+# types, and so the result, are inferred.
 function ComposableRecurrences.delay_masses(d::Sequential, lags; width = 1)
     _check_fixed(d)
-    links = Tuple(_observed_leaves(d.components))
-    return ComposableRecurrences.delay_masses(links, lags; width)
+    return ComposableRecurrences.delay_masses(_links(d), lags; width)
+end
+
+_links(d::Sequential) = _chain_links(d, d.components...)
+_chain_links(::Sequential) = ()
+_chain_links(d::Sequential, c) = _step_links(c)
+function _chain_links(d::Sequential, c, cs...)
+    # A one_of or Parallel step has no single terminal event to continue from,
+    # the same rule as `event_convolutions`.
+    c isa Union{AbstractOneOf, Parallel} && _no_masses(
+        d,
+        "a step follows a Parallel or one_of step, which has no single " *
+            "terminal event to continue from"
+    )
+    return (_step_links(c)..., _chain_links(d, cs...)...)
+end
+_step_links(c) = (c,)
+_step_links(c::Sequential) = _links(c)
+function _step_links(c::Parallel)
+    return _no_masses(
+        c,
+        "a chain ending in a Parallel has several endpoints; use " *
+            "`event_convolutions`"
+    )
 end
 
 # The sum of the outcome kernels. For leaf outcomes this equals CR's own
@@ -87,14 +110,40 @@ function ComposableRecurrences.delay_masses(d::Shared, lags; width = 1)
     return ComposableRecurrences.delay_masses(d.dist, lags; width)
 end
 
-function ComposableRecurrences.delay_masses(
-        d::Union{Parallel, Choose}, lags; width = 1
-    )
+function ComposableRecurrences.delay_masses(d::Parallel, lags; width = 1)
     return _no_masses(
         d,
         "it has several endpoints; use `event_convolutions`, or select one " *
             "with `event(d, name)`"
     )
+end
+function ComposableRecurrences.delay_masses(d::Choose, lags; width = 1)
+    return _no_masses(d, _CHOOSE_WHY)
+end
+
+const _CHOOSE_WHY =
+    "its alternative is data-selected; select one with `event(d, name)` first"
+
+# A Compete's marginal takes CR's own continuous path, once its causes are
+# checked: the race is defined on leaf causes only.
+function ComposableRecurrences.delay_masses(d::Compete, lags; width = 1)
+    _check_leaf_causes(d)
+    return invoke(
+        ComposableRecurrences.delay_masses,
+        Tuple{ContinuousUnivariateDistribution, Any}, d, lags; width
+    )
+end
+
+function _check_leaf_causes(d::Compete)
+    for (k, delay) in enumerate(d.delays)
+        delay isa ComposedDistributions.AbstractComposedDistribution &&
+            _no_masses(
+            d,
+            "cause $k is a tree, and the race is on its total time, so it " *
+                "has no per-link kernel"
+        )
+    end
+    return nothing
 end
 
 # These are continuous distributions, so without a method CR would censor a
@@ -112,10 +161,19 @@ end
 # --- (ii) push a series through a tree --------------------------------------
 
 function ComposedDistributions.event_convolutions(d; lags, width = 1)
+    return _no_masses(
+        d,
+        "it is a single delay, not a tree; use `Convolution(d; lags)`"
+    )
+end
+function ComposedDistributions.event_convolutions(
+        d::Union{Sequential, Parallel, AbstractOneOf, Choose}; lags, width = 1
+    )
     _check_fixed(d)
-    names = _event_names(d)
     kernels = Any[]
     _kernels!(kernels, d, ())
+    # The non-origin events, in the order the walk visits them.
+    names = collect(Base.tail(_flat_event_names(d)))
     # A root one_of names its outcomes, not the events of an outcome tree.
     length(kernels) == length(names) || _no_masses(
         d,
@@ -125,17 +183,6 @@ function ComposedDistributions.event_convolutions(d; lags, width = 1)
     keep = findall(!isnothing, kernels)
     ops = map(k -> Convolution(k; lags, width), kernels[keep])
     return NamedTuple{Tuple(names[keep])}(Tuple(ops))
-end
-
-# The non-origin events, in the order the walk below visits them.
-_event_names(d) = collect(Base.tail(_flat_event_names(d)))
-function _event_names(::Choose)
-    throw(
-        ArgumentError(
-            "a Choose has a data-selected alternative, so no fixed set of " *
-                "events; select one with `event(d, name)` first"
-        )
-    )
 end
 
 # Each `_kernels!` method pushes one kernel (a tuple of links) per event in
@@ -163,40 +210,29 @@ function _kernels!(out, d::Parallel, prefix)
     return nothing
 end
 
+# A leaf outcome is one event and a tree outcome adds its own events anchored
+# at the outcome's resolution (no extra slot). A `NoEvent` outcome is an event
+# with no delay; it is handled here, not as a leaf, so a bare `NoEvent` chain
+# step still errors.
 function _kernels!(out, d::Resolve, prefix)
     foreach(d.delays, d.branch_probs) do delay, p
-        _outcome_kernels!(out, delay, (prefix..., [p]))
+        if delay isa NoEvent
+            push!(out, nothing)
+        else
+            _kernels!(out, delay, (prefix..., [p]))
+        end
     end
     return nothing
 end
 
 function _kernels!(out, d::Compete, prefix)
-    for (k, delay) in enumerate(d.delays)
-        delay isa ComposedDistributions.AbstractComposedDistribution &&
-            _no_masses(
-            d,
-            "cause $k is a tree, and the race is on its total time, so it " *
-                "has no per-link kernel"
-        )
+    _check_leaf_causes(d)
+    for k in eachindex(d.delays)
         push!(out, (prefix..., _HazardCauseDelay(d, k)))
     end
     return nothing
 end
 
-function _kernels!(out, d::Choose, prefix)
-    return _event_names(d)
-end
-
-# A one_of outcome: a leaf is one event, a tree contributes its own events
-# anchored at the outcome's resolution (no extra slot), and `NoEvent` is an
-# event with no delay.
-_outcome_kernels!(out, delay, chain) = (push!(out, (chain..., delay)); nothing)
-_outcome_kernels!(out, ::NoEvent, chain) = (push!(out, nothing); nothing)
-function _outcome_kernels!(
-        out, delay::Union{Sequential, Parallel, AbstractOneOf, Choose}, chain
-    )
-    _kernels!(out, delay, chain)
-    return nothing
-end
+_kernels!(out, d::Choose, prefix) = _no_masses(d, _CHOOSE_WHY)
 
 end # module ComposedDistributionsComposableRecurrencesExt
