@@ -1426,6 +1426,9 @@ end
 
 # A blank cell for an absent (`nothing`) entry; `string` otherwise.
 _cell_string(x) = x === nothing ? "" : string(x)
+# A type prints by its bare name, so the table reads the same whatever `Main`
+# has loaded (`string(Gamma)` is `Distributions.Gamma` unless it is in scope).
+_cell_string(x::Type) = string(nameof(x))
 
 @doc "
 
