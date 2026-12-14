@@ -427,6 +427,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(parallel_records),)
     )
 
+    # Truncation on the admission: each record's likelihood is divided by the
+    # probability its admission happened by its obs_time, from a windowed
+    # onset.
+    truncated_records = [
+        (onset = 1.0, admit = 3.0, death = missing, interval = 1.0, obs_time = 5.0),
+    ]
+    _push!(
+        "Chain event-time record truncated on admission",
+        (θ, data) -> begin
+            chain = sequential(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :admit_death => LogNormal(θ[2], 0.4)
+            )
+            sum(r -> logpdf(truncated(chain; on = :admit), r), data)
+        end,
+        [2.0, 0.5], (Constant(truncated_records),)
+    )
+
     # A uniform window convolved with a death-or-no-event split: the
     # primary-censored marginal. The convolution's quadrature bounds are taken
     # from an AD-stripped copy of the node (`primal_distribution`), and the

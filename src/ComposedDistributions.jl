@@ -284,6 +284,7 @@ include("composers/batch_records.jl")
 # `_value_names` / `_join_value_path`) and the composer verbs.
 include("composers/event_times.jl")
 include("composers/event_records.jl")
+include("composers/truncated_records.jl")
 
 # The reusable interface-conformance harness (`TestUtils.test_interface` and
 # friends). Last: it uses the whole public surface defined above.

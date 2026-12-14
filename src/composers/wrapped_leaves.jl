@@ -137,9 +137,17 @@ function Distributions.truncated(
 end
 function Distributions.truncated(
         d::AbstractComposedDistribution;
-        lower::Union{Real, Nothing} = nothing, upper::Union{Real, Nothing} = nothing
+        lower::Union{Real, Nothing} = nothing, upper::Union{Real, Nothing} = nothing,
+        on::Union{Symbol, Nothing} = nothing
     )
-    return _reject_tree_wrap("truncated", d)
+    on === nothing && return _reject_tree_wrap("truncated", d)
+    (lower === nothing && upper === nothing) || throw(
+        ArgumentError(
+            "truncated(tree; on = $(repr(on))) takes its bound from each " *
+                "record's obs_time; do not also pass `lower` or `upper`"
+        )
+    )
+    return _truncated_tree(d, on)
 end
 function Distributions.truncated(
         d::AbstractComposedDistribution,

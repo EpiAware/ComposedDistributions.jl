@@ -288,8 +288,9 @@ owner, type, default and when it is read:
   by `D` is right censored there: it scores the probability that no outcome has
   occurred by `D`. It does not condition the observed events on being seen by
   `D`; that selection is truncation.
-- `obs_window` (the censored scorer; `Real`; default none): read when a
-  δ-bounded window `[obs_time - δ, obs_time]` is given.
+- `obs_window` (a [`TruncatedTree`](@ref); `Real`; default none): under
+  `truncated(tree; on = event)`, narrows the selection to the event happening
+  in `[obs_time - δ, obs_time]`.
 - `interval` (the event-time scorer; `Real`; default none): the width of each
   exact event time's window, so a time `t` means the window `[t, t + interval)`
   (daily data has `interval = 1`).

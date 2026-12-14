@@ -157,3 +157,6 @@ public named_value_vector
 # of its `cdf` (a likelihood weight) returns the density underneath, so a race
 # or mixture's model quantities stay a proper density.
 public branch_logdensity
+
+# The record-truncation wrapper `truncated(tree; on = event)` returns.
+public TruncatedTree
