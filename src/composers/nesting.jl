@@ -201,7 +201,7 @@ function Distributions.logpdf(
 end
 
 # Whether an outcome's payload is itself a composer subtree (a non-terminal
-# one_of branch, #466 Feature 3) rather than a leaf delay. A nested `Resolve`
+# one_of branch) rather than a leaf delay. A nested `Resolve`
 # (univariate but multi-slot) also counts: its event layout spans more than one
 # slot. A leaf delay (including the `NoEvent` marker) is terminal. Defined here
 # (not in `Resolve.jl`) so `Sequential` / `Parallel` / `Choose` are all loaded.
@@ -211,7 +211,7 @@ _is_composer_outcome(::Any) = false
 # Whether a one_of node is non-terminal: any outcome's payload is a composer
 # subtree. A non-terminal one_of node is multivariate (its outcomes span their
 # subtrees' event slots), so its scalar `logpdf` / `mean` / `as_mixture` error and
-# its outputs are NamedTuples (#466 Feature 3); an all-leaf node is the unchanged
+# its outputs are NamedTuples; an all-leaf node is the plain
 # univariate (collapsible) terminal node.
 _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 
@@ -220,8 +220,8 @@ _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 # child walks (`child_nleaves`/`child_logpdf`/`child_rand!`) treats a one_of
 # child as a single scalar slot (its marginal time-to-resolution). A non-terminal
 # node has no scalar marginal, so the flat `rand`/`logpdf` of a tree nesting one
-# used to fail deep inside the mixture collapse with a cryptic `as_mixture`
-# error (#200). Composition itself stays permissive: a non-terminal one_of nests
+# would otherwise fail deep inside the mixture collapse with a cryptic
+# `as_mixture` error. Composition itself stays permissive: a non-terminal one_of nests
 # fine for the structural verbs (`update`/`prune`/`tie`/`splice`, which walk the
 # tree by name and never touch the flat value vector), so the clear error lives
 # at the flat value boundary rather than at construction.
@@ -348,7 +348,7 @@ end
 # poisons every downstream `Vector{...}(undef, _nleaves(...) + 1)` constructor
 # (its length argument becomes `Any`, so the constructed array type widens to
 # `Any` and the whole sampling/scoring path infers `Any`). Julia 1.12 happens to
-# constant-fold the `sum` and so masks the regression locally. The recursion
+# constant-fold the `sum` and so masks the problem locally. The recursion
 # below resolves to a concrete `Int` per step on every supported version.
 _nleaves(::Tuple{}) = 0
 function _nleaves(components::Tuple)
@@ -391,10 +391,10 @@ _event_child_nleaves(c) = child_nleaves(c)
 # `Compete`) expose event slots per outcome. A leaf outcome (a plain
 # delay) occupies one slot; a non-terminal outcome whose payload is itself a
 # composer subtree (`Sequential`/`Parallel`/`Choose`/nested `Resolve`) occupies
-# its whole subtree's event-slot width (#466 Feature 3), anchored at the outcome's
+# its whole subtree's event-slot width, anchored at the outcome's
 # resolution event (shared like a nested-composer origin). The all-leaf fast path
-# is exactly `_n_branches(c)` (every outcome contributes one slot), preserving the
-# #474 terminal-Resolve layout; a composer outcome instead recurses through
+# is exactly `_n_branches(c)` (every outcome contributes one slot), the
+# terminal-Resolve layout; a composer outcome instead recurses through
 # `_event_child_nleaves`, so its sub-event slots are summed in. Dispatch on the
 # shared supertype so the mixture and racing nodes share the layout.
 function _event_child_nleaves(c::AbstractOneOf)
@@ -620,7 +620,7 @@ function child_rand!(out, offset, rng::AbstractRNG, c)
 end
 # A nested one_of node (a `Resolve` / `Compete` child) is one scalar value slot
 # on the flat value path: its marginal time-to-resolution, not the standalone
-# named event record its own `rand` returns (#639). This matches the scalar the
+# named event record its own `rand` returns. This matches the scalar the
 # flat scorer's `child_logpdf(::UnivariateDistribution)` reads from that slot.
 function child_rand!(out, offset, rng::AbstractRNG, c::AbstractOneOf)
     _is_nonterminal(c) && _throw_nonterminal_nesting(c)

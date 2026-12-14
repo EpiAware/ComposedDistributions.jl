@@ -17,54 +17,54 @@
 The supertype of the event-skeleton spec nodes.
 
 An [`EventSkeleton`](@ref) is a tree of these structural nodes: a named
-[`Hole`](@ref) leaf, a `→`-chain, a `|`-one_of group, or a `&`-parallel group.
+[`_Hole`](@ref) leaf, a `→`-chain, a `|`-one_of group, or a `&`-parallel group.
 The nodes carry names and composition structure only, no distributions.
 
 # See also
 - [`EventSkeleton`](@ref): the skeleton wrapper the nodes sit under.
 - [`@events`](@ref): the macro that lowers an operator diagram to them.
 "
-abstract type AbstractEventSpec end
+abstract type _AbstractEventSpec end
 
 # A named hole: the fill target. `:name` is the key `update(skeleton; ...)`
 # substitutes, and (for a leaf step or branch) the event/edge name of the built
 # node.
-struct Hole <: AbstractEventSpec
+struct _Hole <: _AbstractEventSpec
     name::Symbol
 end
 
 # A `→` chain of steps flattened into one sequential of all operands.
-struct SeqSpec{T <: Tuple} <: AbstractEventSpec
+struct _SeqSpec{T <: Tuple} <: _AbstractEventSpec
     steps::T
 end
 
 # A `|` one_of group. The fill decides whether it becomes a fixed-probability
 # `Resolve` (every branch filled with a `(dist, prob)` tuple) or a racing-hazard
 # `Compete` (every branch a bare distribution).
-struct OneOfSpec{T <: Tuple} <: AbstractEventSpec
+struct _OneOfSpec{T <: Tuple} <: _AbstractEventSpec
     branches::T
 end
 
 # A `&` parallel group of independent branches.
-struct ParSpec{T <: Tuple} <: AbstractEventSpec
+struct _ParSpec{T <: Tuple} <: _AbstractEventSpec
     branches::T
 end
 
 # --- names -----------------------------------------------------------------
 
-# The representative name of a spec node: a `Hole`'s own name, a chain's terminal
+# The representative name of a spec node: a `_Hole`'s own name, a chain's terminal
 # event (the destination the chain resolves to), and a group's deterministic
 # join of its branch representatives (`_or_` for one_of, `_and_` for parallel).
 # This is both the step name a node takes inside an enclosing chain / parallel
 # and the outcome name a branch takes inside a one_of. A group's auto-name is
 # structural, so the user references only the branch fill keys, never the group
 # name.
-_spec_name(h::Hole) = h.name
-_spec_name(s::SeqSpec) = _spec_name(s.steps[end])
-function _spec_name(o::OneOfSpec)
+_spec_name(h::_Hole) = h.name
+_spec_name(s::_SeqSpec) = _spec_name(s.steps[end])
+function _spec_name(o::_OneOfSpec)
     return Symbol(join((string(_spec_name(b)) for b in o.branches), "_or_"))
 end
-function _spec_name(p::ParSpec)
+function _spec_name(p::_ParSpec)
     return Symbol(join((string(_spec_name(b)) for b in p.branches), "_and_"))
 end
 
@@ -72,18 +72,18 @@ end
 
 # Collect every hole name in tree order. Used to validate a fill (every hole
 # filled, no unknown key) and to reject a skeleton reusing a name.
-_collect_holes!(acc, h::Hole) = (push!(acc, h.name); acc)
-function _collect_holes!(acc, s::SeqSpec)
+_collect_holes!(acc, h::_Hole) = (push!(acc, h.name); acc)
+function _collect_holes!(acc, s::_SeqSpec)
     foreach(x -> _collect_holes!(acc, x), s.steps)
     return acc
 end
-function _collect_holes!(acc, g::Union{OneOfSpec, ParSpec})
+function _collect_holes!(acc, g::Union{_OneOfSpec, _ParSpec})
     foreach(x -> _collect_holes!(acc, x), _spec_children(g))
     return acc
 end
-_spec_children(g::OneOfSpec) = g.branches
-_spec_children(g::ParSpec) = g.branches
-_hole_names(spec::AbstractEventSpec) = _collect_holes!(Symbol[], spec)
+_spec_children(g::_OneOfSpec) = g.branches
+_spec_children(g::_ParSpec) = g.branches
+_hole_names(spec::_AbstractEventSpec) = _collect_holes!(Symbol[], spec)
 
 # --- the skeleton wrapper --------------------------------------------------
 
@@ -107,7 +107,7 @@ independent of Distributions.jl families and of ModifiedDistributions: the fill
 value at each hole is any valid leaf.
 
 # Arguments
-- `spec`: the root structural spec node (a [`Hole`](@ref), a `→`-chain, a
+- `spec`: the root structural spec node (a [`_Hole`](@ref), a `→`-chain, a
   `|`-one_of group, or a `&`-parallel group).
 
 # Examples
@@ -136,10 +136,10 @@ event_names(tree)
 - [`sequential`](@ref), [`parallel`](@ref), [`resolve`](@ref),
   [`compete`](@ref): the verbs the fill lowers to.
 "
-struct EventSkeleton{S <: AbstractEventSpec}
+struct EventSkeleton{S <: _AbstractEventSpec}
     spec::S
 
-    function EventSkeleton(spec::S) where {S <: AbstractEventSpec}
+    function EventSkeleton(spec::S) where {S <: _AbstractEventSpec}
         holes = _hole_names(spec)
         allunique(holes) || throw(
             ArgumentError(
@@ -160,14 +160,14 @@ function Base.show(io::IO, skel::EventSkeleton)
 end
 
 # Render a spec back to its operator-diagram string (for `show`).
-_render_spec(h::Hole) = string(h.name)
-function _render_spec(s::SeqSpec)
+_render_spec(h::_Hole) = string(h.name)
+function _render_spec(s::_SeqSpec)
     return join((_render_spec(x) for x in s.steps), " → ")
 end
-function _render_spec(o::OneOfSpec)
+function _render_spec(o::_OneOfSpec)
     return "(" * join((_render_spec(b) for b in o.branches), " | ") * ")"
 end
-function _render_spec(p::ParSpec)
+function _render_spec(p::_ParSpec)
     return "(" * join((_render_spec(b) for b in p.branches), " & ") * ")"
 end
 
@@ -257,18 +257,18 @@ function update(skel::EventSkeleton; fills...)
 end
 
 # A hole substitutes its fill value directly (any valid leaf).
-_fill(h::Hole, fills::NamedTuple) = fills[h.name]
+_fill(h::_Hole, fills::NamedTuple) = fills[h.name]
 
 # A `→` chain builds a `Sequential` of the filled steps, named by each step's
 # representative name.
-function _fill(s::SeqSpec, fills::NamedTuple)
+function _fill(s::_SeqSpec, fills::NamedTuple)
     comps = map(x -> _fill(x, fills), s.steps)
     names = map(_spec_name, s.steps)
     return Sequential(comps, names)
 end
 
 # A `&` group builds a `Parallel` of the filled branches, named likewise.
-function _fill(p::ParSpec, fills::NamedTuple)
+function _fill(p::_ParSpec, fills::NamedTuple)
     comps = map(x -> _fill(x, fills), p.branches)
     names = map(_spec_name, p.branches)
     return Parallel(comps, names)
@@ -277,7 +277,7 @@ end
 # A `|` group builds a `Resolve` or `Compete` per the fill value types. A branch
 # is filled by its hole (a leaf fill) or, for a nested group branch, by the
 # subtree it builds (a bare, non-terminal outcome).
-function _fill(o::OneOfSpec, fills::NamedTuple)
+function _fill(o::_OneOfSpec, fills::NamedTuple)
     names = map(_spec_name, o.branches)
     vals = map(b -> _branch_fill(b, fills), o.branches)
     outcomes = map(=>, names, vals)
@@ -301,8 +301,8 @@ function _fill(o::OneOfSpec, fills::NamedTuple)
     )
 end
 
-_branch_fill(h::Hole, fills::NamedTuple) = fills[h.name]
-_branch_fill(g::AbstractEventSpec, fills::NamedTuple) = _fill(g, fills)
+_branch_fill(h::_Hole, fills::NamedTuple) = fills[h.name]
+_branch_fill(g::_AbstractEventSpec, fills::NamedTuple) = _fill(g, fills)
 
 # A one_of branch fill is a fixed-probability outcome when it is a
 # `(dist, prob)` tuple (a two-tuple whose second element is a real probability),

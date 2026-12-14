@@ -234,7 +234,7 @@ end
 # converge at far fewer nodes, so a fixed 64-node solver threads through them
 # for speed with no loss of accuracy -- PROVIDED the window is narrow enough
 # that the density's mass isn't starved of nodes (see `_hazard_panelled_integrate`
-# below for the wide-window case, #294).
+# below for the wide-window case).
 const _PRIMARY = GaussLegendre(; n = 64)
 
 # A defective race has no finite mean: with probability `∏_k (1 - p_k)` no
@@ -284,8 +284,8 @@ See also: [`Compete`](@ref)
 ccdf(c::Compete, t::Real) = exp(_hazard_logsurvival(c, t))
 logccdf(c::Compete, t::Real) = _hazard_logsurvival(c, t)
 
-# A racing-hazard node is a univariate leaf for the survival surface (#465 / the
-# forward path): its AD-safe survival is just `_hazard_logsurvival`, so an outer
+# A racing-hazard node is a univariate leaf for the survival surface (the forward
+# path): its AD-safe survival is just `_hazard_logsurvival`, so an outer
 # `logccdf_ad_safe`/`ccdf_ad_safe` query (e.g. a parent racing node) recurses
 # through the already-AD-safe terms rather than the stock `logccdf`.
 EpiAwareADTools.logccdf_ad_safe(c::Compete, t::Real) = _hazard_logsurvival(c, t)
@@ -355,9 +355,6 @@ function _rand_outcome(rng::AbstractRNG, c::Compete)
 end
 _rand_outcome(c::Compete) = _rand_outcome(default_rng(), c)
 
-# The panelled quadrature window (`_hazard_panelled_integrate`) that keeps a
-# wide shared window from starving the region where the mass actually sits
-# was introduced in issue #294.
 @doc "
 
 The derived per-cause winning probabilities of a racing-hazard
@@ -400,7 +397,7 @@ function probs(c::Compete)
     n = _n_branches(c)
     # Computed once and shared across every cause's integral below: the
     # breaks depend only on `c`'s causes and the window, not on which cause
-    # is winning (#294).
+    # is winning.
     breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
     winning = ntuple(n) do j
         _hazard_integrate_over_breaks(
@@ -488,7 +485,7 @@ function _component_quad_window(d)
 end
 
 # ----------------------------------------------------------------------------
-# Quantile-panelled quadrature for a wide shared window (#294)
+# Quantile-panelled quadrature for a wide shared window
 # ----------------------------------------------------------------------------
 #
 # A fixed 64-node Gauss-Legendre rule over the FULL shared window (`_PRIMARY`)
@@ -502,7 +499,7 @@ end
 #
 # ConvolvedDistributions solves the identical problem for its own convolution
 # quadrature by splitting the window at the integration component's quantile
-# breaks (`_panel_integrate`/`_panel_breaks`, its issue #49): node density
+# breaks (`_panel_integrate`/`_panel_breaks`): node density
 # then follows the mass rather than the raw window width. Those helpers are
 # ConvolvedDistributions internals (not part of its public surface), so this
 # mirrors the same idea directly against the public `GaussLegendre`/
@@ -588,7 +585,6 @@ function _hazard_integrate_over_breaks(f::F, lo, hi, breaks) where {F}
     return acc
 end
 
-# This panelling design was introduced in issue #294.
 @doc "
 
 Integrate `f` over `[lo, hi]`, splitting at each of `c`'s causes' own
@@ -652,8 +648,8 @@ end
 # sub-density integrated from the support floor to `t` (the cause-`j` winning
 # probability accumulated by time `t`). Discretised by interval censoring, its
 # masses are exactly the sub-stochastic per-outcome stream (no renormalise);
-# the ComposableRecurrences extension (#409) is its intended consumer. AD-safe: the leaf params flow through the
-# log-sum / quadrature.
+# the ComposableRecurrences extension is its intended consumer. AD-safe: the
+# leaf params flow through the log-sum / quadrature.
 struct _HazardCauseDelay{H <: Compete} <: UnivariateDistribution{Continuous}
     node::H
     cause::Int
@@ -702,7 +698,7 @@ pdf(d::_HazardCauseDelay, t::Real) = exp(logpdf(d, t))
 
 # The cause-`j` winning probability accumulated by `t`: `∫_lo^t f_j ∏_{k≠j} S_k`.
 # Quantile-panelled Gauss-Legendre over the support floor to `t` (AD-safe; the
-# leaf params flow through the integrand), same as `probs` (#294): `t` can be
+# leaf params flow through the integrand), same as `probs`: `t` can be
 # arbitrarily far out for a heavy-tailed node, so a single fixed-node rule over
 # `[lo, t]` is exactly the wide-window failure mode `_hazard_panelled_integrate`
 # guards against. A `t` at or below the floor has zero mass.

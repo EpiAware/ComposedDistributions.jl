@@ -293,7 +293,7 @@ sampler(d::Varying) = sampler(d.reference)
 # `kwargs...` passes through a one_of reference's own `outcome`/`kind`
 # keyword (e.g. `rand(varying_node; outcome = true)`), so a `Varying`
 # wrapping a `Resolve`/`Compete` supports its reference's full sampling
-# surface, not just the bare draw (#257).
+# surface, not just the bare draw.
 Base.rand(rng::AbstractRNG, d::Varying; kwargs...) = rand(rng, d.reference; kwargs...)
 function Base.rand(d::Varying; kwargs...)
     return rand(default_rng(), d.reference; kwargs...)
@@ -302,7 +302,7 @@ Base.rand(rng::AbstractRNG, d::Varying, n::Int) = rand(rng, d.reference, n)
 Base.rand(d::Varying, n::Int) = rand(default_rng(), d.reference, n)
 # A standalone one_of reference's own record-shaped `logpdf` (the shape its
 # `rand` returns), so `logpdf(varying_node, rand(varying_node))` round-trips
-# at the reference exactly as it does for a bare `Resolve`/`Compete` (#257).
+# at the reference exactly as it does for a bare `Resolve`/`Compete`.
 logpdf(d::Varying, x::NamedTuple) = logpdf(d.reference, x)
 probs(d::Varying) = probs(d.reference)
 
@@ -340,7 +340,7 @@ function Base.show(io::IO, d::Varying)
     return nothing
 end
 
-# --- node-aware delegation (#257) --------------------------------------------
+# --- node-aware delegation ---------------------------------------------------
 #
 # `Varying <: UnivariateDistribution` so a `reference` that is itself a
 # composite univariate node (a `Resolve`/`Compete` one_of, the only
@@ -471,7 +471,7 @@ instantiate(d, ::AbstractContext) = d
 # may embed a further `Varying` leaf, and that nested leaf needs resolving
 # against the SAME context too, so a single `instantiate` call fully
 # resolves a `Varying` node regardless of how deep its produced subtree
-# goes (#257). A no-op for the common case where `f` returns an
+# goes. A no-op for the common case where `f` returns an
 # already-stationary subtree.
 function instantiate(d::Varying, ctx::AbstractContext)
     return instantiate(d.f(_covariate(ctx, d.covariate)), ctx)

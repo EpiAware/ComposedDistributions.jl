@@ -200,7 +200,7 @@ function _check_moments_and_rand(d, fix)
         r = rand(d)
         # A multivariate composer realisation is a labelled NamedTuple; a
         # univariate leaf is a bare scalar; a standalone one_of node draws its
-        # named event record (#639), naming the outcome that fired, which
+        # named event record, naming the outcome that fired, which
         # round-trips through `logpdf`.
         if d isa AbstractOneOf
             @test r isa NamedTuple
@@ -294,7 +294,7 @@ function _check_params(d)
     return nothing
 end
 
-# The `flat_dimension` invariant (#374): the codec's estimated-parameter count
+# The `flat_dimension` invariant: the codec's estimated-parameter count
 # must agree with the table's estimated-row count (the `composed_to_table`
 # `:param` rows carrying an attached `uncertain` prior), so a node that
 # silently drops an uncertain leaf from the flat-vector codec (rather than
@@ -323,7 +323,7 @@ uncertain `branch_probs`) — the flat-vector codec and the table walk must agre
 on how many free parameters a tree has. A composer node that silently drops an
 uncertain leaf from the codec (reporting a smaller `flat_dimension` than the
 table's estimated-row count, rather than raising a loud error for a layout it
-cannot handle) fails here (#374): [`test_interface`](@ref) and
+cannot handle) fails here: [`test_interface`](@ref) and
 [`test_node_interface`](@ref) both call this, so this is normally exercised
 through them rather than called directly. Skipped for a bare leaf
 (`flat_dimension` is defined only over `AbstractComposedDistribution`). Returns
@@ -692,7 +692,7 @@ dimension agrees with its own table (see below). It asserts that
   [`composed_to_table`](@ref)`(node)`'s
   estimated-row count (see [`test_estimation_dimension`](@ref)) — a node that
   silently drops an uncertain leaf from the flat-vector codec instead of raising
-  a loud error fails here (#374), rather than passing with a smaller
+  a loud error fails here, rather than passing with a smaller
   `flat_dimension` than the table reports.
 
 Pass `offset` and `pad` to place the node inside a wider vector, and `rng` for a
@@ -742,7 +742,7 @@ function test_node_interface(
         tight = out[slot]
         @test child_logpdf(node, tight, 0, n) ≈ lp
 
-        # The flat_dimension invariant (#374): see `test_estimation_dimension`.
+        # The flat_dimension invariant: see `test_estimation_dimension`.
         _check_estimation_dimension(node)
     end
 end
@@ -807,7 +807,7 @@ under the wrong family fails here. Returns the `@testset` object.
     end
 end
 
-# --- leaf-protocol completeness (#277) ---------------------------------------
+# --- leaf-protocol completeness ----------------------------------------------
 #
 # `free_leaf`/`rewrap_leaf` are the only two mandatory leaf-wrapper hooks; every
 # other hook (`uncertain_specs`, `shared_tag`, `leaf_mean`/`leaf_var`,
@@ -838,7 +838,7 @@ that what went in comes back out through the public leaf-protocol surface:
   of what else it carries);
 - the attached `prior` on `param` survives into `wrap(...)`'s
   [`uncertain_specs`](@ref) and `composed_to_table`'s `prior` column, and
-  [`has_uncertain`](@ref) is `true` (needs `uncertain_specs`, #277's headline
+  [`has_uncertain`](@ref) is `true` (needs `uncertain_specs`; the headline
   case: a wrapper implementing only `free_leaf`/`rewrap_leaf` silently reports
   the parameter as fixed);
 - the `tag` survives into `wrap(...)`'s [`shared_tag`](@ref) (needs
@@ -957,7 +957,7 @@ function test_leaf_protocol_completeness(
     end
 end
 
-# --- sampling-versus-density consistency (#278) -------------------------------
+# --- sampling-versus-density consistency --------------------------------------
 
 @doc """
 

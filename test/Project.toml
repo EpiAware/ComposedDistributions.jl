@@ -50,24 +50,18 @@ Random = "1"
 Statistics = "1"
 Tables = "1"
 Test = "1"
-TestItemRunner = "1"
+TestItemRunner = "1.3"
 TestItems = "1"
 
+# Temporary pins, each dropped once that version registers:
+# CensoredDistributions 0.3.0; a ComposableRecurrences release accepting
+# CensoredDistributions 0.3; ConvolvedDistributions 0.5.0 and the
+# EpiAwareADTools 0.2.5 it needs (Pkg does not follow its `[sources]`);
+# ModifiedDistributions 0.2.0 (defective laws with `occurrence_probability`).
 [sources]
-# TEMPORARY: CensoredDistributions.jl#955; drop once 0.3.0 registers.
 CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "fe6bb14ccb66ef9952381cf93ef035228dd9f2d4"}  # pragma: allowlist secret
-# TEMPORARY: fix/cd-ext-no-double-censoring; drop once a
-# ComposableRecurrences release accepting CensoredDistributions 0.3
-# registers (ComposableRecurrences.jl#1105).
 ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "1ce58423840a3637e95ccfd6f96285c4f313f60b"}  # pragma: allowlist secret
-# TEMPORARY: drop once ConvolvedDistributions 0.5.0 registers (see root).
 ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "000b5398f304e8ecb0154357d9371c6a7d40ab9b"}  # pragma: allowlist secret
-# TEMPORARY: ConvolvedDistributions' quadrature needs EpiAwareADTools 0.2.5
-# (`primal_distribution` of a mixture), and Pkg does not follow its
-# `[sources]`; drop once EpiAwareADTools 0.2.5 registers
-# (EpiAwareADTools.jl#136).
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}  # pragma: allowlist secret
-# TEMPORARY: ModifiedDistributions.jl#182 (defective laws with
-# `occurrence_probability`); drop once 0.2.0 registers.
 ModifiedDistributions = {url = "https://github.com/EpiAware/ModifiedDistributions.jl", rev = "fbbf9b92ac37e4a806383c7bdb0ba016c9f51181"}  # pragma: allowlist secret
 ComposedDistributions = {path = ".."}

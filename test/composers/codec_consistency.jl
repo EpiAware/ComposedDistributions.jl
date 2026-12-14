@@ -35,7 +35,7 @@
 # `_params_arity_of`, the load-order-independent registry, and their
 # `_leaf_type_param_names` combiner): the generated codec's leaf case now
 # calls the SAME instance-level hooks (`param_names`, `leaf_param_names`,
-# `leaf_param_values`) at runtime, from the returned generated code rather
+# `_leaf_param_values`) at runtime, from the returned generated code rather
 # than the generator (see `_leaf_entry`/`_leaf_flatten_values`,
 # introspection.jl, and the comments on `_leaf_unflatten_expr`/
 # `_leaf_flatten_reads!`, codec_gen.jl). With only one name table left, there

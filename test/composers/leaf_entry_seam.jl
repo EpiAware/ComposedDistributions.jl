@@ -1,4 +1,4 @@
-# Runtime leaf seam (`leaf_param_values`/`_leaf_entry`, introspection.jl):
+# Runtime leaf seam (`_leaf_param_values`/`_leaf_entry`, introspection.jl):
 # STAGE S1 of the codec-generation plan that replaces `codec_gen.jl`'s
 # type-level leaf table with instance-level generic calls, matching what
 # `_update`'s leaf case already does. This stage adds the seam only; the
@@ -8,7 +8,7 @@
 
 @testsnippet LeafEntrySeamFixture begin
     using Distributions
-    import ComposedDistributions: leaf_param_values, leaf_param_names,
+    import ComposedDistributions: _leaf_param_values, leaf_param_names,
         _leaf_entry, free_leaf, extra_leaf_params
 
     # A leaf-wrapper type carrying one modifier-owned extra parameter,
@@ -29,29 +29,29 @@
     end
 end
 
-@testitem "leaf_param_values: plain leaf matches params positionally" setup = [
+@testitem "_leaf_param_values: plain leaf matches params positionally" setup = [
     LeafEntrySeamFixture,
 ] begin
     leaf = Gamma(2.0, 1.0)
-    @test leaf_param_values(leaf) == params(leaf) == (2.0, 1.0)
-    @test length(leaf_param_values(leaf)) == length(leaf_param_names(leaf))
+    @test _leaf_param_values(leaf) == params(leaf) == (2.0, 1.0)
+    @test length(_leaf_param_values(leaf)) == length(leaf_param_names(leaf))
 end
 
-@testitem "leaf_param_values: appends extra params after native ones" setup = [
+@testitem "_leaf_param_values: appends extra params after native ones" setup = [
     LeafEntrySeamFixture,
 ] begin
     leaf = FakeThinLeaf(Gamma(2.0, 1.0), 0.4)
     @test leaf_param_names(leaf) == (:alpha, :theta, :thin)
-    @test leaf_param_values(leaf) == (2.0, 1.0, 0.4)
+    @test _leaf_param_values(leaf) == (2.0, 1.0, 0.4)
 end
 
-@testitem "leaf_param_values: a truncated/censored leaf peels to the free \
+@testitem "_leaf_param_values: a truncated/censored leaf peels to the free \
 delay" setup = [LeafEntrySeamFixture] begin
     trunc_leaf = truncated(Gamma(2.0, 1.0); upper = 10.0)
-    @test leaf_param_values(trunc_leaf) == (2.0, 1.0)
+    @test _leaf_param_values(trunc_leaf) == (2.0, 1.0)
 
     cens_leaf = censored(Gamma(2.0, 1.0); upper = 10.0)
-    @test leaf_param_values(cens_leaf) == (2.0, 1.0)
+    @test _leaf_param_values(cens_leaf) == (2.0, 1.0)
 end
 
 @testitem "_leaf_entry: no spec keys reproduces the leaf's own values" setup = [

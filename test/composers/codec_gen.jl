@@ -487,7 +487,7 @@ end
 # `_leaf_flatten_reads!` no longer look up a leaf's estimable names/arity from
 # a type-level table (`_leaf_type_param_names` and the four companions it
 # combined, all removed) -- they resolve them at RUNTIME, from the leaf's own
-# INSTANCE-level `leaf_param_names`/`leaf_param_values` (introspection.jl),
+# INSTANCE-level `leaf_param_names`/`_leaf_param_values` (introspection.jl),
 # exactly like `composed_to_table`/`update` always have. This is the motivating
 # regression case that table could not handle without a bespoke override: a
 # leaf type whose `Distributions.params` are NOT its own struct fields 1:1 (a
