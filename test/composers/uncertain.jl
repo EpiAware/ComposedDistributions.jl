@@ -89,14 +89,12 @@ end
     @test !insupport(u, -1.0)
     @test eltype(typeof(u)) == eltype(typeof(tmpl))
 
-    # Scalar density/cdf/quantile are at the template's central values (NOT the
-    # marginal), so they equal the template's exactly.
-    @test logpdf(u, 1.5) == logpdf(tmpl, 1.5)
-    @test pdf(u, 1.5) == pdf(tmpl, 1.5)
-    @test cdf(u, 1.5) == cdf(tmpl, 1.5)
-    @test logcdf(u, 1.5) == logcdf(tmpl, 1.5)
-    @test ccdf(u, 1.5) == ccdf(tmpl, 1.5)
-    @test logccdf(u, 1.5) == logccdf(tmpl, 1.5)
+    # Scoring an unresolved uncertain leaf would use the template's values, not
+    # the marginal, so the density and distribution functions refuse.
+    for f in (logpdf, pdf, cdf, logcdf, ccdf, logccdf)
+        @test_throws ArgumentError f(u, 1.5)
+    end
+    # Quantiles are at the template's central values (documented).
     @test quantile(u, 0.5) == quantile(tmpl, 0.5)
 
     # Template-value moments (uncertainty not propagated; documented).
@@ -395,12 +393,12 @@ end
     @test mean(s) ≈ mean(Gamma(2.0, 1.0)) + mean(LogNormal(0.5, 0.4))
 
     # Parallel and Compete sample the uncertain leaf directly; a one_of node's
-    # `rand` is its named event record, which scores finitely through `logpdf`.
+    # `rand` is its named event record. Scoring it needs the leaf resolved.
     p = parallel(:admit => u, :notif => LogNormal(1.0, 0.5))
     @test rand(Xoshiro(1), p) isa NamedTuple
 
     c = compete(:death => u, :recover => Gamma(3.0, 2.0))
-    @test isfinite(logpdf(c, rand(Xoshiro(1), c)))
+    @test_throws ArgumentError logpdf(c, rand(Xoshiro(1), c))
 
     # Resolve: it composes and collapses via `update` to a concrete node. The
     # uncollapsed node draws the resolved outcome's uncertain delay directly and
@@ -408,7 +406,7 @@ end
     # `ValueSupport` (not the abstract type) to dispatch correctly when a branch
     # sits alongside a differently-typed sibling.
     r = resolve(:death => (u, 0.3), :disch => Gamma(2.0, 1.5))
-    @test isfinite(logpdf(r, rand(Xoshiro(1), r)))
+    @test_throws ArgumentError logpdf(r, rand(Xoshiro(1), r))
     @test isfinite(rand(Xoshiro(1), as_mixture(r)))
     rc = update(
         r, (
@@ -621,6 +619,7 @@ end
 end
 
 @testitem "rand/logpdf round trip through a nested uncertain leaf" begin
+    using ComposedDistributions: update
     using Distributions, Random
 
     # A Sequential containing a Parallel branch, one of whose endpoints is an
@@ -635,11 +634,19 @@ end
     @test draw isa NamedTuple
     @test all(isfinite, values(draw))
 
-    # Scoring the draw is finite and, since `logpdf` on an uncertain leaf
-    # reports the template's density (not the marginal, by design), matches a
-    # hand-built tree with the SAME template values substituted for `u`.
+    # Scoring the draw needs the uncertain leaf resolved; once resolved to the
+    # template's values it matches a hand-built tree with those values.
     flat = collect(values(draw))
-    @test isfinite(logpdf(tree, flat))
+    @test_throws ArgumentError logpdf(tree, flat)
+    resolved = update(
+        tree, (
+            onset = (alpha = 1.5, theta = 1.0),
+            branch = (
+                admit = (alpha = 2.0, theta = 1.0),
+                notif = (mu = 1.0, sigma = 0.5),
+            ),
+        )
+    )
 
     tmpl_tree = sequential(
         :onset => Gamma(1.5, 1.0),
@@ -648,7 +655,7 @@ end
             :notif => LogNormal(1.0, 0.5)
         )
     )
-    @test logpdf(tree, flat) == logpdf(tmpl_tree, flat)
+    @test logpdf(resolved, flat) == logpdf(tmpl_tree, flat)
 end
 
 @testitem "uncertain(tree, ...): the promotion verb" begin
