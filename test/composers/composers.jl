@@ -1593,6 +1593,7 @@ end
 
 @testitem "occurrence_probability: the shared generic on trees" begin
     using Distributions
+    import ModifiedDistributions
     using ConvolvedDistributions: ConvolvedDistributions
 
     # Composed extends ConvolvedDistributions' generic, still exported here.
@@ -1608,6 +1609,12 @@ end
     @test occurrence_probability(node) ≈ 0.4
     @test occurrence_probability(NoEvent()) == 0.0
     @test occurrence_probability(shared(:s, node)) ≈ 0.4
+    # Thinned causes are defective, so a race of them may not fire.
+    thinned = compete(
+        :a => ModifiedDistributions.thin(Gamma(2.0, 1.0), 0.6),
+        :b => ModifiedDistributions.thin(Gamma(1.0, 1.0), 0.5)
+    )
+    @test occurrence_probability(thinned) ≈ 1 - 0.4 * 0.5
     # A chain's terminal event occurs only if every step's does.
     chain = sequential(:a_b => Gamma(2.0, 1.0), :outcome => node)
     @test occurrence_probability(chain) ≈ 0.4

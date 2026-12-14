@@ -342,8 +342,7 @@ Such a type provides these methods on top of the univariate interface:
 
 `primal_distribution` is needed because censoring a race on a grid (for example with CensoredDistributions 0.3, which is built on ConvolvedDistributions) rebuilds each cause from its AD-stripped parameters.
 The default reads `params` and calls the type's constructor, so a type whose `params` do not match its constructor defines its own method.
-A series scaling whose `cdf` still reaches one, such as ModifiedDistributions' `thin`, is not a race cause: put it on the chain.
-It reports occurrence probability one, so the race would ignore its factor, and `event_convolutions` rejects it.
+ModifiedDistributions' `thin` and `gate` follow this convention: each is a defective law whose `cdf` tops out at its occurrence probability, so either is a race cause.
 
 ### A branch whose `logpdf` is not its density
 
