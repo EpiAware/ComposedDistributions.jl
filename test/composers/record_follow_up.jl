@@ -66,3 +66,38 @@ end
     late_cause = record(race, (0.0, 4.0, missing, 3.0), :obs_time)
     @test_throws ArgumentError logpdf(race, late_cause)
 end
+
+@testitem "obs_time: a step-keyed parallel record is right censored" begin
+    using ComposedDistributions, Distributions, ModifiedDistributions
+
+    onset = Gamma(2.0, 1.5)
+    death = Gamma(3.0, 2.0)
+    node = parallel(:onset => onset, :death => thin(death, 0.2))
+    never = (onset = 2.0, death = missing, obs_time = Inf)
+    @test logpdf(node, never) ≈ log(0.8) + logpdf(onset, 2.0)
+    by_six = (onset = 2.0, death = missing, obs_time = 6.0)
+    @test logpdf(node, by_six) ≈
+        log1p(-0.2 * cdf(death, 6.0)) + logpdf(onset, 2.0)
+    seen = (onset = 2.0, death = 4.0, obs_time = 6.0)
+    @test logpdf(node, seen) ≈ log(0.2) + logpdf(death, 4.0) +
+        logpdf(onset, 2.0)
+    late = (onset = 7.0, death = missing, obs_time = 6.0)
+    @test_throws ArgumentError logpdf(node, late)
+end
+
+@testitem "obs_time: a step-keyed sequential record is right censored" begin
+    using ComposedDistributions, Distributions
+
+    first_step = Gamma(2.0, 1.5)
+    second_step = LogNormal(0.5, 0.4)
+    node = sequential(:onset_admit => first_step, :admit_death => second_step)
+    rec = (onset_admit = 2.0, admit_death = missing, obs_time = 5.0)
+    @test logpdf(node, rec) ≈
+        logpdf(first_step, 2.0) + logccdf(second_step, 3.0)
+    none = (onset_admit = missing, admit_death = missing, obs_time = 5.0)
+    @test logpdf(node, none) ≈ logccdf(first_step, 5.0)
+    gap = (onset_admit = missing, admit_death = 1.0, obs_time = 5.0)
+    @test_throws ArgumentError logpdf(node, gap)
+    late = (onset_admit = 6.0, admit_death = missing, obs_time = 5.0)
+    @test_throws ArgumentError logpdf(node, late)
+end

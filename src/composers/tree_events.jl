@@ -287,7 +287,8 @@ owner, type, default and when it is read:
   time `D`. An event observed after it is an error, and a node with no outcome
   by `D` is right censored there: it scores the probability that no outcome has
   occurred by `D`. It does not condition the observed events on being seen by
-  `D`; that selection is truncation.
+  `D`; that selection is truncation. On a step-keyed `parallel` or
+  `sequential` record, a missing step is right censored at `D` in the same way.
 - `obs_window` (a [`TruncatedTree`](@ref); `Real`; default none): under
   `truncated(tree; on = event)`, narrows the selection to the event happening
   in `[obs_time - δ, obs_time]`.
