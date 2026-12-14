@@ -4,6 +4,10 @@ What each AD backend costs on ComposedDistributions.jl's shared AD scenario set.
 
 Which backends are supported is the per-backend badge row in the [README](https://github.com/EpiAware/ComposedDistributions.jl#readme). It reports each backend's CI status and its coverage flag from the gradient suite.
 
+>
+> Enzyme is omitted from the tables and plots below when this page is built on Julia 1.13 or later. Enzyme's reverse pass crashes the LLVM ADCE pass there ([Enzyme.jl#4153](https://github.com/EnzymeAD/Enzyme.jl/issues/4153), [EpiAwarePackageTools#640](https://github.com/EpiAware/EpiAwarePackageTools.jl/issues/640)). The AD test jobs are unaffected.
+>
+
 ## Packages used
 Show setup code
 
@@ -55,7 +59,12 @@ function markdown_table(df)
     return MarkdownOutput(String(take!(io)))
 end
 
-backend_entries = ADFixtures.backends()
+# Enzyme crashes LLVM's ADCE pass on Julia 1.13 (Enzyme.jl#4153), which kills
+# the docs process, so its rows are left out there.
+enzyme_omitted = VERSION >= v"1.13"
+backend_entries = filter(ADFixtures.backends()) do entry
+    return !(enzyme_omitted && startswith(entry.name, "Enzyme"))
+end
 scenario_list = ADFixtures.scenarios()
 
 # The registry's optional bookkeeping accessors (see the ADRegistry
@@ -212,23 +221,17 @@ no_data_text = "No measurements are available for this build.";
 
 ```
 Test Summary:               | Total   Time
-Testing benchmarks          |     0  29.5s
-  ADTypes.AutoForwardDiff() |     0  29.5s
+Testing benchmarks          |     0  24.2s
+  ADTypes.AutoForwardDiff() |     0  24.2s
 Test Summary:               | Total   Time
-Testing benchmarks          |     0  19.7s
-  ADTypes.AutoReverseDiff() |     0  19.7s
+Testing benchmarks          |     0  17.0s
+  ADTypes.AutoReverseDiff() |     0  17.0s
 Test Summary:            | Total     Time
-Testing benchmarks       |     0  1m54.8s
-  ADTypes.AutoMooncake() |     0  1m54.8s
+Testing benchmarks       |     0  1m26.9s
+  ADTypes.AutoMooncake() |     0  1m26.9s
 Test Summary:                   | Total   Time
-Testing benchmarks              |     0  54.9s
-  ADTypes.AutoMooncakeForward() |     0  54.9s
-Test Summary:                                                                                            | Total     Time
-Testing benchmarks                                                                                       |     0  2m21.9s
-  ADTypes.AutoEnzyme(mode=EnzymeCore.ReverseMode{false, true, false, EnzymeCore.FFIABI, false, false}()) |     0  2m21.9s
-Test Summary:                                                                                     | Total   Time
-Testing benchmarks                                                                                |     0  45.9s
-  ADTypes.AutoEnzyme(mode=EnzymeCore.ForwardMode{false, EnzymeCore.FFIABI, false, true, false}()) |     0  45.9s
+Testing benchmarks              |     0  42.4s
+  ADTypes.AutoMooncakeForward() |     0  42.4s
 
 ```
 
@@ -248,11 +251,9 @@ have_data ? markdown_table(summarise(rel, n_total)) :
 | Backend            | Relative time | Relative allocations | Scenarios |
 |:------------------ | -------------:| --------------------:| ---------:|
 | ForwardDiff        |           1.0 |                  1.0 |       9/9 |
-| Enzyme forward     |          1.33 |                 1.47 |       9/9 |
-| Enzyme reverse     |          2.74 |                  1.7 |       9/9 |
-| Mooncake reverse   |          4.42 |                 1.97 |       9/9 |
-| Mooncake forward   |          4.47 |                 3.19 |       9/9 |
-| ReverseDiff (tape) |          7.96 |                11.19 |       9/9 |
+| Mooncake reverse   |          4.06 |                 1.97 |       9/9 |
+| Mooncake forward   |          4.68 |                 3.19 |       9/9 |
+| ReverseDiff (tape) |          7.98 |                11.19 |       9/9 |
 
 ### Spread across scenarios
 
