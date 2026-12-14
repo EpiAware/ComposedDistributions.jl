@@ -113,7 +113,7 @@ ComposedDistributions.shared_tag(shared(:inc, Gamma(2.0, 1.0)))
 shared_tag(::Shared{tag}) where {tag} = tag
 @inline function shared_tag(leaf)
     inner = inner_dist(leaf)
-    return inner === leaf ? nothing : shared_tag(inner)
+    return _peeled(leaf, inner) ? shared_tag(inner) : nothing
 end
 # The underscored alias retained for internal callers and the leaf-wrapper
 # method definitions; `const` makes it the same function object.
