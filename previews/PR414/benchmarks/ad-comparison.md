@@ -221,17 +221,17 @@ no_data_text = "No measurements are available for this build.";
 
 ```
 Test Summary:               | Total   Time
-Testing benchmarks          |     0  24.2s
-  ADTypes.AutoForwardDiff() |     0  24.2s
+Testing benchmarks          |     0  29.5s
+  ADTypes.AutoForwardDiff() |     0  29.5s
 Test Summary:               | Total   Time
-Testing benchmarks          |     0  17.0s
-  ADTypes.AutoReverseDiff() |     0  17.0s
+Testing benchmarks          |     0  20.2s
+  ADTypes.AutoReverseDiff() |     0  20.2s
 Test Summary:            | Total     Time
-Testing benchmarks       |     0  1m26.9s
-  ADTypes.AutoMooncake() |     0  1m26.9s
+Testing benchmarks       |     0  1m47.7s
+  ADTypes.AutoMooncake() |     0  1m47.7s
 Test Summary:                   | Total   Time
-Testing benchmarks              |     0  42.4s
-  ADTypes.AutoMooncakeForward() |     0  42.4s
+Testing benchmarks              |     0  49.6s
+  ADTypes.AutoMooncakeForward() |     0  49.6s
 
 ```
 
@@ -251,9 +251,9 @@ have_data ? markdown_table(summarise(rel, n_total)) :
 | Backend            | Relative time | Relative allocations | Scenarios |
 |:------------------ | -------------:| --------------------:| ---------:|
 | ForwardDiff        |           1.0 |                  1.0 |       9/9 |
-| Mooncake reverse   |          4.06 |                 1.97 |       9/9 |
-| Mooncake forward   |          4.68 |                 3.19 |       9/9 |
-| ReverseDiff (tape) |          7.98 |                11.19 |       9/9 |
+| Mooncake reverse   |          4.08 |                 1.92 |       9/9 |
+| Mooncake forward   |          4.37 |                 3.19 |       9/9 |
+| ReverseDiff (tape) |          8.06 |                11.18 |       9/9 |
 
 ### Spread across scenarios
 

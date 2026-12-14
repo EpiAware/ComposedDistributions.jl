@@ -2100,6 +2100,13 @@ distribution, and every read-through hook (`free_leaf`, `uncertain_specs`,
 gets that forwarding for free. A plain leaf's inner is itself — the base
 identity is the terminal that stops the peel.
 
+The peel stops when `inner_dist` returns a value of the leaf's own type, so a
+wrapper's inner must have a different type from the wrapper. A wrapper that
+stores its inner distribution in a field typed by its own type parameter (as
+every built-in wrapper does) meets this. A wrapper with an abstractly typed
+field would stop the peel early when nested inside itself;
+`TestUtils.test_leaf_protocol_completeness` checks for that case.
+
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution.
 
