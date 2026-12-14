@@ -341,7 +341,7 @@ _all_unseen(::Tuple) = false
 # --- chains -------------------------------------------------------------------
 
 function _chain_event_logpdf(d::Sequential, ::Val{E}, row::NamedTuple) where {E}
-    obs = _event_observations(Val(E), row)
+    obs = _event_observations(Val(E), row)::Tuple
     return _chain_event_logpdf(d, d.components[end], obs, _follow_up(row))
 end
 function _chain_event_logpdf(d::Sequential, last, obs::Tuple, D)
@@ -415,7 +415,7 @@ end
 # share an unseen origin are not independent.
 
 function _parallel_event_logpdf(d::Parallel, ::Val{E}, row::NamedTuple) where {E}
-    obs = _event_observations(Val(E), row)
+    obs = _event_observations(Val(E), row)::Tuple
     origin = first(obs)
     origin isa _Unseen && _throw_unseen_origin()
     D = _follow_up(row)

@@ -82,7 +82,7 @@ _record_loglik(d::AbstractOneOf, E::Val, row::NamedTuple) = _one_of_event_logpdf
 # The log-probability of the selection: event `on` in `[lo, D]`, from the
 # record's origin, where `lo` is `D - obs_window`, or the origin's start.
 function _selection_logprob(d, ::Val{E}, ::Val{on}, row::NamedTuple, D::Float64) where {E, on}
-    record_obs = _event_observations(Val(E), row)
+    record_obs = _event_observations(Val(E), row)::Tuple
     origin = first(record_obs)
     origin isa _Unseen && _throw_truncation_needs_origin(on)
     _observation_of(Val(E), Val(on), record_obs) isa _Unseen &&
@@ -141,7 +141,8 @@ function _loglik_of_observations(d::Sequential, obs::Tuple)
 end
 function _loglik_of_observations(d::Parallel, obs::Tuple)
     origin = first(obs)
-    return log(_first_total(origin, _branch_messages(d.components, origin, Base.tail(obs), nothing)))
+    msg = _branch_messages(d.components, origin, Base.tail(obs), nothing)
+    return log(_first_total(origin, msg))
 end
 function _loglik_of_observations(c::AbstractOneOf, obs::Tuple)
     outcome_obs = Base.tail(obs)
