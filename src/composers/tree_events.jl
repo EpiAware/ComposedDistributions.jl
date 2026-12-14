@@ -268,7 +268,8 @@ end
 # branch-probability override (`branch_probs`) that rides a nested-Resolve tree
 # row and is excluded from by-name event matching.
 const _RESERVED_ROW_FIELDS = (
-    :weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob,
+    :weight, :count, :obs_time, :obs_window, :interval, :branch_probs,
+    :branch_prob,
 )
 
 @doc raw"
@@ -282,10 +283,16 @@ owner, type, default and when it is read:
 
 - `weight` / `count` (the scorer; `Real`; default `1`, unweighted): read when a
   row carries a multiplicity.
-- `obs_time` (the censored scorer; `Real`; default none, uncensored): read when
-  a per-record right-truncation horizon `D` is given.
+- `obs_time` (the record scorer; `Real`; default none): the record's follow-up
+  time `D`. An event observed after it is an error, and a node with no outcome
+  by `D` is right censored there: it scores the probability that no outcome has
+  occurred by `D`. It does not condition the observed events on being seen by
+  `D`; that selection is truncation.
 - `obs_window` (the censored scorer; `Real`; default none): read when a
   δ-bounded window `[obs_time - δ, obs_time]` is given.
+- `interval` (the event-time scorer; `Real`; default none): the width of each
+  exact event time's window, so a time `t` means the window `[t, t + interval)`
+  (daily data has `interval = 1`).
 - `branch_probs` / `branch_prob` (a nested `Resolve`; probabilities; default the
   node's own): read when a row overrides a Resolve's branch split.
 
@@ -304,7 +311,7 @@ reserved_record_fields()
 
 # output
 
-(:weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob)
+(:weight, :count, :obs_time, :obs_window, :interval, :branch_probs, :branch_prob)
 ```
 
 # See also
@@ -396,6 +403,25 @@ function _row_event_vector_by_name(enames::Tuple, row::NamedTuple)
         out[i] = v === missing ? missing : Float64(v)
     end
     return out
+end
+
+# The follow-up horizon `obs_time` carried by a row, or `nothing` when the row
+# has none (or it is `missing`). Record data, so it is read as `Float64`.
+function _row_obs_time(row::NamedTuple)
+    haskey(row, :obs_time) || return nothing
+    D = row.obs_time
+    return D === missing ? nothing : Float64(D)
+end
+
+# An observed event later than the record's follow-up horizon contradicts it.
+function _check_within_follow_up(t::Real, D::Real, name)
+    t <= D && return nothing
+    throw(
+        ArgumentError(
+            "event $(repr(name)) is observed at $t, after the record's " *
+                "obs_time $D; an event is only observed by its follow-up time"
+        )
+    )
 end
 
 # The multiplicity weight carried by a row: an explicit `kw_weight` wins,

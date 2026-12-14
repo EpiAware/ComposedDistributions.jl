@@ -59,7 +59,7 @@ import Base: minimum, maximum
 using Distributions: Distributions, UnivariateDistribution, Distribution,
     Continuous, Discrete, Multivariate, Univariate,
     VariateForm, ValueSupport, MixtureModel, Truncated,
-    truncated, censored
+    truncated, censored, Uniform
 
 using LogExpFunctions: log1mexp
 
@@ -167,7 +167,7 @@ export composed_to_table, event_names, event_tree, event, inspect,
 
 # Record transforms: `event_times` maps a drawn record of per-step increments
 # to absolute positions from the origin; `event_increments` is the inverse.
-export event_times, event_increments
+export event_times, event_increments, event_record
 
 # Structural edits on a composed tree. `update` (the `path => new_node` method)
 # replaces a named node keeping the shape; `prune` drops a branch and `splice`
@@ -282,6 +282,7 @@ include("composers/batch_records.jl")
 # (`event_times` / `event_increments`): after named_outputs (reuses
 # `_value_names` / `_join_value_path`) and the composer verbs.
 include("composers/event_times.jl")
+include("composers/event_records.jl")
 
 # The reusable interface-conformance harness (`TestUtils.test_interface` and
 # friends). Last: it uses the whole public surface defined above.

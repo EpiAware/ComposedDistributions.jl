@@ -12,7 +12,9 @@ labelled outputs below (`_named_composer_rand`, `mean`/`var`/`std` of a
 `Parallel`) wrap it by name for users.
 """
 function _composer_rand(rng::AbstractRNG, d::Union{Sequential, Parallel})
-    return _composite_rand(rng, d.components, float(eltype(d)))
+    return _composite_rand(
+        rng, d.components, float(eltype(d)); chain = d isa Sequential
+    )
 end
 
 # Sample an outcome index from the branch probabilities by inverse-CDF (a single
@@ -155,6 +157,11 @@ function logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     # labelled draw (scalar fields) scores below. Mirrors `Choose`'s table path.
     Tables.istable(x) &&
         return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
+    if d isa Sequential
+        return _sequential_record_logpdf(
+            d, Val(_flat_event_names(d)), Val(_value_names(d)), x
+        )
+    end
     return logpdf(d, named_value_vector(d, x))
 end
 

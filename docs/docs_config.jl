@@ -110,6 +110,7 @@ const HOW_TO_GUIDES = [
 
 const EXPLANATION = [
     "Concepts" => "concepts.md",
+    "Records, censoring and follow-up" => "records-and-censoring.md",
 ]
 
 const REFERENCE = Pair{String, String}[]

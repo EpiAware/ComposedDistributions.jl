@@ -199,7 +199,7 @@ end
     xs = rand(Xoshiro(3), p, 5)
     @test xs isa Vector{Float64}
     @test length(xs) == 5
-    @test all(x -> isfinite(logpdf(p.population, x)), xs)
+    @test all(x -> insupport(p.population, x), xs)
 
     # A fixed (non-uncertain) population batches too.
     q = pool(:g, LogNormal(0.5, 0.3))

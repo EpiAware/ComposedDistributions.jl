@@ -1,0 +1,456 @@
+# Event-time records for a chain: a record keyed by the chain's event names
+# (`event_names(chain)`), not by its steps. Each event is an exact time, a
+# window `[e_lower, e_upper)`, or `missing`; the reserved `interval` turns every
+# exact time into the window `[t, t + interval)`, and `obs_time` is the record's
+# follow-up time.
+#
+# The likelihood is built from the observed events (the anchors). Between two
+# consecutive anchors the steps, including any whose events are missing, act as
+# one law: their convolution. A windowed anchor's time is integrated over its
+# window, with the first anchor's time uniform on its window. After the last
+# anchor, a record with a follow-up time adds the probability that the next
+# event had not happened by then. Each anchor passes a message back to the one
+# before it: a number for an exact anchor, values on Gauss-Legendre nodes for a
+# windowed one; the common cases use closed-form cdf differences instead.
+#
+# A record's shape (which events are exact, windowed or missing, and whether it
+# carries `interval` or `obs_time`) is read from its field names and types, so
+# every step below dispatches on concrete observation types: the scorer is
+# type-stable and does no string work on the differentiated path.
+
+const _EVENT_RECORD_NODES = 32
+const _EVENT_RECORD_RULE = GaussLegendre(n = _EVENT_RECORD_NODES).rule
+
+# One event's observation.
+struct _Unseen end
+struct _Exact
+    t::Float64
+end
+struct _Window
+    lo::Float64
+    hi::Float64
+end
+const _Anchor = Union{_Exact, _Window}
+_start(o::_Exact) = o.t
+_start(o::_Window) = o.lo
+
+# --- reading a record --------------------------------------------------------
+
+# The observation of each event in `E`, in order, read from `row`. Which fields
+# exist is settled from the record's type when the method is compiled; the
+# values are read at run time.
+@generated function _event_observations(::Val{E}, row::NamedTuple{K}) where {E, K}
+    width = :interval in K ? :(row.interval) : :(missing)
+    exprs = map(E) do e
+        lk = Symbol(e, :_lower)
+        uk = Symbol(e, :_upper)
+        v = e in K ? :(row.$e) : :(missing)
+        lo = lk in K ? :(row.$lk) : :(missing)
+        hi = uk in K ? :(row.$uk) : :(missing)
+        :(_event_obs($(QuoteNode(e)), $v, $lo, $hi, $width))
+    end
+    return :(($(exprs...),))
+end
+
+_event_obs(e, v, ::Missing, ::Missing, width) = _value_obs(v, width)
+_event_obs(e, v, lo::Real, hi::Real, width) = _window_obs(e, v, lo, hi)
+_event_obs(e, v, lo, hi, width) = _throw_half_window(e)
+
+_value_obs(::Missing, width) = _Unseen()
+_value_obs(v::Real, ::Missing) = _Exact(Float64(v))
+function _value_obs(v::Real, width::Real)
+    width > 0 || _throw_bad_interval(width)
+    t = Float64(v)
+    return _Window(t, t + Float64(width))
+end
+
+function _window_obs(e, v, lo::Real, hi::Real)
+    lo < hi || _throw_empty_window(e, lo, hi)
+    v === missing || lo <= v < hi || _throw_outside_window(e, v, lo, hi)
+    return _Window(Float64(lo), Float64(hi))
+end
+
+@noinline function _throw_half_window(e)
+    throw(
+        ArgumentError(
+            "event $(repr(e)) has only one window bound; give both " *
+                "$(repr(Symbol(e, :_lower))) and $(repr(Symbol(e, :_upper)))"
+        )
+    )
+end
+@noinline function _throw_bad_interval(width)
+    throw(ArgumentError("the record's interval must be positive; got $width"))
+end
+@noinline function _throw_empty_window(e, lo, hi)
+    throw(ArgumentError("event $(repr(e)) has an empty window [$lo, $hi)"))
+end
+@noinline function _throw_outside_window(e, v, lo, hi)
+    throw(
+        ArgumentError(
+            "event $(repr(e)) is observed at $v, outside its window [$lo, $hi)"
+        )
+    )
+end
+
+# The record's follow-up time, or `nothing`.
+_follow_up(row::NamedTuple{K}) where {K} = :obs_time in K ? _time_or_nothing(row.obs_time) : nothing
+_time_or_nothing(::Missing) = nothing
+_time_or_nothing(t::Real) = Float64(t)
+
+# Every anchor must start by the follow-up time.
+_check_follow_up(obs::Tuple, ::Nothing) = nothing
+function _check_follow_up(obs::Tuple, D::Float64)
+    foreach(obs) do o
+        o isa _Unseen && return nothing
+        _start(o) <= D || _throw_after_follow_up(_start(o), D)
+        return nothing
+    end
+    return nothing
+end
+@noinline function _throw_after_follow_up(t, D)
+    throw(
+        ArgumentError(
+            "an event is observed at $t, after the record's obs_time $D; an " *
+                "event is only observed by its follow-up time"
+        )
+    )
+end
+
+# Whether a record is keyed by events (`E`) rather than by steps (`V`): every
+# key is reserved, an event or an event's window bound, and some key is an event
+# or a bound that is not also a step name.
+@generated function _is_event_record(::Val{E}, ::Val{V}, ::Type{<:NamedTuple{K}}) where {E, V, K}
+    bounds = Set{Symbol}()
+    for e in E
+        push!(bounds, Symbol(e, :_lower), Symbol(e, :_upper))
+    end
+    distinctive = false
+    for k in K
+        k in _RESERVED_ROW_FIELDS && continue
+        (k in E || k in bounds) || return false
+        k in V || (distinctive = true)
+    end
+    return distinctive
+end
+
+# Whether a one_of record uses windows or an interval width.
+@generated function _uses_event_windows(::Val{E}, ::Type{<:NamedTuple{K, T}}) where {E, K, T}
+    for (k, t) in zip(K, T.parameters)
+        t === Missing && continue
+        k === :interval && return true
+        for e in E
+            (k === Symbol(e, :_lower) || k === Symbol(e, :_upper)) && return true
+        end
+    end
+    return false
+end
+
+# --- laws between anchors -----------------------------------------------------
+
+# Outcome `i` of a Resolve: its delay scaled by its branch probability.
+struct _OutcomeLaw{D, P} <: UnivariateDistribution{Continuous}
+    dist::D
+    p::P
+end
+pdf(d::_OutcomeLaw, x::Real) = d.p * pdf(d.dist, x)
+cdf(d::_OutcomeLaw, x::Real) = d.p * cdf_ad_safe(d.dist, x)
+function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
+    return L.p * _uniform_window_mass(L.dist, w, hi, lo)
+end
+
+_outcome_sublaw(c::Resolve, ::Val{i}) where {i} = _OutcomeLaw(c.delays[i], c.branch_probs[i])
+_outcome_sublaw(c::Compete, ::Val{i}) where {i} = _HazardCauseDelay(c, i)
+
+# The law of the steps between two anchors: the single step, or the
+# convolution of the steps in between.
+_segment_law(steps::Tuple{Any}) = only(steps)
+_segment_law(steps::Tuple) = _convolve_segment(Base.front(steps), last(steps))
+
+# A plain final step convolves with ConvolvedDistributions; a Resolve outcome's
+# sub-law scales the convolution of its delay; a race outcome or a whole one_of
+# node (left at risk) is convolved by quadrature.
+_convolve_segment(leading::Tuple, last) = convolved(leading..., last)
+function _convolve_segment(leading::Tuple, last::_OutcomeLaw)
+    return _OutcomeLaw(convolved(leading..., last.dist), last.p)
+end
+function _convolve_segment(
+        leading::Tuple, last::Union{AbstractOneOf, _HazardCauseDelay}
+    )
+    return _QuadratureConvolution(_segment_law(leading), last)
+end
+
+# `X + Y` for a leaf law `X` and a one_of law `Y`, by Gauss-Legendre over the
+# leaf's time. Only the density and cdf are needed by the record scorer.
+struct _QuadratureConvolution{A, B} <: UnivariateDistribution{Continuous}
+    first::A
+    second::B
+end
+function pdf(d::_QuadratureConvolution, x::Real)
+    x <= 0 && return zero(_quadrature_eltype(d, x))
+    us, ws = _window_nodes(0.0, Float64(x))
+    return sum(
+        ws[n] * pdf(d.first, us[n]) * pdf(d.second, x - us[n]) for n in eachindex(us)
+    )
+end
+function cdf(d::_QuadratureConvolution, x::Real)
+    x <= 0 && return zero(_quadrature_eltype(d, x))
+    us, ws = _window_nodes(0.0, Float64(x))
+    return sum(
+        ws[n] * pdf(d.first, us[n]) * cdf(d.second, x - us[n]) for n in eachindex(us)
+    )
+end
+_quadrature_eltype(d::_QuadratureConvolution, x) = typeof(pdf(d.first, one(x)))
+function _uniform_window_mass(L::Union{_QuadratureConvolution, _HazardCauseDelay}, w::Real, hi::Real, lo::Real)
+    us, ws = _window_nodes(0.0, Float64(w))
+    return sum(
+        ws[n] * (cdf(L, hi - us[n]) - cdf(L, lo - us[n])) for n in eachindex(us)
+    ) / w
+end
+
+# `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
+# mass of a step between a windowed start and a windowed end.
+function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
+    G = convolved(Uniform(0.0, w), L)
+    return cdf(G, hi) - cdf(G, lo)
+end
+
+# Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
+function _window_nodes(lo::Float64, hi::Float64)
+    rule = _EVENT_RECORD_RULE
+    h = (hi - lo) / 2
+    m = (lo + hi) / 2
+    return m .+ h .* rule.nodes, h .* rule.weights
+end
+_window_nodes(o::_Window) = _window_nodes(o.lo, o.hi)
+
+# --- messages between anchors -------------------------------------------------
+
+# The message an anchor sends back: `_One` when nothing after it constrains it,
+# a number for an exact anchor, values on its window's nodes otherwise.
+struct _One end
+_scalar(::_One) = true
+_scalar(m::Real) = m
+
+# The message at anchor `o` from the next anchor `nxt` (message `m`), with `L`
+# the law between them.
+_anchor_message(L, o::_Exact, nxt, m) = _message_at(L, o.t, nxt, m)
+function _anchor_message(L, o::_Window, nxt, m)
+    us, _ = _window_nodes(o)
+    return map(u -> _message_at(L, u, nxt, m), us)
+end
+
+_message_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u) * _scalar(m)
+_message_at(L, u::Real, nxt::_Window, ::_One) = cdf(L, nxt.hi - u) - cdf(L, nxt.lo - u)
+function _message_at(L, u::Real, nxt::_Window, m::AbstractVector)
+    vs, ws = _window_nodes(nxt)
+    return sum(ws[n] * pdf(L, vs[n] - u) * m[n] for n in eachindex(vs))
+end
+
+# The last anchor's message from what follows it: nothing, or (with a
+# follow-up time) the next step had not happened by then.
+_tail_message(o, ::Nothing, after) = _One()
+function _tail_message(o, D::Float64, after)
+    after === nothing && return _One()
+    return _at_risk(after, o, D)
+end
+_at_risk(T, o::_Exact, D::Float64) = 1 - cdf(T, D - o.t)
+function _at_risk(T, o::_Window, D::Float64)
+    us, _ = _window_nodes(o)
+    return map(u -> 1 - cdf(T, D - u), us)
+end
+
+# The first anchor's total: its time is exact, or uniform on its window.
+_first_total(o::_Exact, m) = _scalar(m)
+_first_total(o::_Window, ::_One) = true
+function _first_total(o::_Window, m::AbstractVector)
+    _, ws = _window_nodes(o)
+    return sum(ws[n] * m[n] for n in eachindex(ws)) / (o.hi - o.lo)
+end
+
+# The first anchor with its next anchor, using a closed form where nothing
+# later depends on the windowed times.
+_first_segment(L, o::_Exact, nxt, m) = _scalar(_anchor_message(L, o, nxt, m))
+function _first_segment(L, o::_Window, nxt::_Exact, m)
+    mass = cdf(L, nxt.t - o.lo) - cdf(L, nxt.t - o.hi)
+    return mass / (o.hi - o.lo) * _scalar(m)
+end
+function _first_segment(L, o::_Window, nxt::_Window, ::_One)
+    return _uniform_window_mass(L, o.hi - o.lo, nxt.hi - o.lo, nxt.lo - o.lo)
+end
+function _first_segment(L, o::_Window, nxt::_Window, m::AbstractVector)
+    return _first_total(o, _anchor_message(L, o, nxt, m))
+end
+
+# --- the walk from the last event back to the first --------------------------
+
+# The likelihood of events `obs` linked in order by `steps` (step `k` runs from
+# event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
+function _anchored_likelihood(steps::Tuple, obs::Tuple, D)
+    _check_follow_up(obs, D)
+    return _from_tail(obs, steps, D, nothing)
+end
+
+# Before the last anchor is reached: a trailing missing event drops its step,
+# remembering it as the step that follows the anchor.
+_from_tail(obs::Tuple, steps::Tuple, D, after) = _from_tail(last(obs), obs, steps, D, after)
+function _from_tail(::_Unseen, obs::Tuple, steps::Tuple, D, after)
+    length(obs) == 1 && return true
+    return _from_tail(Base.front(obs), Base.front(steps), D, last(steps))
+end
+function _from_tail(o::_Anchor, obs::Tuple, steps::Tuple, D, after)
+    return _back(Base.front(obs), steps, o, _tail_message(o, D, after), ())
+end
+
+# Before each earlier anchor: collect the steps back to it, then pass the
+# message on.
+_back(::Tuple{}, ::Tuple{}, nxt, m, pending) = _first_total(nxt, m)
+function _back(obs::Tuple, steps::Tuple, nxt, m, pending)
+    return _back(last(obs), Base.front(obs), Base.front(steps), nxt, m, (last(steps), pending...))
+end
+function _back(::_Unseen, obs::Tuple, steps::Tuple, nxt, m, pending)
+    _all_unseen(obs) && return _first_total(nxt, m)
+    return _back(obs, steps, nxt, m, pending)
+end
+function _back(o::_Anchor, obs::Tuple, steps::Tuple, nxt, m, pending)
+    L = _segment_law(pending)
+    _all_unseen(obs) && return _first_segment(L, o, nxt, m)
+    return _back(obs, steps, o, _anchor_message(L, o, nxt, m), ())
+end
+
+_all_unseen(::Tuple{Vararg{_Unseen}}) = true
+_all_unseen(::Tuple) = false
+
+# --- chains -------------------------------------------------------------------
+
+function _chain_event_logpdf(d::Sequential, ::Val{E}, row::NamedTuple) where {E}
+    obs = _event_observations(Val(E), row)
+    return _chain_event_logpdf(d, d.components[end], obs, _follow_up(row))
+end
+function _chain_event_logpdf(d::Sequential, last, obs::Tuple, D)
+    return log(_anchored_likelihood(Tuple(d.components), obs, D))
+end
+
+# A chain whose last step is a Resolve or Compete: the observed outcome's
+# sub-law is the chain's final step, or the node itself is left at risk when no
+# outcome is observed. An observed non-occurrence scores its probability on top
+# of the leaf steps.
+function _chain_event_logpdf(d::Sequential, node::AbstractOneOf, obs::Tuple, D)
+    leaves = Base.front(Tuple(d.components))
+    K = length(leaves) + 1
+    chain_obs = ntuple(i -> obs[i], Val(K))
+    outcome_obs = ntuple(i -> obs[K + i], Val(length(obs) - K))
+    return _one_of_tail_logpdf(
+        leaves, node, chain_obs, outcome_obs, D, _observed_outcome(outcome_obs)
+    )
+end
+
+# The index of the observed outcome, settled from the observation types: `0`
+# when none is observed.
+@generated function _observed_outcome(outcome_obs::Tuple)
+    seen = findall(T -> T !== _Unseen, collect(outcome_obs.parameters))
+    length(seen) <= 1 || return :(_throw_two_outcomes())
+    return :(Val($(isempty(seen) ? 0 : only(seen))))
+end
+@noinline function _throw_two_outcomes()
+    throw(
+        ArgumentError(
+            "a record may observe at most one outcome of a one_of node"
+        )
+    )
+end
+
+function _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D, ::Val{0})
+    return log(_anchored_likelihood((leaves..., node), (chain_obs..., _Unseen()), D))
+end
+function _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D, ::Val{i}) where {i}
+    if node isa Resolve && node.delays[i] isa NoEvent
+        return log(_anchored_likelihood(leaves, chain_obs, nothing)) +
+            log(node.branch_probs[i])
+    end
+    law = _outcome_sublaw(node, Val(i))
+    return log(_anchored_likelihood((leaves..., law), (chain_obs..., outcome_obs[i]), D))
+end
+
+# A chain of leaves, optionally ending in a terminal Resolve or Compete, is
+# scored by event times here; any other nested node is not.
+function _check_flat_chain(d::Sequential)
+    for (k, c) in enumerate(d.components)
+        k == length(d.components) && c isa AbstractOneOf && !_is_nonterminal(c) &&
+            continue
+        c isa AbstractComposedDistribution && throw(
+            ArgumentError(
+                "an event-time record is scored for a chain of leaf delays; " *
+                    "this chain has a nested $(nameof(typeof(c))) step. Score " *
+                    "it with a record of step values instead."
+            )
+        )
+    end
+    return nothing
+end
+
+# A step-keyed or event-keyed chain record: the record's keys decide which.
+function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTuple) where {E, V}
+    if _is_event_record(Val(E), Val(V), typeof(x))
+        _check_flat_chain(d)
+        return _chain_event_logpdf(d, Val(E), x)
+    end
+    return logpdf(d, named_value_vector(d, x))
+end
+
+@doc raw"
+Convert a drawn record of per-step values into an event-time record.
+
+The result is keyed by [`event_names`](@ref): the origin at `origin` and each
+later event at its absolute time. It is the record shape that
+`logpdf(chain, record)` scores by event time, where an event may also be
+`missing` or given as a window `<event>_lower`/`<event>_upper`.
+
+# Arguments
+- `d`: the chain (`Sequential` of leaf delays) the draw came from.
+- `draw`: a drawn record of per-step values, as `rand(d)` returns.
+
+# Keyword arguments
+- `origin`: the time of the chain's first event (default `0.0`).
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+chain = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_death => Gamma(1.0, 1.0))
+event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
+
+# output
+
+(onset = 0.0, admit = 2.5, death = 3.5)
+```
+
+# See also
+- [`event_times`](@ref): absolute times keyed by step.
+"
+function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
+    any(c -> c isa AbstractComposedDistribution, d.components) && throw(
+        ArgumentError(
+            "event_record converts a draw from a chain of leaf delays; this " *
+                "chain has a nested node"
+        )
+    )
+    vals = named_value_vector(d, draw)
+    times = accumulate(+, vals; init = float(origin))
+    return NamedTuple{_flat_event_names(d)}((float(origin), times...))
+end
+
+# --- one_of records with windows ----------------------------------------------
+#
+# A Resolve or Compete record whose times are windowed (or carry `interval`)
+# is scored with the same anchors: the origin and the observed outcome, linked
+# by that outcome's sub-law (its density and cdf already carry the outcome's
+# probability). With no outcome, the node itself is the step left at risk.
+
+function _one_of_event_logpdf(c::AbstractOneOf, row::NamedTuple)
+    obs = _event_observations(Val(_flat_event_names(c)), row)::Tuple
+    origin = (first(obs),)
+    outcome_obs = Base.tail(obs)
+    return _one_of_tail_logpdf(
+        (), c, origin, outcome_obs, _follow_up(row), _observed_outcome(outcome_obs)
+    )
+end

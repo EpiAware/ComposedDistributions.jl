@@ -1,0 +1,68 @@
+# A record's follow-up time `obs_time`: a one_of record with no outcome by then
+# is right censored and scores the probability that no outcome has occurred.
+
+@testsnippet FollowUpFixture begin
+    using ComposedDistributions, Distributions
+
+    cfr_node = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
+    race = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    record(node, vals, extra...) = NamedTuple{(event_names(node)..., extra...)}(vals)
+end
+
+@testitem "obs_time: an outcome-free Resolve record is at risk" setup = [
+    FollowUpFixture,
+] begin
+    rec = record(cfr_node, (0.0, missing, missing, 5.0), :obs_time)
+    @test logpdf(cfr_node, rec) ≈ log1p(-0.3 * cdf(Gamma(2.0, 3.0), 5.0))
+    # The origin shifts the horizon.
+    shifted = record(cfr_node, (2.0, missing, missing, 7.0), :obs_time)
+    @test logpdf(cfr_node, shifted) ≈ logpdf(cfr_node, rec)
+    # With no follow-up time the record carries no information.
+    @test logpdf(cfr_node, record(cfr_node, (0.0, missing, missing))) == 0.0
+    # With no origin the record carries no information either.
+    no_origin = record(cfr_node, (missing, missing, missing, 5.0), :obs_time)
+    @test logpdf(cfr_node, no_origin) == 0.0
+end
+
+@testitem "obs_time: an observed outcome is not conditioned on follow-up" setup = [
+    FollowUpFixture,
+] begin
+    with_d = record(cfr_node, (0.0, 4.0, missing, 5.0), :obs_time)
+    without = record(cfr_node, (0.0, 4.0, missing))
+    @test logpdf(cfr_node, with_d) == logpdf(cfr_node, without)
+    @test logpdf(cfr_node, with_d) ≈ log(0.3) + logpdf(Gamma(2.0, 3.0), 4.0)
+end
+
+@testitem "obs_time: an outcome-free Compete record is at risk" setup = [
+    FollowUpFixture,
+] begin
+    rec = record(race, (1.0, missing, missing, 3.0), :obs_time)
+    expected = logccdf(Gamma(2.0, 1.0), 2.0) + logccdf(LogNormal(0.5, 0.4), 2.0)
+    @test logpdf(race, rec) ≈ expected
+end
+
+@testitem "obs_time: a defective cause keeps its never-firing mass" setup = [
+    FollowUpFixture,
+] begin
+    using ModifiedDistributions
+    cause = gate(Weibull(1.5, 2.0), 1.0, 3.0)
+    p = occurrence_probability(cause)
+    @test p < 1
+    defective_race = compete(:a => cause, :b => LogNormal(0.5, 0.4))
+    # Long after every cause could have fired, the at-risk mass is the chance
+    # the defective cause never fires times the other cause's survival.
+    late = record(defective_race, (0.0, missing, missing, 1.0e3), :obs_time)
+    @test exp(logpdf(defective_race, late)) ≈
+        (1 - p) * ccdf(LogNormal(0.5, 0.4), 1.0e3) atol = 1.0e-12
+end
+
+@testitem "obs_time: records that contradict the follow-up time error" setup = [
+    FollowUpFixture,
+] begin
+    late = record(cfr_node, (0.0, 7.0, missing, 5.0), :obs_time)
+    @test_throws ArgumentError logpdf(cfr_node, late)
+    early = record(cfr_node, (6.0, missing, missing, 5.0), :obs_time)
+    @test_throws ArgumentError logpdf(cfr_node, early)
+    late_cause = record(race, (0.0, 4.0, missing, 3.0), :obs_time)
+    @test_throws ArgumentError logpdf(race, late_cause)
+end

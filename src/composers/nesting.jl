@@ -567,16 +567,40 @@ end
 _flat_select_alternative(c::Choose) = first(c.alternatives)
 
 # Concatenate the per-child draws into one flat vector of element type `T`.
-function _composite_rand(rng::AbstractRNG, components::Tuple, ::Type{T}) where {T}
-    out = Vector{T}(undef, _nleaves(components))
+function _composite_rand(
+        rng::AbstractRNG, components::Tuple, ::Type{T}; chain::Bool = false
+    ) where {T}
+    # A component that may not occur (a no-event outcome, a defective law)
+    # leaves its event unrealised, so the draw admits `missing`.
+    S = any(_may_miss, components) ? Union{Missing, T} : T
+    out = Vector{S}(undef, _nleaves(components))
     offset = 0
+    stopped = false
     @inbounds for c in components
         n = child_nleaves(c)
-        child_rand!(out, offset, rng, c)
+        if stopped
+            # A chain's later events cannot occur once an earlier one has not.
+            for k in 1:n
+                out[offset + k] = missing
+            end
+        else
+            child_rand!(out, offset, rng, c)
+            chain && !(c isa Parallel) && out[offset + n] === missing &&
+                (stopped = true)
+        end
         offset += n
     end
     return out
 end
+
+# Whether a draw of `c` can leave an event unrealised.
+_may_miss(c) = occurrence_probability(c) < 1
+_may_miss(d::Union{Sequential, Parallel}) = any(_may_miss, d.components)
+_may_miss(d::Choose) = any(_may_miss, d.alternatives)
+function _may_miss(c::AbstractOneOf)
+    return occurrence_probability(c) < 1 || any(_may_miss, c.delays)
+end
+_may_miss(d::AbstractComposedDistribution) = any(_may_miss, node_children(d))
 
 """
     child_rand!(out, offset, rng, node)
@@ -651,7 +675,7 @@ end
 function child_rand!(
         out, offset, rng::AbstractRNG, d::AbstractComposedDistribution{Multivariate}
     )
-    sub = _composite_rand(rng, node_children(d), float(eltype(out)))
+    sub = _composite_rand(rng, node_children(d), float(nonmissingtype(eltype(out))))
     @inbounds for k in eachindex(sub)
         out[offset + k] = sub[k]
     end

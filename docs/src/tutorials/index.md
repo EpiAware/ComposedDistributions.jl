@@ -56,14 +56,16 @@ admission branch itself a two-step chain ending in the death/discharge split,
 and the reporting and referral branches keeping their `truncated()` and
 `censored()` wrappers visible in the printed tree.
 
-The same object simulates a structured record and scores one straight back.
+The same object simulates a structured record.
+Scoring needs every uncertain parameter resolved, so `onset_admit` is pinned to a concrete delay before the record is scored.
 
 ```@example overview
 record = rand(Xoshiro(1), admission)
 ```
 
 ```@example overview
-logpdf(admission, record)
+resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
+logpdf(resolved, record)
 ```
 
 Its full structure reads as a flat table, keyed by edge and parameter name;
@@ -132,10 +134,10 @@ uncertainty inline with [`@uncertain`](@ref) (as `onset_admit` does above): a
 distribution literal in a parameter slot reads as that parameter's prior, the
 natural spelling of the positional [`uncertain`](@ref) family form. The result
 is still a univariate distribution, so it composes as a leaf everywhere, and
-`rand` draws the marginal (a fresh parameter draw each call); the rest of the
-surface reports a fixed placeholder for each uncertain parameter until
-concrete values are pinned with [`update`](@ref) (guard against a forgotten
-collapse with `has_uncertain`).
+`rand` draws the marginal (a fresh parameter draw each call).
+Scoring refuses until concrete values are pinned with [`update`](@ref), and
+quantiles and moments report a fixed placeholder for each uncertain parameter
+(check for a forgotten collapse with `has_uncertain`).
 
 An [`uncertain`](@ref) leaf is one of two *deferred leaves*, resolved to a
 concrete distribution later rather than fixed at build time.

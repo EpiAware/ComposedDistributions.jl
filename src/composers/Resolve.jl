@@ -1052,6 +1052,8 @@ end
 # wherever the marginal time alone is wanted.
 function _one_of_marginal_rand(rng::AbstractRNG, c::Resolve)
     _check_branch_probs_resolved(c)
+    # A no-event outcome has no time, so the draw is `missing` when it wins.
+    any(_is_no_event, c.delays) && return _rand_outcome(rng, c)[2]
     return rand(rng, as_mixture(c))
 end
 
@@ -1160,6 +1162,22 @@ function _one_of_table_logpdf(c::AbstractOneOf, table)
     return sum(logpdf(c, r) for r in Tables.namedtupleiterator(table))
 end
 
+# A record with no outcome by its follow-up time `obs_time = D` is still at
+# risk: it scores the probability that no outcome has occurred by `D - o`,
+# `log(1 - cdf(c, D - o))`, which keeps any no-event or defective mass. With no
+# follow-up time, or no origin, the record carries no information (`0`).
+function _one_of_at_risk_logpdf(c::AbstractOneOf, o, D)
+    (D === nothing || o === missing) && return 0.0
+    D < o && throw(
+        ArgumentError(
+            "the record's obs_time $D is before its origin event at $o"
+        )
+    )
+    return _one_of_logsurvival(c, D - o)
+end
+
+_one_of_logsurvival(c::Resolve, t::Real) = log1p(-cdf(c, t))
+
 @doc "
 
 Score a standalone [`Resolve`](@ref) outcome record (the shape a bare `rand(c)`
@@ -1167,18 +1185,30 @@ returns): `log p_i + logpdf(delay_i, t)` for the fired outcome `i` at time `t`,
 so `logpdf(c, rand(c))` round-trips. A column table (a `NamedTuple` of vectors)
 is a multi-record source, summed per row.
 
-See also: [`rand`](@ref), [`event_names`](@ref)
+A record with no outcome scores `0` unless it carries a follow-up time
+`obs_time = D`: it is then right censored at `D` and scores
+`log(1 - Σ_k p_k F_k(D - o))`, the probability that no outcome has occurred by
+`D` (a `NoEvent` outcome's mass stays in it). An outcome observed after `D` is
+an error.
+
+See also: [`rand`](@ref), [`event_names`](@ref),
+[`reserved_record_fields`](@ref)
 "
 function logpdf(c::Resolve, x::NamedTuple)
     Tables.istable(x) && return _one_of_table_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
+    _uses_event_windows(Val(_flat_event_names(c)), typeof(x)) &&
+        return _one_of_event_logpdf(c, x)
     events = _row_event_vector_by_name(_flat_event_names(c), x)
     obs_i = _observed_one_of_outcome(c, events)
-    obs_i == 0 && return 0.0
+    D = _row_obs_time(x)
+    obs_i == 0 && return _one_of_at_risk_logpdf(c, events[1], D)
     # An observed non-occurrence scores the no-event mass `log q` alone.
     _is_no_event(c.delays[obs_i]) && return log(c.branch_probs[obs_i])
     y = events[obs_i + 1]
     o = events[1]
+    D === nothing || y === missing ||
+        _check_within_follow_up(y, D, component_names(c)[obs_i])
     # `obs_i > 0` guarantees the outcome slot and the origin are observed; the
     # guard narrows the `Union{Missing, Float64}` cells to `Float64` for the
     # scorer (the branch is unreachable for a `rand`-shaped record).
