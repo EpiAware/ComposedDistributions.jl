@@ -12,7 +12,8 @@
     @test all(d -> d.onset_admit isa Float64, draws)
     # A step draw does not say which outcome happened, so it is scored as an
     # event-time record instead; the step path refuses.
-    @test_throws ArgumentError logpdf(t, first(draws))
+    died = draws[findfirst(d -> d.admit_outcome !== missing, draws)]
+    @test_throws ArgumentError logpdf(t, died)
 end
 
 @testitem "rand: a defective step leaves the rest of the chain missing" begin
