@@ -133,6 +133,47 @@ end
     return distinctive
 end
 
+# A record that names an event (or an event's window bound) is meant to be
+# scored by event time. When it also carries a key that is neither reserved, an
+# event, a window bound nor a step, the key is reported here, with the closest
+# valid key, rather than being read as a malformed step record.
+@generated function _check_event_record_keys(::Val{E}, ::Val{V}, ::Type{<:NamedTuple{K}}) where {E, V, K}
+    bounds = Symbol[]
+    for e in E
+        push!(bounds, Symbol(e, :_lower), Symbol(e, :_upper))
+    end
+    any(k -> k in E || k in bounds, K) || return :(nothing)
+    valid = (_RESERVED_ROW_FIELDS..., E..., bounds...)
+    for k in K
+        (k in valid || k in V) && continue
+        near = _closest_key(k, valid)
+        return :(_throw_unknown_record_key($(QuoteNode(k)), $(QuoteNode(near)), $E))
+    end
+    return :(nothing)
+end
+
+# The valid key a mistyped key is closest to (edit distance <= 2), or `nothing`.
+function _closest_key(k::Symbol, valid)
+    best, bestd = nothing, typemax(Int)
+    for v in valid
+        dd = _edit_distance(String(k), String(v))
+        dd < bestd && ((best, bestd) = (v, dd))
+    end
+    return bestd <= 2 ? best : nothing
+end
+
+@noinline function _throw_unknown_record_key(k, near, events)
+    throw(
+        ArgumentError(
+            "record field $(repr(k)) is not an event, an event window bound " *
+                "(`<event>_lower`/`<event>_upper`) or a reserved field; events " *
+                "are $(collect(events)) and reserved fields are " *
+                "$(collect(reserved_record_fields()))" *
+                (near === nothing ? "" : ". Did you mean $(repr(near))?")
+        )
+    )
+end
+
 # Whether a one_of record uses windows or an interval width.
 @generated function _uses_event_windows(::Val{E}, ::Type{<:NamedTuple{K, T}}) where {E, K, T}
     for (k, t) in zip(K, T.parameters)
@@ -196,14 +237,14 @@ function cdf(d::_QuadratureConvolution, x::Real)
     x <= 0 && return zero(_quadrature_eltype(d, x))
     us, ws = _window_nodes(0.0, Float64(x))
     return sum(
-        ws[n] * pdf(d.first, us[n]) * cdf(d.second, x - us[n]) for n in eachindex(us)
+        ws[n] * pdf(d.first, us[n]) * cdf_ad_safe(d.second, x - us[n]) for n in eachindex(us)
     )
 end
 _quadrature_eltype(d::_QuadratureConvolution, x) = typeof(pdf(d.first, one(x)))
 function _uniform_window_mass(L::Union{_QuadratureConvolution, _HazardCauseDelay}, w::Real, hi::Real, lo::Real)
     us, ws = _window_nodes(0.0, Float64(w))
     return sum(
-        ws[n] * (cdf(L, hi - us[n]) - cdf(L, lo - us[n])) for n in eachindex(us)
+        ws[n] * (cdf_ad_safe(L, hi - us[n]) - cdf_ad_safe(L, lo - us[n])) for n in eachindex(us)
     ) / w
 end
 
@@ -211,7 +252,7 @@ end
 # mass of a step between a windowed start and a windowed end.
 function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
     G = convolved(Uniform(0.0, w), L)
-    return cdf(G, hi) - cdf(G, lo)
+    return cdf_ad_safe(G, hi) - cdf_ad_safe(G, lo)
 end
 
 # Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
@@ -240,7 +281,7 @@ function _anchor_message(L, o::_Window, nxt, m)
 end
 
 _message_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u) * _scalar(m)
-_message_at(L, u::Real, nxt::_Window, ::_One) = cdf(L, nxt.hi - u) - cdf(L, nxt.lo - u)
+_message_at(L, u::Real, nxt::_Window, ::_One) = cdf_ad_safe(L, nxt.hi - u) - cdf_ad_safe(L, nxt.lo - u)
 function _message_at(L, u::Real, nxt::_Window, m::AbstractVector)
     vs, ws = _window_nodes(nxt)
     return sum(ws[n] * pdf(L, vs[n] - u) * m[n] for n in eachindex(vs))
@@ -253,10 +294,10 @@ function _tail_message(o, D::Float64, after)
     after === nothing && return _One()
     return _at_risk(after, o, D)
 end
-_at_risk(T, o::_Exact, D::Float64) = 1 - cdf(T, D - o.t)
+_at_risk(T, o::_Exact, D::Float64) = 1 - cdf_ad_safe(T, D - o.t)
 function _at_risk(T, o::_Window, D::Float64)
     us, _ = _window_nodes(o)
-    return map(u -> 1 - cdf(T, D - u), us)
+    return map(u -> 1 - cdf_ad_safe(T, D - u), us)
 end
 
 # The first anchor's total: its time is exact, or uniform on its window.
@@ -271,7 +312,7 @@ end
 # later depends on the windowed times.
 _first_segment(L, o::_Exact, nxt, m) = _scalar(_anchor_message(L, o, nxt, m))
 function _first_segment(L, o::_Window, nxt::_Exact, m)
-    mass = cdf(L, nxt.t - o.lo) - cdf(L, nxt.t - o.hi)
+    mass = cdf_ad_safe(L, nxt.t - o.lo) - cdf_ad_safe(L, nxt.t - o.hi)
     return mass / (o.hi - o.lo) * _scalar(m)
 end
 function _first_segment(L, o::_Window, nxt::_Window, ::_One)
@@ -287,34 +328,52 @@ end
 # event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
 function _anchored_likelihood(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
-    return _from_tail(obs, steps, D, nothing)
+    return _from_tail(obs, steps, D, nothing, _Total())
+end
+
+# Where the walk ends: the record's total likelihood, or the message at the
+# first event (an anchor), for a branch that shares its first event with others.
+struct _Total end
+struct _AtFirst end
+
+# The message at the first event of a branch: the branch's events `obs` (the
+# shared origin first) linked by `steps`.
+function _message_to_first(steps::Tuple, obs::Tuple, D)
+    _check_follow_up(obs, D)
+    return _from_tail(obs, steps, D, nothing, _AtFirst())
 end
 
 # Before the last anchor is reached: a trailing missing event drops its step,
 # remembering it as the step that follows the anchor.
-_from_tail(obs::Tuple, steps::Tuple, D, after) = _from_tail(last(obs), obs, steps, D, after)
-function _from_tail(::_Unseen, obs::Tuple, steps::Tuple, D, after)
-    length(obs) == 1 && return true
-    return _from_tail(Base.front(obs), Base.front(steps), D, last(steps))
+function _from_tail(obs::Tuple, steps::Tuple, D, after, fin)
+    return _from_tail(last(obs), obs, steps, D, after, fin)
 end
-function _from_tail(o::_Anchor, obs::Tuple, steps::Tuple, D, after)
-    return _back(Base.front(obs), steps, o, _tail_message(o, D, after), ())
+function _from_tail(::_Unseen, obs::Tuple, steps::Tuple, D, after, fin)
+    length(obs) == 1 && return true
+    return _from_tail(Base.front(obs), Base.front(steps), D, last(steps), fin)
+end
+function _from_tail(o::_Anchor, obs::Tuple, steps::Tuple, D, after, fin)
+    return _back(Base.front(obs), steps, o, _tail_message(o, D, after), (), fin)
 end
 
 # Before each earlier anchor: collect the steps back to it, then pass the
 # message on.
-_back(::Tuple{}, ::Tuple{}, nxt, m, pending) = _first_total(nxt, m)
-function _back(obs::Tuple, steps::Tuple, nxt, m, pending)
-    return _back(last(obs), Base.front(obs), Base.front(steps), nxt, m, (last(steps), pending...))
+_back(::Tuple{}, ::Tuple{}, nxt, m, pending, ::_Total) = _first_total(nxt, m)
+_back(::Tuple{}, ::Tuple{}, nxt, m, pending, ::_AtFirst) = m
+function _back(obs::Tuple, steps::Tuple, nxt, m, pending, fin)
+    return _back(
+        last(obs), Base.front(obs), Base.front(steps), nxt, m,
+        (last(steps), pending...), fin
+    )
 end
-function _back(::_Unseen, obs::Tuple, steps::Tuple, nxt, m, pending)
-    _all_unseen(obs) && return _first_total(nxt, m)
-    return _back(obs, steps, nxt, m, pending)
+function _back(::_Unseen, obs::Tuple, steps::Tuple, nxt, m, pending, fin)
+    fin isa _Total && _all_unseen(obs) && return _first_total(nxt, m)
+    return _back(obs, steps, nxt, m, pending, fin)
 end
-function _back(o::_Anchor, obs::Tuple, steps::Tuple, nxt, m, pending)
+function _back(o::_Anchor, obs::Tuple, steps::Tuple, nxt, m, pending, fin)
     L = _segment_law(pending)
-    _all_unseen(obs) && return _first_segment(L, o, nxt, m)
-    return _back(obs, steps, o, _anchor_message(L, o, nxt, m), ())
+    fin isa _Total && _all_unseen(obs) && return _first_segment(L, o, nxt, m)
+    return _back(obs, steps, o, _anchor_message(L, o, nxt, m), (), fin)
 end
 
 _all_unseen(::Tuple{Vararg{_Unseen}}) = true
@@ -323,7 +382,7 @@ _all_unseen(::Tuple) = false
 # --- chains -------------------------------------------------------------------
 
 function _chain_event_logpdf(d::Sequential, ::Val{E}, row::NamedTuple) where {E}
-    obs = _event_observations(Val(E), row)
+    obs = _event_observations(Val(E), row)::Tuple
     return _chain_event_logpdf(d, d.components[end], obs, _follow_up(row))
 end
 function _chain_event_logpdf(d::Sequential, last, obs::Tuple, D)
@@ -388,8 +447,104 @@ function _check_flat_chain(d::Sequential)
     return nothing
 end
 
+# --- parallel trees ------------------------------------------------------------
+#
+# A Parallel tree's branches all start at its shared origin: a leaf delay, or a
+# chain of leaf delays. Each branch passes its message back to the origin, and
+# the origin combines them; its own time is exact, or uniform on its window.
+# The origin must be observed (exactly or by window), because branches that
+# share an unseen origin are not independent.
+
+function _parallel_event_logpdf(d::Parallel, ::Val{E}, row::NamedTuple) where {E}
+    obs = _event_observations(Val(E), row)::Tuple
+    origin = first(obs)
+    origin isa _Unseen && _throw_unseen_origin()
+    D = _follow_up(row)
+    msg = _branch_messages(d.components, origin, Base.tail(obs), D)
+    return log(_first_total(origin, msg))
+end
+
+@noinline function _throw_unseen_origin()
+    throw(
+        ArgumentError(
+            "a Parallel event-time record needs its origin observed, exactly or " *
+                "by a window: its branches share the origin's time"
+        )
+    )
+end
+
+# The product of every branch's message at the origin.
+_branch_messages(::Tuple{}, origin, rest::Tuple{}, D) = _One()
+function _branch_messages(branches::Tuple, origin, rest::Tuple, D)
+    b = first(branches)
+    n = _branch_nevents(b)
+    block = ntuple(i -> rest[i], Val(n))
+    others = ntuple(i -> rest[n + i], Val(length(rest) - n))
+    m = _message_to_first(_branch_steps(b), (origin, block...), D)
+    return _mul(m, _branch_messages(Base.tail(branches), origin, others, D))
+end
+
+_branch_nevents(b) = 1
+_branch_nevents(b::Sequential) = length(b.components)
+_branch_steps(b) = (b,)
+_branch_steps(b::Sequential) = Tuple(b.components)
+
+_mul(::_One, ::_One) = _One()
+_mul(::_One, b) = b
+_mul(a, ::_One) = a
+_mul(a::Real, b::Real) = a * b
+_mul(a::AbstractVector, b::AbstractVector) = a .* b
+
+# Only branches starting at the shared origin are scored by event time here: a
+# leaf delay, or a chain of leaf delays. A leaf edge named for another event
+# (`admit_death` beside `onset_admit`) would hang off that event, not the
+# origin, so it is refused.
+function _check_parallel_branches(d::Parallel, origin::Symbol)
+    names = component_names(d)
+    for (k, c) in enumerate(d.components)
+        if c isa Sequential
+            any(x -> x isa AbstractComposedDistribution, c.components) &&
+                _throw_parallel_branch(names[k])
+        elseif c isa AbstractComposedDistribution
+            _throw_parallel_branch(names[k])
+        else
+            split = _split_edge_name(names[k])
+            split === nothing || split[1] === origin || _throw_parallel_edge(names[k], origin)
+        end
+    end
+    return nothing
+end
+@noinline function _throw_parallel_branch(name)
+    throw(
+        ArgumentError(
+            "an event-time record is scored for a Parallel tree whose branches " *
+                "are leaf delays or chains of leaf delays; branch $(repr(name)) " *
+                "is another node"
+        )
+    )
+end
+@noinline function _throw_parallel_edge(name, origin)
+    throw(
+        ArgumentError(
+            "branch $(repr(name)) of this Parallel tree starts at another event, " *
+                "not at the shared origin $(repr(origin)); nest a chain with " *
+                "`sequential` to score it by event time"
+        )
+    )
+end
+
+function _parallel_record_logpdf(d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple) where {E, V}
+    _check_event_record_keys(Val(E), Val(V), typeof(x))
+    if _is_event_record(Val(E), Val(V), typeof(x))
+        _check_parallel_branches(d, first(E))
+        return _parallel_event_logpdf(d, Val(E), x)
+    end
+    return logpdf(d, named_value_vector(d, x))
+end
+
 # A step-keyed or event-keyed chain record: the record's keys decide which.
 function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTuple) where {E, V}
+    _check_event_record_keys(Val(E), Val(V), typeof(x))
     if _is_event_record(Val(E), Val(V), typeof(x))
         _check_flat_chain(d)
         return _chain_event_logpdf(d, Val(E), x)

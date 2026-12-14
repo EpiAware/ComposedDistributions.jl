@@ -156,6 +156,9 @@ public named_value_vector
 # or mixture's model quantities stay a proper density.
 public branch_logdensity
 
+# The record-truncation wrapper `truncated(tree; on = event)` returns.
+public TruncatedTree
+
 # The common covariate-activation constructor: one subtree below a cutoff and
 # another above it, built on `varying`.
 public threshold

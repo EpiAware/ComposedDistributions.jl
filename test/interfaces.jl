@@ -701,39 +701,62 @@ end
     @test t3 isa Sequential
 end
 
-@testitem "truncated/censored on a composed tree throws an informative error" begin
+@testitem "truncated/censored on a composed tree act on its observed time" begin
     using ComposedDistributions, Distributions
 
-    # `Sequential`/`Parallel` are multivariate; Distributions.jl's own
-    # truncated/censored are univariate-only, so these already error via plain
-    # dispatch. `Resolve`/`Compete` DO satisfy `UnivariateDistribution`, but
-    # their outcome is a structured named event, not a plain scalar, so
-    # truncating/censoring the whole node is not well-defined even though it
-    # type-checks -- that case must not be allowed to silently construct and
-    # fail later (at `rand`, with an unrelated internal error).
-    seq = compose((onset = Gamma(2.0, 1.0), death = LogNormal(0.5, 0.4)))
+    # A tree with a single observed time is lowered to it: a chain to its
+    # convolved total, a Resolve or Compete to the time it resolves.
+    seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
     res = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
-
-    for node in (seq, res)
-        @test_throws ArgumentError truncated(node; upper = 10.0)
-        @test_throws ArgumentError censored(node; upper = 10.0)
+    cmp = compete(:death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5))
+    for node in (seq, res, cmp)
+        time = node isa Sequential ? observed_distribution(node) : node
+        tr = truncated(node; upper = 10.0)
+        @test logpdf(tr, 3.0) ≈ logpdf(time, 3.0) - log(cdf(time, 10.0))
+        @test tr == truncated(node, nothing, 10.0)
+        ce = censored(node; upper = 10.0)
+        @test cdf(ce, 3.0) ≈ cdf(time, 3.0)
+        @test rand(tr) isa Real
+        @test rand(ce) isa Real
     end
 
-    # The message is built from the bare function name
-    # ("truncated"/"censored"), so a naive "$(verb)ing" template renders the
-    # nonsense "truncateding"/"censoreding" -- assert the real word appears
-    # and the mangled one does not.
+    # A tree with several endpoints has no single observed time.
+    fork = compose(:onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0))
     for (f, verb) in ((truncated, "truncated"), (censored, "censored"))
-        err = try
-            f(res; upper = 10.0)
-            nothing
-        catch e
-            e
-        end
-        msg = sprint(showerror, err)
-        @test occursin("applying $verb to the whole node", msg)
-        @test !occursin("$(verb)ing", msg)
+        @test_throws "$verb(...) acts on a single observed time" f(
+            fork; upper = 10.0
+        )
     end
+
+    # A tree that may end with no event lowers to a defective time.
+    defective = resolve(:death => (Gamma(1.5, 1.0), 0.3), :rec => NoEvent())
+    death = Gamma(1.5, 1.0)
+    tr = truncated(defective; upper = 10.0)
+    @test logpdf(tr, 3.0) ≈ logpdf(death, 3.0) - log(cdf(death, 10.0))
+    @test all(x -> 0 <= x <= 10, [rand(tr) for _ in 1:200])
+    ce = censored(defective; upper = 10.0)
+    @test logpdf(ce, 3.0) ≈ log(0.3) + logpdf(death, 3.0)
+    @test all(x -> 0 <= x <= 10, [rand(ce) for _ in 1:200])
+
+    # An uncertain tree draws its marginal and scores once it is resolved.
+    unpinned = Sequential(
+        Uncertain(Gamma(2.0, 1.0), (alpha = Normal(2.0, 0.1),)), Gamma(1.0, 1.0)
+    )
+    tu = truncated(unpinned; upper = 10.0)
+    @test has_uncertain(tu)
+    @test all(x -> 0 <= x <= 10, [rand(tu) for _ in 1:50])
+    @test_throws "no density until the leaf is resolved" logpdf(tu, 3.0)
+
+    # A varying tree scores at its reference and lowers at a context.
+    v = Sequential(
+        varying(t -> Gamma(1.0 + t, 1.0); reference = Gamma(1.0, 1.0)),
+        Gamma(1.0, 1.0)
+    )
+    tv = truncated(v; upper = 10.0)
+    @test has_varying(tv)
+    ctx = Context(time = 2.0)
+    @test logpdf(instantiate(tv, ctx), 3.0) ≈
+        logpdf(truncated(instantiate(v, ctx); upper = 10.0), 3.0)
 end
 
 @testitem "leaf-protocol completeness: built-in wrappers pass" begin

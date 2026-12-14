@@ -61,7 +61,7 @@ TestItems = "1"
 # EpiAwareADTools 0.2.5 it needs (Pkg does not follow its `[sources]`);
 # ModifiedDistributions 0.2.0 (defective laws with `occurrence_probability`).
 [sources]
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "fe6bb14ccb66ef9952381cf93ef035228dd9f2d4"}  # pragma: allowlist secret
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "6fb26c1b414890994cce1e2b86893ad60096387f"}  # pragma: allowlist secret
 ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "1ce58423840a3637e95ccfd6f96285c4f313f60b"}  # pragma: allowlist secret
 ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "000b5398f304e8ecb0154357d9371c6a7d40ab9b"}  # pragma: allowlist secret
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}  # pragma: allowlist secret

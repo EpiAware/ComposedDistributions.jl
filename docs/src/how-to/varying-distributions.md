@@ -119,4 +119,4 @@ mean.(kernels)                             # the kernel mean drifts with time
 
 ## Learning more
 
-- The full interface: [`Varying`](@ref), [`varying`](@ref), [`Context`](@ref), [`with_covariates`](@ref), [`instantiate`](@ref) in the [Public API](@ref public-api).
+- The full interface: [`Varying`](@ref), [`varying`](@ref), [`Context`](@ref), [`with_covariates`](@ref), [`rebind_covariates`](@ref), [`instantiate`](@ref) in the [Public API](@ref public-api).

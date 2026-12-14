@@ -375,8 +375,22 @@ end
     @test full.covariates.inc_shape == 2.5
     @test instantiate(leaf, full) == Gamma(2.5, 1.0)
 
-    # Later keys win over earlier ones.
-    @test with_covariates(Context(a = 1); a = 9).covariates.a == 9
+    # Adding a covariate the context already carries is refused: two
+    # components picking the same name must not overwrite each other silently.
+    @test_throws "already carries covariate :a" with_covariates(
+        Context(a = 1); a = 9
+    )
+    # An existing covariate is re-bound explicitly instead.
+    @test rebind_covariates(Context(a = 1, b = 2); a = 9).covariates ==
+        (a = 9, b = 2)
+    # Re-binding a name the context does not carry is refused, naming the
+    # closest covariate it does carry.
+    @test_throws "Did you mean :time?" rebind_covariates(
+        Context(time = 4.0); tmie = 5.0
+    )
+    @test_throws "Did you mean :inc_shap?" instantiate(
+        leaf, Context(inc_shap = 3.0)
+    )
 end
 
 @testitem "instantiate: Choose selects on the seam when the selector is present" begin

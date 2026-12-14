@@ -153,6 +153,7 @@ export Pool, pool
 # `required_parameters` / `missing_covariates` let a caller validate a data
 # source's columns up front instead of discovering a gap reactively.
 export Varying, varying, Context, AbstractContext, instantiate, with_covariates,
+    rebind_covariates,
     has_varying, required_covariates, required_parameters, missing_covariates
 
 # Introspection: the flat parameter table and name introspection.
@@ -283,6 +284,7 @@ include("composers/batch_records.jl")
 # `_value_names` / `_join_value_path`) and the composer verbs.
 include("composers/event_times.jl")
 include("composers/event_records.jl")
+include("composers/truncated_records.jl")
 
 # The reusable interface-conformance harness (`TestUtils.test_interface` and
 # friends). Last: it uses the whole public surface defined above.

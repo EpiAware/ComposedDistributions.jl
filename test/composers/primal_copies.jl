@@ -61,3 +61,17 @@ end
     @test cdf_ad_safe(r, 4.0) == cdf(r, 4.0)
     @test cdf(r, 4.0) ≈ 0.3 * cdf(Gamma(2.0, 3.0), 4.0)
 end
+
+@testitem "primal_distribution: lowered observed times" begin
+    using ComposedDistributions, Distributions
+    using EpiAwareADTools: primal_distribution
+    using ForwardDiff: ForwardDiff, Dual
+
+    g = Gamma(Dual(2.0, 1.0), 1.0)
+    race = compete(:death => g, :disch => Gamma(3.0, 1.0))
+    t = ComposedDistributions._OneOfTime(race)
+    p = primal_distribution(t)
+    @test p isa ComposedDistributions._OneOfTime
+    @test cdf(p, 2.0) ≈ ForwardDiff.value(cdf(t, 2.0))
+    @test cdf(p, 2.0) isa Float64
+end
