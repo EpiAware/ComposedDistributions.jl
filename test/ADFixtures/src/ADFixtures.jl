@@ -404,6 +404,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(r -> logpdf(node, r), data)
         end,
         [2.0, 0.3], (Constant(cfr_records),)
+    )
+
     # A uniform window convolved with a death-or-no-event split: the
     # primary-censored marginal. The convolution's quadrature bounds are taken
     # from an AD-stripped copy of the node (`primal_distribution`), and the
