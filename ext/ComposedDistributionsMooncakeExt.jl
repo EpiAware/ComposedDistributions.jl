@@ -32,7 +32,8 @@ wrong gradient.
 module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
-    _check_parallel_branches, Sequential, Parallel,
+    _check_parallel_branches, Sequential, Parallel, Compete,
+    _hazard_window, _hazard_panel_breaks,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch
@@ -40,6 +41,13 @@ using Mooncake: Mooncake
 
 # The codec's string-machinery shields (see the module docstring).
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
+
+# A race's quadrature window and panel breaks are points on the time axis
+# chosen from its causes' quantiles and supports; they carry no derivative.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_hazard_window), Compete}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_hazard_panel_breaks), Compete, Float64, Float64,
+}
 
 # A tree's event and value names are built from its edge names with string
 # work; they carry no derivative, and the record scorer reads them before it

@@ -48,6 +48,7 @@ leaf races without a package-specific interface.
 - [`compete`](@ref): the constructor (bare delays; no branch probabilities).
 - [`Resolve`](@ref): the fixed-probability mixture sibling.
 - `Distributions.probs`: the derived per-cause winning probabilities.
+- [`outcome_time`](@ref): the winning time given the cause.
 - `convolved`: the sum dual (events in series).
 "
 struct Compete{names, D <: Tuple} <: AbstractOneOf
