@@ -133,6 +133,47 @@ end
     return distinctive
 end
 
+# A record that names an event (or an event's window bound) is meant to be
+# scored by event time. When it also carries a key that is neither reserved, an
+# event, a window bound nor a step, the key is reported here, with the closest
+# valid key, rather than being read as a malformed step record.
+@generated function _check_event_record_keys(::Val{E}, ::Val{V}, ::Type{<:NamedTuple{K}}) where {E, V, K}
+    bounds = Symbol[]
+    for e in E
+        push!(bounds, Symbol(e, :_lower), Symbol(e, :_upper))
+    end
+    any(k -> k in E || k in bounds, K) || return :(nothing)
+    valid = (_RESERVED_ROW_FIELDS..., E..., bounds...)
+    for k in K
+        (k in valid || k in V) && continue
+        near = _closest_key(k, valid)
+        return :(_throw_unknown_record_key($(QuoteNode(k)), $(QuoteNode(near)), $E))
+    end
+    return :(nothing)
+end
+
+# The valid key a mistyped key is closest to (edit distance <= 2), or `nothing`.
+function _closest_key(k::Symbol, valid)
+    best, bestd = nothing, typemax(Int)
+    for v in valid
+        dd = _edit_distance(String(k), String(v))
+        dd < bestd && ((best, bestd) = (v, dd))
+    end
+    return bestd <= 2 ? best : nothing
+end
+
+@noinline function _throw_unknown_record_key(k, near, events)
+    throw(
+        ArgumentError(
+            "record field $(repr(k)) is not an event, an event window bound " *
+                "(`<event>_lower`/`<event>_upper`) or a reserved field; events " *
+                "are $(collect(events)) and reserved fields are " *
+                "$(collect(reserved_record_fields()))" *
+                (near === nothing ? "" : ". Did you mean $(repr(near))?")
+        )
+    )
+end
+
 # Whether a one_of record uses windows or an interval width.
 @generated function _uses_event_windows(::Val{E}, ::Type{<:NamedTuple{K, T}}) where {E, K, T}
     for (k, t) in zip(K, T.parameters)
@@ -493,6 +534,7 @@ end
 end
 
 function _parallel_record_logpdf(d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple) where {E, V}
+    _check_event_record_keys(Val(E), Val(V), typeof(x))
     if _is_event_record(Val(E), Val(V), typeof(x))
         _check_parallel_branches(d, first(E))
         return _parallel_event_logpdf(d, Val(E), x)
@@ -502,6 +544,7 @@ end
 
 # A step-keyed or event-keyed chain record: the record's keys decide which.
 function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTuple) where {E, V}
+    _check_event_record_keys(Val(E), Val(V), typeof(x))
     if _is_event_record(Val(E), Val(V), typeof(x))
         _check_flat_chain(d)
         return _chain_event_logpdf(d, Val(E), x)

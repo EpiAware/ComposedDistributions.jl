@@ -299,10 +299,12 @@ owner, type, default and when it is read:
 
 The covariate context read by a [`Varying`](@ref) leaf is a separate namespace:
 a single flat bag keyed by bare covariate name (`Context(time = 4.0)`), shared
-across every leaf and merged last-writer-wins by `with_covariates`, so an
-observed covariate and a sampler-threaded latent parameter share one channel.
-Covariate names are open (any `Symbol`), so they are not validated against a
-fixed registry the way these reserved row fields are.
+across every leaf, so an observed covariate and a sampler-threaded latent
+parameter share one channel. Covariate names are open (any `Symbol`), so they
+are not validated against a fixed registry the way these reserved row fields
+are. Instead `with_covariates` refuses a name the context already carries, and
+`rebind_covariates` changes only names it carries, so a collision or a
+misspelling is an error rather than a silent overwrite.
 
 # Examples
 ```jldoctest

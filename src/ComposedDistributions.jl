@@ -154,6 +154,7 @@ export Pool, pool
 # `required_parameters` / `missing_covariates` let a caller validate a data
 # source's columns up front instead of discovering a gap reactively.
 export Varying, varying, Context, AbstractContext, instantiate, with_covariates,
+    rebind_covariates,
     has_varying, required_covariates, required_parameters, missing_covariates
 
 # Introspection: the flat parameter table and name introspection.

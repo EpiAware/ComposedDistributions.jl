@@ -75,13 +75,20 @@ Context(; covariates...) = Context(NamedTuple(covariates))
 # the context actually carries (a missing covariate is a caller mistake, not a
 # silent fallback).
 function _covariate(ctx::Context, name::Symbol)
-    haskey(ctx.covariates, name) || throw(
+    haskey(ctx.covariates, name) || _throw_missing_covariate(ctx, name)
+    return ctx.covariates[name]
+end
+
+@noinline function _throw_missing_covariate(ctx::Context, name::Symbol)
+    ks = keys(ctx.covariates)
+    near = _closest_key(name, ks)
+    throw(
         ArgumentError(
             "context has no covariate $(repr(name)); it carries " *
-                "$(collect(keys(ctx.covariates)))"
+                "$(collect(ks))" *
+                (near === nothing ? "" : ". Did you mean $(repr(near))?")
         )
     )
-    return ctx.covariates[name]
 end
 
 # Whether a context carries a named covariate. The `Choose`-on-the-seam path uses
@@ -100,14 +107,18 @@ an *observed* covariate uses: starting from a per-record observed context (calen
 (`with_covariates(ctx; inc_shape = θ)`), and a [`Varying`](@ref) leaf keyed on
 that name resolves against them exactly as a time-varying leaf resolves against
 `time`. Observed and latent indices are the same covariate channel; the only
-difference is who fills the slot — the data, or the sampler. Later keys win over
-earlier ones.
+difference is who fills the slot — the data, or the sampler.
+
+The context is one shared bag keyed by bare name, so two components that pick
+the same name would collide. `with_covariates` therefore only adds names: a name
+the context already carries is an error. Re-bind an existing covariate with
+[`rebind_covariates`](@ref).
 
 # Arguments
 - `ctx`: the [`Context`](@ref) to extend.
 
 # Keyword Arguments
-- `covariates...`: covariate `name = value` pairs to add or override.
+- `covariates...`: new covariate `name = value` pairs to add.
 
 # Examples
 ```jldoctest
@@ -123,10 +134,70 @@ drawn = with_covariates(base; inc_shape = 2.3)   # sampler adds a latent param
 ```
 
 # See also
+- [`rebind_covariates`](@ref): change covariates the context already carries.
 - [`Context`](@ref), [`instantiate`](@ref), [`Varying`](@ref).
 "
 function with_covariates(ctx::Context; covariates...)
-    return Context(merge(ctx.covariates, NamedTuple(covariates)))
+    new = NamedTuple(covariates)
+    _check_new_covariates(keys(ctx.covariates), keys(new))
+    return Context(merge(ctx.covariates, new))
+end
+
+function _check_new_covariates(have::Tuple, adding::Tuple)
+    for k in adding
+        k in have && _throw_covariate_overwrite(k)
+    end
+    return nothing
+end
+
+@noinline function _throw_covariate_overwrite(k::Symbol)
+    throw(
+        ArgumentError(
+            "the context already carries covariate $(repr(k)); " *
+                "with_covariates only adds new covariates. Use " *
+                "rebind_covariates to change an existing one"
+        )
+    )
+end
+
+@doc "
+
+Change covariates a [`Context`](@ref) already carries, returning a new context.
+
+This is the explicit update for a shared covariate that is meant to be
+re-bound, such as a sampler writing a new latent value into a covariate it
+added earlier. Every name must already be in the context: a name it does not
+carry is an error, which catches a misspelled covariate. Add new covariates
+with [`with_covariates`](@ref).
+
+# Arguments
+- `ctx`: the [`Context`](@ref) to update.
+
+# Keyword Arguments
+- `covariates...`: covariate `name = value` pairs, each already in `ctx`.
+
+# Examples
+```jldoctest
+using ComposedDistributions
+
+ctx = Context(time = 4.0, inc_shape = 2.3)
+rebind_covariates(ctx; inc_shape = 2.5).covariates
+
+# output
+
+(time = 4.0, inc_shape = 2.5)
+```
+
+# See also
+- [`with_covariates`](@ref): add new covariates.
+- [`Context`](@ref), [`Varying`](@ref).
+"
+function rebind_covariates(ctx::Context; covariates...)
+    new = NamedTuple(covariates)
+    for k in keys(new)
+        haskey(ctx.covariates, k) || _throw_missing_covariate(ctx, k)
+    end
+    return Context(merge(ctx.covariates, new))
 end
 
 # --- the Varying leaf -------------------------------------------------------
