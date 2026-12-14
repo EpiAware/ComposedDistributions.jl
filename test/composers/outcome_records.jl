@@ -20,7 +20,7 @@ end
     @test keys(x.contact) == (:transmit, :isolate)
     @test count(!ismissing, values(x.contact)) == 1
     # The cause draw matches the bare node's own event record.
-    @test x.contact == Base.tail(rand(Xoshiro(2), race))
+    @test isequal(x.contact, Base.tail(rand(Xoshiro(2), race)))
     draws = rand(Xoshiro(3), contacts, 200)
     @test all(r -> count(!ismissing, values(r)) == 1, draws.contact)
 end
