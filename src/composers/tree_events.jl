@@ -268,7 +268,8 @@ end
 # branch-probability override (`branch_probs`) that rides a nested-Resolve tree
 # row and is excluded from by-name event matching.
 const _RESERVED_ROW_FIELDS = (
-    :weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob,
+    :weight, :count, :obs_time, :obs_window, :interval, :branch_probs,
+    :branch_prob,
 )
 
 @doc raw"
@@ -289,6 +290,9 @@ owner, type, default and when it is read:
   `D`; that selection is truncation.
 - `obs_window` (the censored scorer; `Real`; default none): read when a
   δ-bounded window `[obs_time - δ, obs_time]` is given.
+- `interval` (the event-time scorer; `Real`; default none): the width of each
+  exact event time's window, so a time `t` means the window `[t, t + interval)`
+  (daily data has `interval = 1`).
 - `branch_probs` / `branch_prob` (a nested `Resolve`; probabilities; default the
   node's own): read when a row overrides a Resolve's branch split.
 
@@ -307,7 +311,7 @@ reserved_record_fields()
 
 # output
 
-(:weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob)
+(:weight, :count, :obs_time, :obs_window, :interval, :branch_probs, :branch_prob)
 ```
 
 # See also

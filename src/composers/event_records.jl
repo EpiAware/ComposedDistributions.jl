@@ -1,0 +1,263 @@
+# Event-time records for a chain: a record keyed by the chain's event names
+# (`event_names(chain)`), not by its steps. Each event is an exact time, a
+# window `[e_lower, e_upper)`, or `missing`; the reserved `interval` turns every
+# exact time into the window `[t, t + interval)`, and `obs_time` is the record's
+# follow-up time.
+#
+# The likelihood is built from the observed events (the anchors). Between two
+# consecutive anchors the steps, including any whose events are missing, act as
+# one law: their convolution. A windowed anchor's time is integrated over its
+# window, with the first anchor's time uniform on its window. After the last
+# anchor, a record with a follow-up time adds the probability that the next
+# event had not happened by then. Each anchor passes a message back to the one
+# before it: a number for an exact anchor, values on Gauss-Legendre nodes for a
+# windowed one; the common cases use closed-form cdf differences instead.
+
+const _EVENT_RECORD_NODES = 32
+const _EVENT_RECORD_RULE = GaussLegendre(n = _EVENT_RECORD_NODES).rule
+
+# One event's observation: `kind` 0 missing, 1 exact (`lo == hi`), 2 window.
+struct _EventObs
+    lo::Float64
+    hi::Float64
+    kind::UInt8
+end
+_is_window(o::_EventObs) = o.kind == 0x02
+
+# Window keys are `<event>_lower` / `<event>_upper`.
+function _window_key(name::Symbol, side::Symbol)
+    return Symbol(name, :_, side)
+end
+
+# Whether a record is keyed by events rather than by steps: every key is a
+# reserved field, an event, or an event's window bound, and at least one key
+# is an event or a bound.
+function _is_event_record(enames::Tuple, row::NamedTuple)
+    any_event = false
+    for k in keys(row)
+        k in _RESERVED_ROW_FIELDS && continue
+        if k in enames || _window_event(enames, k) !== nothing
+            any_event = true
+        else
+            return false
+        end
+    end
+    return any_event
+end
+
+# The event a window key bounds, or `nothing`.
+function _window_event(enames::Tuple, k::Symbol)
+    s = string(k)
+    for side in ("_lower", "_upper")
+        endswith(s, side) || continue
+        e = Symbol(s[1:(end - length(side))])
+        e in enames && return e
+    end
+    return nothing
+end
+
+function _parse_event_obs(enames::Tuple, row::NamedTuple)
+    width = haskey(row, :interval) && row.interval !== missing ?
+        Float64(row.interval) : nothing
+    width === nothing || width > 0 || throw(
+        ArgumentError("the record's interval must be positive; got $width")
+    )
+    return map(enames) do e
+        lk = _window_key(e, :lower)
+        uk = _window_key(e, :upper)
+        has_lo = haskey(row, lk) && row[lk] !== missing
+        has_hi = haskey(row, uk) && row[uk] !== missing
+        has_lo == has_hi || throw(
+            ArgumentError(
+                "event $(repr(e)) has only one window bound; give both " *
+                    "$(repr(lk)) and $(repr(uk))"
+            )
+        )
+        v = haskey(row, e) ? row[e] : missing
+        if has_lo
+            lo = Float64(row[lk])
+            hi = Float64(row[uk])
+            lo < hi || throw(
+                ArgumentError(
+                    "event $(repr(e)) has an empty window [$lo, $hi)"
+                )
+            )
+            v === missing || lo <= v < hi || throw(
+                ArgumentError(
+                    "event $(repr(e)) is observed at $v, outside its window " *
+                        "[$lo, $hi)"
+                )
+            )
+            return _EventObs(lo, hi, 0x02)
+        end
+        v === missing && return _EventObs(NaN, NaN, 0x00)
+        t = Float64(v)
+        width === nothing && return _EventObs(t, t, 0x01)
+        return _EventObs(t, t + width, 0x02)
+    end
+end
+
+# The law of the steps between anchors `i` and `j` (event indices, 1-based):
+# the single step itself, or the convolution of the steps in between.
+function _segment_law(steps::Tuple, i::Int, j::Int)
+    j == i + 1 && return steps[i]
+    return convolved(steps[i:(j - 1)]...)
+end
+
+# Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
+function _window_nodes(lo::Float64, hi::Float64)
+    rule = _EVENT_RECORD_RULE
+    h = (hi - lo) / 2
+    m = (lo + hi) / 2
+    return m .+ h .* rule.nodes, h .* rule.weights
+end
+
+# The message an anchor sends back: `one` when nothing after it constrains it,
+# a number for an exact anchor, values on its window's nodes otherwise.
+struct _OneMessage end
+
+# The message at anchor `j` (its time `u`, or its window) from what follows it.
+# `next` is the next anchor's message and `L` the law between them.
+function _anchor_message(L, obs_j::_EventObs, obs_next::_EventObs, m_next)
+    if obs_j.kind == 0x01
+        return _message_at(L, obs_j.lo, obs_next, m_next)
+    end
+    us, _ = _window_nodes(obs_j.lo, obs_j.hi)
+    return map(u -> _message_at(L, u, obs_next, m_next), us)
+end
+
+# The message value at a single start time `u`.
+function _message_at(L, u::Real, obs_next::_EventObs, m_next)
+    if obs_next.kind == 0x01
+        return pdf(L, obs_next.lo - u) * _scalar_message(m_next)
+    end
+    if m_next isa _OneMessage
+        return cdf(L, obs_next.hi - u) - cdf(L, obs_next.lo - u)
+    end
+    vs, ws = _window_nodes(obs_next.lo, obs_next.hi)
+    return sum(ws[n] * pdf(L, vs[n] - u) * m_next[n] for n in eachindex(vs))
+end
+_scalar_message(::_OneMessage) = true
+_scalar_message(m::Real) = m
+
+# The at-risk message of the last anchor: the next step had not happened by
+# the follow-up time `D`.
+function _at_risk_message(T, obs_j::_EventObs, D::Float64)
+    surv(u) = 1 - cdf(T, D - u)
+    obs_j.kind == 0x01 && return surv(obs_j.lo)
+    us, _ = _window_nodes(obs_j.lo, obs_j.hi)
+    return map(surv, us)
+end
+
+# The first anchor: its time is exact, or uniform on its window.
+function _first_anchor_total(obs::_EventObs, m)
+    obs.kind == 0x01 && return _scalar_message(m)
+    m isa _OneMessage && return true
+    _, ws = _window_nodes(obs.lo, obs.hi)
+    return sum(ws[n] * m[n] for n in eachindex(ws)) / (obs.hi - obs.lo)
+end
+
+# Closed forms for a windowed first anchor whose next anchor needs no
+# quadrature: an exact next anchor, or a windowed one with nothing after it.
+function _first_window_closed_form(L, first::_EventObs, next::_EventObs, m_next)
+    w = first.hi - first.lo
+    if next.kind == 0x01
+        t = next.lo
+        mass = cdf(L, t - first.lo) - cdf(L, t - first.hi)
+        return mass / w * _scalar_message(m_next)
+    end
+    m_next isa _OneMessage || return nothing
+    G = convolved(Uniform(0.0, w), L)
+    return cdf(G, next.hi - first.lo) - cdf(G, next.lo - first.lo)
+end
+
+function _chain_event_logpdf(d::Sequential, row::NamedTuple)
+    enames = _flat_event_names(d)
+    obs = _parse_event_obs(enames, row)
+    steps = Tuple(d.components)
+    anchors = findall(o -> o.kind != 0x00, collect(obs))
+    isempty(anchors) && return 0.0
+    D = _row_obs_time(row)
+    if D !== nothing
+        for a in anchors
+            obs[a].lo <= D || throw(
+                ArgumentError(
+                    "event $(repr(enames[a])) starts at $(obs[a].lo), after " *
+                        "the record's obs_time $D"
+                )
+            )
+        end
+    end
+    last = anchors[end]
+    m = if D !== nothing && last < length(obs)
+        _at_risk_message(steps[last], obs[last], D)
+    else
+        _OneMessage()
+    end
+    length(anchors) == 1 && return log(_first_anchor_total(obs[last], m))
+    for k in (length(anchors) - 1):-1:2
+        i = anchors[k]
+        j = anchors[k + 1]
+        m = _anchor_message(_segment_law(steps, i, j), obs[i], obs[j], m)
+    end
+    i = anchors[1]
+    j = anchors[2]
+    L = _segment_law(steps, i, j)
+    if _is_window(obs[i])
+        closed = _first_window_closed_form(L, obs[i], obs[j], m)
+        closed === nothing || return log(closed)
+    end
+    return log(_first_anchor_total(obs[i], _anchor_message(L, obs[i], obs[j], m)))
+end
+
+# Only a chain of leaves is scored by event times here; a nested node in the
+# chain is not yet supported on this path.
+function _check_flat_chain(d::Sequential)
+    for c in d.components
+        c isa AbstractComposedDistribution && throw(
+            ArgumentError(
+                "an event-time record is scored for a chain of leaf delays; " *
+                    "this chain has a nested $(nameof(typeof(c))) step. Score " *
+                    "it with a record of step values instead."
+            )
+        )
+    end
+    return nothing
+end
+
+@doc raw"
+Convert a drawn record of per-step values into an event-time record.
+
+The result is keyed by [`event_names`](@ref): the origin at `origin` and each
+later event at its absolute time. It is the record shape that
+`logpdf(chain, record)` scores by event time, where an event may also be
+`missing` or given as a window `<event>_lower`/`<event>_upper`.
+
+# Arguments
+- `d`: the chain (`Sequential` of leaf delays) the draw came from.
+- `draw`: a drawn record of per-step values, as `rand(d)` returns.
+
+# Keyword arguments
+- `origin`: the time of the chain's first event (default `0.0`).
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+chain = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_death => Gamma(1.0, 1.0))
+event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
+
+# output
+
+(onset = 0.0, admit = 2.5, death = 3.5)
+```
+
+# See also
+- [`event_times`](@ref): absolute times keyed by step.
+"
+function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
+    _check_flat_chain(d)
+    vals = named_value_vector(d, draw)
+    times = accumulate(+, vals; init = float(origin))
+    return NamedTuple{_flat_event_names(d)}((float(origin), times...))
+end
