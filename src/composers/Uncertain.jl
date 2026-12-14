@@ -446,7 +446,7 @@ function uncertain(d::AbstractComposedDistribution, params::NamedTuple)
                 "concrete values"
         )
     )
-    return _update(d, params, params, true)
+    return _update(d, params, params, Val(true))
 end
 
 function uncertain(d::AbstractComposedDistribution; kwargs...)

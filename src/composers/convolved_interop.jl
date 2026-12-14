@@ -154,7 +154,7 @@ end
 # listing the component keys, rather than vanishing as a silent no-op.
 function _update(
         d::Union{Convolved, Difference}, params::NamedTuple, shared,
-        merge::Bool
+        merge::Val
     )
     children = node_children(d)
     names = _composite_component_names(length(children))
