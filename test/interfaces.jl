@@ -759,7 +759,6 @@ end
     @test logpdf(instantiate(tv, ctx), 3.0) ≈
         logpdf(truncated(instantiate(v, ctx); upper = 10.0), 3.0)
 end
-end
 
 @testitem "leaf-protocol completeness (#277): built-in wrappers pass" begin
     using ComposedDistributions, Distributions
