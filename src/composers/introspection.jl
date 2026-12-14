@@ -764,12 +764,21 @@ end
 # the sampled value tuple `vals`. `_unchecked_build` uses it so leaf
 # reconstruction skips the argument check (a sampler probing an out-of-support
 # point yields a non-finite log density rather than throwing mid-gradient)
-# only where the family supports it. Pure reflection returning a
-# `Bool` (constant w.r.t. the params), so
-# `ComposedDistributionsMooncakeExt` shields it with a Mooncake `@zero_adjoint`,
-# keeping the reconstruction AD-safe under Mooncake reverse.
-function _ctor_has_check_args(ctor, vals::Tuple)
-    return hasmethod(ctor, typeof(vals), (:check_args,))
+# only where the family supports it.
+#
+# Decided by dispatch, with no method-table reflection on the AD path (Mooncake
+# forward has no rule for the `hasmethod` lookup): when the package loads, one
+# `true` method is defined for each Distributions family whose constructor
+# takes a `check_args` keyword, so method selection settles the answer at
+# compile time. A family outside that set, or a callable `leaf_ctor` instance,
+# falls back to `false` and is built with its checks.
+_ctor_has_check_args(ctor, vals::Tuple) = false
+for T in unique(
+        T for T in (getfield(Distributions, n) for n in names(Distributions))
+            if T isa Type && T <: Distributions.Distribution &&
+            any(m -> :check_args in Base.kwarg_decl(m), methods(T))
+    )
+    @eval _ctor_has_check_args(::Type{<:$T}, ::Tuple) = true
 end
 
 # --- parameter-name introspection for leaves -------------------------------

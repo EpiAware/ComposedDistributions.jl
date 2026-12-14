@@ -30,14 +30,10 @@ end
     test_working_backend("Mooncake forward")
 end
 
-# `_ctor_has_check_args` (src/composers/introspection.jl) is not yet called
-# from any scored path in this package — it is dormant reflection for a
-# future leaf reconstruction (the DynamicPPL composer-half extension, issue
-# #9) — so it never appears inside the `scenarios()` above. This item drives
-# it directly through Mooncake, in both directions, to prove
-# `ComposedDistributionsMooncakeExt`'s `@zero_derivative` shield holds ahead of
-# that caller landing: without the shield, Mooncake errors tracing
-# `hasmethod`'s internals.
+# `_ctor_has_check_args` (src/composers/introspection.jl) decides whether a
+# leaf rebuild may skip the argument check. It is settled by dispatch, with no
+# method-table reflection, so Mooncake needs no rule for it. This item drives
+# it directly through Mooncake, in both directions.
 @testsnippet CtorCheckAD begin
     using ComposedDistributions
     using ComposedDistributions: _ctor_has_check_args
@@ -215,4 +211,86 @@ end
 ] tags = [:ad, :mooncake, :mooncake_forward] begin
     using ADTypes: AutoMooncakeForward
     @test gradient(f_shape, AutoMooncakeForward(), θ_shape) ≈ gref_shape
+end
+
+# Rebuilding a tree's leaves (`unflatten` then `update`) goes through
+# `rebuild_leaf`, which builds each leaf without its argument check where the
+# family allows it. That decision must not reflect on the method table on the
+# AD path: Mooncake forward has no rule for the lookup (a DistributionsInference
+# failure). One item per backend, each against the ForwardDiff reference.
+@testsnippet RebuildGammaAD begin
+    using ADTypes: AutoForwardDiff
+    using ComposedDistributions
+    using ComposedDistributions: update, unflatten
+    using DifferentiationInterface: gradient
+    using Distributions: Gamma, LogNormal, logpdf
+    using ForwardDiff
+
+    rebuild_tree = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0)),
+            b = uncertain(Gamma(3.0, 1.0); theta = LogNormal(0.0, 1.0)),
+        )
+    )
+    f_rebuild(x) = logpdf(
+        update(rebuild_tree, unflatten(rebuild_tree, x)), [1.0, 2.0]
+    )
+    θ_rebuild = [0.7, 1.3]
+    gref_rebuild = gradient(f_rebuild, AutoForwardDiff(), θ_rebuild)
+end
+
+@testitem "ForwardDiff differentiates a Gamma leaf rebuild" setup = [
+    RebuildGammaAD,
+] tags = [:ad, :forwarddiff] begin
+    h = 1.0e-6
+    fd = map(eachindex(θ_rebuild)) do i
+        e = zeros(length(θ_rebuild))
+        e[i] = h
+        (f_rebuild(θ_rebuild .+ e) - f_rebuild(θ_rebuild .- e)) / (2h)
+    end
+    @test gref_rebuild ≈ fd rtol = 1.0e-6
+end
+
+@testitem "ReverseDiff differentiates a Gamma leaf rebuild" setup = [
+    RebuildGammaAD,
+] tags = [:ad, :reversediff] begin
+    using ADTypes: AutoReverseDiff
+    using ReverseDiff
+    @test gradient(f_rebuild, AutoReverseDiff(), θ_rebuild) ≈ gref_rebuild
+end
+
+@testitem "Enzyme reverse differentiates a Gamma leaf rebuild" setup = [
+    RebuildGammaAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using ADTypes: AutoEnzyme
+    using Enzyme
+    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+    @test gradient(f_rebuild, backend, θ_rebuild) ≈ gref_rebuild
+end
+
+@testitem "Enzyme forward differentiates a Gamma leaf rebuild" setup = [
+    RebuildGammaAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    using ADTypes: AutoEnzyme
+    using Enzyme
+    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
+    @test gradient(f_rebuild, backend, θ_rebuild) ≈ gref_rebuild
+end
+
+@testitem "Mooncake reverse differentiates a Gamma leaf rebuild" setup = [
+    RebuildGammaAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ADTypes: AutoMooncake
+    using Mooncake
+    @test gradient(f_rebuild, AutoMooncake(config = nothing), θ_rebuild) ≈
+        gref_rebuild
+end
+
+@testitem "Mooncake forward differentiates a Gamma leaf rebuild" setup = [
+    RebuildGammaAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using ADTypes: AutoMooncakeForward
+    using Mooncake
+    @test gradient(f_rebuild, AutoMooncakeForward(), θ_rebuild) ≈
+        gref_rebuild
 end
