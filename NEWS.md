@@ -59,6 +59,9 @@
   leaves) skips the distribution's argument check where its constructor
   supports `check_args`, so an AD or HMC proposal at the support boundary
   gives a non-finite log density instead of throwing `DomainError`.
+  Whether a family takes `check_args` is settled by dispatch, with no
+  method-table reflection, so the rebuild differentiates under every AD
+  backend, Mooncake forward included.
 - **breaking:** `param_names`/`leaf_param_names` derive a leaf's parameter
   names from the leaf's own type (the first `N` fieldnames of `typeof(leaf)`,
   transliterated, where `N` is the arity of `params(leaf)`) instead of a

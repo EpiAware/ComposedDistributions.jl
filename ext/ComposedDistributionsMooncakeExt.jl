@@ -1,14 +1,7 @@
 """
     ComposedDistributionsMooncakeExt
 
-Shields `_ctor_has_check_args` with a Mooncake `@zero_derivative`. Its
-`hasmethod` reflection lowers to a `jl_gf_invoke_lookup` foreigncall that
-Mooncake has no rule for; the result is a `Bool` constant with respect to the
-differentiated parameters, so a zero-derivative primitive (forward and reverse)
-is sound and keeps any reconstruction built on top of it (e.g. a future
-DynamicPPL leaf rebuild) AD-safe under Mooncake.
-
-Also shields `_split_edge` (the flat-vector codec's `Symbol` path-splitter,
+Shields `_split_edge` (the flat-vector codec's `Symbol` path-splitter,
 `unflatten`/`flatten`'s unconditional hot-path call) and the codec's
 `DimensionMismatch`-throwing helpers (`_throw_unflatten_dimmismatch`,
 `_throw_as_named_dimmismatch`, `_throw_logpdf_dimmismatch`) with
@@ -39,16 +32,11 @@ wrong gradient.
 """
 module ComposedDistributionsMooncakeExt
 
-using ComposedDistributions: _ctor_has_check_args, _split_edge,
+using ComposedDistributions: _split_edge,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch
 using Mooncake: Mooncake
-
-# Ahead of the DynamicPPL leaf rebuild that will call it.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_ctor_has_check_args), Any, Tuple,
-}
 
 # The codec's string-machinery shields, fixing #146.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
