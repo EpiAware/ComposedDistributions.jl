@@ -40,6 +40,11 @@ A decision between backends can then be made from numbers rather than the genera
 Which backends are supported is the per-backend badge row in the [README](https://github.com/EpiAware/ComposedDistributions.jl#readme).
 It reports each backend's CI status and its coverage flag from the gradient suite.
 
+!!! note "Enzyme on Julia 1.13"
+    Enzyme is omitted from the tables and plots below when this page is built on Julia 1.13 or later.
+    Enzyme's reverse pass crashes the LLVM ADCE pass there ([Enzyme.jl#4153](https://github.com/EnzymeAD/Enzyme.jl/issues/4153), [EpiAwarePackageTools#640](https://github.com/EpiAware/EpiAwarePackageTools.jl/issues/640)).
+    The AD test jobs are unaffected.
+
 ## Packages used
 """
 
@@ -96,7 +101,12 @@ function markdown_table(df)
     return MarkdownOutput(String(take!(io)))
 end
 
-backend_entries = ADFixtures.backends()
+## Enzyme crashes LLVM's ADCE pass on Julia 1.13 (Enzyme.jl#4153), which kills
+## the docs process, so its rows are left out there.
+enzyme_omitted = VERSION >= v"1.13"
+backend_entries = filter(ADFixtures.backends()) do entry
+    return !(enzyme_omitted && startswith(entry.name, "Enzyme"))
+end
 scenario_list = ADFixtures.scenarios()
 
 ## The registry's optional bookkeeping accessors (see the ADRegistry
