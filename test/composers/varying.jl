@@ -165,7 +165,7 @@ end
     )
 end
 
-@testitem "required_covariates / required_parameters / missing_covariates (#266)" begin
+@testitem "required_covariates / required_parameters / missing_covariates" begin
     using Distributions
 
     # A stationary, fully-concrete tree needs neither covariates nor parameters.
@@ -289,7 +289,7 @@ end
     # The parameter-only walk over a tree with a varying leaf matches the same
     # tree built from the leaf's reference: the varying map is fixed
     # structure, so only the reference's free parameters are inventoried.
-    # Compare the columns (a ComposedTable has no value-`==`), reached via the
+    # Compare the columns (a _ComposedTable has no value-`==`), reached via the
     # forwarded property access.
     tbl = _param_rows(compose((onset_admit = d, admit_death = LogNormal(0.5, 0.4))))
     ref = _param_rows(
@@ -306,7 +306,7 @@ end
     @test tbl.support == ref.support
 end
 
-@testitem "Varying prints as its constructor form (#282)" begin
+@testitem "Varying prints as its constructor form" begin
     using Distributions
 
     # Constructor form, matching `uncertain` / `shared` / `pool`.
@@ -415,7 +415,7 @@ end
     @test instantiate(ch, Context(kind = :sourced)) == Gamma(4.0, 1.5)
 end
 
-@testitem "Varying wrapping a Resolve: node-aware, stable BEFORE resolution (#257)" begin
+@testitem "Varying wrapping a Resolve: node-aware, stable BEFORE resolution" begin
     using Distributions, Random
 
     node_v = varying(
@@ -458,7 +458,7 @@ end
     @test event_names(resolved) == event_names(node_v)
 end
 
-@testitem "Varying wrapping a Resolve nested as a Sequential child (#257)" begin
+@testitem "Varying wrapping a Resolve nested as a Sequential child" begin
     using Distributions, Random
 
     v_node = varying(
@@ -492,7 +492,7 @@ end
     @test event_tree(seq_v) == event_tree(seq_bare)
 end
 
-@testitem "instantiate on a Varying fully resolves a nested Varying too (#257)" begin
+@testitem "instantiate on a Varying fully resolves a nested Varying too" begin
     using Distributions
 
     # `f` produces a Resolve whose `:death` outcome is ITSELF a further
@@ -515,7 +515,7 @@ end
     @test !has_varying(resolved)
 end
 
-@testitem "threshold: the below/above activation shape (#257)" begin
+@testitem "threshold: the below/above activation shape" begin
     using Distributions
 
     below = Gamma(2.0, 1.0)
@@ -548,7 +548,7 @@ end
     @test instantiate(swc, Context(x = 20.0)) == Gamma(3.0, 1.0)
 end
 
-@testitem "Varying: the rng-less and count draw forms delegate too (#257)" begin
+@testitem "Varying: the rng-less and count draw forms delegate too" begin
     using Distributions, Random
 
     leaf_v = varying(t -> Gamma(2.0, 1.0 + 0.1 * t))
@@ -585,7 +585,7 @@ end
     @test length(counted) == 3
 end
 
-@testitem "Varying as a one_of outcome and as a chain's first edge (#257)" begin
+@testitem "Varying as a one_of outcome and as a chain's first edge" begin
     using Distributions, Random
 
     v_leaf = varying(t -> Gamma(1.5, 1.0 + 0.05 * t))
@@ -623,7 +623,7 @@ end
         ComposedDistributions._event_child_nleaves(first_bare)
 end
 
-@testitem "Varying wrapping a composite as a one_of outcome (#257)" begin
+@testitem "Varying wrapping a composite as a one_of outcome" begin
     using Distributions, Random
 
     node_v = varying(
@@ -660,7 +660,7 @@ end
     @test_throws ArgumentError rand(Xoshiro(1), res_bare)
 end
 
-@testitem "Varying child: a missing flat slot is integrated out (#257)" begin
+@testitem "Varying child: a missing flat slot is integrated out" begin
     using Distributions
 
     v_leaf = varying(t -> Gamma(1.5, 1.0 + 0.05 * t))

@@ -2,7 +2,7 @@
 # positions measured from the tree's origin; `event_increments` is the inverse
 # back to the per-step representation the scorer consumes. Chain steps
 # accumulate, parallel branches anchor on their shared parent (the origin), and
-# a resolved/racing node stamps only the outcome that fired. See #269.
+# a resolved/racing node stamps only the outcome that fired.
 
 @testitem "event_times: pure chain accumulates" begin
     using ComposedDistributions: event_times, event_increments,

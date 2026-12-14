@@ -94,8 +94,8 @@ _is_no_event(::Any) = false
 # sub-stochastic, scored only through the event-vector path.
 _has_no_event(c::AbstractOneOf) = any(_is_no_event, c.delays)
 
-# `_is_composer_outcome` / `_is_nonterminal` (the non-terminal one_of predicate,
-# #466 Feature 3) reference `Sequential` / `Parallel` / `Choose`, which are loaded
+# `_is_composer_outcome` / `_is_nonterminal` (the non-terminal one_of
+# predicates) reference `Sequential` / `Parallel` / `Choose`, which are loaded
 # after this file, so they are defined in `nesting.jl` (loaded once all composer
 # types exist) rather than here.
 
@@ -625,7 +625,7 @@ end
 # A `(delay, branch_prob)` mixture payload vs a bare-delay hazard payload. A
 # one_of outcome delay may be a plain leaf or a composer subtree
 # (`Sequential` / `Parallel` / `Choose` / nested `Resolve`, the non-terminal
-# branch of #466 Feature 3); `is_composable` (defined in `nesting.jl`, once
+# branch); `is_composable` (defined in `nesting.jl`, once
 # those types exist) is the runtime admit-check, so the predicates stay
 # value-based rather than referencing the later-loaded composer types in their
 # signatures. It doubles as the payload-shape discriminator here, so a
@@ -857,7 +857,7 @@ end
 # time-to-resolution and no scalar `logpdf` / `mean` / `as_mixture`. It is scored
 # only through the event-vector path (its outcome subtree's slice), so the scalar
 # methods error with a clear message pointing at the event-vector / NamedTuple
-# path. (#466 Feature 3.) Defined after `as_mixture` so the `@doc` block above
+# path. Defined after `as_mixture` so the `@doc` block above
 # `as_mixture` attaches to it (an intervening function definition would steal the
 # docstring and leave `as_mixture` undocumented, an Aqua failure).
 function _nonterminal_marginal_error(what::AbstractString)
@@ -1030,9 +1030,9 @@ end
 # `branch_probs` refuses to draw when its attached prior is still `no_prior()`
 # (estimated, no prior chosen yet), naming the node, exactly like `Uncertain`'s
 # leaf-level guard (`Uncertain.jl`) refuses an unresolved parameter spec — the
-# same class of silence the guard removes there (#366). A fixed node
+# same silent-draw failure the guard prevents there. A fixed node
 # (`branch_prob_prior === nothing`) or one carrying a resolved `Dirichlet`
-# still draws from `branch_probs` as before; only the unresolved marker
+# draws from `branch_probs`; only the unresolved marker
 # refuses.
 function _check_branch_probs_resolved(c::Resolve)
     c.branch_prob_prior isa NoPrior || return nothing
@@ -1088,7 +1088,7 @@ _rand_outcome(c::Resolve) = _rand_outcome(default_rng(), c)
 
 # ----------------------------------------------------------------------------
 # Standalone one_of event records: the shape a bare `rand(::Resolve)` /
-# `rand(::Compete)` returns, and its round-trip scorer (#639)
+# `rand(::Compete)` returns, and its round-trip scorer
 # ----------------------------------------------------------------------------
 #
 # A standalone one_of node (sampled on its own, not nested in a `compose(...)`

@@ -90,7 +90,7 @@ A leaf wrapper carries fixed structure (censoring bounds, a shared tie, an attac
 A wrapper costs exactly two methods.
 `inner_dist` peels one layer to the inner distribution and `rewrap_leaf` rebuilds the wrapper around a new one; everything below them is optional, with a default that is correct for a wrapper carrying *nothing extra* through.
 Defining `inner_dist` without `rewrap_leaf` is refused with an error naming the missing method, because rebuilding such a wrapper would otherwise drop the structure it carries and leave every later `logpdf` and `rand` wrong with no warning.
-A wrapper that does carry something through and does not override the matching hook loses it silently, which is [issue #277](https://github.com/EpiAware/ComposedDistributions.jl/issues/277)'s whole subject and the reason [`TestUtils.test_leaf_protocol_completeness`](@ref) below exists.
+A wrapper that does carry something through and does not override the matching hook loses it silently, which is the reason [`TestUtils.test_leaf_protocol_completeness`](@ref) below exists.
 
 The two required methods:
 
@@ -307,7 +307,7 @@ node_children(node_children(fitted)[1])[1]  # the leg, collapsed at x[1] = 4.0
 
 `component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the contract above, and so is the codec once the node carries the type-parameter layout.
 The *named event* surface is not: `rand(tree)` returning a labelled `NamedTuple`, `logpdf(tree, nt::NamedTuple)`, and `event_names`/`event_tree`/`event` are exercised only over the five built-in node kinds, as are top-level `rand`/`logpdf`/moments when the node is a standalone root.
-A downstream node's own event naming and root-level sampling are open, tracked in [issue #332](https://github.com/EpiAware/ComposedDistributions.jl/issues/332), not part of this contract.
+A downstream node's own event naming and root-level sampling are open questions, not part of this contract.
 A node with exactly one flat slot (occupying a single named position, like the one_of family) is unaffected by this gap.
 
 ## The one_of-outcome family: `AbstractOneOf`
@@ -394,7 +394,7 @@ tree = compose((onset_admit = Gamma(2.0, 1.0),
 ## Conformance suite reference
 
 The reusable suite lives in the `ComposedDistributions.TestUtils` submodule.
-`test_interface` runs the public checklist over the fixture set; `test_node_interface` runs the node-extension checklist, including the `flat_dimension` invariant (`test_estimation_dimension`: the codec's estimated-parameter count must match `composed_to_table`'s estimated-row count, so a node that silently drops an uncertain leaf from the codec fails the harness instead of shipping green); `test_composed_interface` wraps both and asserts the `AbstractComposedDistribution` membership; `test_abstract_membership` asserts the whole hierarchy; `test_leaf_protocol_completeness` closes [#277](https://github.com/EpiAware/ComposedDistributions.jl/issues/277) (a wrapper that silently drops what it wraps); and `test_sampling_consistency` closes [#278](https://github.com/EpiAware/ComposedDistributions.jl/issues/278) (`rand` and `logpdf`/`cdf` silently describing different distributions).
+`test_interface` runs the public checklist over the fixture set; `test_node_interface` runs the node-extension checklist, including the `flat_dimension` invariant (`test_estimation_dimension`: the codec's estimated-parameter count must match `composed_to_table`'s estimated-row count, so a node that silently drops an uncertain leaf from the codec fails the harness instead of shipping green); `test_composed_interface` wraps both and asserts the `AbstractComposedDistribution` membership; `test_abstract_membership` asserts the whole hierarchy; `test_leaf_protocol_completeness` catches a wrapper that silently drops what it wraps; and `test_sampling_consistency` catches `rand` and `logpdf`/`cdf` silently describing different distributions.
 Drop the same suite into your own tests to verify a custom leaf, wrapper, or composer conforms, and run it after adding a type to a family.
 
 `test_node_interface` and `test_interface` check two different bars.

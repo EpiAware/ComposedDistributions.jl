@@ -1,6 +1,6 @@
 # `composed_to_table` projection parity (the `role == :param` filter against
-# the historical parameter-only walk), structural recovery, Tables.jl
-# forwarding from the tree, and role-aware `update` (#227 slice 1).
+# the parameter-only walk), structural recovery, Tables.jl forwarding from the
+# tree, and role-aware `update`.
 
 @testitem "composed_to_table: golden projection parity (role == :param filter)" begin
     using ComposedDistributions: update, _param_rows
@@ -12,7 +12,7 @@
     # `free_leaf`/`rewrap_leaf` like a real leaf-wrapper package would, but
     # deliberately does NOT extend `inner_dist`/`node_attributes`, so it
     # appears as one opaque node row rather than a peeled one (the "structure
-    # is now recoverable" testitem below asserts this explicitly).
+    # is recoverable" testitem below asserts this explicitly).
     struct ToyWrap{D <: UnivariateDistribution} <:
         ContinuousUnivariateDistribution
         dist::D
@@ -116,8 +116,8 @@
 
     for (label, tree) in fixtures
         full = composed_to_table(tree)
-        # `_param_rows` runs the parameter-only `_ParamSink` walk directly (the
-        # historical `params_table` implementation), independently of the
+        # `_param_rows` runs the parameter-only `_ParamSink` walk directly,
+        # independently of the
         # `_FullSink` walk `composed_to_table` runs — proving the `role ==
         # :param` filter over the full table reproduces it.
         p = _param_rows(tree)
@@ -208,7 +208,7 @@ end
     using Distributions
 
     # A leaf-wrapper that counts `node_attributes` calls on itself, so the
-    # AD-hot-path anti-regression (the parameter-only `_ParamSink` walk must
+    # AD-hot-path guarantee (the parameter-only `_ParamSink` walk must
     # not enter a leaf's layer machinery at all, not merely discard the rows
     # it would produce) is a directly observable assertion rather than an
     # inferred absence of `:node`/`:attribute` rows. `_emit_layers!` is the
@@ -252,7 +252,7 @@ end
     @test leaf.calls > 0
 end
 
-@testitem "composed_to_table: structure is now recoverable" begin
+@testitem "composed_to_table: structure is recoverable" begin
     using ComposedDistributions: _param_rows
     using Distributions
 
@@ -441,8 +441,8 @@ end
     written = update(tree, edited)
     @test event(written, :onset_admit) == Gamma(5.0, 1.0)
 
-    # A role-less table (the historical `params_table` shape) is unaffected —
-    # every `test/composers/table_update.jl` case keeps passing unchanged.
+    # A role-less table (the parameter-only `_param_rows` shape) is handled
+    # as a plain update, as in `test/composers/table_update.jl`.
     plain = _param_rows(tree)
     @test update(tree, plain) == tree
 end
@@ -461,8 +461,8 @@ end
         )
     )
 
-    # DistributionsInference's dotted-`name` row convention (DI#20), now with
-    # a `role` column too: it must still be refused for lacking `edge`/`param`,
+    # DistributionsInference's dotted-`name` row convention, here with a
+    # `role` column too: it must still be refused for lacking `edge`/`param`,
     # not silently accepted because `role` happens to be present.
     di_shaped_rows = [
         (

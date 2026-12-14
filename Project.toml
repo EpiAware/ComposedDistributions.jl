@@ -1,6 +1,7 @@
 name = "ComposedDistributions"
 uuid = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
 authors = ["Sam Abbott", "EpiAware contributors"]
+license = "MIT"
 version = "0.2.0"
 
 [deps]
@@ -39,15 +40,12 @@ Tables = "1"
 Test = "1"
 julia = "1.12"
 
-# TEMPORARY: ConvolvedDistributions 0.5.0 (convolve_series removed; owns the
-# shared get_dist/occurrence_probability vocabulary) is not yet registered,
-# so it is pinned by commit (ConvolvedDistributions.jl#251). Each project that
-# depends on it directly carries the same pin. Drop them once 0.5.0 registers.
+# Temporary pins, each dropped once that version registers:
+# ConvolvedDistributions 0.5.0, and the EpiAwareADTools 0.2.5 it needs.
+# Each project that depends on these directly carries the same pins.
 # CensoredDistributions 0.3.0 is a weak dependency, which `[sources]` cannot
 # name here, so its pin is in test/Project.toml only.
 [sources]
-# TEMPORARY: ConvolvedDistributions#251 needs EpiAwareADTools 0.2.5; drop
-# once it registers (EpiAwareADTools.jl#136).
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}  # pragma: allowlist secret
 ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "000b5398f304e8ecb0154357d9371c6a7d40ab9b"}  # pragma: allowlist secret
 

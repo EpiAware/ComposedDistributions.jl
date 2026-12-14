@@ -8,7 +8,7 @@
 # hyperparameters, so a data-poor stratum shrinks towards the population while a
 # data-rich one moves freely. It is the middle of the pooling spectrum between
 # `shared`/`tie` (complete pooling, one value everywhere) and independent
-# `uncertain` specs (no pooling, K unlinked values). See issue #78.
+# `uncertain` specs (no pooling, K unlinked values).
 #
 # The population is an ordinary distribution — typically an `uncertain` one, so
 # its free parameters carry their priors through the *existing* uncertain-spec
@@ -284,8 +284,6 @@ function _collapse_population(pop::Uncertain, hyper::NamedTuple)
 end
 _collapse_population(pop, ::NamedTuple) = pop
 
-# The pattern-match target for the fit-protocol extension's prior
-# translation was settled in issue #212.
 @doc "
 
 Check a composed tree's structural invariants, before fitting or reading it.
@@ -434,10 +432,10 @@ function _pool_hyper_rows!(sink, p::Pool)
     return nothing
 end
 
-# --- flat codec: interleaved leaf/group runtime resolution (S3 fix) --------
+# --- flat codec: interleaved leaf/group runtime resolution ----------------
 #
 # `codec_gen.jl`'s leaf case cannot compute a leaf's NATIVE parameter order at
-# generation time (S3 removed the type-level table that used to carry it),
+# generation time (no type-level table carries it),
 # yet `_pool_rows!`/`_pool_hyper_rows!` above insert a pooled group's
 # hyperparameter rows into `composed_to_table` at the pooled parameter's OWN
 # native-order position -- not before or after the whole leaf's block, and a
@@ -495,7 +493,7 @@ function _leaf_entry_grouped(
         ::Val{materialize}, slots::Tuple
     ) where {speckeys, pool_names, materialize}
     names = leaf_param_names(leaf)
-    vals = leaf_param_values(leaf)
+    vals = _leaf_param_values(leaf)
     specs = uncertain_specs(leaf)
     entry_vals, group_keys, group_vals, _ = _leaf_walk_grouped(
         names, vals, speckeys, materialize, specs, slots
@@ -570,7 +568,7 @@ end
 # `Val{names}` rather than looping over a runtime `Tuple` -- the same move
 # `_leaf_extract` (introspection.jl) and `_hyper_flatten_walk` (below) already
 # made, for the same reason: relying on `leaf_param_names(leaf)` folding to a
-# compile-time constant is fragile (#352). It holds for every built-in leaf
+# compile-time constant is fragile. It holds for every built-in leaf
 # tested here only because `param_names` happens to return a literal tuple;
 # a leaf whose native names come from anything less trivially foldable (a
 # `Ref`, a field read behind a branch) breaks the fold, and `pname` stops
@@ -728,8 +726,6 @@ end
 # `distribution_to_logdensity` construction), so a tree with only non-centred
 # (or no) pooling adds no per-evaluation cost.
 
-# This qualified-name path for DistributionsInference.jl's fit-protocol
-# extension was settled in issue #212.
 @doc raw"
 
 The centred pooled parameters' `(path, param, pool)` triples, in table order.
@@ -740,8 +736,7 @@ parameter-only walk [`composed_to_table`](@ref) widens, run directly rather
 than through the full table, so a tree with only non-centred (or no) pooling
 adds no per-evaluation cost. Reached by qualified name from outside this
 package — DistributionsInference.jl's fit-protocol extension calls this
-directly to find the rows [`pool_centred_logprior`](@ref) needs to score
-(#212).
+directly to find the rows [`pool_centred_logprior`](@ref) needs to score.
 
 A bare pooled leaf (no enclosing composer) has no name path, so its row's
 `path` is the single empty-`Symbol` component `(Symbol(\"\"),)` — the same
@@ -841,7 +836,7 @@ Called once at [`composed_to_table`](@ref) construction time (typically at
 `distribution_to_logdensity` construction), not per gradient evaluation.
 Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
-gate a tree before fitting (#212).
+gate a tree before fitting.
 
 # Arguments
 - `d`: the composed tree whose pool groups are checked.
@@ -915,13 +910,12 @@ end
 # builds (`unflatten`'s `_root_merge_expr` in `codec_gen.jl` merges each
 # family's top-level entry alongside the tree's own names). A pool group and a
 # shared tag sharing a name silently clobber each other in that merge, and so
-# does either family sharing a name with a root edge (see #177 and the #178
-# risk list). `validate_tree_names` gates all three cross-role collisions
-# once at `distribution_to_logdensity` construction time, alongside
-# `validate_pool_groups`'s pool group consistency check, not per gradient
-# evaluation. Reusing the same tag for a deliberate tie (`shared`/`tie`, or a
-# pool group with several members) is the intended feature and is not
-# flagged; only a name crossing roles is an error.
+# does either family sharing a name with a root edge. `validate_tree_names`
+# gates all three cross-role collisions once at `distribution_to_logdensity`
+# construction time, alongside `validate_pool_groups`'s pool group
+# consistency check, not per gradient evaluation. Reusing the same tag for a
+# deliberate tie (`shared`/`tie`, or a pool group with several members) is the
+# intended feature and is not flagged; only a name crossing roles is an error.
 
 @doc raw"
 
@@ -938,7 +932,7 @@ roles is an error. Called once at [`composed_to_table`](@ref) construction
 time (typically at `distribution_to_logdensity` construction), not per
 gradient evaluation. Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
-gate a tree before fitting (#212).
+gate a tree before fitting.
 
 # Arguments
 - `d`: the composed tree whose pool/shared/root names are checked.

@@ -12,8 +12,7 @@ censoring, so the codec sees the estimated or tied parameters directly. The
 primary event and solver method of a `PrimaryCensored`, and the boundaries of an
 `IntervalCensored`, are static leaf metadata (table attributes).
 
-Ported from CensoredDistributions.jl#951; it reads CensoredDistributions'
-public accessors only.
+It reads CensoredDistributions' public accessors only.
 """
 module ComposedDistributionsCensoredDistributionsExt
 

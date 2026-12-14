@@ -6,7 +6,7 @@
 # the sample-level difference of two event positions. It is NOT `difference`:
 # two events on one chain descend from a SHARED origin, so their absolute
 # positions are not independent and a plain `difference` of the two totals would
-# double-count the shared leading steps and give the wrong law (#274). Instead
+# double-count the shared leading steps and give the wrong law. Instead
 # the elapsed distance is exactly the convolution of the steps strictly between
 # the two events.
 #

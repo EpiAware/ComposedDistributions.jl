@@ -1,4 +1,3 @@
-# Ported from CensoredDistributions.jl#951 with the extension itself.
 @testitem "CensoredDistributions extension: censoring wrappers as leaves" begin
     using CensoredDistributions
     using CensoredDistributions: get_primary_event
@@ -124,8 +123,7 @@
     @test occursin("LogNormal", inspect_str)
     @test occursin("Gamma", inspect_str)
 
-    # End-to-end conformance with Distributions.Censored and Truncated
-    # (CensoredDistributions.jl#893).
+    # End-to-end conformance with Distributions.Censored and Truncated.
     c_leaf = censored(LogNormal(1.5, 0.75); upper = 10.0)
     t_leaf = truncated(Gamma(2.0, 1.5); lower = 0.5)
     ic_t = interval_censored(t_leaf, 1.0)

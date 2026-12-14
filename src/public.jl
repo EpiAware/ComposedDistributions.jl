@@ -2,10 +2,10 @@
 
 # `update`: the tree-edit / value-replace / uncertain-collapse verb (see the
 # umbrella docstring on `function update end` in `composers/introspection.jl`).
-# `public`, not `export`ed (#221): several ecosystem packages (and plenty
-# outside it) have their own `update`-shaped verb, and exporting a name this
-# generic risks the same ambiguous-binding clash #233 hit with `as_turing`
-# when two packages both export a same-named generic function.
+# `public`, not `export`ed: several ecosystem packages (and plenty outside it)
+# have their own `update`-shaped verb, and exporting a name this generic risks
+# an ambiguous-binding clash when two packages both export a same-named
+# generic function.
 public update
 
 # The composer node-extension contract (see
@@ -66,7 +66,7 @@ public leaf_mean, leaf_var, extra_leaf_params, set_extra_leaf_params
 # `shared_tag` above.
 public pool_group, pool_noncentred
 
-# The centred-pooling extra-prior surface (#212): DistributionsInference.jl's
+# The centred-pooling extra-prior surface: DistributionsInference.jl's
 # `extra_logprior` for a composed tree scores a centred-pooled parameter's
 # population-dependent term by calling these three directly. `CentredPoolPrior`
 # is the marker `parameter_rows` pattern-matches on to translate a
@@ -75,7 +75,7 @@ public pool_group, pool_noncentred
 # unflattened parameter tree.
 public CentredPoolPrior, centred_pool_rows, pool_centred_logprior
 
-# The pooling gate surface (#325): DistributionsInference.jl's fit-protocol
+# The pooling gate surface: DistributionsInference.jl's fit-protocol
 # extension calls `validate_pool_groups` and `validate_tree_names` directly
 # to gate a composed tree once at `distribution_to_logdensity` construction,
 # before `composed_to_table` walks it per gradient evaluation.
@@ -96,7 +96,7 @@ public validate_pool_groups, validate_tree_names
 # only implies it.
 public param_names, leaf_ctor
 
-# The reconstruction/tie-identity split (#332 follow-up): `_update_leaf` (the
+# The reconstruction/tie-identity split: `_update_leaf` (the
 # value-tuple rebuild `update`, `reconstruct` and `uncertain`'s pinning path
 # all route through) calls `rebuild_leaf`, an ordinary method with no
 # constructor-identity contract; `tie` groups leaves by `leaf_signature`
@@ -130,23 +130,21 @@ public TestUtils
 
 # The Turing-free core codec: the flat-vector <-> nested-NamedTuple bijection
 # (`flat_dimension`/`flatten`/`unflatten`), and the fused flat-vector ->
-# rebuilt-distribution primary (`reconstruct`, #178 PR 2). No
+# rebuilt-distribution primary (`reconstruct`). No
 # LogDensityProblems/DynamicPPL dependency here or anywhere in this
-# package (#220, #233): DistributionsInference.jl hosts the PPL-facing
+# package: DistributionsInference.jl hosts the PPL-facing
 # log-density/extensions (`distribution_to_logdensity` and
 # `distribution_to_turing`) generically over this core via the fit protocol
 # (`parameter_rows`/`reconstruct`).
 public flat_dimension, flatten, unflatten, reconstruct
 
-# The node-emission half of the single-table contract (#227 slice 1): the one
+# The node-emission half of the single-table contract: the one
 # method a composer node or leaf (wrapper) type defines to control its own
 # `composed_to_table` rows, reporting the fixed, non-parameter structure it
 # carries. A row's `node` label is the type itself and a wrapped leaf's
 # layers are peeled through `inner_dist`, so neither is asked of a downstream
 # type. `node_rebuild` (the round-trip half, `public` above alongside
-# `node_children`) is now part of the node-extension contract; `compose(table)`
-# reconstructing a tree straight from a `composed_to_table`-shaped source is
-# still deferred to a later slice.
+# `node_children`) is part of the node-extension contract.
 public node_attributes
 
 # The labelled-draw reader DistributionsInference.jl uses to score a record:
@@ -160,3 +158,7 @@ public branch_logdensity
 
 # The record-truncation wrapper `truncated(tree; on = event)` returns.
 public TruncatedTree
+
+# The common covariate-activation constructor: one subtree below a cutoff and
+# another above it, built on `varying`.
+public threshold

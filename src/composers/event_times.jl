@@ -14,7 +14,7 @@
 # nested `Parallel` resumes from that parent, matching `_nested_terminal_name`.
 # A `Resolve`/`Compete`/`Choose` is a single value slot (the fired outcome), so
 # it is one increment from its parent like any leaf. Positions are unitless
-# distance from the origin; calendar mapping belongs to the model layer (#269).
+# distance from the origin; calendar mapping belongs to the model layer.
 
 # Promote the record's value types to one element type (AD `Dual`s flow too).
 _record_valtype(rec::NamedTuple) = promote_type(map(typeof, values(rec))...)

@@ -61,7 +61,7 @@ end
 
     # A `Sequential` (and a `Choose`) have no whole-node support bound; the
     # generic must raise an ArgumentError, not the opaque MethodError about
-    # `iterate` the `Distributions` fallback used to surface.
+    # `iterate` from the `Distributions` fallback.
     s = sequential(
         :onset_admit => Gamma(2.0, 1.0),
         :admit_death => LogNormal(0.5, 0.4)
@@ -116,7 +116,7 @@ end
     @test_throws ArgumentError as_mixture(r)
 end
 
-@testitem "Resolve: defective marginal survival (#254)" begin
+@testitem "Resolve: defective marginal survival" begin
     using Distributions
 
     r = resolve(:event => (Gamma(2.0, 1.0), 0.6), :none => (NoEvent(), 0.4))
@@ -203,12 +203,12 @@ end
     @test var(c) >= 0
 end
 
-@testitem "Compete: winning probabilities sum to exactly one (#115)" begin
+@testitem "Compete: winning probabilities sum to exactly one" begin
     using Distributions
 
     # Two proper competing risks: exactly one must win, so the derived winning
     # probabilities sum to one. The per-cause Gauss-Legendre quadrature can
-    # overshoot (sum ≈ 1.0000322 before normalisation); `probs` rescales the
+    # overshoot (sum ≈ 1.0000322 unnormalised); `probs` rescales the
     # split so the vector is a valid probability vector.
     c = compete(:death => Gamma(1.5, 1.0), :recover => Gamma(2.0, 1.5))
     p = probs(c)
@@ -218,12 +218,12 @@ end
     @test occurrence_probability(c) <= 1.0
 end
 
-@testitem "Compete: quadrature window survives a composite/heavy cause (#259, #294)" begin
+@testitem "Compete: quadrature window survives a composite/heavy cause" begin
     using Distributions
     using ConvolvedDistributions: GaussLegendre, integrate
 
     # A high-node single-window reference split for `c` over `[0, hi]`,
-    # independent of the production PANELLED path (#294): used to tell a
+    # independent of the production PANELLED path: used to tell a
     # genuinely accurate split from a wrong-but-plausible-shaped one, which
     # `isfinite`/bounds/sum checks alone cannot. Reliable when `hi` itself
     # isn't extreme (below); see `reference_probs_truncated` for when it is.
@@ -249,8 +249,8 @@ end
     # winning-probability integrand is bounded by whichever cause's own
     # survival is smallest, so once the FASTER cause has essentially resolved
     # the joint survival is already negligible, well before the heavy-tailed
-    # cause's own extreme quantiles -- independently confirmed against
-    # QuadGK's adaptive quadrature during implementation.
+    # cause's own extreme quantiles (this agrees with QuadGK's adaptive
+    # quadrature).
     function reference_probs_truncated(c, hi_trunc; n = 65536)
         return reference_probs(c, hi_trunc; n = n)
     end
@@ -278,12 +278,12 @@ end
     @test p_bad.composite ≈ ref_bad.composite atol = 1.0e-6
     @test p_bad.b ≈ ref_bad.b atol = 1.0e-6
 
-    # A heavy-tailed cause with an extreme but finite `quantile` (#294's
-    # headline case): `quantile(Pareto(0.5, 1.0), 0.9999) ≈ 1e8`, and the
-    # OLD fixed-64-node single-window rule over a window that wide was badly
-    # wrong ((0.0, 0.0) against a converged (≈0.51, ≈0.47)). The quantile-
-    # panelled quadrature (#294) resolves this: the split is now accurate to
-    # well inside 1e-2 against an independent truncated-domain reference.
+    # A heavy-tailed cause with an extreme but finite `quantile`:
+    # `quantile(Pareto(0.5, 1.0), 0.9999) ≈ 1e8`, and a fixed-64-node
+    # single-window rule over a window that wide is badly wrong ((0.0, 0.0)
+    # against a converged (≈0.51, ≈0.47)). The quantile-panelled quadrature
+    # resolves this: the split is accurate to well inside 1e-2 against an
+    # independent truncated-domain reference.
     heavy = Pareto(0.5, 1.0)
     hnode = compete(:heavy => heavy, :b => Gamma(3.0, 2.0))
     p_heavy = probs(hnode)
@@ -295,10 +295,10 @@ end
     @test p_heavy.b ≈ ref_heavy.b atol = 1.0e-2
 
     # An ordinary (non-heavy-tailed) composite cause whose own moment-based
-    # fallback window is large (#294's second case): the panelled quadrature
-    # resolves this too, including the winner-flip the old single-window rule
-    # got wrong (`skewed` used to lose the race at 64 nodes; it wins once
-    # accurate, matching the converged split).
+    # fallback window is large: the panelled quadrature resolves this too,
+    # including the winner-flip a single-window rule gets wrong (`skewed`
+    # loses the race at 64 nodes; it wins once accurate, matching the
+    # converged split).
     skewed = observed_distribution(
         sequential(
             LogNormal(0.0, 2.5), LogNormal(0.0, 2.5)
@@ -413,7 +413,7 @@ end
     # name-keyed API (event, update, prune, splice, composed_to_table, shared)
     # can only ever reach the first branch with a duplicate name.
     # Each composer's own message is pinned, not just the exception type, so
-    # a swapped guard or a reworded message is caught (the #217 lesson).
+    # a swapped guard or a reworded message is caught.
     @test_throws "Sequential step names must be unique" sequential(
         :a => Gamma(1.0, 1.0), :a => LogNormal(0.0, 1.0)
     )
@@ -481,7 +481,7 @@ end
     using Distributions
 
     # `compose(:a => d1, ...)` is a thin convenience over the NamedTuple form
-    # (CensoredDistributions-migration compat, #145); both spellings round-trip
+    # (CensoredDistributions compatibility); both spellings round-trip
     # to the identical stack, nested branches included.
     @test compose(
         :onset_admit => Gamma(2.0, 1.0),
@@ -609,7 +609,7 @@ end
     @test logpdf(tree, draw) ≈ logpdf(tree, collect(values(draw)))
 end
 
-@testitem "Missing-admitting scoring on Sequential/Parallel (#271)" begin
+@testitem "Missing-admitting scoring on Sequential/Parallel" begin
     using Distributions
 
     # A `missing` value scores the observed prefix and integrates out the
@@ -725,7 +725,7 @@ end
     @test has_uncertain(everything)
     tbl = composed_to_table(everything)
     param_idx = tbl.role .== :param
-    # ComposedDistributions guesses no prior: every previously-fixed row is
+    # ComposedDistributions guesses no prior: every row fixed in `tree` is
     # the no_prior() marker, not a real distribution.
     @test all(==(no_prior()), tbl.prior[param_idx])
     @test ComposedDistributions.flat_dimension(everything) ==
@@ -782,7 +782,7 @@ end
     @test inspect(tree) === nothing
 end
 
-@testitem "Composer show: a censored leaf labels on one line (#282)" begin
+@testitem "Composer show: a censored leaf labels on one line" begin
     using Distributions
 
     tree = compose(
@@ -794,8 +794,8 @@ end
     )
     lines = split(rstrip(sprint(show, MIME"text/plain"(), tree), '\n'), '\n')
 
-    # Upstream gives `Censored` only a multi-line struct dump, which used to
-    # break out of the tree; it now labels like its `Truncated` sibling.
+    # Upstream gives `Censored` only a multi-line struct dump, which would
+    # break out of the tree; it labels like its `Truncated` sibling instead.
     @test length(lines) == 4
     @test !any(isempty, lines)
     referral = only(filter(l -> occursin("onset_referral", l), lines))
@@ -805,7 +805,7 @@ end
     @test occursin("lower=1.0, upper=14.0)", both)
 end
 
-@testitem "Composer show: a multi-line leaf keeps the tree prefix (#282)" begin
+@testitem "Composer show: a multi-line leaf keeps the tree prefix" begin
     using Distributions
 
     # A foreign leaf whose `show(io, leaf)` spans multiple lines keeps the
@@ -966,7 +966,7 @@ end
     @test pair[2] isa Real || pair[2] === missing
 end
 
-@testitem "one_of rand returns a named event record (#639)" begin
+@testitem "one_of rand returns a named event record" begin
     using Distributions, Random
     import ComposedDistributions: _one_of_marginal_rand, event_names, as_mixture
 
@@ -1029,7 +1029,7 @@ end
     @test isfinite(logpdf(seq, draw))
 end
 
-@testitem "nested non-terminal one_of: clear rand error, structural edits still work (#200)" begin
+@testitem "nested non-terminal one_of: clear rand error, structural edits still work" begin
     using Distributions, Random
     using ComposedDistributions: update
     import ComposedDistributions: _is_nonterminal
@@ -1049,7 +1049,7 @@ end
     ) == Gamma(4.0, 2.0)
 
     # But sampling the flat value vector fails with a clear, actionable error
-    # naming the limitation, not the cryptic inner `as_mixture` failure (#200).
+    # naming the limitation, not the cryptic inner `as_mixture` failure.
     err = try
         rand(Xoshiro(1), tree)
     catch e
@@ -1071,7 +1071,7 @@ end
     @test rand(Xoshiro(1), terminal) isa NamedTuple
 end
 
-@testitem "the parameter-only walk is a 5-column table with a thin hook (#96)" begin
+@testitem "the parameter-only walk is a 5-column table with a thin hook" begin
     using ComposedDistributions: _param_rows
     using Distributions
     import ComposedDistributions: extra_leaf_params, leaf_param_names
@@ -1208,13 +1208,12 @@ end
     )
 end
 
-@testitem "ConvolvedDistributions surface is no longer re-exported (#228)" begin
+@testitem "ConvolvedDistributions surface is not re-exported" begin
     using ConvolvedDistributions: ConvolvedDistributions
 
-    # #139 re-exported these names so a downstream sat on ComposedDistributions
-    # alone; #228 dropped the re-export (own package boundary, own `using`).
-    # `convolve_series` forwarding has been removed entirely (timeseries
-    # convolution belongs in ComposableRecurrences.jl).
+    # ConvolvedDistributions is its own package boundary with its own `using`.
+    # `convolve_series` is not forwarded either (timeseries convolution
+    # belongs in ComposableRecurrences.jl).
     @test !Base.isexported(ComposedDistributions, :convolved)
     @test !Base.isexported(ComposedDistributions, :integrate)
     @test !Base.isexported(ComposedDistributions, :gl_integrate)
@@ -1471,9 +1470,9 @@ end
     @test params(event(rebuilt, :onset_admit)) == params(leaf)
     @test params(event(rebuilt, :admit_death)) == (3.0, 1.0)
 
-    # `leaf_signature` -- not `leaf_ctor` -- is what `tie` now groups by; its
-    # default (`(leaf_ctor(leaf), leaf_param_names(leaf))`) is unchanged, so
-    # two structurally identical leaves still tie into one group.
+    # `leaf_signature` -- not `leaf_ctor` -- is what `tie` groups by; its
+    # default is `(leaf_ctor(leaf), leaf_param_names(leaf))`, so two
+    # structurally identical leaves still tie into one group.
     twin = sequential(
         :a => FamLeaf{Gamma}(2.0, 1.0),
         :b => FamLeaf{Gamma}(2.0, 1.0)
@@ -1539,7 +1538,7 @@ end
     ) == (3.0, 1.5)
 
     # `reconstruct` on an `uncertain`-wrapped leaf: the fitting path this
-    # split exists to unblock (RD#25).
+    # split exists to unblock.
     unc_tree = sequential(
         :onset_admit => uncertain(
             leaf;

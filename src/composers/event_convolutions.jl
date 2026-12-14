@@ -1,4 +1,4 @@
-# The tree -> ComposableRecurrences seam (#396, design in #409). The generic
+# The tree -> ComposableRecurrences seam. The generic
 # lives here so it is documented and callable by name without
 # ComposableRecurrences; its method is in
 # `ComposedDistributionsComposableRecurrencesExt`, which also gives trees a
