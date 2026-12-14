@@ -22,11 +22,11 @@ already scaled by `p`, so `cdf(D, ∞) = p`, and its `rand` returns `missing`
 with probability `1 - p`. The race uses each cause's own survival
 `1 - cdf(D, t)` and density as they are. The race is then defective too:
 with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability`
-of the node is one minus that. A point-mass cause such as `Dirac(c)` is a
-deterministic cut-off: it wins when every other cause is still waiting at `c`,
-with probability `∏_k S_k(c)` over the other causes. ModifiedDistributions' `thin` and `gate` are
-defective laws of this kind, so either is a race cause. A custom cause type
-also defines `EpiAwareADTools.primal_distribution` when its
+of the node is one minus that. ModifiedDistributions' `thin` and `gate` are
+defective laws of this kind, so either is a race cause. A point-mass cause
+such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause
+is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes.
+A custom cause type also defines `EpiAwareADTools.primal_distribution` when its
 `params` do not match its constructor, because censoring the race on a grid
 rebuilds each cause from AD-stripped parameters (see the extending guide).
 
