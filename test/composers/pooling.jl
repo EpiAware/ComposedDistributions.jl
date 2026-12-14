@@ -2,11 +2,10 @@
 # parameter from a shared population distribution. Covers the non-centred
 # (location-scale) and centred (general population) paths, the pooling spectrum
 # (tie / independent / pool), the CD-aligned flat layout, the codec round-trip
-# and collapse, and a prior-predictive shrinkage check. See issue #78.
+# and collapse, and a prior-predictive shrinkage check.
 #
 # The distribution_to_logdensity/logdensity-dependent scoring/gradient tests
-# moved to DistributionsInference.jl (EpiAware/DistributionsInference.jl#70)
-# with the rest of the inference layer (#185, #317).
+# live in DistributionsInference.jl with the rest of the inference layer.
 
 @testitem "pool: constructor and validation" begin
     using Distributions
@@ -200,26 +199,22 @@ end
     @test params(event(rc, :b))[1] ≈ 0.2 + 0.4 * -1.0
 end
 
-# #352: `_leaf_flatten_grouped`/`_leaf_flatten_walk_grouped` used to call
-# `leaf_param_names(leaf)` at runtime and recurse over the result as a plain
-# `Tuple`. For every BUILT-IN leaf this happened to `@inferred`-fold anyway
-# (`param_names` is a literal-tuple return for each of them), which is why
-# the existing pooling and S2 codec-parity tests never caught it. A leaf
-# whose parameter names come from anything the compiler cannot constant-fold
-# (here, a `Ref` read -- a realistic stand-in for a third-party distribution
-# that just implements the plain Distributions.jl contract) breaks the fold:
-# `pname` stops being a `Core.Const`, `specs[pname]` can no longer resolve
-# which field of the (heterogeneous) spec `NamedTuple` it needs, and the walk
-# -- and `flatten` after it -- silently widens to `Union`/`Any`. Fixed by
-# driving the recursion off `Val{names}` (mirroring `_leaf_extract` in
-# introspection.jl and `_hyper_flatten_walk` just below in this file) so
-# `pname`'s value lives in the TYPE at every step, regardless of whether
-# `leaf_param_names` itself folds.
+# `_leaf_flatten_grouped`/`_leaf_flatten_walk_grouped` drive their recursion
+# off `Val{names}` (mirroring `_leaf_extract` in introspection.jl and
+# `_hyper_flatten_walk`) so `pname`'s value lives in the TYPE at every step,
+# regardless of whether `leaf_param_names` itself folds. Every BUILT-IN leaf's
+# `param_names` is a literal-tuple return that `@inferred`-folds anyway, so
+# this needs a leaf whose parameter names come from something the compiler
+# cannot constant-fold (here, a `Ref` read -- a realistic stand-in for a
+# third-party distribution that just implements the plain Distributions.jl
+# contract). Walking the names as a plain runtime `Tuple` would stop `pname`
+# being a `Core.Const`, so `specs[pname]` could not resolve which field of the
+# (heterogeneous) spec `NamedTuple` it needs, and the walk -- and `flatten`
+# after it -- would silently widen to `Union`/`Any`.
 #
 # `unflatten`'s dual (`_leaf_entry_grouped`/`_leaf_walk_grouped`) has the
-# same runtime-name-walk shape and is NOT `@inferred` below -- it is out of
-# this item's scope (#352 names only the flatten-direction walker) and is
-# left for a follow-up.
+# same runtime-name-walk shape and is NOT `@inferred` below: this item covers
+# only the flatten-direction walker.
 @testitem "pool: flatten stays inferred when a leaf's param names are not \
     compile-time constants" begin
     using ComposedDistributions: flatten, unflatten
@@ -421,7 +416,7 @@ end
     using ComposedDistributions: validate_tree_names
 
     # A pool group and a shared tag with the same name silently clobber each
-    # other in the readback merge (#177); the name-collision guard rejects it.
+    # other in the readback merge; the name-collision guard rejects it.
     pool_vs_shared = compose(
         (
             a = shared(:g, Gamma(2.0, 1.0)),
@@ -431,7 +426,7 @@ end
     @test_throws ArgumentError validate_tree_names(pool_vs_shared)
 
     # A pool group colliding with a sibling root-level edge name collides at
-    # the same root-lifted level (#178 risk list).
+    # the same root-lifted level.
     pool_vs_edge = compose(
         (
             g = Gamma(2.0, 1.0),

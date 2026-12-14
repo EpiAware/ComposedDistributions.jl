@@ -23,7 +23,7 @@
 # cannot do is draw a value: `Uncertain`'s `rand` refuses it, naming the
 # parameter, and `Resolve`'s `rand` (`Resolve.jl`'s
 # `_check_branch_probs_resolved`) carries the same guard on its
-# `branch_prob_prior` (#366).
+# `branch_prob_prior`.
 
 @doc raw"
 

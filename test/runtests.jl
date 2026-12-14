@@ -14,7 +14,7 @@
 # holds) before it starts and reporting its wall clock after. TestItemRunner
 # prints nothing at all until its own summary, so a testitem that never
 # returns produces a silent job that dies at the CI timeout with no clue what
-# was running — that is how #356 stayed unlocated across several runs. The
+# was running. The
 # banners cost one extra discovery pass per file (a fraction of a second each)
 # and buy a log that names where a hang is.
 

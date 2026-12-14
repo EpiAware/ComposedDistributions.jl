@@ -501,11 +501,8 @@ end
     # The difference mean is the difference of the observed-total means.
     @test mean(gap) ≈ mean(onset) - mean(report)
 
-    # A cdf point on the Difference of two composite (Convolved) totals. This is
-    # the path ConvolvedDistributions #45 fixed: cdf on a Difference whose
-    # members are themselves composites previously threw a _primal(::Tuple)
-    # MethodError, so #122 asserted an additive-variance relation as a stand-in.
-    # With 0.2 pinned the real cdf point holds; cross-check it against the
+    # A cdf point on the Difference of two composite (Convolved) totals, whose
+    # members are themselves composites; cross-check it against the
     # Monte-Carlo empirical cdf of the sampled gap.
     rng = MersenneTwister(20240201)
     N = 40000

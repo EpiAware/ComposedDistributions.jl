@@ -1,29 +1,26 @@
 # Generation-time (type-domain) flat-vector <-> nested-NamedTuple codec.
 #
-# Since #178 PR 1, every composer/wrapper carries its layout-affecting
-# structure (names, tags, groups) as type parameters, not runtime fields. That
-# means the whole flat-vector layout -- which leaf owns which slot, the
-# shared-tag/pool-group dedup with root-lift, the Resolve stick-breaking
-# count -- is a function of `typeof(d)` alone. This file walks that type once
-# per distinct concrete tree shape (inside `@generated` function bodies) and
-# emits code with the slot indices baked in as literals, replacing the old
-# runtime `Dict{Symbol, Any}` walk (the `_ParamSink` walk + `_nest_insert!` +
-# `_freeze_tree`) that `unflatten` used to re-run on every call. That
-# Dict/`Any`-typed walk is #162's root cause (Enzyme's type analysis cannot
-# see through a `Dict{Symbol, Any}`/heap-boxed reconstruction); the generated
-# walk below produces a concretely-typed (`@inferred`-stable) nested
-# NamedTuple instead, which both fixes Enzyme reverse and removes the
-# dominant per-evaluation cost (issue #178's spike measured the Dict walk at
-# 50-83% of a `logdensity` call).
+# Every composer/wrapper carries its layout-affecting structure (names, tags,
+# groups) as type parameters, not runtime fields. That means the whole
+# flat-vector layout -- which leaf owns which slot, the shared-tag/pool-group
+# dedup with root-lift, the Resolve stick-breaking count -- is a function of
+# `typeof(d)` alone. This file walks that type once per distinct concrete tree
+# shape (inside `@generated` function bodies) and emits code with the slot
+# indices baked in as literals, rather than walking the tree at runtime into a
+# `Dict{Symbol, Any}` on every call. A Dict/`Any`-typed walk defeats Enzyme
+# (its type analysis cannot see through a `Dict{Symbol, Any}`/heap-boxed
+# reconstruction) and dominates the per-evaluation cost; the generated walk
+# below produces a concretely-typed (`@inferred`-stable) nested NamedTuple
+# instead.
 #
 # `update(d, nt)` (ordinary recursion over the nested NamedTuple, adding no
-# Dict of its own) is unchanged by this file: `reconstruct` below composes the
-# new generated `unflatten` with the existing `update`, rather than
-# re-deriving `update`'s full leaf-rebuild logic (merge mode, pooled
-# reconstruction, stick-breaking, Choose namespacing, extras) a second time.
-# That keeps `_update_leaf`/`_uncertain_leaf`/`_reconstruct_pooled_leaf` the
-# single source of truth for "how a leaf rebuilds from values" (the #174
-# leaf-protocol hooks), exactly as the design review required.
+# Dict of its own) is not part of this file: `reconstruct` below composes the
+# generated `unflatten` with the existing `update`, rather than re-deriving
+# `update`'s full leaf-rebuild logic (merge mode, pooled reconstruction,
+# stick-breaking, Choose namespacing, extras) a second time. That keeps
+# `_update_leaf`/`_uncertain_leaf`/`_reconstruct_pooled_leaf` the single
+# source of truth for "how a leaf rebuilds from values" (the leaf-protocol
+# hooks).
 
 # --- shared guards -----------------------------------------------------------
 #
@@ -73,8 +70,8 @@ end
 # --- generation-time layout context -----------------------------------------
 #
 # Mutable, generation-time-only bookkeeping threaded through the whole type
-# walk (mirrors the verified spike's `seen`/`idxref`/`tagkeys`/`tagvals`, with
-# a second root-lift namespace added for pool groups). Never appears in the
+# walk (`seen` tags, the running index, and the root-lifted tag keys/values,
+# with a second root-lift namespace for pool groups). Never appears in the
 # emitted code itself -- only literal indices and literal name tuples do.
 mutable struct _CodecCtx
     idx::Int
@@ -113,7 +110,7 @@ end
 # EVERY composer node except `Resolve`, whose stick-breaking simplex needs its
 # own handling: the built-ins and a downstream type take the same path, so the
 # shipped composers exercise exactly what a third-party node does rather than a
-# parallel branch that can drift from it -- which is the class of bug #374 was.
+# parallel branch that can drift from it.
 #
 # The (names, child types) layout is read purely from the node's own type
 # parameters -- see `_generic_node_layout`'s docstring for why this must never
@@ -121,7 +118,8 @@ end
 # RUNTIME through the public `node_children` accessor: a plain call embedded in
 # the returned code, not evaluated by the generator itself, so it carries no
 # world-age risk. Landing here rather than falling through to the leaf branch
-# below (and silently reporting zero estimated parameters) is what #374 closes.
+# below keeps a downstream node from silently reporting zero estimated
+# parameters.
 function _generic_node_unflatten_expr(access, ::Type{T}, ctx::_CodecCtx) where {T}
     names, ctypes = _generic_node_layout(T)
     keys_out = Symbol[]
@@ -139,7 +137,7 @@ end
 # The (names, child types) layout of a downstream composer node, read purely
 # from its own type parameters -- no method call, so reading it cannot hit the
 # world-age wall a `@generated` function calling a downstream-extensible
-# method would (measured: a `@generated` function cannot see a method a
+# method would (a `@generated` function cannot see a method a
 # downstream package defines, even after both packages are fully loaded and
 # precompiled -- see `docs/src/developer/extending.md`). By
 # convention, a node wanting codec (`flat_dimension`/`flatten`/`unflatten`/
@@ -149,8 +147,7 @@ end
 # in that order -- exactly the shape `Sequential`/`Parallel`/`Choose`/
 # `Compete` already use. Throws a clear, actionable error naming the type
 # when a node subtyping `AbstractComposedDistribution` does not have that
-# shape, rather than silently falling through to the leaf branch (#374's
-# root cause).
+# shape, rather than silently falling through to the leaf branch.
 function _generic_node_layout(::Type{T}) where {T}
     P = T.parameters
     if length(P) < 2 || !(P[1] isa Tuple) || !all(n -> n isa Symbol, P[1]) ||
@@ -248,20 +245,20 @@ end
 # Leaf case: peels a `Shared` tag (root-lift + dedup) and an `Uncertain`
 # wrapper (spec keys, including a `Pool` spec), then builds the leaf's own
 # `(native..., extra...)` NamedTuple entry by calling the runtime seam
-# (`_leaf_entry`, introspection.jl, S1) with the estimated slot values --
+# (`_leaf_entry`, introspection.jl) with the estimated slot values --
 # fixed parameters are read from the current instance inside `_leaf_entry`
-# itself (via `leaf_param_values`, entirely generic hooks), so a leaf-wrapper
+# itself (via `_leaf_param_values`, entirely generic hooks), so a leaf-wrapper
 # extension whose `params` is not its own fields 1:1 needs no type-level
-# override for its *fixed* values to come out right (#189's motivating case;
-# see `ext_demo`-derived regression test in codec_gen.jl).
+# override for its *fixed* values to come out right (see the
+# `ext_demo`-derived test in codec_gen.jl).
 #
 # `_leaf_entry`'s own substitution contract (introspection.jl) consumes
 # `slots` positionally IN `leaf_param_names(leaf)` ORDER, not `speckeys`'s own
 # kwargs order (a user can write `uncertain(Gamma(2, 1); theta = ..., alpha =
-# ...)`, theta first, while Gamma's native order is `(alpha, theta)`). Since
-# S3 removed the type-level table this generator once used to compute that
-# order at generation time, this walk cannot bake per-name literal `x`
-# indices in `leaf_param_names` order any more -- so it does not try to:
+# ...)`, theta first, while Gamma's native order is `(alpha, theta)`). No type-level
+# table carries that order at generation time, so this walk cannot bake
+# per-name literal `x` indices in `leaf_param_names` order -- and it does not
+# try to:
 # `slot_exprs` below is simply the RAW, CONSECUTIVE `k = length(speckeys)`
 # positions this leaf occupies in `x`, in NO particular per-name order, and
 # `_leaf_entry` resolves the name<->slot correspondence itself at RUNTIME
@@ -346,19 +343,18 @@ end
 
 # Shared by `_leaf_unflatten_expr`/`_leaf_flatten_reads!`: walks a leaf's
 # `speckeys`/`specvaltypes` once to decide (1) `pool_names`, the spec'd names
-# that are `Pool`-noncentred (order-independent, by name -- unchanged from
-# before this function existed), (2) `materialize`/`materialize_groups`, the
-# subset of `speckeys` (and, paired 1:1, their group names) whose pool group
-# is first-seen ACROSS THE WHOLE TREE (`ctx.seen_groups` dedup, mutated here
-# so a later leaf naming the same group sees it already registered -- kept as
-# a SEPARATE parallel vector, not re-derived from `speckeys`/`specvaltypes`
-# with `findfirst`, since a `findfirst` result JET cannot prove non-`nothing`
-# would poison the caller's indexing), and (3) `extra_slots`, the total
-# `x`-slot count every materialising group's population contributes
-# (`_pool_hyper_count`, a count only -- see `_leaf_unflatten_expr`'s comment
-# for why no order is needed here). `unflatten` and `flatten` call this
-# identically so `ctx.seen_groups` advances in lockstep between the two
-# generated walks.
+# that are `Pool`-noncentred (order-independent, by name), (2)
+# `materialize`/`materialize_groups`, the subset of `speckeys` (and, paired
+# 1:1, their group names) whose pool group is first-seen ACROSS THE WHOLE TREE
+# (`ctx.seen_groups` dedup, mutated here so a later leaf naming the same group
+# sees it already registered -- kept as a SEPARATE parallel vector, not
+# re-derived from `speckeys`/`specvaltypes` with `findfirst`, since a
+# `findfirst` result JET cannot prove non-`nothing` would poison the caller's
+# indexing), and (3) `extra_slots`, the total `x`-slot count every
+# materialising group's population contributes (`_pool_hyper_count`, a count
+# only -- see `_leaf_unflatten_expr`'s comment for why no order is needed
+# here). `unflatten` and `flatten` call this identically so `ctx.seen_groups`
+# advances in lockstep between the two generated walks.
 function _leaf_pool_layout!(
         ctx::_CodecCtx, speckeys::Tuple, specvaltypes::Tuple
     )
@@ -382,12 +378,11 @@ function _leaf_pool_layout!(
 end
 
 # Merge the root node's own NamedTuple with the root-lifted tag/group entries
-# (each keyed by tag/group name), matching the old Dict walk's flat top-level
-# namespace. `validate_tree_names` (called once at
-# `distribution_to_logdensity` construction, not here) is what actually
-# guards against a name collision across the three namespaces; a collision
-# here just silently prefers the later `merge` argument, exactly as the old
-# `Dict` insert did.
+# (each keyed by tag/group name) into one flat top-level namespace.
+# `validate_tree_names` (called once at `distribution_to_logdensity`
+# construction, not here) is what actually guards against a name collision
+# across the three namespaces; a collision here just silently prefers the
+# later `merge` argument.
 function _root_merge_expr(root_expr, ctx::_CodecCtx)
     parts = Any[root_expr]
     if !isempty(ctx.tag_keys)
@@ -530,11 +525,11 @@ end
 #
 # `d_access` is threaded alongside `nt_access`, mirroring `_unflatten_expr`'s
 # own `access` parameter exactly (same child-access expressions at every
-# composer/resolve/composite level): since S3 removed the type-level name
-# table, the leaf case needs a reachable instance of the ACTUAL leaf to call
+# composer/resolve/composite level): with no type-level name table, the leaf
+# case needs a reachable instance of the ACTUAL leaf to call
 # the instance-level `leaf_param_names` on at runtime (`_leaf_flatten_values`,
 # introspection.jl) -- `flatten(d::T, nt::NamedTuple)` already receives `d`,
-# this walk just needed to carry an access path into it down to each leaf.
+# this walk carries an access path into it down to each leaf.
 
 function _flatten_reads!(
         exprs::Vector, d_access, nt_access, ::Type{T},

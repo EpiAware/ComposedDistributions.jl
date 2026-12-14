@@ -37,7 +37,7 @@
     @test params(tf.template)[2] == 1.0
 
     # Validation — each guard's message is pinned, not just its type, so a
-    # swapped guard order or a reworded message is caught (the #217 lesson).
+    # swapped guard order or a reworded message is caught.
     delay = Gamma(2.0, 1.0)
     @test_throws "unknown parameter :rate" uncertain(
         delay; rate = LogNormal(0.0, 1.0)
@@ -539,7 +539,7 @@ end
     promoted = uncertain(tree)
 
     @test has_uncertain(promoted)
-    # Every free parameter is now estimated (the escape hatch to estimate-all).
+    # Every free parameter is estimated (the escape hatch to estimate-all).
     @test flat_dimension(promoted) == length(_param_rows(tree).edge)
     oa = event(promoted, :onset_admit)
     @test oa isa Uncertain

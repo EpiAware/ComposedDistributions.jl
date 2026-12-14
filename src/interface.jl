@@ -52,7 +52,7 @@ mixture) overrides `child_nleaves`/`child_logpdf`/`child_rand!` directly, as
 needs the node's own child names and children's types as its first two type
 parameters — see [`node_children`](@ref)'s docstring for why.
 
-Not yet part of the generic contract (open, tracked in follow-up issues): a
+Not yet part of the generic contract: a
 downstream node's `event_names`/`event_tree` (flat/nested event naming),
 top-level `rand`/`logpdf` when the node is used as a standalone root
 distribution, and `Base.show`.

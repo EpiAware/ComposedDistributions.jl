@@ -1,8 +1,8 @@
 # Interface-conformance suite: the contract a type must satisfy to take part in
 # composition, checked uniformly over every built-in node shape and a
 # user-defined node. Drives the reusable `ComposedDistributions.TestUtils`
-# harness (shipped in `src`, ported from the CensoredDistributions interface
-# suite, EpiAware/CensoredDistributions.jl#795) over the package's own fixtures,
+# harness (shipped in `src`, matching the CensoredDistributions interface
+# suite) over the package's own fixtures,
 # and adds the extra assertions the harness does not carry (the user-defined
 # `Both` node, the underscored-alias identities, the introspection and
 # leaf-wrapper contracts). Censoring-free: this package composes any
@@ -229,7 +229,7 @@ end
         AbstractComposedDistribution
 
     # A minimal user node combining two named branches side by side (the
-    # worked example from the extending-guide docs, #374). Subtyping
+    # worked example from the extending-guide docs). Subtyping
     # `AbstractComposedDistribution` and implementing `node_children` /
     # `node_rebuild` / `component_names` is the whole contract: `names` and
     # the children's types as the first two type parameters (matching
@@ -239,8 +239,7 @@ end
     # -- `child_nleaves` / `child_logpdf` / `child_rand!`, `params`, the table
     # walk, `update` -- comes for free as a generic "concatenating node"
     # default. A node with different combination semantics overrides those
-    # three `child_*` methods directly, as the old hand-rolled version of this
-    # example used to.
+    # three `child_*` methods directly.
     struct Both{names, C <: Tuple} <:
         AbstractComposedDistribution{Multivariate, Continuous}
         children::C
@@ -264,9 +263,8 @@ end
     @test child_nleaves(node) == 2
 
     # The reusable harness accepts the user node directly, the same way it
-    # checks the built-ins -- including the `flat_dimension` invariant
-    # (#374), which a node whose codec layout disagreed with its table would
-    # fail here.
+    # checks the built-ins -- including the `flat_dimension` invariant, which
+    # a node whose codec layout disagreed with its table would fail here.
     test_node_interface(node; name = "Both")
 
     # The node fills only its own slice and scores it position-independently,
@@ -375,17 +373,18 @@ fits" begin
     @test flat_dimension(sel) == 1
 end
 
-@testitem "an incomplete composer node fails loudly, not silently \
-(#374)" setup = [ExpectedFailureSink] begin
+@testitem "an incomplete composer node fails loudly, not silently" setup = [
+    ExpectedFailureSink,
+] begin
     using ComposedDistributions, Distributions, Test
     import ComposedDistributions: AbstractComposedDistribution, flat_dimension
 
     # A type that subtypes AbstractComposedDistribution but implements none
-    # of the node contract. Before #374's fix this fell through the codec's
-    # closed dispatch chain straight to the LEAF branch and silently reported
+    # of the node contract. It must not fall through the codec's closed
+    # dispatch chain to the LEAF branch and silently report
     # `flat_dimension == 0` for a tree that plainly has an uncertain leaf.
-    # Every entry point must now fail loudly instead, naming the missing
-    # method or the exact type-parameter shape the codec needs.
+    # Every entry point must fail loudly instead, naming the missing method or
+    # the exact type-parameter shape the codec needs.
     struct NoMethods{F, S} <: AbstractComposedDistribution{F, S}
         a::Any
         b::Any
@@ -518,8 +517,8 @@ end
 @testitem "leaf_mean/leaf_var report the wrapped moment, not the inner one" begin
     using ComposedDistributions, Distributions
 
-    # Regression guard: `leaf_mean`/`leaf_var` used to peel all the way to the
-    # inner free delay via `free_leaf`, silently reporting the untruncated /
+    # `leaf_mean`/`leaf_var` must not peel all the way to the inner free delay
+    # via `free_leaf`, which would silently report the untruncated /
     # uncensored moment for a `Truncated`/`Censored` leaf. `truncated(Normal;
     # lower)`/`censored(Normal; lower)` have a Distributions.jl closed-form
     # moment, so this is exact, not an approximation.
@@ -538,7 +537,7 @@ end
     @test mean(seq) ≈ mean(tr) + mean(Gamma(1.0, 1.0))
 
     # A family Distributions.jl has no closed-form truncated/censored moment
-    # for (e.g. `Truncated{Gamma}`) falls back to the old (inner-delay)
+    # for (e.g. `Truncated{Gamma}`) falls back to the inner-delay
     # approximation rather than throwing.
     trg = truncated(Gamma(2.0, 1.0); upper = 10.0)
     @test ComposedDistributions.leaf_mean(trg) == mean(Gamma(2.0, 1.0))
@@ -641,11 +640,11 @@ end
     using ComposedDistributions: _param_rows
     using ComposedDistributions, Distributions
 
-    # Before Censored had its own leaf-protocol methods, the parameter-only
-    # walk fell back to the generic (unpeeled) walk and reported the censoring
-    # bounds as if they were free parameters (a spurious `nothing` row for an
-    # absent bound, and the fixed bound itself as a "value"), with the wrong
-    # support. This is the regression guard for that gap.
+    # Censored has its own leaf-protocol methods, so the parameter-only walk
+    # peels it rather than falling back to the generic (unpeeled) walk, which
+    # would report the censoring bounds as if they were free parameters (a
+    # spurious `nothing` row for an absent bound, and the fixed bound itself
+    # as a "value"), with the wrong support.
     tree = compose(
         (
             onset = censored(Gamma(2.0, 3.0); upper = 10.0),
@@ -720,7 +719,7 @@ end
         @test_throws ArgumentError censored(node; upper = 10.0)
     end
 
-    # Regression guard: the message is built from the bare function name
+    # The message is built from the bare function name
     # ("truncated"/"censored"), so a naive "$(verb)ing" template renders the
     # nonsense "truncateding"/"censoreding" -- assert the real word appears
     # and the mangled one does not.
@@ -737,7 +736,7 @@ end
     end
 end
 
-@testitem "leaf-protocol completeness (#277): built-in wrappers pass" begin
+@testitem "leaf-protocol completeness: built-in wrappers pass" begin
     using ComposedDistributions, Distributions
     using ComposedDistributions.TestUtils: test_leaf_protocol_completeness
 
@@ -755,14 +754,13 @@ end
     )
 end
 
-@testitem "leaf-protocol completeness (#277): an incomplete wrapper fails, \
+@testitem "leaf-protocol completeness: an incomplete wrapper fails, \
 naming the hook" setup = [ExpectedFailureSink] begin
     using ComposedDistributions, Distributions, Random, Test
     using ComposedDistributions.TestUtils: test_leaf_protocol_completeness
     import ComposedDistributions: free_leaf, rewrap_leaf
 
-    # A wrapper implementing only the two mandatory hooks (the #277
-    # reproduction from the design review): it peels/rebuilds correctly but
+    # A wrapper implementing only the two mandatory hooks: it peels/rebuilds correctly but
     # silently drops an attached prior and a shared tie, because the optional
     # hooks (`uncertain_specs`, `shared_tag`) fall back to their fixed-leaf
     # defaults instead of forwarding to `.inner`.
@@ -793,7 +791,7 @@ naming the hook" setup = [ExpectedFailureSink] begin
     @test failure_count(result) >= 2
 end
 
-@testitem "sampling-vs-density consistency (#278): built-ins pass, a \
+@testitem "sampling-vs-density consistency: built-ins pass, a \
 corrupted rand fails" setup = [ExpectedFailureSink] begin
     using ComposedDistributions, Distributions, Random, Test
     using ComposedDistributions.TestUtils: test_sampling_consistency
@@ -812,9 +810,9 @@ corrupted rand fails" setup = [ExpectedFailureSink] begin
     # A deliberately corrupted `rand` (drawn from a scaled distribution while
     # `logpdf`/`cdf`/`mean`/`var` still describe the unscaled one) must fail:
     # the check earning its keep, not merely passing on everything. Run under
-    # a throwaway scratch parent testset (see the matching note on the #277
-    # test above) so the expected failure summary does not count against this
-    # file's pass total.
+    # a throwaway scratch parent testset (see the matching note on the
+    # leaf-protocol completeness test above) so the expected failure summary
+    # does not count against this file's pass total.
     struct BrokenGamma <: Distributions.ContinuousUnivariateDistribution
         inner::Gamma{Float64}
     end

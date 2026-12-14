@@ -69,7 +69,7 @@ end
 # shim so a foreign leaf type whose upstream `show` is a multi-line struct dump
 # still gets a one-line label inside the tree (Distributions.jl dumps any
 # distribution with a distribution-valued field, `Censored` being the one that
-# reaches a tree, over several lines; #282). A wrapper type this package or a
+# reaches a tree, over several lines). A wrapper type this package or a
 # downstream one OWNS needs no method here — it defines `Base.show` instead.
 _leaf_label(leaf) = sprint(show, leaf)
 
@@ -1042,7 +1042,7 @@ end
 # defines those on, with no registration step -- the seam `_leaf_entry` and
 # `_leaf_flatten_values` (below) read from for the flat codec's leaf case
 # (`unflatten`, `flatten`), with no type-level table to keep in sync.
-function leaf_param_values(leaf)
+function _leaf_param_values(leaf)
     native = params(free_leaf(leaf))
     extras = extra_leaf_params(leaf)
     return (native..., map(v -> v.value, values(extras))...)
@@ -1051,7 +1051,7 @@ end
 # A leaf's `unflatten` entry: `leaf_param_names(leaf)` walked in order, taking
 # the next value from `slots` for each name present in `speckeys` (an
 # `Uncertain` node's estimated parameter names, fixed as a `Val` type
-# parameter) and the leaf's own current value from `leaf_param_values`
+# parameter) and the leaf's own current value from `_leaf_param_values`
 # otherwise. `speckeys` membership decides *whether* a name is substituted;
 # `slots` is consumed strictly in `leaf_param_names` order, NOT `speckeys`'s
 # own order (`speckeys` holds the constructor's kwargs order, which can
@@ -1060,7 +1060,7 @@ end
 # each match.
 function _leaf_entry(leaf, ::Val{speckeys}, slots::Tuple) where {speckeys}
     names = leaf_param_names(leaf)
-    vals = leaf_param_values(leaf)
+    vals = _leaf_param_values(leaf)
     return NamedTuple{names}(_leaf_substitute(names, vals, speckeys, slots))
 end
 
@@ -1086,7 +1086,7 @@ end
 # (`pool_names`, a `Val` of the noncentred spec'd names -- generation-time
 # information from `speckeys`/`specvaltypes` alone, no `leaf_param_names`
 # order needed). Kept as a separate pass over `_leaf_entry`'s own tested
-# 3-argument contract (introspection.jl, S1) rather than folded into it, since
+# 3-argument contract (introspection.jl) rather than folded into it, since
 # `_leaf_entry` has no notion of `Pool` at all -- codec_gen.jl's
 # `_leaf_unflatten_expr` is the only caller that needs the wrap.
 function _wrap_pool_entries(
@@ -1145,7 +1145,7 @@ end
     return (v, rest...)
 end
 
-# --- node emission (#227 slice 1) -------------------------------------------
+# --- node emission ----------------------------------------------------------
 #
 # The single pre-order walk (`_walk_rows!` below) emits a `:node` row for
 # every composer node and every leaf (wrapper) layer, alongside the existing
@@ -1175,8 +1175,7 @@ end
 # rows (a `Sequential`'s names come from its children's edges, a `Shared`'s tag
 # and a `Pool`'s group/centring from their `:attribute` rows), so pinning them
 # here would only record them twice and let a value edit invalidate them.
-# Prints as the bare name, so the rendered table is unchanged; `nameof` recovers
-# the old `Symbol`.
+# Prints as the bare name; `nameof` recovers it as a `Symbol`.
 _node_kind(x) = Base.typename(typeof(x)).wrapper
 
 # A (possibly wrapped) leaf's wrapper layers, outermost to innermost, folded
@@ -1390,35 +1389,35 @@ display is customised.
 
 See also: [`composed_to_table`](@ref), [`update`](@ref)`(tree, table)`.
 "
-struct ComposedTable{C <: NamedTuple}
+struct _ComposedTable{C <: NamedTuple}
     columns::C
 end
 
 # Tables.jl source interface: a column table, delegating to the wrapped columns.
-Tables.istable(::Type{<:ComposedTable}) = true
-Tables.columnaccess(::Type{<:ComposedTable}) = true
-Tables.columns(t::ComposedTable) = getfield(t, :columns)
-Tables.columnnames(t::ComposedTable) = keys(getfield(t, :columns))
-Tables.getcolumn(t::ComposedTable, i::Int) = getfield(t, :columns)[i]
-Tables.getcolumn(t::ComposedTable, nm::Symbol) = getfield(t, :columns)[nm]
-Tables.schema(t::ComposedTable) = Tables.schema(getfield(t, :columns))
-Tables.rowaccess(::Type{<:ComposedTable}) = true
-Tables.rows(t::ComposedTable) = Tables.rows(getfield(t, :columns))
+Tables.istable(::Type{<:_ComposedTable}) = true
+Tables.columnaccess(::Type{<:_ComposedTable}) = true
+Tables.columns(t::_ComposedTable) = getfield(t, :columns)
+Tables.columnnames(t::_ComposedTable) = keys(getfield(t, :columns))
+Tables.getcolumn(t::_ComposedTable, i::Int) = getfield(t, :columns)[i]
+Tables.getcolumn(t::_ComposedTable, nm::Symbol) = getfield(t, :columns)[nm]
+Tables.schema(t::_ComposedTable) = Tables.schema(getfield(t, :columns))
+Tables.rowaccess(::Type{<:_ComposedTable}) = true
+Tables.rows(t::_ComposedTable) = Tables.rows(getfield(t, :columns))
 
 # Forward column access (`tbl.edge`, `tbl.param`, ...) to the wrapped columns so
 # the table reads like the NamedTuple it wraps.
-Base.getproperty(t::ComposedTable, nm::Symbol) = getfield(t, :columns)[nm]
-Base.propertynames(t::ComposedTable) = keys(getfield(t, :columns))
+Base.getproperty(t::_ComposedTable, nm::Symbol) = getfield(t, :columns)[nm]
+Base.propertynames(t::_ComposedTable) = keys(getfield(t, :columns))
 
 # The number of rows (every column is equal length).
-function _nrows(t::ComposedTable)
+function _nrows(t::_ComposedTable)
     cols = getfield(t, :columns)
     return isempty(cols) ? 0 : length(first(cols))
 end
 
 # A compact one-liner for inline / array display.
-function Base.show(io::IO, t::ComposedTable)
-    print(io, "ComposedTable($(_nrows(t)) rows)")
+function Base.show(io::IO, t::_ComposedTable)
+    print(io, "_ComposedTable($(_nrows(t)) rows)")
     return nothing
 end
 
@@ -1426,7 +1425,7 @@ end
 # renders as an actual table. Columns are `edge | param | node | role | value |
 # support | prior`; each cell is the `string` of the value, columns padded to
 # their widest cell (header included).
-function Base.show(io::IO, ::MIME"text/plain", t::ComposedTable)
+function Base.show(io::IO, ::MIME"text/plain", t::_ComposedTable)
     cols = getfield(t, :columns)
     names = collect(keys(cols))
     n = _nrows(t)
@@ -1467,7 +1466,7 @@ _cell_string(x::Type) = string(nameof(x))
 Flatten a composed distribution's full structure into one node/attribute/
 parameter table.
 
-`composed_to_table(d)` returns a Tables.jl column table (a [`ComposedTable`](@ref)
+`composed_to_table(d)` returns a Tables.jl column table (a [`_ComposedTable`](@ref)
 wrapping a `NamedTuple` of equal-length column vectors) with one row per
 composer node, per leaf (wrapper) layer, per fixed-structure attribute, and
 per scalar free parameter. Columns:
@@ -1560,7 +1559,7 @@ tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
 function composed_to_table(d::AbstractComposedDistribution)
     s = _FullSink()
     _walk_rows!(s, Set{Symbol}(), d, ())
-    return ComposedTable(
+    return _ComposedTable(
         (
             edge = s.edge, param = s.param, node = s.node,
             role = s.role, value = s.value, support = s.support, prior = s.prior,
@@ -1580,7 +1579,7 @@ end
 function _param_rows(d::AbstractComposedDistribution)
     s = _ParamSink()
     _walk_rows!(s, Set{Symbol}(), d, ())
-    return ComposedTable(
+    return _ComposedTable(
         (
             edge = s.edge, param = s.param,
             value = s.value, support = s.support, prior = s.prior,
@@ -1588,14 +1587,14 @@ function _param_rows(d::AbstractComposedDistribution)
     )
 end
 
-# --- a composed distribution as a Tables.jl source (#227 slice 1) -----------
+# --- a composed distribution as a Tables.jl source --------------------------
 #
 # A composed tree forwards the whole Tables.jl column interface to its FULL
 # table ([`composed_to_table`](@ref), not the parameter-only projection), so
 # `DataFrame(tree)` yields the full node/attribute/param table; filter its
 # `role` column to `:param` for the parameter-only one. Deliberately no
 # `Base.getproperty`/`Base.propertynames` override here (unlike
-# [`ComposedTable`](@ref)): a composed distribution's own fields (`.components`,
+# [`_ComposedTable`](@ref)): a composed distribution's own fields (`.components`,
 # `.delays`, ...) must keep working, so only the explicit Tables.jl generic
 # functions are forwarded.
 Tables.istable(::Type{<:AbstractComposedDistribution}) = true
@@ -1732,7 +1731,7 @@ end
 # above means a node subtyping it with no matching method here falls through
 # to THIS method, not silently to the untyped leaf method below — a node
 # missing `node_children`/`component_names` gets a `MethodError` naming the
-# missing method, not a silent zero-row table (#374).
+# missing method, not a silent zero-row table.
 function _walk_rows!(sink, seen, d::AbstractComposedDistribution, path)
     edge = _join_path(path)
     kind = _node_kind(d)
@@ -2033,19 +2032,15 @@ Parallel (2 branches)
 "
 function update end
 
-# Typed on the abstract root, not the enumerated
-# `Union{Sequential, Parallel, AbstractOneOf, Choose}` this used to carry
-# (identical body either way): `update(d::AbstractComposedDistribution,
-# table)` below is untyped in its second argument (any `Tables.istable`
-# source), so for a `(composed distribution, NamedTuple)` call it ties with
-# the untyped-first-argument `update(leaf, params::NamedTuple)` fallback
-# unless a method exists that is strictly more specific in both arguments.
-# The enumerated Union was a strict subtype of `AbstractComposedDistribution`
-# so it happened to still win for every composer type that exists today, but
-# a future composer subtype not in that Union would have hit a live dispatch
-# ambiguity between the table arm and the leaf fallback the moment it called
-# `update(new_type, a_namedtuple)`. Typing on the root closes that off for
-# every subtype, present and future, not just the four enumerated here.
+# Typed on the abstract root, not an enumerated
+# `Union{Sequential, Parallel, AbstractOneOf, Choose}`:
+# `update(d::AbstractComposedDistribution, table)` below is untyped in its
+# second argument (any `Tables.istable` source), so for a `(composed
+# distribution, NamedTuple)` call it ties with the untyped-first-argument
+# `update(leaf, params::NamedTuple)` fallback unless a method exists that is
+# strictly more specific in both arguments. An enumerated Union would leave any
+# composer subtype outside it with a live dispatch ambiguity between the table
+# arm and the leaf fallback; typing on the root covers every subtype.
 function update(d::AbstractComposedDistribution, params::NamedTuple)
     return _update(d, params, params, _has_distribution_value(params))
 end
@@ -2145,7 +2140,7 @@ function update(d::AbstractComposedDistribution, table)
     return update(d, _table_to_nested_updates(table))
 end
 
-# A composed distribution is now a Tables.jl source in its own right (see
+# A composed distribution is a Tables.jl source in its own right (see
 # above), so `update(a, b)` with `b` a tree would otherwise silently reach the
 # table arm above and bulk-write `b`'s rows into `a` (both `edge` and `param`
 # are present on any composed distribution). Reject it with a clear error
@@ -2197,9 +2192,9 @@ function _update(
     # names tuples, not an `ntuple(...) do i ... end` closure indexing
     # `d.components[i]`: each element is built by direct tuple destructuring
     # rather than an index-driven loop body, which is what an `ntuple` closure
-    # lowers to before full inlining. Same result; see #223 for why the shape
-    # matters (an Enzyme/LLVM-internal crash reverse-differentiating the old
-    # form on CI runners, not reproducible locally).
+    # lowers to before full inlining. Same result, but reverse-differentiating
+    # the closure form can crash Enzyme/LLVM internally on CI runners (not
+    # reproducible locally).
     parts = map(d.components, names) do child, name
         @inline
         _update(child, _child_params(params, name), shared, merge)
@@ -2268,7 +2263,7 @@ function _update_branch_probs(
         # fixed-probability `Resolve` when an uncertain leaf elsewhere in the
         # tree has flipped the whole update into merge mode — the fixed node's
         # `branch_probs` come back as a per-outcome `NamedTuple` unrelated to
-        # that leaf (#219).
+        # that leaf.
         bp isa NamedTuple && return _update_branch_probs_strict(c, delays, bp)
         throw(
             ArgumentError(
@@ -2297,7 +2292,7 @@ end
 # Set the K probabilities from a concrete per-outcome (fixed node) or stick-
 # coordinate (uncertain node) `NamedTuple` and rebuild the node without a prior
 # (a concrete branch_probs collapses any uncertainty). Shared by the strict
-# path and the merge path's concrete-`NamedTuple` pin (#219).
+# path and the merge path's concrete-`NamedTuple` pin.
 function _update_branch_probs_strict(c::Resolve, delays, bp::NamedTuple)
     probs = c.branch_prob_prior !== nothing ?
         _reconstruct_branch_probs(c, bp) : _replace_branch_probs(c, bp)
@@ -2307,8 +2302,7 @@ function _update_branch_probs_strict(c::Resolve, delays, bp::NamedTuple)
     # collapse-to-concrete pin that skipped this check would build a node whose
     # `logpdf` silently scores an unnormalised mixture. A stick-reconstructed
     # simplex already sums to one, so a readback round-trip still passes; a
-    # hand-supplied fixed set that does not — e.g. `(0.9, 0.9)` — is rejected
-    # (#219).
+    # hand-supplied fixed set that does not — e.g. `(0.9, 0.9)` — is rejected.
     _validate_branch_probs_sum(probs)
     return Resolve(component_names(c), delays, probs, nothing)
 end
@@ -2671,7 +2665,7 @@ end
 # `Tables.istable` and `edge`/`param` columns, erroring by column name on
 # either miss so a
 # differently-shaped row table (e.g. DistributionsInference's dotted-`name`
-# `parameter_rows` convention, DI#20) is refused loudly rather than silently
+# `parameter_rows` convention) is refused loudly rather than silently
 # misread — both shapes are `Tables.istable`, so this check is the only thing
 # that tells them apart. A `role` column (a `composed_to_table`-shaped table,
 # or a `DataFrame(tree)` of one) is filtered to its `:param` rows first, so a
@@ -2883,7 +2877,7 @@ The *nested* tree of event names of a composed distribution.
 
 `event_tree(d)` returns the event-name structure as data: a nested `NamedTuple`
 keyed by child name down to the leaves, mirroring the tree. Its first level is
-the top-level child names (the old top-level `event_names` result); a
+the top-level child names; a
 [`Sequential`](@ref)/[`Parallel`](@ref)/[`Choose`](@ref) child recurses to its
 own nested NamedTuple, a [`Resolve`](@ref) child to its outcome names, and a
 leaf to its own name. Pair with [`event_names`](@ref) for the *flat* per-event

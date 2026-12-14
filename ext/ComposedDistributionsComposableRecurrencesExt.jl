@@ -1,8 +1,7 @@
 """
     ComposedDistributionsComposableRecurrencesExt
 
-Makes composed trees work inside ComposableRecurrences (CR) operators
-(#396, design in #409).
+Makes composed trees work inside ComposableRecurrences (CR) operators.
 
   - `ComposableRecurrences.delay_masses` on a tree, so a tree is a CR delay
     with a single output (its terminal event).

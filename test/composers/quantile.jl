@@ -1,7 +1,7 @@
 # Numeric `Distributions.quantile` for the composers with no closed form.
 #
 # `Resolve` / `Compete` invert their own marginal `cdf` by bracketed bisection
-# in `src/composers/one_of_quantile.jl` -- no solver, no extension (#356). A
+# in `src/composers/one_of_quantile.jl` -- no solver, no extension. A
 # `Sequential` chain instead delegates to the `Convolved` total it collapses
 # to, whose quantile is ConvolvedDistributions' Nelder-Mead solve, so only the
 # testitems that exercise that delegation load Optimization.jl +
@@ -13,8 +13,7 @@
     # OptimizationOptimJL` leaves those loaded for the rest of the process
     # regardless of ordering, so only an isolated process can show that the
     # one_of quantile answers with nothing but ComposedDistributions and
-    # Distributions present. This is the regression guard for #356: the
-    # inversion must not reach for a solver.
+    # Distributions present: the inversion must not reach for a solver.
     script = """
     using ComposedDistributions, Distributions
     r = resolve(:death => (Gamma(1.5, 1.0), 0.3),
@@ -99,14 +98,13 @@ end
     @test_throws ArgumentError quantile(c, NaN)
 end
 
-@testitem "quantile brackets a cause with no finite mean (#344)" begin
+@testitem "quantile brackets a cause with no finite mean" begin
     using Distributions
 
     # `mean(Cauchy())` is `NaN` (no finite mean) and a shape<=1 `Pareto`'s is
-    # `Inf`, so the old mean-seeded solve handed its optimiser a non-finite
-    # starting point (#344, diagnosed as the mechanism behind the #356 CI
-    # hang). The bracketed inversion never asks for a mean: it grows a finite
-    # bracket from the support by doubling.
+    # `Inf`, so a mean-seeded solve would hand its optimiser a non-finite
+    # starting point. The bracketed inversion never asks for a mean: it grows
+    # a finite bracket from the support by doubling.
     r = resolve(
         :death => (Cauchy(0.0, 1.0), 0.5),
         :disch => (Gamma(2.0, 1.5), 0.5)
@@ -214,8 +212,8 @@ end
     bad = compete(:composite => composite, :b => Gamma(3.0, 2.0))
 
     # The composite cause answers quantile directly once the solver stack is
-    # loaded (a MethodError without it), so the panel-break ladder no longer
-    # falls back to the moment-based window for it.
+    # loaded (a MethodError without it), so the panel-break ladder does not
+    # fall back to the moment-based window for it.
     @test isfinite(quantile(composite, 0.9999))
 
     p_quantile_path = probs(bad)
