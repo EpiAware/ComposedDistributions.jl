@@ -34,7 +34,8 @@ __precompile__(false)
 
 using ComposedDistributions
 using ComposedDistributions: unflatten, update
-using Distributions: Gamma, LogNormal, Normal, Uniform, logpdf, truncated, censored
+using Distributions: Dirac, Gamma, LogNormal, Normal, Uniform, logpdf, probs,
+    truncated, censored
 using ConvolvedDistributions: convolved
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -264,6 +265,25 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 3.0],
         (Constant((onset_admit = 1.0, admit_resolve = (death = 2.0, recover = missing))),)
+    )
+
+    # A race against a fixed cut-off: the cut-off's winning probability is
+    # the other cause's survival at its point, so the gradient flows through
+    # that survival rather than through a quadrature.
+    _push!(
+        "Compete share against a point-mass cut-off",
+        (
+            θ,
+            obs
+        ) -> log(
+            probs(
+                compete(
+                    :transmit => Gamma(θ[1], θ[2]),
+                    :isolate => Dirac(3.0)
+                )
+            ).isolate
+        ) + sum(x -> logpdf(Gamma(θ[1], θ[2]), x), obs),
+        [2.5, 2.0], (Constant(obs),)
     )
 
     # Resolve with an uncertain branch-probability simplex: the estimated stick

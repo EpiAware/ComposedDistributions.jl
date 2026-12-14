@@ -231,3 +231,33 @@ end
             occurrence_probability(node) atol = 1.0e-3
     end
 end
+
+@testitem "Compete: a point-mass cause is a deterministic cut-off" begin
+    using ComposedDistributions, Distributions, Random
+
+    transmit = Gamma(2.5, 2.0)
+    race = compete(:transmit => transmit, :isolate => Dirac(3.0))
+    p = probs(race)
+    # The point mass wins when the other cause is still waiting at its point.
+    @test p.isolate ≈ ccdf(transmit, 3.0)
+    @test p.transmit ≈ cdf(transmit, 3.0) rtol = 1.0e-6
+    @test sum(p) ≈ 1 rtol = 1.0e-6
+    # Draws agree with the shares.
+    rng = Xoshiro(1)
+    draws = [rand(rng, race) for _ in 1:20_000]
+    seen = count(x -> !ismissing(x.isolate), draws) / length(draws)
+    @test seen ≈ p.isolate atol = 0.015
+    # A record of the cut-off scores its mass; one before it scores the density.
+    rec = (event_1 = 0.0, transmit = missing, isolate = 3.0)
+    @test logpdf(race, rec) ≈ logccdf(transmit, 3.0)
+    early = (event_1 = 0.0, transmit = 1.5, isolate = missing)
+    @test logpdf(race, early) ≈ logpdf(transmit, 1.5)
+    # The cut-off's cause-resolved delay is a step at the point.
+    cut = ComposedDistributions._HazardCauseDelay(race, 2)
+    @test cdf(cut, 2.9) == 0
+    @test cdf(cut, 3.0) ≈ p.isolate
+    # Of two cut-offs, the earlier one always wins.
+    leaky = compete(:transmit => Dirac(5.0), :isolate => Dirac(3.0))
+    @test probs(leaky).isolate ≈ 1
+    @test probs(leaky).transmit ≈ 0
+end

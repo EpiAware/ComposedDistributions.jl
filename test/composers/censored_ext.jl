@@ -23,14 +23,14 @@
         d -> interval_censored(d, 1.0); name = "IntervalCensored"
     )
     test_leaf_protocol_completeness(
-        d -> double_interval_censored(d; interval = 1.0, upper = 10.0);
+        d -> double_interval_censored(d, Uniform(0.0, 1.0); interval = 1.0, upper = 10.0);
         name = "DoubleIntervalCensored"
     )
 
     # Single-layer peel (inner_dist) and nested rewrap preservation
     dic = double_interval_censored(
-        uncertain(LogNormal(1.5, 0.5); mu = Normal(1.5, 0.5));
-        primary_event = Uniform(0.0, 2.0), interval = 1.0, upper = 12.0
+        uncertain(LogNormal(1.5, 0.5); mu = Normal(1.5, 0.5)),
+        Uniform(0.0, 2.0); interval = 1.0, upper = 12.0
     )
     @test dic isa ComposedDistributions.Uncertain
     @test inner_dist(dic) isa CensoredDistributions.IntervalCensored
@@ -91,7 +91,7 @@
     vleaf = ComposedDistributions.varying(
         t -> Gamma(2.0, 1.0 + 0.1t); covariate = :day
     )
-    vtree = compose((onset = double_interval_censored(vleaf; interval = 1),))
+    vtree = compose((onset = double_interval_censored(vleaf, Uniform(0.0, 1.0); interval = 1),))
     @test has_varying(vtree)
     inst = instantiate(vtree, Context(day = 3.0))
     @test !has_varying(inst)
