@@ -46,6 +46,7 @@ end
     @test_throws ArgumentError logpdf(by_admit, no_follow_up)
     unselected = (onset = 1.0, admit = missing, death = missing, obs_time = 5.0)
     @test_throws ArgumentError logpdf(by_admit, unselected)
-    # A bare whole-tree truncation still refuses.
-    @test_throws ArgumentError truncated(chain; upper = 3.0)
+    # A bare truncation of a tree with several endpoints refuses.
+    fork = compose(:onset_admit => g1, :onset_test => g2)
+    @test_throws ArgumentError truncated(fork; upper = 3.0)
 end

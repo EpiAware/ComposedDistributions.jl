@@ -143,3 +143,76 @@ function occurrence_probability(d::Union{Parallel, Choose})
         )
     )
 end
+
+# --- the scalar marginal a whole-tree censoring or truncation acts on --------
+#
+# `truncated`, `censored`, `primary_censored` and `interval_censored` act on a
+# single observed time. A tree has one when it has a single endpoint that always
+# occurs: a chain's total, or the time a `Resolve`/`Compete` resolves. The tree
+# is lowered to that time, and the result is an ordinary wrapped distribution of
+# it: the outcome label and the intermediate events are not kept.
+
+# A `Compete`'s time to its first event, as a plain univariate distribution: the
+# density, cdf and quantile are the node's own, and a draw is the time alone.
+struct _CompeteTime{C <: Compete} <: UnivariateDistribution{Continuous}
+    node::C
+end
+logpdf(d::_CompeteTime, x::Real) = logpdf(d.node, x)
+pdf(d::_CompeteTime, x::Real) = pdf(d.node, x)
+cdf(d::_CompeteTime, x::Real) = cdf(d.node, x)
+ccdf(d::_CompeteTime, x::Real) = ccdf(d.node, x)
+logcdf(d::_CompeteTime, x::Real) = log(cdf(d, x))
+logccdf(d::_CompeteTime, x::Real) = log(ccdf(d, x))
+quantile(d::_CompeteTime, p::Real) = quantile(d.node, p)
+minimum(d::_CompeteTime) = minimum(d.node)
+maximum(d::_CompeteTime) = maximum(d.node)
+insupport(d::_CompeteTime, x::Real) = minimum(d) <= x <= maximum(d)
+function Base.rand(rng::AbstractRNG, d::_CompeteTime)
+    return _one_of_marginal_rand(rng, d.node)
+end
+
+function _scalar_marginal(d::AbstractComposedDistribution, verb::String)
+    _check_scalar_marginal(d, verb)
+    return _scalar_time(d, verb)
+end
+
+_scalar_time(d::Sequential, ::String) = observed_distribution(d)
+_scalar_time(d::Resolve, ::String) = as_mixture(d)
+_scalar_time(d::Compete, ::String) = _CompeteTime(d)
+function _scalar_time(d::AbstractComposedDistribution, verb::String)
+    throw(
+        ArgumentError(
+            "$verb(...) acts on a single observed time, and a " *
+                "$(nameof(typeof(d))) has several endpoints or a data-selected " *
+                "one. Apply $verb to a leaf delay, to one branch " *
+                "(`event(tree, name)`), or score event-time records with " *
+                "`truncated(tree; on = event)` for a selection on one event"
+        )
+    )
+end
+
+function _check_scalar_marginal(d, verb::String)
+    has_uncertain(d) && throw(
+        ArgumentError(
+            "$verb(...) needs the tree's observed time, and an uncertain " *
+                "leaf has no single density; pin it with `update(tree, params)` " *
+                "first"
+        )
+    )
+    has_varying(d) && throw(
+        ArgumentError(
+            "$verb(...) needs the tree's observed time, and a Varying leaf " *
+                "would fall back to its reference; resolve it with " *
+                "`instantiate(tree, ctx)` first"
+        )
+    )
+    d isa Union{Sequential, AbstractOneOf} && _may_miss(d) && throw(
+        ArgumentError(
+            "$verb(...) needs an observed time that always occurs, and this " *
+                "$(nameof(typeof(d))) may end with no event. Score its records " *
+                "instead, with `obs_time` for follow-up or " *
+                "`truncated(tree; on = event)` for a selection"
+        )
+    )
+    return nothing
+end

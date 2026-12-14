@@ -702,38 +702,39 @@ end
     @test t3 isa Sequential
 end
 
-@testitem "truncated/censored on a composed tree throws an informative error" begin
+@testitem "truncated/censored on a composed tree act on its observed time" begin
     using ComposedDistributions, Distributions
 
-    # `Sequential`/`Parallel` are multivariate; Distributions.jl's own
-    # truncated/censored are univariate-only, so these already error via plain
-    # dispatch. `Resolve`/`Compete` DO satisfy `UnivariateDistribution`, but
-    # their outcome is a structured named event, not a plain scalar, so
-    # truncating/censoring the whole node is not well-defined even though it
-    # type-checks -- that case must not be allowed to silently construct and
-    # fail later (at `rand`, with an unrelated internal error).
-    seq = compose((onset = Gamma(2.0, 1.0), death = LogNormal(0.5, 0.4)))
+    # A tree with a single observed time is lowered to it: a chain to its
+    # convolved total, a Resolve or Compete to the time it resolves.
+    seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
     res = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
-
-    for node in (seq, res)
-        @test_throws ArgumentError truncated(node; upper = 10.0)
-        @test_throws ArgumentError censored(node; upper = 10.0)
+    cmp = compete(:death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5))
+    for node in (seq, res, cmp)
+        tr = truncated(node; upper = 10.0)
+        @test logpdf(tr, 3.0) ≈ logpdf(node, 3.0) - log(cdf(node, 10.0))
+        @test tr == truncated(node, nothing, 10.0)
+        ce = censored(node; upper = 10.0)
+        @test cdf(ce, 3.0) ≈ cdf(node, 3.0)
+        @test rand(tr) isa Real
+        @test rand(ce) isa Real
     end
 
-    # Regression guard: the message is built from the bare function name
-    # ("truncated"/"censored"), so a naive "$(verb)ing" template renders the
-    # nonsense "truncateding"/"censoreding" -- assert the real word appears
-    # and the mangled one does not.
+    # A tree with several endpoints, one that may not occur, or an unresolved
+    # leaf has no single observed time, and each says so.
+    fork = compose(:onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0))
+    defective = resolve(:death => (Gamma(1.5, 1.0), 0.3), :rec => NoEvent())
+    unpinned = Sequential(
+        Uncertain(Gamma(2.0, 1.0), (alpha = Normal(2.0, 0.1),)), Gamma(1.0, 1.0)
+    )
     for (f, verb) in ((truncated, "truncated"), (censored, "censored"))
-        err = try
-            f(res; upper = 10.0)
-            nothing
-        catch e
-            e
-        end
-        msg = sprint(showerror, err)
-        @test occursin("applying $verb to the whole node", msg)
-        @test !occursin("$(verb)ing", msg)
+        @test_throws "$verb(...) acts on a single observed time" f(
+            fork; upper = 10.0
+        )
+        @test_throws "may end with no event" f(defective; upper = 10.0)
+        @test_throws "pin it with `update(tree, params)`" f(
+            unpinned; upper = 10.0
+        )
     end
 end
 

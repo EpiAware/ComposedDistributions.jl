@@ -17,8 +17,9 @@ public accessors only.
 """
 module ComposedDistributionsCensoredDistributionsExt
 
-using ComposedDistributions: ComposedDistributions, AbstractContext, Shared,
-    Uncertain, has_uncertain, has_varying, shared_tag
+using ComposedDistributions: ComposedDistributions, AbstractComposedDistribution,
+    AbstractContext, Shared, Uncertain, has_uncertain, has_varying, shared_tag,
+    _scalar_marginal
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, boundaries, get_dist, get_primary_event,
     interval_censored, primary_censored, solver_method
@@ -65,6 +66,32 @@ function CensoredDistributions.interval_censored(
         d::_Wrapper, boundaries::AbstractVector{<:Real}
     )
     return _push_in(x -> interval_censored(x, boundaries), d)
+end
+
+# --- censoring a whole tree censors its observed time ------------------------
+#
+# A tree with a single observed time (a chain's total, or the time a
+# Resolve/Compete resolves) is lowered to it, and that time is censored; any
+# other tree is refused with the reason.
+
+function CensoredDistributions.primary_censored(
+        d::AbstractComposedDistribution, primary_event; kwargs...
+    )
+    return primary_censored(
+        _scalar_marginal(d, "primary_censored"), primary_event; kwargs...
+    )
+end
+function CensoredDistributions.interval_censored(
+        d::AbstractComposedDistribution, interval::Real
+    )
+    return interval_censored(_scalar_marginal(d, "interval_censored"), interval)
+end
+function CensoredDistributions.interval_censored(
+        d::AbstractComposedDistribution, boundaries::AbstractVector{<:Real}
+    )
+    return interval_censored(
+        _scalar_marginal(d, "interval_censored"), boundaries
+    )
 end
 
 # --- leaf protocol -----------------------------------------------------------

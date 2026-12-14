@@ -61,6 +61,17 @@ Each record's likelihood is divided by the probability of that selection, given 
 With `obs_window = δ`, the selection is that the admission happened in `[obs_time - δ, obs_time]` instead.
 Every record must have an `obs_time`, an observed origin, and an observed selection event.
 
+## Censoring or truncating a whole tree
+
+`truncated`, `censored`, `primary_censored` and `interval_censored` act on a single observed time.
+Applied to a tree, they act on the tree's own observed time when it has one.
+For a [`Sequential`](@ref) chain that is the total time from origin to the last event.
+For a [`Resolve`](@ref) or [`Compete`](@ref) it is the time the node resolves.
+The result is an ordinary censored or truncated distribution of that time, so the outcome label and the intermediate events are not kept.
+A tree with several endpoints, such as a [`Parallel`](@ref), has no single observed time, and these verbs refuse it.
+A tree that may end with no event, or holds an unresolved uncertain or varying leaf, is refused too.
+Censor its leaves instead, or score its records with `obs_time` and `truncated(tree; on = event)`.
+
 ## Laws that may not occur
 
 A defective law occurs only with some probability `p < 1`: a [`NoEvent`](@ref) outcome, a gated or thinned delay, or a race cause that may never fire.

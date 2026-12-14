@@ -93,54 +93,50 @@ function Distributions.censored(d::Uncertain, ::Nothing, upper::Real)
 end
 Distributions.censored(d::Uncertain, ::Nothing, ::Nothing) = d
 
-# --- forbid truncated()/censored() on a whole composed tree -----------------
+# --- truncated()/censored() on a whole composed tree -----------------------
 #
-# One method per upstream signature shape (matching Distributions.jl's own
-# `truncated`/`censored` dispatch table exactly, with `AbstractComposedDistribution`
-# in place of `UnivariateDistribution`), so each override is strictly more
-# specific than the corresponding upstream method in every argument position
-# and no method-ambiguity is introduced. A blanket `d, args...` catch-all would
-# be ambiguous with upstream's `(d::UnivariateDistribution, l::T, u::T)` for a
-# `Resolve`/`Compete` argument (more specific in the first position, less
-# specific in the rest), so the shapes are spelled out instead.
-
-function _reject_tree_wrap(verb::String, d)
-    throw(
-        ArgumentError(
-            "$verb(...) is not supported on a composed distribution's event " *
-                "tree ($(nameof(typeof(d)))): Sequential/Parallel combine several " *
-                "named child distributions, not a single scalar the inverse-cdf " *
-                "machinery can act on, and a Resolve/Compete outcome is a " *
-                "structured named event rather than a plain scalar, so applying " *
-                "$verb to the whole node is not well-defined even though it " *
-                "type-checks as univariate. Apply $verb to the individual leaf " *
-                "delays instead, e.g. `compose((onset = $verb(Gamma(2.0, 1.0); " *
-                "upper = 10.0), ...))`."
-        )
-    )
-end
+# A tree with a single observed time (a chain's total, or the time a
+# `Resolve`/`Compete` resolves) is lowered to that time, which is then
+# truncated or censored as an ordinary distribution; any other tree is refused
+# (see `_scalar_marginal`). `truncated(tree; on = event)` is the record-scoring
+# selection instead. One method per upstream signature shape (matching
+# Distributions.jl's own `truncated`/`censored` dispatch table, with
+# `AbstractComposedDistribution` in place of `UnivariateDistribution`), so each
+# method is strictly more specific than its upstream counterpart and no
+# ambiguity is introduced.
 
 function Distributions.truncated(
-        d::AbstractComposedDistribution,
-        l::T, u::T
+        d::AbstractComposedDistribution, l::T, u::T
     ) where {T <: Real}
-    return _reject_tree_wrap("truncated", d)
-end
-function Distributions.truncated(d::AbstractComposedDistribution, ::Nothing, ::Nothing)
-    return _reject_tree_wrap("truncated", d)
+    return truncated(_scalar_marginal(d, "truncated"), l, u)
 end
 function Distributions.truncated(
-        d::AbstractComposedDistribution,
-        l::Real, u::Real
+        d::AbstractComposedDistribution, l::Real, u::Real
     )
-    return _reject_tree_wrap("truncated", d)
+    return truncated(_scalar_marginal(d, "truncated"), l, u)
+end
+function Distributions.truncated(
+        d::AbstractComposedDistribution, ::Nothing, u::Real
+    )
+    return truncated(_scalar_marginal(d, "truncated"), nothing, u)
+end
+function Distributions.truncated(
+        d::AbstractComposedDistribution, l::Real, ::Nothing
+    )
+    return truncated(_scalar_marginal(d, "truncated"), l, nothing)
+end
+function Distributions.truncated(
+        d::AbstractComposedDistribution, ::Nothing, ::Nothing
+    )
+    return truncated(_scalar_marginal(d, "truncated"), nothing, nothing)
 end
 function Distributions.truncated(
         d::AbstractComposedDistribution;
-        lower::Union{Real, Nothing} = nothing, upper::Union{Real, Nothing} = nothing,
+        lower::Union{Real, Nothing} = nothing,
+        upper::Union{Real, Nothing} = nothing,
         on::Union{Symbol, Nothing} = nothing
     )
-    on === nothing && return _reject_tree_wrap("truncated", d)
+    on === nothing && return truncated(d, lower, upper)
     (lower === nothing && upper === nothing) || throw(
         ArgumentError(
             "truncated(tree; on = $(repr(on))) takes its bound from each " *
@@ -149,49 +145,36 @@ function Distributions.truncated(
     )
     return _truncated_tree(d, on)
 end
-function Distributions.truncated(
-        d::AbstractComposedDistribution,
-        ::Nothing, u::Real
-    )
-    return _reject_tree_wrap("truncated", d)
-end
-function Distributions.truncated(
-        d::AbstractComposedDistribution,
-        l::Real, ::Nothing
-    )
-    return _reject_tree_wrap("truncated", d)
-end
 
 function Distributions.censored(
-        d::AbstractComposedDistribution,
-        l::T, u::T
+        d::AbstractComposedDistribution, l::T, u::T
     ) where {T <: Real}
-    return _reject_tree_wrap("censored", d)
+    return censored(_scalar_marginal(d, "censored"), l, u)
 end
 function Distributions.censored(
-        d::AbstractComposedDistribution,
-        ::Nothing, u::Real
+        d::AbstractComposedDistribution, l::Real, u::Real
     )
-    return _reject_tree_wrap("censored", d)
+    return censored(_scalar_marginal(d, "censored"), l, u)
 end
 function Distributions.censored(
-        d::AbstractComposedDistribution,
-        l::Real, ::Nothing
+        d::AbstractComposedDistribution, ::Nothing, u::Real
     )
-    return _reject_tree_wrap("censored", d)
+    return censored(_scalar_marginal(d, "censored"), nothing, u)
 end
 function Distributions.censored(
-        d::AbstractComposedDistribution,
-        l::Real, u::Real
+        d::AbstractComposedDistribution, l::Real, ::Nothing
     )
-    return _reject_tree_wrap("censored", d)
+    return censored(_scalar_marginal(d, "censored"), l, nothing)
 end
-function Distributions.censored(d::AbstractComposedDistribution, ::Nothing, ::Nothing)
-    return _reject_tree_wrap("censored", d)
+function Distributions.censored(
+        d::AbstractComposedDistribution, ::Nothing, ::Nothing
+    )
+    return censored(_scalar_marginal(d, "censored"), nothing, nothing)
 end
 function Distributions.censored(
         d::AbstractComposedDistribution;
-        lower::Union{Real, Nothing} = nothing, upper::Union{Real, Nothing} = nothing
+        lower::Union{Real, Nothing} = nothing,
+        upper::Union{Real, Nothing} = nothing
     )
-    return _reject_tree_wrap("censored", d)
+    return censored(d, lower, upper)
 end
