@@ -663,3 +663,27 @@ end
     ftbl2 = composed_to_table(fixed)
     @test !any(==(:branch_prob_prior), ftbl2.param)
 end
+
+@testitem "update infers a concrete tree from concrete values" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: unflatten, update
+
+    # Whether an update merges (a distribution value) or sets values is read
+    # from the type of `params`, and the rebuilt tree keeps its names, so the
+    # result type is concrete.
+    u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
+    tree = compose((a = shared(:g, u), b = shared(:g, u)))
+    p = unflatten(tree, [2.0])
+    @test isconcretetype(Base.infer_return_type(update, (typeof(tree), typeof(p))))
+    @test update(tree, p) isa Parallel{(:a, :b), <:Tuple{Shared, Shared}}
+
+    chain = compose((onset = truncated(u; upper = 10.0), admit = Gamma(2.0, 1.0)))
+    q = unflatten(chain, [2.0])
+    @test isconcretetype(Base.infer_return_type(update, (typeof(chain), typeof(q))))
+
+    # A value whose field type does not fix the mode is decided from the value.
+    abstract_field = NamedTuple{(:a,), Tuple{Any}}
+    @test ComposedDistributions._merge_mode(abstract_field((Normal(),))) == Val(true)
+    @test ComposedDistributions._merge_mode(abstract_field((1.0,))) == Val(false)
+    @test ComposedDistributions._merge_mode((a = 1.0, b = (c = 2.0,))) == Val(false)
+end
