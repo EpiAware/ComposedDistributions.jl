@@ -1197,7 +1197,7 @@ See also: [`rand`](@ref), [`event_names`](@ref),
 function logpdf(c::Resolve, x::NamedTuple)
     Tables.istable(x) && return _one_of_table_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
-    _uses_event_windows(_flat_event_names(c), x) &&
+    _uses_event_windows(Val(_flat_event_names(c)), typeof(x)) &&
         return _one_of_event_logpdf(c, x)
     events = _row_event_vector_by_name(_flat_event_names(c), x)
     obs_i = _observed_one_of_outcome(c, events)

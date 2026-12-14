@@ -32,14 +32,25 @@ wrong gradient.
 """
 module ComposedDistributionsMooncakeExt
 
-using ComposedDistributions: _split_edge,
+using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
+    Sequential, Parallel,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch
 using Mooncake: Mooncake
 
-# The codec's string-machinery shields, fixing #146.
+# The codec's string-machinery shields.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
+
+# A tree's event and value names are built from its edge names with string
+# work; they carry no derivative, and the record scorer reads them before it
+# moves them into the type domain.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_flat_event_names), Union{Sequential, Parallel},
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_value_names), Union{Sequential, Parallel},
+}
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_throw_unflatten_dimmismatch), Any, Any, Any,

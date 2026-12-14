@@ -157,10 +157,10 @@ function logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     # labelled draw (scalar fields) scores below. Mirrors `Choose`'s table path.
     Tables.istable(x) &&
         return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
-    if d isa Sequential && !all(in(_value_names(d)), keys(x)) &&
-            _is_event_record(_flat_event_names(d), x)
-        _check_flat_chain(d)
-        return _chain_event_logpdf(d, x)
+    if d isa Sequential
+        return _sequential_record_logpdf(
+            d, Val(_flat_event_names(d)), Val(_value_names(d)), x
+        )
     end
     return logpdf(d, named_value_vector(d, x))
 end
