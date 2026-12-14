@@ -175,7 +175,7 @@ export event_times, event_increments, event_record
 # inserts a step (topology edits).
 export prune, splice
 
-export observed_distribution
+export observed_distribution, outcome_time
 
 # Distribution-level elapsed distance between two named events of a chain.
 export elapsed_between
@@ -252,6 +252,8 @@ include("composers/tree_events.jl")
 # Collapse a chain to its observed convolved total. After the composers.
 include("composers/observed.jl")
 include("composers/primal_copies.jl")
+# The law of an outcome time given the outcome: after Compete and Resolve.
+include("composers/outcome_time.jl")
 # ConvolvedDistributions interop (vector convolution, difference, composite
 # leaves): after observed.jl (the collapse), introspection.jl (the
 # composed_to_table / update walks it extends to see through a composite leaf)
