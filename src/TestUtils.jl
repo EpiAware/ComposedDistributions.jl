@@ -883,6 +883,15 @@ function test_leaf_protocol_completeness(
             @test free_leaf(plain) == leaf
             other = Distributions.Gamma(3.0, 1.5)
             @test free_leaf(rewrap_leaf(plain, other)) == other
+            # The peel stops at a layer of the same type as its wrapper, so a
+            # wrapper nested in itself must still peel to `leaf` (an
+            # abstractly typed inner field would stop it one layer early).
+            nested = try
+                wrap(plain)
+            catch
+                nothing
+            end
+            nested === nothing || @test free_leaf(nested) == leaf
         end
 
         # uncertain_specs: an attached prior on the wrapped leaf must survive
