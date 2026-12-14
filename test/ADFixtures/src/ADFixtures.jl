@@ -209,6 +209,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0], (Constant(obs),)
     )
 
+    # The winning time of a race given its cause: the cause's sub-density over
+    # its winning probability, so the gradient flows through both the density
+    # and the quadrature behind the probability.
+    _push!(
+        "Compete winning time given the cause logpdf",
+        (
+            θ,
+            obs
+        ) -> sum(
+            x -> logpdf(
+                outcome_time(
+                    compete(
+                        :death => Gamma(θ[1], θ[2]),
+                        :recover => Gamma(3.0, 2.0)
+                    ), :death
+                ), x
+            ), obs
+        ),
+        [2.0, 3.0], (Constant(obs),)
+    )
+
     # Resolve with an uncertain branch-probability simplex: the estimated stick
     # coordinate `θ[3]` reconstructs the branch probabilities through the
     # stick-breaking map, so the gradient of the mixture marginal flows through
