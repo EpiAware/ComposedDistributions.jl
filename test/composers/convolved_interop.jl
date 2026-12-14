@@ -37,7 +37,7 @@ end
         mean(g) - mean(observed_distribution(onset))
 end
 
-@testitem "product / Product: no longer re-exported via ComposedDistributions (#228)" begin
+@testitem "product / Product: not re-exported via ComposedDistributions" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
@@ -45,12 +45,10 @@ end
         GaussLegendre, integrate, gl_integrate,
         AbstractSolverMethod
 
-    # #139 re-exported ConvolvedDistributions' surface through this package;
-    # #228 dropped that (a downstream now sits on ConvolvedDistributions
-    # directly for its own verbs — this package extends `difference`
-    # for composed tree types, but does not re-export the base
-    # names). Regression guard: `product`/`Product` are not reachable off
-    # `ComposedDistributions` any more, only off `ConvolvedDistributions`.
+    # A downstream uses ConvolvedDistributions directly for its own verbs —
+    # this package extends `difference` for composed tree types, but does not
+    # re-export the base names. `product`/`Product` are reachable only off
+    # `ConvolvedDistributions`, not off `ComposedDistributions`.
     @test !isdefined(ComposedDistributions, :product)
     @test !isdefined(ComposedDistributions, :Product)
     d = product(Gamma(3.0, 1.0), LogNormal(0.0, 0.3))
@@ -387,11 +385,11 @@ end
     nt = unflatten(seq, [0.9])
     @test nt.report.mu == 0.9 && nt.report.sigma == 0.4
     # The fixed component parameters ride the full NamedTuple at their template
-    # values (see-through), unlike the old fixed-composite contract where the
-    # composite had no key at all. (Read by field, not by NamedTuple equality:
-    # `unflatten`'s generated, compile-time walk fixes its NamedTuple's key
-    # order from the tree's TYPE, not necessarily the parameter walk's row
-    # order — see #192 — so a field-by-field read is the order-agnostic check.)
+    # values (see-through), so the composite has its own key. (Read by field,
+    # not by NamedTuple equality: `unflatten`'s generated, compile-time walk
+    # fixes its NamedTuple's key order from the tree's TYPE, not necessarily
+    # the parameter walk's row order, so a field-by-field read is the
+    # order-agnostic check.)
     @test nt.total.component_1.alpha == 2.0 && nt.total.component_1.theta == 1.0
     @test nt.total.component_2.alpha == 1.0 && nt.total.component_2.theta == 1.0
     @test flatten(seq, nt) == [0.9]

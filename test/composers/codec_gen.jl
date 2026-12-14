@@ -299,19 +299,17 @@ end
     @test params(event(event(collapsed, :race), :death))[1] ≈ 2.1
 end
 
-# STAGE S2 of the codec-generation plan (#189-adjacent): `_leaf_unflatten_expr`
-# (codec_gen.jl) now builds a leaf's `unflatten` entry by calling the runtime
-# seam (`_leaf_entry`, introspection.jl, S1) instead of baking each fixed
-# parameter's value straight into the generated code. That is a pure
-# generation-strategy swap -- the emitted flat-vector layout (which name owns
-# which `x` slot) is untouched -- so every tree already covered by the
-# `codec: property round-trip` items above must still `unflatten` to exactly
-# the same nested `NamedTuple`, both in value and in (fully concrete, still
-# `@inferred`-stable) type. This item re-collects those same trees and
+# `_leaf_unflatten_expr` (codec_gen.jl) builds a leaf's `unflatten` entry by
+# calling the runtime seam (`_leaf_entry`, introspection.jl) rather than
+# baking each fixed parameter's value straight into the generated code. The
+# emitted flat-vector layout (which name owns which `x` slot) is fixed, so
+# every tree covered by the `codec: property round-trip` items above must
+# `unflatten` to exactly the expected nested `NamedTuple`, both in value and in
+# (fully concrete, `@inferred`-stable) type. This item re-collects those same trees and
 # expected results as one dedicated parity check, so a future generation-time
 # change to this file has one place that fails loudly on any drift.
-@testitem "codec: S2 layout parity -- unflatten is unchanged on every existing \
-    codec_gen test tree" begin
+@testitem "codec: layout parity -- unflatten matches the expected layout on \
+    every codec_gen test tree" begin
     using ComposedDistributions: update, unflatten, flatten
     using Distributions
 
@@ -452,13 +450,9 @@ end
         push!(cases, (tree, x, expected))
     end
 
-    # Allocations, pinned to the measured baseline (#372): 0 B on every
-    # non-pooled tree. Case 4 (`centred_pop`, the pooled tree) measured 384 B
-    # against EpiAwareADTools 0.1.2; re-measured at 0 B against 0.2.1 (#382's
-    # compat widening, merged separately to main) -- confirmed clean across
-    # all six CI platform/version combinations, with every correctness and
-    # `@inferred` assertion above unaffected, so this is EpiAwareADTools 0.2
-    # allocating less on the pooled codepath, not a regression here.
+    # Allocation ceilings: 0 B on every non-pooled tree. Case 4
+    # (`centred_pop`, the pooled tree) gets a small allowance; see the note on
+    # the ceiling below.
     alloc_ceilings = [0, 0, 0, 512, 0, 0]
     @assert length(alloc_ceilings) == length(cases)
 
@@ -475,29 +469,24 @@ end
         # A CEILING, not an equality. The figure is environment-dependent:
         # case 4 (the pooled tree) measures 0 B on CI but 384 B on some
         # developer machines with the same resolved EpiAwareADTools, so an
-        # equality assert is red locally and green in CI, which gets a
-        # regression guard muted rather than fixed. The point of the check
-        # is that `unflatten` does not START allocating per call, so a
+        # equality assert would be red locally and green in CI. The point of
+        # the check is that `unflatten` does not START allocating per call, so a
         # ceiling states that and is stable across environments.
         @test (@allocated unflatten(tree, x)) <= alloc_ceilings[i]
     end
 end
 
-# STAGE S3 of the codec-generation plan: `_leaf_unflatten_expr`/
-# `_leaf_flatten_reads!` no longer look up a leaf's estimable names/arity from
-# a type-level table (`_leaf_type_param_names` and the four companions it
-# combined, all removed) -- they resolve them at RUNTIME, from the leaf's own
-# INSTANCE-level `leaf_param_names`/`_leaf_param_values` (introspection.jl),
-# exactly like `composed_to_table`/`update` always have. This is the motivating
-# regression case that table could not handle without a bespoke override: a
-# leaf type whose `Distributions.params` are NOT its own struct fields 1:1 (a
-# moment-parameterised wrapper, mirroring `ReparameterisedDistributions`),
-# defining only the two INSTANCE hooks (`param_names`, `leaf_ctor`) the public
-# leaf protocol asks for -- no `_param_names_of`/`_params_arity_of`-shaped
-# override exists any more for it to need. Defined fresh here (after
-# `ComposedDistributions` is loaded, like a real downstream extension would),
-# to also stand in as the load-order check the old registry existed for.
-@testitem "codec: S3 runtime seam -- a leaf type whose params are not its own \
+# `_leaf_unflatten_expr`/`_leaf_flatten_reads!` resolve a leaf's estimable
+# names/arity at RUNTIME, from the leaf's own INSTANCE-level
+# `leaf_param_names`/`_leaf_param_values` (introspection.jl), exactly like
+# `composed_to_table`/`update`, rather than from a type-level table. This item
+# covers a leaf type whose `Distributions.params` are NOT its own struct
+# fields 1:1 (a moment-parameterised wrapper, mirroring
+# `ReparameterisedDistributions`), defining only the two INSTANCE hooks
+# (`param_names`, `leaf_ctor`) the public leaf protocol asks for. Defined
+# fresh here (after `ComposedDistributions` is loaded, like a real downstream
+# extension would), so it also checks the codec is load-order independent.
+@testitem "codec: runtime seam -- a leaf type whose params are not its own \
     fields 1:1 round-trips with only param_names/leaf_ctor defined" begin
     using ComposedDistributions: update
     using Distributions
@@ -530,12 +519,9 @@ end
     @test flat_dimension(tree) == 2
 
     x = [9.0, 2.5]
-    # `isconcretetype(typeof(nt))` used to stand in for a type-stability
-    # check here, but `typeof` of any runtime value is always concrete --
-    # that assertion could never fail, even if `unflatten`'s inferred return
-    # type had widened. `@inferred`, as the S2 parity item above already
-    # uses, checks the thing the comment above intends: that the CALL infers
-    # concretely, not just that its result happens to be a value.
+    # `@inferred`, as the layout-parity item above also uses, checks that the
+    # CALL infers concretely; `isconcretetype(typeof(nt))` could never fail,
+    # since `typeof` of any runtime value is always concrete.
     nt = @inferred unflatten(tree, x)
     @test nt == (m = (mean = 9.0, sd = 2.0), other = (alpha = 2.5, theta = 1.0))
     @test @inferred(flatten(tree, nt)) == x

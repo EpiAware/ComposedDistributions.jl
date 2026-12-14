@@ -1,7 +1,7 @@
 # Node-level uncertainty tests: a `Resolve`'s branch probabilities made
 # uncertain with a simplex-valued (`Dirichlet`) prior, flattened through the
 # stick-breaking codec, and the deliberate absence of a node-level free
-# parameter on `Compete` / `Choose`. See issue #89.
+# parameter on `Compete` / `Choose`.
 
 @testitem "branch_probs: update attaches a Dirichlet spec" begin
     using ComposedDistributions: update
@@ -183,7 +183,7 @@ end
     # (name, time) pair) refuse, naming the node, rather than silently
     # drawing from the fixed branch_probs the no_prior() marker was meant to
     # override — the same class of silence Uncertain's leaf-level guard
-    # refuses (#366).
+    # refuses.
     @test_throws ArgumentError rand(Xoshiro(1), ur)
     @test_throws "branch_probs" rand(Xoshiro(1), ur)
     @test_throws "no_prior()" rand(Xoshiro(1), ur)
@@ -246,7 +246,7 @@ end
     using ComposedDistributions: flat_dimension
 
     # A mixed tree: a Resolve (uncertain branch_probs via promote), a Convolved
-    # composite leaf (see-through component fitting, #81), and a plain leaf.
+    # composite leaf (see-through component fitting), and a plain leaf.
     # Promote must make all three estimable together, descending past the
     # composite without disturbing the branch-probability marker.
     total = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
@@ -267,7 +267,7 @@ end
     tbl = _param_rows(promoted)
     # The Resolve contributes exactly one stick coordinate (K = 2).
     @test count(==(Symbol("resolution.branch_probs")), tbl.edge) == 1
-    # The composite's components are still inventoried and now estimated.
+    # The composite's components are inventoried and estimated.
     @test Symbol("total.component_1") in tbl.edge
     # Promote estimates every row (leaves, composite components, and the stick),
     # so the flat dimension equals the promoted table's row count.

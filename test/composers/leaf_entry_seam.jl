@@ -1,10 +1,8 @@
 # Runtime leaf seam (`_leaf_param_values`/`_leaf_entry`, introspection.jl):
-# STAGE S1 of the codec-generation plan that replaces `codec_gen.jl`'s
-# type-level leaf table with instance-level generic calls, matching what
-# `_update`'s leaf case already does. This stage adds the seam only; the
-# generated codec is untouched, so these tests exercise the new functions
-# directly and cross-check `_leaf_entry` against the real `unflatten` output
-# wherever a tree already covers the same leaf shape.
+# the instance-level generic calls the generated codec (`codec_gen.jl`) makes
+# for a leaf, matching what `_update`'s leaf case does. These tests exercise
+# the seam functions directly and cross-check `_leaf_entry` against the real
+# `unflatten` output wherever a tree already covers the same leaf shape.
 
 @testsnippet LeafEntrySeamFixture begin
     using Distributions
