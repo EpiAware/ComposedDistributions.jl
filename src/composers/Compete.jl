@@ -307,6 +307,9 @@ end
 # marginal time alone is wanted.
 _one_of_marginal_rand(rng::AbstractRNG, c::Compete) = _rand_outcome(rng, c)[2]
 
+# Every cause still at risk: the product of the causes' survivals.
+_one_of_logsurvival(c::Compete, t::Real) = _hazard_logsurvival(c, t)
+
 @doc "
 
 Score a standalone [`Compete`](@ref) cause record (the shape a bare `rand(c)`
@@ -316,16 +319,25 @@ there is no branch-probability term), so `logpdf(c, rand(c))` round-trips. A
 column table (a `NamedTuple` of vectors) is a multi-record source, summed per
 row.
 
-See also: [`rand`](@ref), [`event_names`](@ref)
+A record with no cause scores `0` unless it carries a follow-up time
+`obs_time = D`: it is then right censored at `D` and scores `Σ_k log S_k(D - o)`,
+the probability that no cause has fired by `D` (a defective cause's
+never-firing mass stays in it). A cause observed after `D` is an error.
+
+See also: [`rand`](@ref), [`event_names`](@ref),
+[`reserved_record_fields`](@ref)
 "
 function logpdf(c::Compete, x::NamedTuple)
     Tables.istable(x) && return _one_of_table_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     events = _row_event_vector_by_name(_flat_event_names(c), x)
     obs_i = _observed_one_of_outcome(c, events)
-    obs_i == 0 && return 0.0
+    D = _row_obs_time(x)
+    obs_i == 0 && return _one_of_at_risk_logpdf(c, events[1], D)
     y = events[obs_i + 1]
     o = events[1]
+    D === nothing || y === missing ||
+        _check_within_follow_up(y, D, component_names(c)[obs_i])
     # `obs_i > 0` guarantees the winning slot and the origin are observed; the
     # guard narrows the `Union{Missing, Float64}` cells to `Float64` for the
     # scorer (the branch is unreachable for a `rand`-shaped record).

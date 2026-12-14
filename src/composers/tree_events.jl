@@ -282,8 +282,11 @@ owner, type, default and when it is read:
 
 - `weight` / `count` (the scorer; `Real`; default `1`, unweighted): read when a
   row carries a multiplicity.
-- `obs_time` (the censored scorer; `Real`; default none, uncensored): read when
-  a per-record right-truncation horizon `D` is given.
+- `obs_time` (the record scorer; `Real`; default none): the record's follow-up
+  time `D`. An event observed after it is an error, and a node with no outcome
+  by `D` is right censored there: it scores the probability that no outcome has
+  occurred by `D`. It does not condition the observed events on being seen by
+  `D`; that selection is truncation.
 - `obs_window` (the censored scorer; `Real`; default none): read when a
   δ-bounded window `[obs_time - δ, obs_time]` is given.
 - `branch_probs` / `branch_prob` (a nested `Resolve`; probabilities; default the
@@ -396,6 +399,25 @@ function _row_event_vector_by_name(enames::Tuple, row::NamedTuple)
         out[i] = v === missing ? missing : Float64(v)
     end
     return out
+end
+
+# The follow-up horizon `obs_time` carried by a row, or `nothing` when the row
+# has none (or it is `missing`). Record data, so it is read as `Float64`.
+function _row_obs_time(row::NamedTuple)
+    haskey(row, :obs_time) || return nothing
+    D = row.obs_time
+    return D === missing ? nothing : Float64(D)
+end
+
+# An observed event later than the record's follow-up horizon contradicts it.
+function _check_within_follow_up(t::Real, D::Real, name)
+    t <= D && return nothing
+    throw(
+        ArgumentError(
+            "event $(repr(name)) is observed at $t, after the record's " *
+                "obs_time $D; an event is only observed by its follow-up time"
+        )
+    )
 end
 
 # The multiplicity weight carried by a row: an explicit `kw_weight` wins,
