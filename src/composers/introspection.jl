@@ -2042,11 +2042,11 @@ function update end
 # composer subtype outside it with a live dispatch ambiguity between the table
 # arm and the leaf fallback; typing on the root covers every subtype.
 function update(d::AbstractComposedDistribution, params::NamedTuple)
-    return _update(d, params, params, _has_distribution_value(params))
+    return _update(d, params, params, _merge_mode(params))
 end
 
 function update(leaf, params::NamedTuple)
-    return _update(leaf, params, params, _has_distribution_value(params))
+    return _update(leaf, params, params, _merge_mode(params))
 end
 
 function update(d::AbstractComposedDistribution, x::AbstractVector)
@@ -2174,6 +2174,30 @@ _has_distribution_value(x::Distribution) = true
 _has_distribution_value(x::NamedTuple) = any(_has_distribution_value, values(x))
 _has_distribution_value(::Any) = false
 
+# The update mode as a type: `Val(true)` to merge (a distribution value
+# somewhere in `params`), `Val(false)` to set concrete values. It is read from
+# the type of `params` wherever that type fixes it, so `update` is type-stable;
+# an abstract field type falls back to the values.
+function _merge_flag(T::Type)
+    T <: Union{Distribution, Pool, NoPrior} && return true
+    if T <: NamedTuple
+        isconcretetype(T) || return nothing
+        flags = map(_merge_flag, fieldtypes(T))
+        any(f -> f === true, flags) && return true
+        any(f -> f === nothing, flags) && return nothing
+        return false
+    end
+    return isconcretetype(T) ? false : nothing
+end
+
+@generated function _merge_mode(params::NamedTuple)
+    flag = _merge_flag(params)
+    flag === nothing && return :(Val(_has_distribution_value(params)))
+    return flag ? :(Val(true)) : :(Val(false))
+end
+
+_is(::Val{b}) where {b} = b
+
 # `_update` is the recursive worker. The whole top-level `params` is threaded down
 # as the `shared` source: a shared-tagged leaf is keyed at the top level by its
 # tag (matching `composed_to_table`'s tag edge), so every occurrence reads the
@@ -2184,7 +2208,7 @@ _has_distribution_value(::Any) = false
 
 function _update(
         d::Union{Sequential, Parallel}, params::NamedTuple, shared,
-        merge::Bool
+        merge::Val
     )
     names = component_names(d)
     _check_child_keys(params, names, nameof(typeof(d)), shared)
@@ -2204,7 +2228,7 @@ end
 
 # A `Choose` updates each alternative; a tag shared across alternatives reads one
 # entry from `shared` and is placed in every occurrence.
-function _update(d::Choose, params::NamedTuple, shared, merge::Bool)
+function _update(d::Choose, params::NamedTuple, shared, merge::Val)
     names = component_names(d)
     _check_child_keys(params, names, :Choose, shared)
     alts = ntuple(length(names)) do i
@@ -2216,7 +2240,7 @@ function _update(d::Choose, params::NamedTuple, shared, merge::Bool)
     return node_rebuild(d, alts)
 end
 
-function _update(c::Resolve, params::NamedTuple, shared, merge::Bool)
+function _update(c::Resolve, params::NamedTuple, shared, merge::Val)
     names = component_names(c)
     _check_child_keys(
         params, names, :Resolve, shared;
@@ -2243,10 +2267,10 @@ end
 #   per-outcome values, as before.
 function _update_branch_probs(
         c::Resolve, delays, params::NamedTuple,
-        merge::Bool
+        merge::Val
     )
     names = component_names(c)
-    if merge
+    if _is(merge)
         haskey(params, :branch_probs) || return Resolve(
             names, delays,
             c.branch_probs, c.branch_prob_prior
@@ -2327,7 +2351,7 @@ end
 
 # A racing-hazard node updates each outcome delay; there is no `branch_probs`
 # block to update (the winning probability is derived).
-function _update(c::Compete, params::NamedTuple, shared, merge::Bool)
+function _update(c::Compete, params::NamedTuple, shared, merge::Val)
     names = component_names(c)
     _check_child_keys(params, names, :Compete, shared)
     delays = ntuple(length(names)) do i
@@ -2344,7 +2368,7 @@ end
 # silently-wrong update.
 function _update(
         d::AbstractComposedDistribution, params::NamedTuple, shared,
-        merge::Bool
+        merge::Val
     )
     names = component_names(d)
     _check_child_keys(params, names, nameof(typeof(d)), shared)
@@ -2356,16 +2380,16 @@ function _update(
 end
 
 # A no-event marker carries no parameters, so `update` leaves it unchanged.
-_update(d::NoEvent, ::NamedTuple, shared, ::Bool) = d
+_update(d::NoEvent, ::NamedTuple, shared, ::Val) = d
 
 # Leaf: in strict mode take the new concrete values in `leaf_param_names` order
 # and rebuild (collapsing any uncertain leaf); in merge mode introduce/extend
 # uncertainty via `_merge_leaf`. A shared-tagged leaf reads its entry from the
 # top-level `shared` under its tag; in merge mode an absent tag entry is a no-op
 # (an empty merge keeps the leaf), so a partial merge leaves untouched leaves be.
-function _update(leaf, params::NamedTuple, shared, merge::Bool)
+function _update(leaf, params::NamedTuple, shared, merge::Val)
     tag = shared_tag(leaf)
-    if merge
+    if _is(merge)
         updates = tag === nothing ? params : get(shared, tag, NamedTuple())
         return _merge_leaf(leaf, updates)
     end
@@ -2520,11 +2544,11 @@ Parallel (2 branches)
 # is Turing-free). Rebuilds a node of the same type and metadata around a new
 # children tuple (steps/branches, one_of outcome delays, Choose
 # alternatives); shared by the `update` / `prune` / `splice` structural edits.
-function node_rebuild(d::Sequential, components::Tuple)
-    return Sequential(components, component_names(d))
+function node_rebuild(::Sequential{names}, components::Tuple) where {names}
+    return Sequential{names}(components)
 end
-function node_rebuild(d::Parallel, components::Tuple)
-    return Parallel(components, component_names(d))
+function node_rebuild(::Parallel{names}, components::Tuple) where {names}
+    return Parallel{names}(components)
 end
 function node_rebuild(c::Resolve, delays::Tuple)
     return Resolve(
