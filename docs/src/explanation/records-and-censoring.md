@@ -1,0 +1,82 @@
+# [Records, censoring and follow-up](@id records-and-censoring)
+
+This page explains how a composed tree scores an observed record when some event times are only known to a window, some are not recorded, and follow-up stops at a cut-off date.
+It is for readers fitting delays to line-list data who need to know exactly what each record field means.
+
+## Two record shapes
+
+A record keyed by a chain's steps (`onset_admit`, `admit_death`) gives each step's duration.
+A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_names`](@ref)) gives each event's time.
+Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record.
+[`event_record`](@ref) converts a step draw from a chain into an event-time record.
+
+## What each event field can say
+
+Each event in an event-time record is one of three things.
+
+- An exact time: `admit = 2.0`.
+- A window: `admit_lower = 2.0, admit_upper = 3.0`, meaning the event happened in `[2, 3)`.
+- `missing`: the time was not recorded.
+
+The reserved field `interval` turns every exact time into a window of that width.
+Daily data has `interval = 1`, so `admit = 2.0` means the admission happened on day 2, in `[2, 3)`.
+
+Double interval censoring needs nothing extra: the origin event's window and the later event's window are both windows on event times.
+A chain censors its observed event times, not its steps.
+
+## How a record is scored
+
+The observed events (exact or windowed) anchor the likelihood.
+Between two anchors, the steps act as one delay: when an intermediate event is missing, the steps on either side of it are convolved.
+A windowed anchor's time is integrated over its window, and the first anchor's time is taken as uniform on its window.
+
+For a [`Resolve`](@ref) or [`Compete`](@ref) node, the observed outcome's delay links the origin to the outcome.
+For a `Resolve`, that delay is scaled by the outcome's branch probability.
+For a `Compete`, the delay is the cause's share of the race.
+An observed non-occurrence (a [`NoEvent`](@ref) outcome) scores its probability alone.
+
+## Follow-up: `obs_time`
+
+`obs_time` is the date the record was assembled: its follow-up time `D`.
+A bare `obs_time` means right censoring, not truncation.
+
+- An event observed after `D` is an error, because nothing can be observed after follow-up ends.
+- A record whose next event is missing had not seen that event by `D`.
+  It scores the probability that the event had not happened by then: `1 - F(D - t)` for the step from the last observed event at time `t`.
+  Only the next step's survival enters, because later events cannot happen before it.
+- A `Resolve` or `Compete` with no outcome by `D` scores the probability that no outcome has occurred by then.
+  For a `Resolve` that is `1 - Σ p_k F_k(D - t)`, which keeps a `NoEvent` outcome's mass.
+- Observed events are not conditioned on having been seen by `D`.
+
+This keeps one proper likelihood for a record set that mixes resolved and unresolved records.
+Conditioning every observed event on being seen by `D` and also scoring an at-risk term for unresolved records would count the follow-up twice.
+
+Truncation, where only records whose event happened by `D` are in the data at all, is a different selection.
+It is expressed with `truncated(tree; on = event)` or with `obs_window`, not with a bare `obs_time`.
+
+## Laws that may not occur
+
+A defective law occurs only with some probability `p < 1`: a [`NoEvent`](@ref) outcome, a gated or thinned delay, or a race cause that may never fire.
+Its cdf tops out at `p`, so every at-risk term above keeps the never-occurs mass.
+A tree draw leaves an event that did not occur `missing`, and in a chain every later event is `missing` with it.
+
+## Unresolved uncertain leaves
+
+An [`Uncertain`](@ref) leaf carries distributions for its parameters.
+Scoring it before those parameters are resolved would use the template's values rather than the marginal, so scoring refuses until the leaf is resolved, for example with `update(tree, unflatten(tree, θ))`.
+
+## Choices made here
+
+These are design choices, stated so they can be reviewed.
+
+- A bare `obs_time` means follow-up (right censoring); truncation needs `truncated(tree; on = …)` or `obs_window`.
+- A missing event after the last observed one, with `obs_time` set, means "had not happened by `obs_time`".
+- Windows are written as `<event>_lower`/`<event>_upper` keys, with `interval` for a shared width.
+- Censoring set on a leaf inside a tree is the default for that event, and a record's own window overrides it.
+- A likelihood weight on a step that is integrated over (a windowed or missing intermediate event) is refused, because a power of a density inside an integral is not defined.
+- Windowed intermediate events are integrated with 32-point Gauss-Legendre quadrature, and closed-form cdf differences are used wherever no later event depends on the windowed time.
+
+## See also
+
+- [`reserved_record_fields`](@ref): every reserved record field and when it is read.
+- [`event_record`](@ref): converting a draw into an event-time record.
