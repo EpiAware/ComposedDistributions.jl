@@ -26,5 +26,7 @@ jobs:
       pull-requests: write
       issues: write
     uses: EpiAware/.github/.github/workflows/documentation.yml@2df46e2dfb6b013cce25580237efa7aa5fbb181f
+    with:
+      julia_version: '1.12'
     secrets:
       DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
