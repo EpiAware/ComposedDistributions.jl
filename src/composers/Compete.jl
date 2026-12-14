@@ -23,8 +23,10 @@ with probability `1 - p`. The race uses each cause's own survival
 `1 - cdf(D, t)` and density as they are. The race is then defective too:
 with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability`
 of the node is one minus that. ModifiedDistributions' `thin` and `gate` are
-defective laws of this kind, so either is a race cause. A custom cause type
-also defines `EpiAwareADTools.primal_distribution` when its
+defective laws of this kind, so either is a race cause. A point-mass cause
+such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause
+is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes.
+A custom cause type also defines `EpiAwareADTools.primal_distribution` when its
 `params` do not match its constructor, because censoring the race on a grid
 rebuilds each cause from AD-stripped parameters (see the extending guide).
 
@@ -414,9 +416,7 @@ function probs(c::Compete)
     # is winning.
     breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
     winning = ntuple(n) do j
-        _hazard_integrate_over_breaks(
-            t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks
-        )
+        _cause_winning_mass(c, j, lo, hi, breaks)
     end
     # The winning split is mathematically sub-stochastic: it sums to
     # `1 - ∏ S_k(∞) ≤ 1`, the deficit being a defective cause's never-resolved
@@ -426,6 +426,34 @@ function probs(c::Compete)
     total = sum(winning)
     winning = total > one(total) ? winning ./ total : winning
     return NamedTuple{component_names(c)}(winning)
+end
+
+# The probability that cause `j` wins. A cause with a density wins with the
+# integral of its sub-density over the window. A point-mass cause at `c` (a
+# deterministic cut-off such as a fixed isolation time) has no density to
+# integrate: it wins when every other cause is still waiting at `c`, with
+# probability `∏_{k≠j} S_k(c)`.
+function _cause_winning_mass(c::Compete, j::Int, lo, hi, breaks)
+    point = _point_mass(c.delays[j])
+    point === nothing || return exp(_others_logsurvival(c, j, point))
+    return _hazard_integrate_over_breaks(
+        t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks
+    )
+end
+
+# The location of a point-mass cause, or `nothing` for a cause with a density.
+_point_mass(d::Distributions.Dirac) = d.value
+_point_mass(d) = nothing
+
+# The log probability that every cause other than `j` is still waiting at `t`.
+function _others_logsurvival(c::Compete, j::Int, t::Real)
+    n = _n_branches(c)
+    return sum(
+        ntuple(
+            k -> k == j ? zero(_cause_logsurvival(c.delays[k], t)) :
+                _cause_logsurvival(c.delays[k], t), n
+        )
+    )
 end
 
 # The race's quadrature domain: its support floor to its ceiling, or, for an
@@ -716,6 +744,11 @@ pdf(d::_HazardCauseDelay, t::Real) = exp(logpdf(d, t))
 # cdf is the cause's winning probability rather than a wider, less accurate
 # integral.
 function cdf(d::_HazardCauseDelay, t::Real)
+    point = _point_mass(d.node.delays[d.cause])
+    if point !== nothing
+        mass = exp(_others_logsurvival(d.node, d.cause, point))
+        return t < point ? zero(mass) : mass
+    end
     lo, hi = _hazard_window(d.node)
     t <= lo && return zero(float(t))
     return _hazard_panelled_integrate(
