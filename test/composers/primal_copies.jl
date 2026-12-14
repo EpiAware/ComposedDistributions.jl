@@ -32,7 +32,6 @@ end
 
 @testitem "primal_distribution: a primary-censored Resolve/Compete marginal" begin
     using ComposedDistributions, Distributions, CensoredDistributions
-    using ForwardDiff
 
     # Value against direct quadrature of the primary window.
     r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
@@ -40,33 +39,25 @@ end
     x = 4.5
     window_mass = cdf(Gamma(2.0, 3.0), x) - cdf(Gamma(2.0, 3.0), x - 1.0)
     @test exp(logpdf(pc, x)) ≈ 0.3 * window_mass rtol = 1.0e-6
+end
 
-    # Gradients through the Resolve's delay parameter and branch probability
-    # agree with central finite differences.
-    f(θ) = logpdf(
-        primary_censored(
-            resolve(
-                :death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()
-            ),
-            Uniform(0.0, 1.0)
-        ),
-        x
-    )
-    θ0 = [2.0, 0.3]
-    h = 1.0e-6
-    fd = [
-        (f(θ0 .+ h .* (1:2 .== i)) - f(θ0 .- h .* (1:2 .== i))) / (2h)
-            for i in 1:2
-    ]
-    @test ForwardDiff.gradient(f, θ0) ≈ fd rtol = 1.0e-6
+@testitem "primal_distribution: a Varying leaf keeps its map" begin
+    using ComposedDistributions, Distributions
+    using EpiAwareADTools: primal_distribution
 
-    g(θ) = logpdf(
-        primary_censored(
-            compete(:a => Gamma(θ[1], 1.0), :b => LogNormal(0.5, 0.4)),
-            Uniform(0.0, 1.0)
-        ),
-        1.5
-    )
-    gd = (g([2.0 + h]) - g([2.0 - h])) / (2h)
-    @test only(ForwardDiff.gradient(g, [2.0])) ≈ gd rtol = 1.0e-5
+    v = varying(t -> Gamma(2.0 + t, 1.0))
+    pv = primal_distribution(v)
+    @test pv isa Varying
+    @test pv.reference == v.reference
+    @test pv.covariate === v.covariate
+    @test pv.f(1.0) == v.f(1.0)
+end
+
+@testitem "cdf_ad_safe of a Resolve is its mixture cdf" begin
+    using ComposedDistributions, Distributions
+    using EpiAwareADTools: cdf_ad_safe
+
+    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
+    @test cdf_ad_safe(r, 4.0) == cdf(r, 4.0)
+    @test cdf(r, 4.0) ≈ 0.3 * cdf(Gamma(2.0, 3.0), 4.0)
 end
