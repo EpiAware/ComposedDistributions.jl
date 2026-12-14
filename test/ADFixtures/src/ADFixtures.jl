@@ -406,6 +406,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 0.3], (Constant(cfr_records),)
     )
 
+    # A Parallel tree from a windowed origin: each branch's message is
+    # computed on the origin window's Gauss-Legendre nodes and the messages
+    # multiply there; one branch is left at risk by its follow-up time.
+    parallel_records = [
+        (
+            onset_lower = 0.0, onset_upper = 1.0, admit = 3.0, report = missing,
+            interval = 1.0, obs_time = 5.0,
+        ),
+    ]
+    _push!(
+        "Parallel event-time record from a windowed origin",
+        (θ, data) -> begin
+            tree = parallel(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :onset_report => LogNormal(θ[2], 0.5)
+            )
+            sum(r -> logpdf(tree, r), data)
+        end,
+        [2.0, 1.0], (Constant(parallel_records),)
+    )
+
     # A uniform window convolved with a death-or-no-event split: the
     # primary-censored marginal. The convolution's quadrature bounds are taken
     # from an AD-stripped copy of the node (`primal_distribution`), and the
