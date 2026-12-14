@@ -73,6 +73,7 @@ record = rand(Xoshiro(1), admission)
 ```
 
 ```julia
+using ComposedDistributions: update
 resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
 logpdf(resolved, record)
 ```

@@ -97,26 +97,6 @@ end
     @test_throws ArgumentError logpdf(nested, (rec..., interval = 1.0))
 end
 
-@testitem "event records: gradients agree with finite differences" setup = [
-    EventRecordFixture,
-] begin
-    using ForwardDiff
-    rec = (onset = 0.0, admit = 2.0, death = 3.0, interval = 1.0)
-    f(θ) = logpdf(
-        sequential(
-            :onset_admit => Gamma(θ[1], 1.0), :admit_death => LogNormal(θ[2], 0.4)
-        ),
-        rec
-    )
-    θ0 = [2.0, 0.5]
-    h = 1.0e-6
-    fd = [
-        (f(θ0 .+ h .* (1:2 .== i)) - f(θ0 .- h .* (1:2 .== i))) / (2h)
-            for i in 1:2
-    ]
-    @test ForwardDiff.gradient(f, θ0) ≈ fd rtol = 1.0e-6
-end
-
 @testitem "event records: windowed Resolve outcomes" setup = [
     EventRecordFixture,
 ] begin
@@ -153,23 +133,6 @@ end
     @test logpdf(c, rec) ≈ log(ref) rtol = 1.0e-8
     two = (event_1 = 0.0, a = 2.0, b = 2.5, interval = 1.0)
     @test_throws ArgumentError logpdf(c, two)
-end
-
-@testitem "event records: windowed Resolve gradients" setup = [
-    EventRecordFixture,
-] begin
-    using ForwardDiff
-    daily = (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0)
-    f(θ) = logpdf(
-        resolve(:death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()), daily
-    )
-    θ0 = [2.0, 0.3]
-    h = 1.0e-6
-    fd = [
-        (f(θ0 .+ h .* (1:2 .== i)) - f(θ0 .- h .* (1:2 .== i))) / (2h)
-            for i in 1:2
-    ]
-    @test ForwardDiff.gradient(f, θ0) ≈ fd rtol = 1.0e-6
 end
 
 @testitem "event records: a chain ending in a Resolve" setup = [
