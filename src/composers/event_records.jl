@@ -539,6 +539,7 @@ function _parallel_record_logpdf(d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple)
         _check_parallel_branches(d, first(E))
         return _parallel_event_logpdf(d, Val(E), x)
     end
+    _has_outcome_record(typeof(x)) && return _outcome_record_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -549,6 +550,7 @@ function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTu
         _check_flat_chain(d)
         return _chain_event_logpdf(d, Val(E), x)
     end
+    _has_outcome_record(typeof(x)) && return _outcome_record_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
 end
 
