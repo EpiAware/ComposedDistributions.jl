@@ -1,7 +1,7 @@
 # `rand(d, n)` draws a Tables.jl column table of value-name records that scores
 # straight back through `logpdf(d, table)`, closing the simulate/score round
 # trip for the multi-child composers. The batch `logpdf` dispatch must not
-# shadow the flat single-record method for scalar-valued trees. See #276.
+# shadow the flat single-record method for scalar-valued trees.
 
 @testitem "rand(d, n): column table round-trips through logpdf" begin
     using ComposedDistributions: compose, sequential

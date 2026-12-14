@@ -105,7 +105,7 @@ end
     gref_compete = gradient(fcompete, AutoForwardDiff(), θ_oneof)
 end
 
-@testitem "Enzyme reverse differentiates Resolve/Compete construction (#96)" setup = [
+@testitem "Enzyme reverse differentiates Resolve/Compete construction" setup = [
     OneOfConstructionAD,
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
     backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
@@ -113,7 +113,7 @@ end
     @test gradient(fcompete, backend, θ_oneof) ≈ gref_compete
 end
 
-@testitem "Enzyme forward differentiates Resolve/Compete construction (#96)" setup = [
+@testitem "Enzyme forward differentiates Resolve/Compete construction" setup = [
     OneOfConstructionAD,
 ] tags = [:ad, :enzyme, :enzyme_forward] begin
     backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
@@ -126,11 +126,11 @@ end
 # row, and `_split_edge`/the length guards' `DimensionMismatch` messages both
 # recurse into Base's UTF-8 string-indexing continuation machinery, for which
 # Mooncake's whole-program rule derivation has no rule (a `sub_ptr`
-# intrinsic), fixing issue #146. This tree has no shared/pooled parameters, so
-# it does not touch the separate Mooncake-reverse wrong-gradient issue on
-# pooled reconstructions (#99). Drives `unflatten`/`update` directly rather
-# than through the (now DistributionsInference-owned)
-# `distribution_to_logdensity`/`logdensity` log-density layer (#185, #317).
+# intrinsic), so the messages must stay off the differentiated path. This tree
+# has no shared/pooled parameters, so it does not touch pooled
+# reconstructions. Drives `unflatten`/`update` directly rather than through
+# the DistributionsInference-owned `distribution_to_logdensity`/`logdensity`
+# log-density layer.
 @testsnippet UnflattenAD begin
     using ADTypes: AutoForwardDiff
     using ComposedDistributions
@@ -158,7 +158,7 @@ end
     gref_unflatten = gradient(f_unflatten, AutoForwardDiff(), θ_unflatten)
 end
 
-@testitem "Mooncake reverse differentiates unflatten/update (#146)" setup = [
+@testitem "Mooncake reverse differentiates unflatten/update" setup = [
     UnflattenAD,
 ] tags = [:ad, :mooncake, :mooncake_reverse] begin
     using ADTypes: AutoMooncake
@@ -166,7 +166,7 @@ end
         gref_unflatten
 end
 
-@testitem "Mooncake forward differentiates unflatten/update (#146)" setup = [
+@testitem "Mooncake forward differentiates unflatten/update" setup = [
     UnflattenAD,
 ] tags = [:ad, :mooncake, :mooncake_forward] begin
     using ADTypes: AutoMooncakeForward
@@ -178,12 +178,11 @@ end
 # `LogExpFunctions.xlogy`'s `iszero(x)` branch inside `Distributions.gammalogpdf`
 # (`xlogy(shape - 1, x / scale)` with `shape - 1 == 0`). Mooncake has no rule for
 # `xlogy`/`xlog1py` and derives a wrong (zero) gradient there instead of the
-# correct `log(y)` (#99).
+# correct `log(y)`.
 # `EpiAwareADToolsLogExpFunctionsMooncakeExt` imports the ChainRulesCore rules
 # for both functions. Importing via `@from_chainrules` (both AD directions)
 # rather than `@from_rrule` (reverse only) closes the forward-mode gap too, so
-# this exercises `shape == 1.0` under Mooncake forward as well as reverse
-# (#214).
+# this exercises `shape == 1.0` under Mooncake forward as well as reverse.
 @testsnippet GammaShapeOneAD begin
     using ADTypes: AutoForwardDiff
     using DifferentiationInterface: gradient
@@ -191,7 +190,7 @@ end
     using ForwardDiff, Mooncake
     # Loading this package is what pulls EpiAwareADTools and LogExpFunctions
     # in, triggering the extension that owns the rules; without it the item
-    # only passed when a sibling in the same worker had loaded them.
+    # depends on a sibling in the same worker having loaded them.
     using ComposedDistributions
 
     obs = [0.5, 1.2, 2.5, 3.8, 5.1]
@@ -202,7 +201,7 @@ end
     gref_shape = gradient(f_shape, AutoForwardDiff(), θ_shape)
 end
 
-@testitem "Mooncake reverse: Gamma logpdf at shape == 1.0 (#214)" setup = [
+@testitem "Mooncake reverse: Gamma logpdf at shape == 1.0" setup = [
     GammaShapeOneAD,
 ] tags = [:ad, :mooncake, :mooncake_reverse] begin
     using ADTypes: AutoMooncake
@@ -210,7 +209,7 @@ end
         gref_shape
 end
 
-@testitem "Mooncake forward: Gamma logpdf at shape == 1.0 (#214)" setup = [
+@testitem "Mooncake forward: Gamma logpdf at shape == 1.0" setup = [
     GammaShapeOneAD,
 ] tags = [:ad, :mooncake, :mooncake_forward] begin
     using ADTypes: AutoMooncakeForward

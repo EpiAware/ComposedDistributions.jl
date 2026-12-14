@@ -5,7 +5,7 @@ Short answers to environment questions that come up when developing this package
 ## Why is there no `test/Manifest.toml`?
 
 This package uses a Julia 1.12 workspace: `Project.toml` declares `[workspace] projects = ["test", "docs"]`, so the `test` and `docs` sub-projects resolve against the shared root `Manifest.toml` rather than a manifest of their own.
-Pkg never writes or reads a per-member manifest under a workspace, so a `test/Manifest.toml` on disk is a stale leftover from before the workspace migration (or from a manual `Pkg.instantiate()` run inside `test/`) and can be deleted.
+Pkg never writes or reads a per-member manifest under a workspace, so a `test/Manifest.toml` on disk is a stale leftover (for example from a manual `Pkg.instantiate()` run inside `test/`) and can be deleted.
 It is already covered by the repository's `.gitignore`, so it never gets committed either way.
 
 ## I pulled `main` after a cross-repo dependency change and something looks stale
@@ -16,4 +16,4 @@ A plain `git pull` updates this repository's own source but does not touch that 
 An entry pinned to a commit SHA does not move.
 
 Run `Pkg.update()` (not just `Pkg.instantiate()`) after any change that touches a branch-pinned dependency upstream, and whenever a bug looks like it should have been fixed by someone else's merge.
-Skipping this step produced a real phantom-bug investigation once (#191); the underlying pin hazard is tracked at #193 and only goes away once the pinned packages register.
+Skipping this step can send you chasing a bug that upstream has already fixed; the pin hazard only goes away once the pinned packages register.

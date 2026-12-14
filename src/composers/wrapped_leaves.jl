@@ -2,8 +2,7 @@
 # leaf-protocol parity with `Truncated` here, mirroring every hook Truncated
 # already has across introspection.jl / Shared.jl / varying.jl / Uncertain.jl
 # / codec_gen.jl, rather than adding a Censored branch inline to each of those
-# files. Kept as its own file so it does not collide with the ongoing
-# introspection.jl work elsewhere in the org (design-verbs' CD#202).
+# files.
 #
 # Also hosts the tree-level guard: `truncated`/`censored` applied to a whole
 # composed distribution's event tree, which is either impossible
@@ -55,8 +54,8 @@ function from_table(
 end
 
 # Upstream gives `Truncated` a one-line `show` but `Censored` only the generic
-# multi-line struct dump (its `uncensored` field is a distribution), which broke
-# out of the tree prefix when a censored leaf printed inline (#282). Label it
+# multi-line struct dump (its `uncensored` field is a distribution), which would
+# break out of the tree prefix when a censored leaf prints inline. Label it
 # the way `Truncated` labels itself; fixing this by pirating `show` on an
 # upstream type is not ours to do.
 function _leaf_label(d::Distributions.Censored)

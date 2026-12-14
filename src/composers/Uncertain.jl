@@ -359,8 +359,8 @@ end
 # (`_update(d, params, params, true)`, the same dotted-path/`Shared`-tag
 # routing `_merge_leaf` already implements) — `uncertain` is the
 # intention-revealing spelling for the promotion case, not a new mechanism.
-# `update(tree, nt)` with a distribution value still works exactly as before
-# (unchanged, not deprecated): a caller building `nt` programmatically, not
+# `update(tree, nt)` with a distribution value works too (it is not
+# deprecated): a caller building `nt` programmatically, not
 # knowing upfront whether an entry will be a prior or a plain number, keeps
 # using `update`'s auto-detection; a caller who already knows this call
 # promotes something reaches for `uncertain` instead, and gets a loud error

@@ -19,13 +19,12 @@ carries a tangent (`Symbol` inputs and outputs), and the message helpers
 always throw (a constant `Union{}` result), so a zero-derivative primitive
 is sound for each.
 
-The `LogExpFunctions.xlogy`/`xlog1py` Mooncake primitives that used to live
-here (#99, extended to forward mode in #214) now come from EpiAwareADTools'
-`EpiAwareADToolsLogExpFunctionsMooncakeExt`; this package's hard dependencies
-on EpiAwareADTools and LogExpFunctions trigger it as soon as Mooncake loads.
-They were hoisted to avoid the duplicate registration clash with
-DistributionsInference (DistributionsInference#73), and are deleted once
-Mooncake ships its own rule (chalk-lab/Mooncake.jl#1241). The trigger this
+The `LogExpFunctions.xlogy`/`xlog1py` Mooncake primitives (forward and reverse)
+come from EpiAwareADTools' `EpiAwareADToolsLogExpFunctionsMooncakeExt`, not
+this extension; this package's hard dependencies on EpiAwareADTools and
+LogExpFunctions trigger it as soon as Mooncake loads. Hosting them there
+avoids a duplicate registration clash with DistributionsInference, and they
+are needed until Mooncake ships its own rule. The trigger this
 package supplies is the non-centred `pool`, whose reconstruction can land a
 stratum's shape on exactly `1.0`, where Mooncake's derived rule returns the
 wrong gradient.
@@ -38,7 +37,7 @@ using ComposedDistributions: _split_edge,
     _throw_logpdf_dimmismatch
 using Mooncake: Mooncake
 
-# The codec's string-machinery shields, fixing #146.
+# The codec's string-machinery shields (see the module docstring).
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{

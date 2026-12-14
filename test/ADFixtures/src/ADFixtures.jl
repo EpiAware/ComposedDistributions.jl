@@ -11,19 +11,16 @@ product), a `Resolve` whose branch-probability simplex is uncertain
 (differentiating through the stick-breaking reconstruction), a partially pooled
 parameter (differentiating through the non-centred `exp(mu + tau*z)`
 reconstruction), a `Choose` scored at a selected alternative (differentiating
-through the picked branch's own `logpdf`), a `Censored` leaf (`#215`,
-differentiating through Distributions.jl's censored `logpdf`/`logcdf`), and two
+through the picked branch's own `logpdf`), a `Censored` leaf
+(differentiating through Distributions.jl's censored `logpdf`/`logcdf`), and two
 `unflatten`/`update` codec scenarios scored with a hand-written likelihood (a
 `shared` tag's gradient accumulation, and a `Truncated`-wrapped uncertain
 leaf's wrapper registry).
 
-The scenarios that differentiated the
-`distribution_to_logdensity`/`logdensity` layer itself moved to
-DistributionsInference.jl with the rest of the inference layer (#185, #317;
-rehoming tracked at EpiAware/DistributionsInference.jl#70), and the `:latent`
-category went with them. The two codec scenarios stayed: they test this
-package's own `unflatten`/`update`, which `distribution_to_logdensity` only
-drove as a convenience.
+Scenarios that differentiate the `distribution_to_logdensity`/`logdensity`
+layer itself, including the `:latent` category, live in
+DistributionsInference.jl with the rest of the inference layer. The two codec
+scenarios live here: they test this package's own `unflatten`/`update`.
 
 All scenarios run across the ForwardDiff / ReverseDiff / Enzyme / Mooncake
 backend matrix. The reference is computed with `ForwardDiff` and matched by the
@@ -95,18 +92,15 @@ broken_scenario_names() = String[]
 
 # The partial-pooling reconstruction differentiates `logpdf(Gamma(shape), x)`
 # w.r.t. a shape that is `exp(mu + tau*z)` with `mu`, `tau` SHARED across the
-# strata. This used to be marked broken on Mooncake: at this fixture's eval
-# point the second stratum's shape lands exactly on `1.0`, which routes a
-# nonzero cotangent into `LogExpFunctions.xlogy`'s `iszero(x)` branch inside
-# `Distributions.gammalogpdf`, and Mooncake had no rule for the two-argument
-# `xlogy`/`xlog1py` (it derives one from the primal branch, giving `0` instead
-# of `log(y)` at `x == 0`; see #99 and upstream
-# https://github.com/chalk-lab/Mooncake.jl/issues/1241, withdrawn as bot-filed
-# rather than fixed and awaiting a re-file).
-# `EpiAwareADToolsLogExpFunctionsMooncakeExt` now imports the ChainRulesCore
-# rules for `xlogy`/`xlog1py` (already shipped by
-# `LogExpFunctionsChainRulesCoreExt`) as Mooncake primitives, so this scenario
-# is no longer broken on Mooncake.
+# strata. At this fixture's eval point the second stratum's shape lands
+# exactly on `1.0`, which routes a nonzero cotangent into
+# `LogExpFunctions.xlogy`'s `iszero(x)` branch inside
+# `Distributions.gammalogpdf`. Mooncake has no native rule for the
+# two-argument `xlogy`/`xlog1py` (deriving one from the primal branch gives `0`
+# instead of `log(y)` at `x == 0`), so
+# `EpiAwareADToolsLogExpFunctionsMooncakeExt` imports the ChainRulesCore rules
+# for `xlogy`/`xlog1py` (shipped by `LogExpFunctionsChainRulesCoreExt`) as
+# Mooncake primitives, and this scenario runs on Mooncake.
 
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
 function backend_broken_scenarios()
@@ -129,8 +123,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         throw(
             ArgumentError(
                 "unknown scenario category $(repr(category)); `:marginal` is the " *
-                    "only category (the `:latent` group moved to " *
-                    "DistributionsInference.jl, #185/#317)"
+                    "only category (the `:latent` group lives in " *
+                    "DistributionsInference.jl)"
             )
         )
     end
@@ -217,7 +211,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Resolve with an uncertain branch-probability simplex: the estimated stick
     # coordinate `θ[3]` reconstructs the branch probabilities through the
     # stick-breaking map, so the gradient of the mixture marginal flows through
-    # the reconstruction (the AD-critical path for node-level uncertainty, #89)
+    # the reconstruction (the AD-critical path for node-level uncertainty)
     # as well as the two delays' shapes.
     _push!(
         "Resolve stick-breaking branch-prob logpdf",
@@ -242,7 +236,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # from the shared location-scale population `(mu, sigma)` = `(θ[1], θ[2])`
     # and their own latents `θ[3]`, `θ[4]` through `exp(mu + sigma*z)` (a
     # `LogNormal` population — exactly the non-centred map the codec applies),
-    # the AD-critical path for pooling (#78). The gradient flows through the
+    # the AD-critical path for pooling. The gradient flows through the
     # reconstruction — with `mu`, `sigma` shared across both strata, so the
     # reverse pass must accumulate each hyperparameter from both — into each
     # stratum's Gamma `logpdf`.
@@ -283,12 +277,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
-    # Censored leaf marginal (#215): a `Distributions.censored` wrap on a
+    # Censored leaf marginal: a `Distributions.censored` wrap on a
     # composed child routes `logpdf` through Distributions.jl's own censored
     # `logpdf`/`logcdf` (boundary-mass) branches, so the gradient must flow
     # through both the interior density and the boundary `logcdf`/`logccdf`
-    # terms. No AD scenario exercised `Censored` before this; #215 landed with
-    # value-level leaf-protocol-parity tests only.
+    # terms. This is the AD coverage for the `Censored` leaf protocol.
     _push!(
         "Censored leaf marginal logpdf",
         (
@@ -309,10 +302,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # `shared(:g, ...)` tag, so `composed_to_table`/`unflatten` dedup it to one
     # flat parameter and `update` places the drawn value in both occurrences. The
     # reverse-mode gradient of that one parameter must accumulate from both
-    # occurrences' likelihoods, the AD-critical path for tag dedup (#96/#146).
+    # occurrences' likelihoods, the AD-critical path for tag dedup.
     # Driven through `unflatten`/`update` with a hand-written likelihood rather
-    # than the (now DistributionsInference-owned)
-    # `distribution_to_logdensity`/`logdensity` layer (#185, #317).
+    # than the DistributionsInference-owned
+    # `distribution_to_logdensity`/`logdensity` layer.
     shared_u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     shared_tree = compose((a = shared(:g, shared_u), b = shared(:g, shared_u)))
     records = [[0.5, 2.0], [1.0, 3.0]]
@@ -326,18 +319,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Truncated-wrapped uncertain leaf: `truncated(uncertain(...); upper)`
-    # pushes the wrap inside the `Uncertain` template (`wrapped_leaves.jl`,
-    # #215), so the generated codec's leaf-wrapper registry (#216: `free_leaf`/
+    # pushes the wrap inside the `Uncertain` template (`wrapped_leaves.jl`),
+    # so the generated codec's leaf-wrapper registry (`free_leaf`/
     # `rewrap_leaf` dispatch on `Distributions.Truncated`) is what
     # `unflatten`/`update` walk through to reach the wrapped leaf's `mu`.
-    # #215/#216 landed with value-level tests only, so this is their AD
-    # coverage. Truncates a `LogNormal` (not `Gamma`):
+    # This is the registry's AD coverage. Truncates a `LogNormal` (not `Gamma`):
     # `Distributions.truncated`'s normalising constant calls the wrapped leaf's
     # `logcdf`, and `Gamma`'s routes through `StatsFuns`' `_gammalogcdf`, which
     # has concrete `Float64`/`Float32`/`Float16` methods only (no generic
     # fallback) and so errors under ReverseDiff's tracked reals — an upstream
-    # Distributions.jl/StatsFuns gap, not a ComposedDistributions one (flagged
-    # separately on #223). `LogNormal`'s `logcdf` goes through
+    # Distributions.jl/StatsFuns gap, not a ComposedDistributions one.
+    # `LogNormal`'s `logcdf` goes through
     # `normlogcdf(μ::Real, σ::Real, x::Number)`, which is genuinely generic, so
     # it isolates the registry/codec path this scenario targets from that
     # unrelated gap.

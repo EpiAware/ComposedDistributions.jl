@@ -66,16 +66,15 @@ using LogExpFunctions: log1mexp
 import Tables
 
 # The convolution + quadrature substrate CD's own interop methods build on
-# (see composers/convolved_interop.jl and hazard_one_of.jl) — not re-exported
-# (#228): a caller reaches ConvolvedDistributions' own surface (`convolved`,
+# (see composers/convolved_interop.jl and hazard_one_of.jl) — not re-exported:
+# a caller reaches ConvolvedDistributions' own surface (`convolved`,
 # `product`, the solver types, ...) with its own
 # `using ConvolvedDistributions`. Only the names CD extends or constructs
 # internally are imported here.
 using ConvolvedDistributions: ConvolvedDistributions, convolved,
     Difference, difference,
     GaussLegendre, integrate, Convolved
-# AD-safe survival helpers, now owned by EpiAwareADTools (ConvolvedDistributions
-# 0.2 moved the `*_ad_safe` family out under underscore-free names, #137).
+# AD-safe survival helpers, owned by EpiAwareADTools.
 # `logccdf_ad_safe` is called by the racing-hazard node and both it and
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
@@ -161,8 +160,8 @@ export Varying, varying, Context, AbstractContext, instantiate, with_covariates,
 # of event names; `event` fetches a child or descends a path. `inspect` is the
 # opt-in detailed tree print. `update` is `public`, not exported (see
 # `public.jl`): several ecosystem packages have their own `update`-shaped
-# verb, and exporting it risks the same ambiguous-binding clash #233 hit with
-# `as_turing` when two packages both export a same-named generic (#221).
+# verb, and exporting it risks an ambiguous-binding clash when two packages
+# both export a same-named generic.
 export composed_to_table, event_names, event_tree, event, inspect,
     reserved_record_fields
 
@@ -244,7 +243,7 @@ include("composers/varying.jl")
 # varying.jl (has_varying), which it extends.
 include("composers/wrapped_leaves.jl")
 # The generated type-domain flat <-> nested codec (`unflatten`/`flatten`/
-# `flat_dimension`/`reconstruct`, #178 PR 2). After every composer/wrapper
+# `flat_dimension`/`reconstruct`). After every composer/wrapper
 # type (Sequential/Parallel/Choose/Resolve/Compete/Uncertain/Shared/Pool) and
 # varying.jl (`has_varying`, for the `_reject_varying` guard).
 include("composers/codec_gen.jl")
