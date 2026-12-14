@@ -230,6 +230,30 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0], (Constant(obs),)
     )
 
+    # Step-keyed records with a follow-up time: a missing step is right
+    # censored at `obs_time`, so the gradient flows through the survival of
+    # the censored step as well as the density of the observed one.
+    _push!(
+        "Parallel step-keyed record with follow-up logpdf",
+        (θ, rec) -> logpdf(
+            parallel(:onset => Gamma(θ[1], 1.5), :death => Gamma(3.0, θ[2])),
+            rec
+        ),
+        [2.0, 2.0], (Constant((onset = 2.0, death = missing, obs_time = 6.0)),)
+    )
+    _push!(
+        "Sequential step-keyed record with follow-up logpdf",
+        (θ, rec) -> logpdf(
+            sequential(
+                :onset_admit => Gamma(θ[1], 1.5),
+                :admit_death => LogNormal(θ[2], 0.4)
+            ),
+            rec
+        ),
+        [2.0, 0.5],
+        (Constant((onset_admit = 2.0, admit_death = missing, obs_time = 5.0)),)
+    )
+
     # Resolve with an uncertain branch-probability simplex: the estimated stick
     # coordinate `θ[3]` reconstructs the branch probabilities through the
     # stick-breaking map, so the gradient of the mixture marginal flows through

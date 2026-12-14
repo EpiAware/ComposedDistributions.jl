@@ -18,6 +18,11 @@ Each event in an event-time record is one of three things.
 - A window: `admit_lower = 2.0, admit_upper = 3.0`, meaning the event happened in `[2, 3)`.
 - `missing`: the time was not recorded.
 
+`missing` has one meaning everywhere: the value was not observed, and the likelihood marginalises over it.
+It never means that the event did not happen.
+An event known not to have happened by the end of follow-up is expressed with `obs_time`, described below.
+An event known never to happen is expressed with `obs_time = Inf`.
+
 The reserved field `interval` turns every exact time into a window of that width.
 Daily data has `interval = 1`, so `admit = 2.0` means the admission happened on day 2, in `[2, 3)`.
 
@@ -47,6 +52,12 @@ A bare `obs_time` means right censoring, not truncation.
 - A `Resolve` or `Compete` with no outcome by `D` scores the probability that no outcome has occurred by then.
   For a `Resolve` that is `1 - Σ p_k F_k(D - t)`, which keeps a `NoEvent` outcome's mass.
 - Observed events are not conditioned on having been seen by `D`.
+
+A record keyed by steps can carry `obs_time` too.
+For a `parallel` record, each missing step scores `1 - F(D)` and each observed step scores its density.
+For a `sequential` record, the steps before the first missing step are observed, and the first missing step scores `1 - F(D - t)`, where `t` is the sum of the observed steps.
+Every step after the first missing one must also be missing.
+A record with a missing step between observed ones cannot be scored this way: use the event-time record, which handles gaps by convolution.
 
 This keeps one proper likelihood for a record set that mixes resolved and unresolved records.
 Conditioning every observed event on being seen by `D` and also scoring an at-risk term for unresolved records would count the follow-up twice.

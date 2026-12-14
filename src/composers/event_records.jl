@@ -539,6 +539,7 @@ function _parallel_record_logpdf(d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple)
         _check_parallel_branches(d, first(E))
         return _parallel_event_logpdf(d, Val(E), x)
     end
+    haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -549,7 +550,85 @@ function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTu
         _check_flat_chain(d)
         return _chain_event_logpdf(d, Val(E), x)
     end
+    haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
+end
+
+# --- step-keyed records with follow-up ------------------------------------------
+#
+# A step-keyed record holds each step's (or branch's) own delay. `missing` means
+# the value was not observed. With `obs_time = D` the record was followed up to
+# `D` (measured from the origin), so a missing value means the event had not
+# happened by `D`: it scores the step's survival there. `obs_time = Inf` means
+# followed up for ever, so a missing value of a defective step (one that may not
+# happen) scores the probability that it never happens.
+
+function _step_follow_up_logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
+    D = x.obs_time
+    vals = named_value_vector(d, Base.structdiff(x, NamedTuple{(:obs_time,)}))
+    _check_leaf_steps(d)
+    return _step_follow_up_terms(d, Tuple(d.components), vals, D)
+end
+
+# Parallel branches all start at the origin, so each is scored on its own.
+function _step_follow_up_terms(::Parallel, steps::Tuple, vals, D)
+    return _branch_terms(steps, vals, 1, D)
+end
+_branch_terms(::Tuple{}, vals, i, D) = 0.0
+function _branch_terms(steps::Tuple, vals, i, D)
+    head = _branch_term(first(steps), vals[i], D)
+    return head + _branch_terms(Base.tail(steps), vals, i + 1, D)
+end
+_branch_term(step, ::Missing, D) = logccdf_ad_safe(step, D)
+function _branch_term(step, v::Real, D)
+    v <= D || _throw_after_follow_up(v, D)
+    return logpdf(step, v)
+end
+
+# A chain's steps run one after another: the steps before the first missing one
+# are observed, that step had not finished by `D` (less the time already
+# spent), and every later step is missing with it.
+function _step_follow_up_terms(::Sequential, steps::Tuple, vals, D)
+    k = findfirst(ismissing, vals)
+    if k === nothing
+        sum(vals) <= D || _throw_after_follow_up(sum(vals), D)
+        return _chain_terms(steps, vals, 1)
+    end
+    all(ismissing, vals[k:end]) || _throw_gap_in_steps()
+    spent = k == 1 ? 0.0 : sum(vals[1:(k - 1)])
+    spent <= D || _throw_after_follow_up(spent, D)
+    return _chain_terms(steps, vals, 1, k - 1) +
+        logccdf_ad_safe(steps[k], D - spent)
+end
+_chain_terms(steps::Tuple, vals, i) = _chain_terms(steps, vals, i, length(vals))
+_chain_terms(::Tuple{}, vals, i, last) = 0.0
+function _chain_terms(steps::Tuple, vals, i, last)
+    i > last && return 0.0
+    head = logpdf(first(steps), vals[i])
+    return head + _chain_terms(Base.tail(steps), vals, i + 1, last)
+end
+
+# Follow-up on a step-keyed record needs each step to be a leaf delay.
+function _check_leaf_steps(d::Union{Sequential, Parallel})
+    any(c -> c isa AbstractComposedDistribution, d.components) && throw(
+        ArgumentError(
+            "obs_time on a step-keyed record needs every step to be a leaf " *
+                "delay; this $(nameof(typeof(d))) has a nested node. Score it " *
+                "with an event-keyed record instead"
+        )
+    )
+    return nothing
+end
+
+@noinline function _throw_gap_in_steps()
+    throw(
+        ArgumentError(
+            "a step-keyed record with obs_time has an unobserved step between " *
+                "observed ones; its time is then known only through the steps " *
+                "around it. Score it with an event-keyed record (keyed by " *
+                "event_names), which integrates over the unobserved event"
+        )
+    )
 end
 
 @doc raw"
