@@ -116,3 +116,58 @@ end
     ]
     @test ForwardDiff.gradient(f, θ0) ≈ fd rtol = 1.0e-6
 end
+
+@testitem "event records: windowed Resolve outcomes" setup = [
+    EventRecordFixture,
+] begin
+    g = Gamma(2.0, 3.0)
+    r = resolve(:death => (g, 0.3), :recover => NoEvent())
+    @test event_names(r) == (:event_1, :death, :recover)
+    ref = 0.3 * quadgk(s -> cdf(g, 6.0 - s) - cdf(g, 5.0 - s), 0.0, 1.0)[1]
+    windows = (
+        event_1_lower = 0.0, event_1_upper = 1.0,
+        death_lower = 5.0, death_upper = 6.0, recover = missing,
+    )
+    @test logpdf(r, windows) ≈ log(ref) rtol = 1.0e-8
+    daily = (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0)
+    @test logpdf(r, daily) ≈ log(ref) rtol = 1.0e-8
+    # An observed non-occurrence scores its probability alone.
+    recovered = (event_1 = 0.0, death = missing, recover = 3.0, interval = 1.0)
+    @test logpdf(r, recovered) ≈ log(0.7)
+    # No outcome by the follow-up time, with a windowed origin.
+    at_risk = (
+        event_1_lower = 0.0, event_1_upper = 1.0, death = missing,
+        recover = missing, obs_time = 8.0,
+    )
+    ref3 = quadgk(s -> 1 - 0.3 * cdf(g, 8.0 - s), 0.0, 1.0)[1]
+    @test logpdf(r, at_risk) ≈ log(ref3) rtol = 1.0e-8
+end
+
+@testitem "event records: windowed Compete causes" setup = [
+    EventRecordFixture,
+] begin
+    c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    sub(t) = pdf(Gamma(2.0, 1.0), t) * ccdf(LogNormal(0.5, 0.4), t)
+    ref = quadgk(s -> quadgk(t -> sub(t - s), 2.0, 3.0)[1], 0.0, 1.0)[1]
+    rec = (event_1 = 0.0, a = 2.0, b = missing, interval = 1.0)
+    @test logpdf(c, rec) ≈ log(ref) rtol = 1.0e-8
+    two = (event_1 = 0.0, a = 2.0, b = 2.5, interval = 1.0)
+    @test_throws ArgumentError logpdf(c, two)
+end
+
+@testitem "event records: windowed Resolve gradients" setup = [
+    EventRecordFixture,
+] begin
+    using ForwardDiff
+    daily = (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0)
+    f(θ) = logpdf(
+        resolve(:death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()), daily
+    )
+    θ0 = [2.0, 0.3]
+    h = 1.0e-6
+    fd = [
+        (f(θ0 .+ h .* (1:2 .== i)) - f(θ0 .- h .* (1:2 .== i))) / (2h)
+            for i in 1:2
+    ]
+    @test ForwardDiff.gradient(f, θ0) ≈ fd rtol = 1.0e-6
+end

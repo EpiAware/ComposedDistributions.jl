@@ -167,17 +167,27 @@ function _first_window_closed_form(L, first::_EventObs, next::_EventObs, m_next)
         return mass / w * _scalar_message(m_next)
     end
     m_next isa _OneMessage || return nothing
+    return _uniform_window_mass(L, w, next.hi - first.lo, next.lo - first.lo)
+end
+
+# `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
+# mass of a step between a windowed start and a windowed end.
+function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
     G = convolved(Uniform(0.0, w), L)
-    return cdf(G, next.hi - first.lo) - cdf(G, next.lo - first.lo)
+    return cdf(G, hi) - cdf(G, lo)
 end
 
 function _chain_event_logpdf(d::Sequential, row::NamedTuple)
     enames = _flat_event_names(d)
     obs = _parse_event_obs(enames, row)
-    steps = Tuple(d.components)
+    return _anchored_logpdf(Tuple(d.components), obs, _row_obs_time(row), enames)
+end
+
+# The likelihood of events `obs` linked in order by `steps` (step `k` runs from
+# event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
+function _anchored_logpdf(steps::Tuple, obs::Tuple, D, enames::Tuple)
     anchors = findall(o -> o.kind != 0x00, collect(obs))
     isempty(anchors) && return 0.0
-    D = _row_obs_time(row)
     if D !== nothing
         for a in anchors
             obs[a].lo <= D || throw(
@@ -260,4 +270,69 @@ function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
     vals = named_value_vector(d, draw)
     times = accumulate(+, vals; init = float(origin))
     return NamedTuple{_flat_event_names(d)}((float(origin), times...))
+end
+
+# --- one_of records with windows ------------------------------------------
+#
+# A Resolve or Compete record whose times are windowed (or carry `interval`)
+# is scored with the same anchors: the origin and the observed outcome, linked
+# by that outcome's sub-law (its density and cdf already carry the outcome's
+# probability). With no outcome, the node itself is the step left at risk.
+
+# Outcome `i` of a Resolve: its delay scaled by its branch probability.
+struct _OutcomeLaw{D, P} <: UnivariateDistribution{Continuous}
+    dist::D
+    p::P
+end
+pdf(d::_OutcomeLaw, x::Real) = d.p * pdf(d.dist, x)
+cdf(d::_OutcomeLaw, x::Real) = d.p * cdf_ad_safe(d.dist, x)
+function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
+    return L.p * _uniform_window_mass(L.dist, w, hi, lo)
+end
+
+_outcome_sublaw(c::Resolve, i::Int) = _OutcomeLaw(c.delays[i], c.branch_probs[i])
+_outcome_sublaw(c::Compete, i::Int) = _HazardCauseDelay(c, i)
+
+# A cause-resolved race delay has no closed form against a uniform window, so
+# its window mass is integrated directly.
+function _uniform_window_mass(L::_HazardCauseDelay, w::Real, hi::Real, lo::Real)
+    us, ws = _window_nodes(0.0, Float64(w))
+    return sum(
+        ws[n] * (cdf(L, hi - us[n]) - cdf(L, lo - us[n])) for n in eachindex(us)
+    ) / w
+end
+
+# Whether a one_of record uses the event-time features (windows or interval).
+function _uses_event_windows(enames::Tuple, row::NamedTuple)
+    haskey(row, :interval) && row.interval !== missing && return true
+    return any(k -> _window_event(enames, k) !== nothing, keys(row))
+end
+
+function _one_of_event_logpdf(c::AbstractOneOf, row::NamedTuple)
+    enames = _flat_event_names(c)
+    obs = _parse_event_obs(enames, row)
+    D = _row_obs_time(row)
+    names = component_names(c)
+    obs_i = 0
+    for i in 1:_n_branches(c)
+        obs[i + 1].kind == 0x00 && continue
+        obs_i == 0 || throw(
+            ArgumentError(
+                "a standalone one_of record may observe at most one outcome; " *
+                    "got outcomes $(names[obs_i]) and $(names[i])"
+            )
+        )
+        obs_i = i
+    end
+    missing_obs = _EventObs(NaN, NaN, 0x00)
+    if obs_i == 0
+        return _anchored_logpdf((c,), (obs[1], missing_obs), D, (enames[1], :outcome))
+    end
+    if c isa Resolve && _is_no_event(c.delays[obs_i])
+        return log(c.branch_probs[obs_i])
+    end
+    law = _outcome_sublaw(c, obs_i)
+    return _anchored_logpdf(
+        (law,), (obs[1], obs[obs_i + 1]), D, (enames[1], enames[obs_i + 1])
+    )
 end
