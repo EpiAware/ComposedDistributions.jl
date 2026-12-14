@@ -154,10 +154,10 @@ event_names(d)
 function parallel(branches::Pair...)
     length(branches) >= 1 ||
         throw(ArgumentError("parallel needs at least one branch"))
-    names = Tuple(b.first for b in branches)
+    names = map(b -> b.first, branches)
     all(n -> n isa Symbol, names) ||
         throw(ArgumentError("each parallel branch name must be a Symbol"))
-    dists = Tuple(b.second for b in branches)
+    dists = map(b -> b.second, branches)
     return Parallel(dists, names)
 end
 

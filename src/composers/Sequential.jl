@@ -159,10 +159,10 @@ event_names(d)
 function sequential(steps::Pair...)
     length(steps) >= 1 ||
         throw(ArgumentError("sequential needs at least one step"))
-    names = Tuple(s.first for s in steps)
+    names = map(s -> s.first, steps)
     all(n -> n isa Symbol, names) ||
         throw(ArgumentError("each sequential step name must be a Symbol"))
-    dists = Tuple(s.second for s in steps)
+    dists = map(s -> s.second, steps)
     return Sequential(dists, names)
 end
 

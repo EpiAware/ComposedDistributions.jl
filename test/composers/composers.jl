@@ -1632,3 +1632,14 @@ end
     unsure_node = uncertain(node; branch_probs = Dirichlet([1.0, 1.0]))
     @test occurrence_probability(unsure_node) ≈ 0.4
 end
+
+@testitem "sequential/parallel infer a concrete delay tuple" begin
+    using Distributions
+
+    # The steps are mapped, not collected through an untyped array, so the
+    # delay tuple's type is known to the compiler (Enzyme traces it).
+    args = typeof((:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)))
+    delays = Tuple{Gamma{Float64}, LogNormal{Float64}}
+    @test Base.infer_return_type(sequential, args) <: Sequential{<:Any, delays}
+    @test Base.infer_return_type(parallel, args) <: Parallel{<:Any, delays}
+end
