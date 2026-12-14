@@ -375,9 +375,8 @@ end
     @test g ≈ fd rtol = 1.0e-4
 end
 
-# A stand-in for a leaf with masses of its own (a series scaling such as
-# ModifiedDistributions' `thin`): its cdf is the inner delay's, its masses are
-# scaled.
+# A stand-in for a leaf with masses of its own (a series scaling whose cdf
+# still reaches one): its cdf is the inner delay's, its masses are scaled.
 @testsnippet ScaledLeaf begin
     using ComposedDistributions
     using ComposableRecurrences: ComposableRecurrences
@@ -454,6 +453,18 @@ end
     p = occurrence_probability(cause)
     @test quantile(cause, 0.5 * p) ≈ quantile(node, 0.5)
     @test isfinite(quantile(cause, 0.99 * p))
+end
+
+@testitem "event_convolutions: a thinned cause" setup = [RecurrenceTrees] begin
+    using ModifiedDistributions
+
+    # A thinned delay is defective: its cdf tops out at the thinning factor, so
+    # it races like any other defective cause.
+    node = compete(:d => thin(Gamma(2.0, 1.0), 0.6), :r => Gamma(3.0, 2.0))
+    ops = event_convolutions(node; lags)
+    @test keys(ops) == (:d, :r)
+    @test kernel(ops.d) .+ kernel(ops.r) ≈ masses(node, lags)
+    @test sum(kernel(ops.d)) < 0.6
 end
 
 @testitem "event_convolutions: a ModifiedDistributions defective cause" setup = [

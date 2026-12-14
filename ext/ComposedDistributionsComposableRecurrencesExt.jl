@@ -149,7 +149,7 @@ function _check_leaf_causes(d::Compete)
                 "`delay_masses` differ from censoring its cdf; the race " *
                 "reads only its cdf, so they would be lost. A defective " *
                 "cause scales its cdf by its occurrence probability " *
-                "instead, and a series scaling (such as `thin`) belongs " *
+                "instead; a scaling whose cdf still reaches one belongs " *
                 "on the chain, not in the race"
         )
     end
