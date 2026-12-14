@@ -1,0 +1,56 @@
+# ComposedDistributions.jl
+
+> A verb grammar for n-ary composition over any `Distributions.jl` distribution.
+
+Base URL: https://composeddistributions.epiaware.org/previews/PR408/
+
+Repository: https://github.com/EpiAware/ComposedDistributions.jl. Load only the individual `.md` pages needed for your task, or query live installed docstrings with `@doc ComposedDistributions.<symbol>`.
+
+### Public API
+
+Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc ComposedDistributions.<symbol>`.
+
+Public symbols (85): `@events`, `@uncertain`, `AbstractComposedDistribution`, `AbstractContext`, `AbstractMultiChild`, `AbstractOneOf`, `CentredPoolPrior`, `Choose`, `Compete`, `Context`, `EventSkeleton`, `NoEvent`, `Parallel`, `Pool`, `Resolve`, `Sequential`, `Shared`, `Uncertain`, `Varying`, `_centred_pool_rows`, `_pool_centred_logprior`, `_validate_pool_groups`, `_validate_tree_names`, `as_mixture`, `build_priors`, `centred_pool_rows`, `child_logpdf`, `child_nleaves`, `child_rand!`, `choose`, `compete`, `component_names`, `compose`, `default_prior`, `elapsed_between`, `event`, `event_increments`, `event_names`, `event_times`, `event_tree`, `extra_leaf_params`, `flat_dimension`, `flatten`, `free_leaf`, `has_uncertain`, `has_varying`, `inspect`, `instantiate`, `leaf_ctor`, `leaf_detail_lines`, `leaf_mean`, `leaf_param_names`, `leaf_var`, `missing_covariates`, `observed_distribution`, `occurrence_probability`, `parallel`, `param_names`, `param_priors`, `params_table`, `pool`, `pool_centred_logprior`, `pool_group`, `pool_noncentred`, `prune`, `reconstruct`, `required_covariates`, `required_parameters`, `reserved_record_fields`, `resolve`, `rewrap_leaf`, `sequential`, `set_extra_leaf_params`, `shared`, `shared_tag`, `splice`, `tie`, `uncertain`, `uncertain_specs`, `unflatten`, `update`, `validate_pool_groups`, `validate_tree_names`, `varying`, `with_covariates`.
+
+## Overview
+
+- [Home](index.md): A verb grammar for n-ary composition over any `Distributions.jl` distribution.
+- [Release notes](release-notes.md): Every release of this package is published as a GitHub release.
+
+## Tutorials
+
+- [Overview](tutorials/index.md): Welcome to the `ComposedDistributions` documentation.
+- [Composing distributions](tutorials/composing-distributions.md): ComposedDistributions.jl composes per-event delay distributions into one object that describes a whole record: named events linked by delays, wired into a tree.
+- [Competing outcomes](tutorials/competing-outcomes.md): A natural history often ends in one of several mutually exclusive outcomes: a case recovers or dies, an infection is detected or missed.
+- [Delay chains, additive moments, and collapsing](tutorials/linear-chain.md): A multi-step delay is a chain: each step adds an independent delay onto the previous event.
+- [Multi-strata trees and parameter uncertainty](tutorials/strata-uncertainty.md): A composed tree is stationary by default: every leaf is a fixed distribution.
+- [Event skeletons: reusable topologies with @events](tutorials/event-skeletons.md): The composers in [Composing distributions](/tutorials/composing-distributions#composing-distributions) build one tree in one call: name each branch, wire it, and its distributions are baked in on the spot.
+
+## How-to guides
+
+- [Time- and covariate-varying distributions](how-to/varying-distributions.md): A composed tree is _stationary_ by default: every leaf is a fixed `Distributions.jl` distribution.
+- [FAQ](how-to/faq.md): Short answers to the questions this package tends to raise.
+
+## Explanation
+
+- [Concepts](explanation/concepts.md): A composed distribution is a multi-state event process: named events linked by delays, wired into a tree.
+
+## Reference
+
+- [Public API](lib/public.md): Full public API reference for ComposedDistributions.jl.
+- [Internal API](lib/internals.md): Internal implementation documentation for ComposedDistributions.jl.
+- [Interface contracts](reference/interface-contracts.md): This page is the reference for what makes a type a _valid_ participant in composition, stated as the exact method contract the package relies on.
+- [Leaf protocol](reference/leaf-protocol.md): This page is the reference for the leaf protocol, the stable public contract a downstream leaf-wrapper package implements so its wrapped delays are transparent to composition.
+
+## Benchmarks
+
+- [Performance over time](benchmarks/over-time.md): How `ComposedDistributions`'s benchmark suites have moved across recent revisions: an overall summary across the package first, then one section per suite.
+- [AD comparison](benchmarks/ad-comparison.md): What each AD backend costs on ComposedDistributions.jl's shared AD scenario set.
+
+## Development
+
+- [Overview](developer/index.md): This page is for anyone working on `ComposedDistributions` itself.
+- [Contributing](developer/contributing.md): This page is for anyone opening an issue or pull request on `ComposedDistributions`.
+- [Release process](developer/release-process.md): This page is for maintainers releasing a new version of `ComposedDistributions`.
+- [Developer FAQ](developer/faq.md): Short answers to environment questions that come up when developing this package.
+
