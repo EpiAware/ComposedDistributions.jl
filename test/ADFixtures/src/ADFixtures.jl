@@ -355,6 +355,56 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.6], (Constant(trunc_tree), Constant(records))
     )
 
+    # Event-time records for a chain: whole-day onset, admission and death
+    # (`interval = 1`), so every event is a window and the likelihood
+    # integrates the admission time over its day by Gauss-Legendre and the
+    # onset by a closed-form uniform-window convolution.
+    daily_records = [
+        (onset = 0.0, admit = 2.0, death = 3.0, interval = 1.0),
+        (onset = 1.0, admit = 4.0, death = missing, interval = 1.0, obs_time = 8.0),
+    ]
+    _push!(
+        "Chain event-time record, daily windows",
+        (θ, data) -> begin
+            chain = sequential(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :admit_death => LogNormal(θ[2], 0.4)
+            )
+            sum(r -> logpdf(chain, r), data)
+        end,
+        [2.0, 0.5], (Constant(daily_records),)
+    )
+
+    # A missing intermediate event: the two steps either side of it are
+    # convolved, and the record is scored exactly at the death time.
+    splice_records = [(onset = 0.0, admit = missing, death = 3.5)]
+    _push!(
+        "Chain event-time record, missing intermediate",
+        (θ, data) -> begin
+            chain = sequential(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :admit_death => LogNormal(θ[2], 0.4)
+            )
+            sum(r -> logpdf(chain, r), data)
+        end,
+        [2.0, 0.5], (Constant(splice_records),)
+    )
+
+    # A death-or-no-event split scored by event time: a daily-windowed death,
+    # and a case with no outcome by its follow-up time (the at-risk term).
+    cfr_records = [
+        (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
+        (event_1 = 2.0, death = missing, recover = missing, interval = 1.0, obs_time = 9.0),
+    ]
+    _push!(
+        "Resolve event-time record with follow-up",
+        (θ, data) -> begin
+            node = resolve(:death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent())
+            sum(r -> logpdf(node, r), data)
+        end,
+        [2.0, 0.3], (Constant(cfr_records),)
+    )
+
     return out
 end
 

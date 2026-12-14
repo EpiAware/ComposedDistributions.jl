@@ -66,20 +66,3 @@ end
     late_cause = record(race, (0.0, 4.0, missing, 3.0), :obs_time)
     @test_throws ArgumentError logpdf(race, late_cause)
 end
-
-@testitem "obs_time: the at-risk term differentiates" setup = [
-    FollowUpFixture,
-] begin
-    using ForwardDiff
-    rec = record(cfr_node, (0.0, missing, missing, 5.0), :obs_time)
-    f(θ) = logpdf(
-        resolve(:death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()), rec
-    )
-    θ0 = [2.0, 0.3]
-    h = 1.0e-6
-    fd = [
-        (f(θ0 .+ h .* (1:2 .== i)) - f(θ0 .- h .* (1:2 .== i))) / (2h)
-            for i in 1:2
-    ]
-    @test ForwardDiff.gradient(f, θ0) ≈ fd rtol = 1.0e-6
-end
