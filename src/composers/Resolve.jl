@@ -967,10 +967,13 @@ function cdf(c::Resolve, x::Real)
     total = zero(float(eltype(c.branch_probs)))
     @inbounds for i in 1:_n_branches(c)
         _is_no_event(c.delays[i]) && continue
-        total += c.branch_probs[i] * cdf(c.delays[i], x)
+        total += c.branch_probs[i] * cdf_ad_safe(c.delays[i], x)
     end
     return total
 end
+# A parent that asks for the AD-safe cdf (a convolution's closed form, a
+# racing node) gets the same mixture, whose terms are already AD-safe.
+EpiAwareADTools.cdf_ad_safe(c::Resolve, x::Real) = cdf(c, x)
 
 @doc "
 

@@ -78,7 +78,7 @@ using ConvolvedDistributions: ConvolvedDistributions, convolved,
 # `logccdf_ad_safe` is called by the racing-hazard node and both it and
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
-using EpiAwareADTools: EpiAwareADTools, logccdf_ad_safe, primal
+using EpiAwareADTools: EpiAwareADTools, cdf_ad_safe, logccdf_ad_safe, primal
 # Shared distribution vocabulary owned by ConvolvedDistributions, so every
 # EpiAware package extends one function rather than exporting its own.
 import ConvolvedDistributions: get_dist, occurrence_probability
@@ -250,6 +250,7 @@ include("composers/codec_gen.jl")
 include("composers/tree_events.jl")
 # Collapse a chain to its observed convolved total. After the composers.
 include("composers/observed.jl")
+include("composers/primal_copies.jl")
 # ConvolvedDistributions interop (vector convolution, difference, composite
 # leaves): after observed.jl (the collapse), introspection.jl (the
 # composed_to_table / update walks it extends to see through a composite leaf)

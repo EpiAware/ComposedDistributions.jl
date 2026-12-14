@@ -657,13 +657,9 @@ end
 
 # Quadrature elsewhere (ConvolvedDistributions' window, used by
 # CensoredDistributions' primary censoring) evaluates its window on a copy with
-# AD-stripped parameters. Neither node round-trips through `params`, so rebuild
-# each cause from its own primal copy.
-function EpiAwareADTools.primal_distribution(c::Compete)
-    return Compete{component_names(c)}(
-        map(EpiAwareADTools.primal_distribution, c.delays)
-    )
-end
+# AD-stripped parameters. The cause-resolved delay does not round-trip through
+# `params`, so it is rebuilt around its node's own primal copy
+# (`primal_copies.jl`).
 function EpiAwareADTools.primal_distribution(d::_HazardCauseDelay)
     return _HazardCauseDelay(
         EpiAwareADTools.primal_distribution(d.node), d.cause
