@@ -1052,6 +1052,8 @@ end
 # wherever the marginal time alone is wanted.
 function _one_of_marginal_rand(rng::AbstractRNG, c::Resolve)
     _check_branch_probs_resolved(c)
+    # A no-event outcome has no time, so the draw is `missing` when it wins.
+    any(_is_no_event, c.delays) && return _rand_outcome(rng, c)[2]
     return rand(rng, as_mixture(c))
 end
 

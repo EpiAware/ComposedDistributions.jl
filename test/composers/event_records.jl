@@ -171,3 +171,49 @@ end
     ]
     @test ForwardDiff.gradient(f, θ0) ≈ fd rtol = 1.0e-6
 end
+
+@testitem "event records: a chain ending in a Resolve" setup = [
+    EventRecordFixture,
+] begin
+    gd = Gamma(2.0, 3.0)
+    r = resolve(:death => (gd, 0.3), :recover => NoEvent())
+    t = sequential(:onset_admit => g1, :admit_outcome => r)
+    @test event_names(t) == (:onset, :admit, :death, :recover)
+
+    daily = (onset = 0.0, admit = 2.0, death = 7.0, recover = missing, interval = 1.0)
+    inner(a) = 0.3 * (cdf(gd, 8.0 - a) - cdf(gd, 7.0 - a))
+    ref = quadgk(s -> quadgk(a -> pdf(g1, a - s) * inner(a), 2.0, 3.0)[1], 0.0, 1.0)[1]
+    @test logpdf(t, daily) ≈ log(ref) rtol = 1.0e-6
+
+    at_risk = (
+        onset = 0.0, admit = 2.0, death = missing, recover = missing,
+        obs_time = 10.0,
+    )
+    @test logpdf(t, at_risk) ≈ logpdf(g1, 2.0) + log1p(-0.3 * cdf(gd, 8.0))
+
+    recovered = (onset = 0.0, admit = 2.0, death = missing, recover = 9.0)
+    @test logpdf(t, recovered) ≈ logpdf(g1, 2.0) + log(0.7)
+
+    no_admit = (onset = 0.0, admit = missing, death = 7.0, recover = missing)
+    ref4 = 0.3 * quadgk(a -> pdf(g1, a) * pdf(gd, 7.0 - a), 0.0, 7.0)[1]
+    @test logpdf(t, no_admit) ≈ log(ref4) rtol = 1.0e-6
+
+    # A missing event after the last observed one had not happened by obs_time,
+    # so only the next step's survival enters.
+    none = (
+        onset = 0.0, admit = missing, death = missing, recover = missing,
+        obs_time = 6.0,
+    )
+    @test logpdf(t, none) ≈ logccdf(g1, 6.0)
+end
+
+@testitem "event records: a chain ending in a Compete" setup = [
+    EventRecordFixture,
+] begin
+    c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    t = sequential(:onset_admit => g1, :admit_end => c)
+    sub(x) = pdf(Gamma(2.0, 1.0), x) * ccdf(LogNormal(0.5, 0.4), x)
+    rec = (onset = 0.0, admit = missing, a = 4.0, b = missing)
+    ref = quadgk(u -> pdf(g1, u) * sub(4.0 - u), 0.0, 4.0)[1]
+    @test logpdf(t, rec) ≈ log(ref) rtol = 1.0e-6
+end

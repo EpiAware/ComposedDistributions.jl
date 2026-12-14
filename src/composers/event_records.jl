@@ -97,11 +97,66 @@ function _parse_event_obs(enames::Tuple, row::NamedTuple)
     end
 end
 
+# Outcome `i` of a Resolve: its delay scaled by its branch probability.
+struct _OutcomeLaw{D, P} <: UnivariateDistribution{Continuous}
+    dist::D
+    p::P
+end
+pdf(d::_OutcomeLaw, x::Real) = d.p * pdf(d.dist, x)
+cdf(d::_OutcomeLaw, x::Real) = d.p * cdf_ad_safe(d.dist, x)
+function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
+    return L.p * _uniform_window_mass(L.dist, w, hi, lo)
+end
+
 # The law of the steps between anchors `i` and `j` (event indices, 1-based):
 # the single step itself, or the convolution of the steps in between.
 function _segment_law(steps::Tuple, i::Int, j::Int)
     j == i + 1 && return steps[i]
-    return convolved(steps[i:(j - 1)]...)
+    return _convolve_segment(steps[i:(j - 2)], steps[j - 1])
+end
+
+# The convolution of leaf steps `leading` with a final step `last`. A plain
+# final step convolves with ConvolvedDistributions; a Resolve outcome's sub-law
+# scales the convolution of its delay; a race outcome or a whole one_of node
+# (left at risk) is convolved by quadrature.
+function _convolve_segment(leading::Tuple, last)
+    return convolved(leading..., last)
+end
+function _convolve_segment(leading::Tuple, last::_OutcomeLaw)
+    return _OutcomeLaw(convolved(leading..., last.dist), last.p)
+end
+function _convolve_segment(
+        leading::Tuple, last::Union{AbstractOneOf, _HazardCauseDelay}
+    )
+    prev = length(leading) == 1 ? only(leading) : convolved(leading...)
+    return _QuadratureConvolution(prev, last)
+end
+
+# `X + Y` for a leaf law `X` and a one_of law `Y`, by Gauss-Legendre over the
+# leaf's time. Only the density and cdf are needed by the record scorer.
+struct _QuadratureConvolution{A, B} <: UnivariateDistribution{Continuous}
+    first::A
+    second::B
+end
+function pdf(d::_QuadratureConvolution, x::Real)
+    x <= 0 && return zero(float(x))
+    us, ws = _window_nodes(0.0, Float64(x))
+    return sum(
+        ws[n] * pdf(d.first, us[n]) * pdf(d.second, x - us[n]) for n in eachindex(us)
+    )
+end
+function cdf(d::_QuadratureConvolution, x::Real)
+    x <= 0 && return zero(float(x))
+    us, ws = _window_nodes(0.0, Float64(x))
+    return sum(
+        ws[n] * pdf(d.first, us[n]) * cdf(d.second, x - us[n]) for n in eachindex(us)
+    )
+end
+function _uniform_window_mass(L::_QuadratureConvolution, w::Real, hi::Real, lo::Real)
+    us, ws = _window_nodes(0.0, Float64(w))
+    return sum(
+        ws[n] * (cdf(L, hi - us[n]) - cdf(L, lo - us[n])) for n in eachindex(us)
+    ) / w
 end
 
 # Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
@@ -180,7 +235,50 @@ end
 function _chain_event_logpdf(d::Sequential, row::NamedTuple)
     enames = _flat_event_names(d)
     obs = _parse_event_obs(enames, row)
-    return _anchored_logpdf(Tuple(d.components), obs, _row_obs_time(row), enames)
+    D = _row_obs_time(row)
+    last = d.components[end]
+    last isa AbstractOneOf || return _anchored_logpdf(Tuple(d.components), obs, D, enames)
+    return _chain_one_of_logpdf(d, last, obs, D, enames)
+end
+
+# A chain whose last step is a Resolve or Compete: the observed outcome's
+# sub-law is the chain's final step, or the node itself is left at risk when no
+# outcome is observed. An observed non-occurrence scores its probability on top
+# of the leaf steps.
+function _chain_one_of_logpdf(
+        d::Sequential, node::AbstractOneOf, obs::Tuple, D, enames::Tuple
+    )
+    leaves = Tuple(d.components[1:(end - 1)])
+    k = length(leaves) + 1
+    chain_obs = obs[1:k]
+    names = component_names(node)
+    obs_i = 0
+    for i in 1:_n_branches(node)
+        obs[k + i].kind == 0x00 && continue
+        obs_i == 0 || throw(
+            ArgumentError(
+                "a record may observe at most one outcome of a one_of node; " *
+                    "got outcomes $(names[obs_i]) and $(names[i])"
+            )
+        )
+        obs_i = i
+    end
+    chain_names = enames[1:k]
+    if obs_i == 0
+        missing_obs = _EventObs(NaN, NaN, 0x00)
+        return _anchored_logpdf(
+            (leaves..., node), (chain_obs..., missing_obs), D,
+            (chain_names..., :outcome)
+        )
+    end
+    if node isa Resolve && _is_no_event(node.delays[obs_i])
+        return _anchored_logpdf(leaves, chain_obs, nothing, chain_names) +
+            log(node.branch_probs[obs_i])
+    end
+    return _anchored_logpdf(
+        (leaves..., _outcome_sublaw(node, obs_i)), (chain_obs..., obs[k + obs_i]),
+        D, (chain_names..., enames[k + obs_i])
+    )
 end
 
 # The likelihood of events `obs` linked in order by `steps` (step `k` runs from
@@ -220,10 +318,12 @@ function _anchored_logpdf(steps::Tuple, obs::Tuple, D, enames::Tuple)
     return log(_first_anchor_total(obs[i], _anchor_message(L, obs[i], obs[j], m)))
 end
 
-# Only a chain of leaves is scored by event times here; a nested node in the
-# chain is not yet supported on this path.
+# A chain of leaves, optionally ending in a terminal Resolve or Compete, is
+# scored by event times here; any other nested node is not.
 function _check_flat_chain(d::Sequential)
-    for c in d.components
+    for (k, c) in enumerate(d.components)
+        k == length(d.components) && c isa AbstractOneOf && !_is_nonterminal(c) &&
+            continue
         c isa AbstractComposedDistribution && throw(
             ArgumentError(
                 "an event-time record is scored for a chain of leaf delays; " *
@@ -266,7 +366,12 @@ event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
 - [`event_times`](@ref): absolute times keyed by step.
 "
 function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
-    _check_flat_chain(d)
+    any(c -> c isa AbstractComposedDistribution, d.components) && throw(
+        ArgumentError(
+            "event_record converts a draw from a chain of leaf delays; this " *
+                "chain has a nested node"
+        )
+    )
     vals = named_value_vector(d, draw)
     times = accumulate(+, vals; init = float(origin))
     return NamedTuple{_flat_event_names(d)}((float(origin), times...))
@@ -278,17 +383,6 @@ end
 # is scored with the same anchors: the origin and the observed outcome, linked
 # by that outcome's sub-law (its density and cdf already carry the outcome's
 # probability). With no outcome, the node itself is the step left at risk.
-
-# Outcome `i` of a Resolve: its delay scaled by its branch probability.
-struct _OutcomeLaw{D, P} <: UnivariateDistribution{Continuous}
-    dist::D
-    p::P
-end
-pdf(d::_OutcomeLaw, x::Real) = d.p * pdf(d.dist, x)
-cdf(d::_OutcomeLaw, x::Real) = d.p * cdf_ad_safe(d.dist, x)
-function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
-    return L.p * _uniform_window_mass(L.dist, w, hi, lo)
-end
 
 _outcome_sublaw(c::Resolve, i::Int) = _OutcomeLaw(c.delays[i], c.branch_probs[i])
 _outcome_sublaw(c::Compete, i::Int) = _HazardCauseDelay(c, i)
