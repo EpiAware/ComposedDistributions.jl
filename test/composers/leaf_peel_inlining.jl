@@ -72,7 +72,7 @@ end
     LeafPeelInliningFixture,
 ] begin
     for leaf in peel_leaves
-        vals = Tuple(CD.leaf_param_values(leaf))
+        vals = Tuple(CD._leaf_param_values(leaf))
         @test residual_peel_calls(CD.rebuild_leaf, leaf, vals) == String[]
         @test residual_peel_calls(CD.leaf_ctor, leaf) == String[]
     end

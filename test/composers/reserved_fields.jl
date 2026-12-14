@@ -1,7 +1,7 @@
 # The reserved per-record field registry (`reserved_record_fields`) is public,
 # and a row that misspells a reserved field raises a helpful error naming the
-# reserved field rather than a bare "not an event". Additive: valid records
-# (including reserved fields) score exactly as before. See #262.
+# reserved field rather than a bare "not an event". Valid records (including
+# reserved fields) score as usual.
 
 @testitem "reserved_record_fields: publishes the reserved row fields" begin
     using ComposedDistributions: reserved_record_fields

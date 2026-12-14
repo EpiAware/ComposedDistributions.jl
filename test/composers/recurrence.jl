@@ -1,8 +1,5 @@
-# Acceptance tests for the ComposableRecurrences extension (#396; design #409).
-#
-# Ported from `test/composers/recur_seam.jl` and the "renewal convolution
-# through a delay chain" scenario in `test/composers/stack_scenarios.jl`, which
-# exercised the removed `convolve_series` forwarding (#403).
+# Acceptance tests for the ComposableRecurrences extension: per-step tree
+# kernels driving recurrences, and renewal convolution through a delay chain.
 
 @testitem "recur seam: per-step tree kernels drive a CR convolution" begin
     using ComposableRecurrences: ComposableRecurrences, Convolution, TimeVarying

@@ -1,4 +1,4 @@
-# Type-level leaf parameter names (#372): `param_names`/`leaf_param_names`
+# Type-level leaf parameter names: `param_names`/`leaf_param_names`
 # derive their answer from the leaf's own TYPE (fieldnames transliterated,
 # matched against the arity of `params`), not from a curated table and not
 # from the leaf's runtime values. These items pin the derived names for a

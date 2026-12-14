@@ -4,28 +4,19 @@
 # quantile is found by inverting `cdf` numerically.
 #
 # The inversion is a BRACKETED ROOT FIND (bisection on the monotone cdf), not
-# a derivative-free optimisation. This used to live in a weak-dependency
-# extension that called `ConvolvedDistributions.quantile_by_optimization`, a
-# Nelder-Mead solve over the squared log-odds residual, and #356 was a CI hang
-# inside exactly that solve: the Windows Julia 1.x cell went silent the moment
-# the extension loaded and ran to the 60-minute job timeout, while every other
-# cell (including Windows on the Julia pre release, same solver versions)
-# passed in minutes.
-#
-# A wall-clock bound on the solve could not fix that (#358 tried): the bound
-# is forwarded to Optim's `time_limit`, which is only checked BETWEEN
-# iterations, so it cannot interrupt one slow objective evaluation. Bisection
-# removes the failure mode instead of bounding it. A cdf is monotone
-# non-decreasing, so its inverse is a root find, and a bracketed root find
-# terminates in a step count fixed by the bracket and the floating-point
-# resolution -- by construction, whatever the node. It is also more accurate
-# here (machine precision rather than the solver's tolerance) and drops the
-# Optimization.jl / OptimizationOptimJL.jl stack from this package entirely.
+# a derivative-free optimisation. An optimiser (e.g. Nelder-Mead over the
+# squared log-odds residual) can stall inside a single slow objective
+# evaluation, and a wall-clock bound such as Optim's `time_limit` cannot help:
+# it is only checked BETWEEN iterations. A cdf is monotone non-decreasing, so
+# its inverse is a root find, and a bracketed root find terminates in a step
+# count fixed by the bracket and the floating-point resolution -- by
+# construction, whatever the node. It is also more accurate (machine precision
+# rather than a solver's tolerance) and needs no optimisation dependency.
 
 # The bracketing and bisection are ConvolvedDistributions' shared
 # `cdf_bracket_quantile`: it grows a bracket from the support by doubling (no
 # `mean`-based start, which for a `Compete` is itself a quadrature calling
-# `quantile`, and is `NaN`/`Inf` for a heavy-tailed cause, #344), then bisects
+# `quantile`, and is `NaN`/`Inf` for a heavy-tailed cause), then bisects
 # the monotone cdf. Its window is a plain `Float64`: a quantile carries no
 # gradient here. The halving count resolves any finite bracket below the gap
 # between adjacent floats.
