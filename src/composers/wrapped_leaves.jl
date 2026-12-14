@@ -98,7 +98,7 @@ Distributions.censored(d::Uncertain, ::Nothing, ::Nothing) = d
 # A tree with a single observed time (a chain's total, or the time a
 # `Resolve`/`Compete` resolves) is lowered to that time, which is then
 # truncated or censored as an ordinary distribution; any other tree is refused
-# (see `_scalar_marginal`). `truncated(tree; on = event)` is the record-scoring
+# (see `_lower`). `truncated(tree; on = event)` is the record-scoring
 # selection instead. One method per upstream signature shape (matching
 # Distributions.jl's own `truncated`/`censored` dispatch table, with
 # `AbstractComposedDistribution` in place of `UnivariateDistribution`), so each
@@ -108,27 +108,27 @@ Distributions.censored(d::Uncertain, ::Nothing, ::Nothing) = d
 function Distributions.truncated(
         d::AbstractComposedDistribution, l::T, u::T
     ) where {T <: Real}
-    return truncated(_scalar_marginal(d, "truncated"), l, u)
+    return _lower(d, x -> truncated(x, l, u), "truncated")
 end
 function Distributions.truncated(
         d::AbstractComposedDistribution, l::Real, u::Real
     )
-    return truncated(_scalar_marginal(d, "truncated"), l, u)
+    return _lower(d, x -> truncated(x, l, u), "truncated")
 end
 function Distributions.truncated(
         d::AbstractComposedDistribution, ::Nothing, u::Real
     )
-    return truncated(_scalar_marginal(d, "truncated"), nothing, u)
+    return _lower(d, x -> truncated(x, nothing, u), "truncated")
 end
 function Distributions.truncated(
         d::AbstractComposedDistribution, l::Real, ::Nothing
     )
-    return truncated(_scalar_marginal(d, "truncated"), l, nothing)
+    return _lower(d, x -> truncated(x, l, nothing), "truncated")
 end
 function Distributions.truncated(
         d::AbstractComposedDistribution, ::Nothing, ::Nothing
     )
-    return truncated(_scalar_marginal(d, "truncated"), nothing, nothing)
+    return _lower(d, x -> truncated(x, nothing, nothing), "truncated")
 end
 function Distributions.truncated(
         d::AbstractComposedDistribution;
@@ -149,27 +149,27 @@ end
 function Distributions.censored(
         d::AbstractComposedDistribution, l::T, u::T
     ) where {T <: Real}
-    return censored(_scalar_marginal(d, "censored"), l, u)
+    return _lower(d, x -> censored(x, l, u), "censored")
 end
 function Distributions.censored(
         d::AbstractComposedDistribution, l::Real, u::Real
     )
-    return censored(_scalar_marginal(d, "censored"), l, u)
+    return _lower(d, x -> censored(x, l, u), "censored")
 end
 function Distributions.censored(
         d::AbstractComposedDistribution, ::Nothing, u::Real
     )
-    return censored(_scalar_marginal(d, "censored"), nothing, u)
+    return _lower(d, x -> censored(x, nothing, u), "censored")
 end
 function Distributions.censored(
         d::AbstractComposedDistribution, l::Real, ::Nothing
     )
-    return censored(_scalar_marginal(d, "censored"), l, nothing)
+    return _lower(d, x -> censored(x, l, nothing), "censored")
 end
 function Distributions.censored(
         d::AbstractComposedDistribution, ::Nothing, ::Nothing
     )
-    return censored(_scalar_marginal(d, "censored"), nothing, nothing)
+    return _lower(d, x -> censored(x, nothing, nothing), "censored")
 end
 function Distributions.censored(
         d::AbstractComposedDistribution;

@@ -112,12 +112,13 @@ end
     for (mn, m) in pairs(modifiers)
         leaf = m(base)
         for (tn, t) in pairs(trees(leaf))
-            if tn === :fork || occurrence_probability(t) < 1
+            if tn === :fork
                 @test_throws ArgumentError interval_censored(t, 1.0)
                 continue
             end
+            # The daily masses sum to the tree's occurrence probability.
             ic = interval_censored(t, 1.0)
-            @test sum(pdf(ic, k) for k in 0:200) ≈ 1 atol = 1.0e-4
+            @test sum(pdf(ic, k) for k in 0:200) ≈ occurrence_probability(t) atol = 1.0e-4
             pc = primary_censored(t, Uniform(0.0, 1.0))
             @test isfinite(logpdf(pc, 3.0))
         end

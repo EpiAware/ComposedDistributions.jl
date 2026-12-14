@@ -711,31 +711,54 @@ end
     res = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
     cmp = compete(:death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5))
     for node in (seq, res, cmp)
+        time = node isa Sequential ? observed_distribution(node) : node
         tr = truncated(node; upper = 10.0)
-        @test logpdf(tr, 3.0) ≈ logpdf(node, 3.0) - log(cdf(node, 10.0))
+        @test logpdf(tr, 3.0) ≈ logpdf(time, 3.0) - log(cdf(time, 10.0))
         @test tr == truncated(node, nothing, 10.0)
         ce = censored(node; upper = 10.0)
-        @test cdf(ce, 3.0) ≈ cdf(node, 3.0)
+        @test cdf(ce, 3.0) ≈ cdf(time, 3.0)
         @test rand(tr) isa Real
         @test rand(ce) isa Real
     end
 
-    # A tree with several endpoints, one that may not occur, or an unresolved
-    # leaf has no single observed time, and each says so.
+    # A tree with several endpoints has no single observed time.
     fork = compose(:onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0))
-    defective = resolve(:death => (Gamma(1.5, 1.0), 0.3), :rec => NoEvent())
-    unpinned = Sequential(
-        Uncertain(Gamma(2.0, 1.0), (alpha = Normal(2.0, 0.1),)), Gamma(1.0, 1.0)
-    )
     for (f, verb) in ((truncated, "truncated"), (censored, "censored"))
         @test_throws "$verb(...) acts on a single observed time" f(
             fork; upper = 10.0
         )
-        @test_throws "may end with no event" f(defective; upper = 10.0)
-        @test_throws "pin it with `update(tree, params)`" f(
-            unpinned; upper = 10.0
-        )
     end
+
+    # A tree that may end with no event lowers to a defective time.
+    defective = resolve(:death => (Gamma(1.5, 1.0), 0.3), :rec => NoEvent())
+    death = Gamma(1.5, 1.0)
+    tr = truncated(defective; upper = 10.0)
+    @test logpdf(tr, 3.0) ≈ logpdf(death, 3.0) - log(cdf(death, 10.0))
+    @test all(x -> 0 <= x <= 10, [rand(tr) for _ in 1:200])
+    ce = censored(defective; upper = 10.0)
+    @test logpdf(ce, 3.0) ≈ log(0.3) + logpdf(death, 3.0)
+    @test all(x -> 0 <= x <= 10, [rand(ce) for _ in 1:200])
+
+    # An uncertain tree draws its marginal and scores once it is resolved.
+    unpinned = Sequential(
+        Uncertain(Gamma(2.0, 1.0), (alpha = Normal(2.0, 0.1),)), Gamma(1.0, 1.0)
+    )
+    tu = truncated(unpinned; upper = 10.0)
+    @test has_uncertain(tu)
+    @test all(x -> 0 <= x <= 10, [rand(tu) for _ in 1:50])
+    @test_throws "no density until the leaf is resolved" logpdf(tu, 3.0)
+
+    # A varying tree scores at its reference and lowers at a context.
+    v = Sequential(
+        varying(t -> Gamma(1.0 + t, 1.0); reference = Gamma(1.0, 1.0)),
+        Gamma(1.0, 1.0)
+    )
+    tv = truncated(v; upper = 10.0)
+    @test has_varying(tv)
+    ctx = Context(time = 2.0)
+    @test logpdf(instantiate(tv, ctx), 3.0) ≈
+        logpdf(truncated(instantiate(v, ctx); upper = 10.0), 3.0)
+end
 end
 
 @testitem "leaf-protocol completeness (#277): built-in wrappers pass" begin

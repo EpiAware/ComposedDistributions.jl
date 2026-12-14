@@ -154,26 +154,31 @@ end
     res = resolve(:death => (Gamma(4.0, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
     cmp = compete(:death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5))
     for node in (seq, res, cmp)
+        time = node isa Sequential ? observed_distribution(node) : node
         pc = primary_censored(node, Uniform(0.0, 1.0))
-        ref = quadgk(s -> pdf(node, 5.0 - s), 0.0, 1.0)[1]
+        ref = quadgk(s -> pdf(time, 5.0 - s), 0.0, 1.0)[1]
         @test pdf(pc, 5.0) ≈ ref rtol = 1.0e-6
         ic = interval_censored(node, 1.0)
-        @test pdf(ic, 5.0) ≈ cdf(node, 6.0) - cdf(node, 5.0)
+        @test pdf(ic, 5.0) ≈ cdf(time, 6.0) - cdf(time, 5.0)
         icb = interval_censored(node, [0.0, 2.0, 5.0, 10.0])
-        @test pdf(icb, 2.0) ≈ cdf(node, 5.0) - cdf(node, 2.0)
+        @test pdf(icb, 2.0) ≈ cdf(time, 5.0) - cdf(time, 2.0)
         @test rand(pc) isa Real
         @test rand(ic) isa Real
     end
 
-    # A tree with several endpoints, or one that may not occur, refuses.
+    # A tree with several endpoints refuses.
     fork = compose(:onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0))
-    defective = resolve(:death => (Gamma(4.0, 1.0), 0.3), :rec => NoEvent())
     @test_throws "acts on a single observed time" primary_censored(
         fork, Uniform(0.0, 1.0)
     )
     @test_throws "acts on a single observed time" interval_censored(fork, 1.0)
-    @test_throws "may end with no event" interval_censored(defective, 1.0)
-    @test_throws "may end with no event" primary_censored(
-        defective, Uniform(0.0, 1.0)
-    )
+
+    # A tree that may end with no event censors a defective time.
+    death = Gamma(4.0, 1.0)
+    defective = resolve(:death => (death, 0.3), :rec => NoEvent())
+    pc = primary_censored(defective, Uniform(0.0, 1.0))
+    ref = quadgk(s -> 0.3 * pdf(death, 5.0 - s), 0.0, 1.0)[1]
+    @test pdf(pc, 5.0) ≈ ref rtol = 1.0e-6
+    ic = interval_censored(defective, 1.0)
+    @test pdf(ic, 5.0) ≈ 0.3 * (cdf(death, 6.0) - cdf(death, 5.0))
 end

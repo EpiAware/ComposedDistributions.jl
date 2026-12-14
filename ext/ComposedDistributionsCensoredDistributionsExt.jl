@@ -19,7 +19,7 @@ module ComposedDistributionsCensoredDistributionsExt
 
 using ComposedDistributions: ComposedDistributions, AbstractComposedDistribution,
     AbstractContext, Shared, Uncertain, has_uncertain, has_varying, shared_tag,
-    _scalar_marginal
+    _lower
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, boundaries, get_dist, get_primary_event,
     interval_censored, primary_censored, solver_method
@@ -77,20 +77,20 @@ end
 function CensoredDistributions.primary_censored(
         d::AbstractComposedDistribution, primary_event; kwargs...
     )
-    return primary_censored(
-        _scalar_marginal(d, "primary_censored"), primary_event; kwargs...
+    return _lower(
+        d, x -> primary_censored(x, primary_event; kwargs...), "primary_censored"
     )
 end
 function CensoredDistributions.interval_censored(
         d::AbstractComposedDistribution, interval::Real
     )
-    return interval_censored(_scalar_marginal(d, "interval_censored"), interval)
+    return _lower(d, x -> interval_censored(x, interval), "interval_censored")
 end
 function CensoredDistributions.interval_censored(
         d::AbstractComposedDistribution, boundaries::AbstractVector{<:Real}
     )
-    return interval_censored(
-        _scalar_marginal(d, "interval_censored"), boundaries
+    return _lower(
+        d, x -> interval_censored(x, boundaries), "interval_censored"
     )
 end
 
