@@ -206,7 +206,8 @@ function _check_scalar_marginal(d, verb::String)
                 "`instantiate(tree, ctx)` first"
         )
     )
-    d isa Union{Sequential, AbstractOneOf} && _may_miss(d) && throw(
+    d isa Union{Sequential, AbstractOneOf} &&
+        occurrence_probability(d) < 1 && throw(
         ArgumentError(
             "$verb(...) needs an observed time that always occurs, and this " *
                 "$(nameof(typeof(d))) may end with no event. Score its records " *

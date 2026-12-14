@@ -1595,6 +1595,7 @@ end
 @testitem "occurrence_probability: the shared generic on trees" begin
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions
+    import ModifiedDistributions
 
     # Composed extends ConvolvedDistributions' generic, still exported here.
     @test occurrence_probability ===
@@ -1609,6 +1610,13 @@ end
     @test occurrence_probability(node) ≈ 0.4
     @test occurrence_probability(NoEvent()) == 0.0
     @test occurrence_probability(shared(:s, node)) ≈ 0.4
+    # A branch whose delay is itself defective occurs with its probability
+    # times the delay's own occurrence probability.
+    gated = ModifiedDistributions.gate(Gamma(2.0, 1.0), 0.0, 3.0)
+    q = occurrence_probability(gated)
+    @test q < 1
+    mixed = resolve(:a => (gated, 0.3), :b => (Gamma(1.0, 1.0), 0.7))
+    @test occurrence_probability(mixed) ≈ 0.3 * q + 0.7
     # A chain's terminal event occurs only if every step's does.
     chain = sequential(:a_b => Gamma(2.0, 1.0), :outcome => node)
     @test occurrence_probability(chain) ≈ 0.4
