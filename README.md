@@ -65,14 +65,16 @@ and the reporting and referral branches keeping their `truncated()` and
 admission
 ```
 
-The same object simulates a structured record and scores one straight back.
+The same object simulates a structured record.
+Scoring needs every uncertain parameter resolved, so `onset_admit` is pinned to a concrete delay before the record is scored.
 
 ```julia
 record = rand(Xoshiro(1), admission)
 ```
 
 ```julia
-logpdf(admission, record)
+resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
+logpdf(resolved, record)
 ```
 
 The [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/)
