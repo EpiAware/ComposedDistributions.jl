@@ -20,8 +20,9 @@ using ComposedDistributions: ComposedDistributions, AbstractComposedDistribution
     AbstractContext, Shared, Uncertain, has_uncertain, has_varying, shared_tag,
     _lower
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
-    PrimaryCensored, boundaries, get_dist, get_primary_event,
-    interval_censored, primary_censored, solver_method
+    PrimaryCensored, get_dist, get_primary_event, interval_censored,
+    interval_width, is_regular_intervals, primary_censored, solver_method
+using Distributions: support
 using Statistics: mean, var
 
 # A primary event is static metadata: it has no slot in the codec.
@@ -41,7 +42,12 @@ end
 
 _rebuild(d::PrimaryCensored, inner) =
     PrimaryCensored(inner, _static_primary_event(d), solver_method(d))
-_rebuild(d::IntervalCensored, inner) = IntervalCensored(inner, boundaries(d))
+_rebuild(d::IntervalCensored, inner) = IntervalCensored(inner, _boundaries(d))
+
+# The interval specification of an `IntervalCensored`: the width for regular
+# intervals, otherwise the boundary vector (the law's support).
+_boundaries(d::IntervalCensored) =
+    is_regular_intervals(d) ? interval_width(d) : support(d)
 
 const _Censoring = Union{PrimaryCensored, IntervalCensored}
 
@@ -132,7 +138,7 @@ function ComposedDistributions.node_attributes(d::PrimaryCensored)
     )
 end
 function ComposedDistributions.node_attributes(d::IntervalCensored)
-    return (; boundaries = boundaries(d))
+    return (; boundaries = _boundaries(d))
 end
 
 function ComposedDistributions.from_table(
