@@ -118,6 +118,8 @@ carries nothing of that kind. Override one only when the wrapper does.
 
 The peel and rebuild pair is the base of the protocol.
 `inner_dist` peels a single layer, and the read-through hooks (`free_leaf`, `shared_tag`, `uncertain_specs`, `extra_leaf_params`) recurse through it, so one method covers all of them.
+The peel stops when `inner_dist` returns a value of the wrapper's own type, so store the inner distribution in a field typed by a type parameter (`dist::D`), as every built-in wrapper does.
+The check is then made from the types alone, so the peel compiles to field reads with no runtime test.
 `free_leaf` reaches the inner free delay whose parameters are the leaf's free parameters, and `rewrap_leaf` re-applies the fixed structure around a rebuilt delay.
 A plain leaf is its own inner distribution and `rewrap_leaf` returns the new inner delay, so the identity holds without a method.
 `composed_to_table` folds the same peel into the wrapper layers it lists, one `:node` row each, so a wrapper appears in the table with no further method.

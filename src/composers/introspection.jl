@@ -381,6 +381,13 @@ distribution, and every read-through hook (`free_leaf`, `uncertain_specs`,
 gets that forwarding for free. A plain leaf's inner is itself — the base
 identity is the terminal that stops the peel.
 
+The peel stops when `inner_dist` returns a value of the leaf's own type, so a
+wrapper's inner must have a different type from the wrapper. A wrapper that
+stores its inner distribution in a field typed by its own type parameter (as
+every built-in wrapper does) meets this. A wrapper with an abstractly typed
+field would stop the peel early when nested inside itself;
+`TestUtils.test_leaf_protocol_completeness` checks for that case.
+
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution.
 
@@ -405,6 +412,16 @@ Parameters:
 "
 inner_dist(leaf) = leaf
 inner_dist(d::Truncated) = d.untruncated
+
+# Whether `inner_dist(leaf)` peeled a layer off `leaf`, decided from the two
+# types alone. A wrapper holds its inner delay in a field typed by its own type
+# parameter, so its inner always has a different type from the wrapper, and a
+# plain leaf's inner is itself. Deciding by dispatch constant-folds, so every
+# peel below inlines to straight field reads; a runtime `inner === leaf` test
+# does not fold for a plain leaf and leaves a self-recursive call behind in
+# each peel, which Mooncake then traces as a rule of its own.
+@inline _peeled(leaf, inner) = true
+@inline _peeled(::T, ::T) where {T} = false
 
 @doc raw"
 
@@ -440,7 +457,7 @@ Parameters:
 "
 @inline function free_leaf(leaf)
     inner = inner_dist(leaf)
-    return inner === leaf ? leaf : free_leaf(inner)
+    return _peeled(leaf, inner) ? free_leaf(inner) : leaf
 end
 
 # A bare leaf IS its own inner distribution, so rebuilding it is just the new
@@ -485,7 +502,7 @@ Truncation:
 - [`free_leaf`](@ref): peel to the inner free delay.
 "
 function rewrap_leaf(leaf, inner)
-    inner_dist(leaf) === leaf && return inner
+    _peeled(leaf, inner_dist(leaf)) || return inner
     return _throw_missing_rewrap(leaf)
 end
 
@@ -553,7 +570,7 @@ function leaf_ctor(leaf)
     inner = free_leaf(leaf)
     # A bare leaf: its own type constructor rebuilds it. Reached only when no
     # override applies, since an override is the more specific method.
-    inner === leaf && return Base.typename(typeof(leaf)).wrapper
+    _peeled(leaf, inner) || return Base.typename(typeof(leaf)).wrapper
     # A wrapper (`Truncated`, `Uncertain`, `Shared`, a censored or modified
     # leaf): recurse rather than read the peeled type directly, so an inner
     # leaf's override is honoured through the wrapper. `leaf_param_names` peels
@@ -624,7 +641,7 @@ Parameters:
 "
 function rebuild_leaf(leaf, vals::Tuple)
     inner = free_leaf(leaf)
-    inner === leaf && return _unchecked_build(leaf_ctor(leaf), vals)
+    _peeled(leaf, inner) || return _unchecked_build(leaf_ctor(leaf), vals)
     return rebuild_leaf(inner, vals)
 end
 
@@ -675,7 +692,7 @@ true
 "
 @inline function uncertain_specs(leaf)
     inner = inner_dist(leaf)
-    return inner === leaf ? nothing : uncertain_specs(inner)
+    return _peeled(leaf, inner) ? uncertain_specs(inner) : nothing
 end
 
 # The underscored alias retained for the package's existing internal callers
@@ -717,7 +734,7 @@ NamedTuple()
 "
 @inline function extra_leaf_params(leaf)
     inner = inner_dist(leaf)
-    return inner === leaf ? (;) : extra_leaf_params(inner)
+    return _peeled(leaf, inner) ? extra_leaf_params(inner) : (;)
 end
 
 @doc raw"
@@ -888,7 +905,7 @@ ComposedDistributions.param_names(Gamma(2.0, 1.0))
 "
 function param_names(d)
     inner = inner_dist(d)
-    inner === d || return param_names(inner)
+    _peeled(d, inner) && return param_names(inner)
     return _derived_param_names(typeof(d), typeof(params(d)))
 end
 
@@ -978,7 +995,7 @@ ComposedDistributions.leaf_signature(Gamma(2.0, 1.0))
 "
 function leaf_signature(leaf)
     inner = free_leaf(leaf)
-    fam = inner === leaf ? leaf_ctor(leaf) : first(leaf_signature(inner))
+    fam = _peeled(leaf, inner) ? first(leaf_signature(inner)) : leaf_ctor(leaf)
     return (fam, leaf_param_names(leaf))
 end
 
@@ -1169,7 +1186,7 @@ _node_kind(x) = Base.typename(typeof(x)).wrapper
 # wrapper with no `inner_dist` method appears as one opaque node row.
 function _leaf_layers(x)
     inner = inner_dist(x)
-    return inner === x ? (x,) : (x, _leaf_layers(inner)...)
+    return _peeled(x, inner) ? (x, _leaf_layers(inner)...) : (x,)
 end
 
 @doc raw"
@@ -2179,6 +2196,7 @@ function _update(
     # the closure form can crash Enzyme/LLVM internally on CI runners (not
     # reproducible locally).
     parts = map(d.components, names) do child, name
+        @inline
         _update(child, _child_params(params, name), shared, merge)
     end
     return node_rebuild(d, parts)
@@ -2331,6 +2349,7 @@ function _update(
     names = component_names(d)
     _check_child_keys(params, names, nameof(typeof(d)), shared)
     parts = map(node_children(d), names) do child, name
+        @inline
         _update(child, _child_params(params, name), shared, merge)
     end
     return node_rebuild(d, parts)
