@@ -52,7 +52,28 @@ This keeps one proper likelihood for a record set that mixes resolved and unreso
 Conditioning every observed event on being seen by `D` and also scoring an at-risk term for unresolved records would count the follow-up twice.
 
 Truncation, where only records whose event happened by `D` are in the data at all, is a different selection.
-It is expressed with `truncated(tree; on = event)` or with `obs_window`, not with a bare `obs_time`.
+It is expressed with `truncated(tree; on = event)`, not with a bare `obs_time`.
+
+## Truncation: `truncated(tree; on = event)`
+
+`truncated(tree; on = :admit)` scores records drawn only from cases whose admission had happened by each record's `obs_time`.
+Each record's likelihood is divided by the probability of that selection, given the record's own origin.
+With `obs_window = δ`, the selection is that the admission happened in `[obs_time - δ, obs_time]` instead.
+Every record must have an `obs_time`, an observed origin, and an observed selection event.
+
+## Censoring or truncating a whole tree
+
+`truncated`, `censored`, `primary_censored` and `interval_censored` act on a single observed time.
+Applied to a tree, they act on the tree's own observed time when it has one.
+For a [`Sequential`](@ref) chain that is the total time from origin to the last event.
+For a [`Resolve`](@ref) or [`Compete`](@ref) it is the time the node resolves.
+The result is an ordinary censored or truncated distribution of that time, so the outcome label and the intermediate events are not kept.
+A tree that may end with no event gives a defective time, whose cdf tops out at the tree's occurrence probability.
+Truncation conditions on the event happening within its bounds, and censoring places a never-occurring event beyond the upper bound.
+A tree with an uncertain or varying leaf stays a tree until it is resolved with [`update`](@ref) or [`instantiate`](@ref).
+Until then a draw resolves the uncertain leaves afresh each time, scoring an uncertain tree is an error, and a varying leaf scores at its reference.
+A tree with several endpoints, such as a [`Parallel`](@ref), has no single observed time, and these verbs refuse it.
+Censor its leaves instead, or score its records with `obs_time` and `truncated(tree; on = event)`.
 
 ## Laws that may not occur
 
@@ -69,7 +90,7 @@ Scoring it before those parameters are resolved would use the template's values 
 
 These are design choices, stated so they can be reviewed.
 
-- A bare `obs_time` means follow-up (right censoring); truncation needs `truncated(tree; on = …)` or `obs_window`.
+- A bare `obs_time` means follow-up (right censoring); truncation needs `truncated(tree; on = …)`, with `obs_window` narrowing its selection to a window.
 - A missing event after the last observed one, with `obs_time` set, means "had not happened by `obs_time`".
 - Windows are written as `<event>_lower`/`<event>_upper` keys, with `interval` for a shared width.
 - Censoring set on a leaf inside a tree is the default for that event, and a record's own window overrides it.

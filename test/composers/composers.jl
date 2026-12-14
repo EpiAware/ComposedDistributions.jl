@@ -1609,6 +1609,13 @@ end
     @test occurrence_probability(node) ≈ 0.4
     @test occurrence_probability(NoEvent()) == 0.0
     @test occurrence_probability(shared(:s, node)) ≈ 0.4
+    # A branch whose delay is itself defective occurs with its probability
+    # times the delay's own occurrence probability.
+    gated = ModifiedDistributions.gate(Gamma(2.0, 1.0), 0.0, 3.0)
+    q = occurrence_probability(gated)
+    @test q < 1
+    mixed = resolve(:a => (gated, 0.3), :b => (Gamma(1.0, 1.0), 0.7))
+    @test occurrence_probability(mixed) ≈ 0.3 * q + 0.7
     # Thinned causes are defective, so a race of them may not fire.
     thinned = compete(
         :a => ModifiedDistributions.thin(Gamma(2.0, 1.0), 0.6),

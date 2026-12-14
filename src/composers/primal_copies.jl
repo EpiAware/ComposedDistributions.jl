@@ -32,3 +32,12 @@ function EpiAwareADTools.primal_distribution(d::Varying)
         d.f, d.covariate, EpiAwareADTools.primal_distribution(d.reference)
     )
 end
+
+# The observed-time laws a whole-tree censoring lowers to carry their tree or
+# law, so their primal copies are rebuilt around its primal copy.
+function EpiAwareADTools.primal_distribution(d::_OneOfTime)
+    return _OneOfTime(EpiAwareADTools.primal_distribution(d.node))
+end
+function EpiAwareADTools.primal_distribution(d::_DefectiveTime)
+    return _DefectiveTime(EpiAwareADTools.primal_distribution(d.law))
+end

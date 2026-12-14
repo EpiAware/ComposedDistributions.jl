@@ -1279,16 +1279,32 @@ end
 
 @doc "
 
-The probability that any (non-no-event) outcome occurs for a fixed-probability
-[`Resolve`](@ref) node: one minus the no-event branch mass.
+The probability that an outcome occurs for a fixed-probability
+[`Resolve`](@ref) node.
+
+Each branch is taken with its probability, and its outcome then occurs with
+its delay's own occurrence probability: zero for a [`NoEvent`](@ref), below
+one for a defective delay (such as a gated one), and one otherwise. The node's
+occurrence probability is the sum of those products.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => NoEvent())
+occurrence_probability(node)
+
+# output
+
+0.3
+```
 
 See also: `Distributions.probs`
 "
 function occurrence_probability(c::Resolve)
     total = zero(float(eltype(c.branch_probs)))
     @inbounds for k in 1:_n_branches(c)
-        _is_no_event(c.delays[k]) && continue
-        total += c.branch_probs[k]
+        total += c.branch_probs[k] * occurrence_probability(c.delays[k])
     end
     return total
 end

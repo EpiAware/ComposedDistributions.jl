@@ -180,3 +180,45 @@ end
     ref = quadgk(u -> pdf(g1, u) * sub(4.0 - u), 0.0, 4.0)[1]
     @test logpdf(t, rec) ≈ log(ref) rtol = 1.0e-6
 end
+
+@testitem "event records: a Parallel tree from a windowed origin" setup = [
+    EventRecordFixture,
+] begin
+    g3 = LogNormal(1.0, 0.5)
+    p = parallel(:onset_admit => g1, :onset_report => g3)
+    @test event_names(p) == (:onset, :admit, :report)
+    rec = (
+        onset_lower = 0.0, onset_upper = 1.0, admit = 3.0, report = missing,
+        interval = 1.0, obs_time = 5.0,
+    )
+    branch(s) = (cdf(g1, 4.0 - s) - cdf(g1, 3.0 - s)) * ccdf(g3, 5.0 - s)
+    @test logpdf(p, rec) ≈ log(quadgk(branch, 0.0, 1.0)[1]) rtol = 1.0e-8
+    exact = (onset = 1.0, admit = 3.0, report = 2.5)
+    @test logpdf(p, exact) ≈ logpdf(g1, 2.0) + logpdf(g3, 1.5)
+end
+
+@testitem "event records: a Parallel branch that is a chain" setup = [
+    EventRecordFixture,
+] begin
+    g3 = LogNormal(1.0, 0.5)
+    p = parallel(
+        :path => sequential(:onset_admit => g1, :admit_death => Gamma(1.0, 1.0)),
+        :onset_report => g3
+    )
+    @test event_names(p) == (:onset, :admit, :death, :report)
+    rec = (onset = 0.0, admit = missing, death = 3.5, report = 2.0)
+    conv = quadgk(u -> pdf(g1, u) * pdf(Gamma(1.0, 1.0), 3.5 - u), 0.0, 3.5)[1]
+    @test logpdf(p, rec) ≈ log(conv) + logpdf(g3, 2.0) rtol = 1.0e-8
+end
+
+@testitem "event records: Parallel records that cannot be scored error" setup = [
+    EventRecordFixture,
+] begin
+    p = parallel(:onset_admit => g1, :onset_report => LogNormal(1.0, 0.5))
+    @test_throws ArgumentError logpdf(p, (onset = missing, admit = 3.0, report = 2.0))
+    dag = compose(
+        (onset_admit = g1, admit_death = Gamma(1.0, 1.0), onset_report = g2)
+    )
+    rec = (onset = 0.0, admit = 1.0, death = 2.0, report = 1.0, interval = 1.0)
+    @test_throws ArgumentError logpdf(dag, rec)
+end

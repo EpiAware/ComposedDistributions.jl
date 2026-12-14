@@ -32,7 +32,7 @@ wrong gradient.
 module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
-    Sequential, Parallel,
+    _check_parallel_branches, Sequential, Parallel,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch
@@ -49,6 +49,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_value_names), Union{Sequential, Parallel},
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_parallel_branches), Parallel, Symbol,
 }
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
