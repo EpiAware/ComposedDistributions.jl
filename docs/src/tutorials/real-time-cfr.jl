@@ -67,12 +67,12 @@ function records_at(T)
     end
     return [
         (
-                (
-                    event_1 = k[1], death = k[2], recover = missing,
-                    interval = 1.0, obs_time = Float64(T),
-                ),
-                c,
-            ) for (k, c) in counts
+            (
+                event_1 = k[1], death = k[2], recover = missing,
+                interval = 1.0, obs_time = Float64(T),
+            ),
+            c,
+        ) for (k, c) in counts
     ]
 end
 
