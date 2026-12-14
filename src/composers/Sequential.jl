@@ -156,7 +156,7 @@ event_names(d)
 - [`parallel`](@ref), [`resolve`](@ref), [`compete`](@ref): the sibling constructors
 - [`compose`](@ref): the NamedTuple/table/matrix front-end
 "
-function sequential(steps::Pair...)
+Base.@constprop :aggressive function sequential(steps::Pair...)
     length(steps) >= 1 ||
         throw(ArgumentError("sequential needs at least one step"))
     names = map(s -> s.first, steps)

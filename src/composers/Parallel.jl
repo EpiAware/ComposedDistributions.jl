@@ -151,7 +151,7 @@ event_names(d)
 - [`sequential`](@ref), [`resolve`](@ref), [`compete`](@ref): the sibling constructors
 - [`compose`](@ref): the NamedTuple/table/matrix front-end
 "
-function parallel(branches::Pair...)
+Base.@constprop :aggressive function parallel(branches::Pair...)
     length(branches) >= 1 ||
         throw(ArgumentError("parallel needs at least one branch"))
     names = map(b -> b.first, branches)
