@@ -37,7 +37,8 @@ __precompile__(false)
 
 using ComposedDistributions
 using ComposedDistributions: unflatten, update
-using Distributions: Gamma, LogNormal, Normal, logpdf, truncated, censored
+using Distributions: Gamma, LogNormal, Normal, Uniform, logpdf, truncated, censored
+using ConvolvedDistributions: convolved
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -403,6 +404,34 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(r -> logpdf(node, r), data)
         end,
         [2.0, 0.3], (Constant(cfr_records),)
+    # A uniform window convolved with a death-or-no-event split: the
+    # primary-censored marginal. The convolution's quadrature bounds are taken
+    # from an AD-stripped copy of the node (`primal_distribution`), and the
+    # mixture's cdf goes through the AD-safe Gamma cdf.
+    _push!(
+        "Uniform window over a Resolve marginal logpdf",
+        (θ, x) -> logpdf(
+            convolved(
+                Uniform(0.0, 1.0),
+                resolve(:death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent())
+            ),
+            x
+        ),
+        [2.0, 0.3], (Constant(4.5),)
+    )
+
+    # The same window over a race: its quadrature bounds come from the race's
+    # primal copy, rebuilt from each cause's own primal copy.
+    _push!(
+        "Uniform window over a Compete marginal logpdf",
+        (θ, x) -> logpdf(
+            convolved(
+                Uniform(0.0, 1.0),
+                compete(:a => Gamma(θ[1], 1.0), :b => LogNormal(0.5, 0.4))
+            ),
+            x
+        ),
+        [2.0], (Constant(1.5),)
     )
 
     return out
