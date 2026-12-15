@@ -20,7 +20,8 @@
     rec = (onset = 0.0, admit = 2.0, death = 9.0, recover = missing)
     ref = logpdf(Gamma(2.0, 1.0), 2.0) + log(cfr(80.0)) + logpdf(death, 7.0)
     @test logpdf(at80, rec) ≈ ref
-    @test logpdf(instantiate(tree, Context(age = 40.0)), rec) < logpdf(at80, rec)
+    at40 = instantiate(tree, Context(age = 40.0))
+    @test logpdf(at40, rec) < logpdf(at80, rec)
 end
 
 @testitem "covariate outcomes: an unresolved node is not scored" begin
