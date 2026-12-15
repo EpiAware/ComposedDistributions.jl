@@ -1078,7 +1078,11 @@ function _one_of_event_record(rng::AbstractRNG, c::AbstractOneOf)
         i = something(findfirst(==(name), component_names(c)))
         out[i + 1] = convert(T, time)
     end
-    return NamedTuple{_flat_event_names(c)}(Tuple(out))
+    names = _flat_event_names(c)
+    N = length(names)
+    return NamedTuple{names, NTuple{N, Union{Missing, T}}}(
+        ntuple(i -> out[i], Val(N))
+    )
 end
 
 # The promoted float element type of a terminal one_of node's sampled event
