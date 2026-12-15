@@ -14,11 +14,11 @@
 # It uses three features of record scoring, described in
 # [Records, censoring and follow-up](@ref records-and-censoring):
 #
-# | Modelling concept | Composed primitive |
-# |---|---|
-# | death with probability `cfr`, otherwise no event | `resolve(:death => (delay, cfr), :recover => NoEvent())` |
-# | onset and death known to the day | the reserved record field `interval = 1` |
-# | follow-up ends at the cut-off date | the reserved record field `obs_time` |
+# | Modelling concept | Composed primitive | |---|---| | death with probability
+# `cfr`, otherwise no event |
+# `resolve(:death => (delay, cfr), :recover => NoEvent())` | | onset and death
+# known to the day | the reserved record field `interval = 1` | | follow-up ends
+# at the cut-off date | the reserved record field `obs_time` |
 
 using ComposedDistributions
 using Distributions
@@ -44,13 +44,12 @@ death = [d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies)]
 
 # ## Records at a cut-off date
 #
-# At cut-off day `T` the line list holds every case with onset before `T`.
-# Onset and death are recorded as whole days, so each record carries
-# `interval = 1`: a day `d` means the event happened in `[d, d + 1)`.
-# A death after `T` is not yet seen, so its field is `missing`, and `obs_time = T`
-# marks the end of follow-up.
-# Records with the same onset and death days are identical, so they are counted
-# once and weighted.
+# At cut-off day `T` the line list holds every case with onset before `T`. Onset
+# and death are recorded as whole days, so each record carries `interval = 1`: a
+# day `d` means the event happened in `[d, d + 1)`. A death after `T` is not yet
+# seen, so its field is `missing`, and `obs_time = T` marks the end of
+# follow-up. Records with the same onset and death days are identical, so they
+# are counted once and weighted.
 #
 # The record's fields are the node's [`event_names`](@ref): the origin
 # `event_1` (onset) and one field per outcome.
@@ -133,7 +132,8 @@ ax = Axis(
     title = "Naive and censoring-aware CFR estimates"
 )
 lines!(ax, collect(cutoffs), [f.naive for f in fits]; label = "Deaths / cases")
-lines!(ax, collect(cutoffs), [f.fitted for f in fits]; label = "Fitted, right censored")
+fitted = [f.fitted for f in fits]
+lines!(ax, collect(cutoffs), fitted; label = "Fitted, right censored")
 hlines!(ax, [true_cfr]; color = :black, linestyle = :dash, label = "Truth")
 axislegend(ax; position = :rb)
 fig

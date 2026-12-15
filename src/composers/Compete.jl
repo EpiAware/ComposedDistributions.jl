@@ -286,8 +286,8 @@ See also: [`Compete`](@ref)
 ccdf(c::Compete, t::Real) = exp(_hazard_logsurvival(c, t))
 logccdf(c::Compete, t::Real) = _hazard_logsurvival(c, t)
 
-# A racing-hazard node is a univariate leaf for the survival surface (the forward
-# path): its AD-safe survival is just `_hazard_logsurvival`, so an outer
+# A racing-hazard node is a univariate leaf for the survival surface (the
+# forward path): its AD-safe survival is just `_hazard_logsurvival`, so an outer
 # `logccdf_ad_safe`/`ccdf_ad_safe` query (e.g. a parent racing node) recurses
 # through the already-AD-safe terms rather than the stock `logccdf`.
 EpiAwareADTools.logccdf_ad_safe(c::Compete, t::Real) = _hazard_logsurvival(c, t)
@@ -322,9 +322,10 @@ column table (a `NamedTuple` of vectors) is a multi-record source, summed per
 row.
 
 A record with no cause scores `0` unless it carries a follow-up time
-`obs_time = D`: it is then right censored at `D` and scores `Σ_k log S_k(D - o)`,
-the probability that no cause has fired by `D` (a defective cause's
-never-firing mass stays in it). A cause observed after `D` is an error.
+`obs_time = D`: it is then right censored at `D` and scores
+`Σ_k log S_k(D - o)`, the probability that no cause has fired by `D` (a
+defective cause's never-firing mass stays in it). A cause observed after `D` is
+an error.
 
 See also: [`rand`](@ref), [`event_names`](@ref),
 [`reserved_record_fields`](@ref)
@@ -517,9 +518,9 @@ function _hazard_quad_window(c::Compete)
     return maximum(windows)
 end
 
-# The quadrature window bound for one cause: its own quantile at `0.9999` of
-# its mass when finite, else a moment-based `mean + 10*std` window, else `Inf` (no usable
-# bound; the caller ignores this cause).
+# The quadrature window bound for one cause: its own quantile at `0.9999` of its
+# mass when finite, else a moment-based `mean + 10*std` window, else `Inf` (no
+# usable bound; the caller ignores this cause).
 function _component_quad_window(d)
     q = _try_or(() -> float(quantile(d, _mass_level(d, 0.9999))), Inf)
     isfinite(q) && return q
@@ -606,7 +607,9 @@ function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64)
     return breaks
 end
 # The same breaks with extra `kinks` inside `(lo, hi)` added as panel edges.
-function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64, kinks::Tuple)
+function _hazard_panel_breaks(
+        c::Compete, lo::Float64, hi::Float64, kinks::Tuple
+    )
     breaks = _hazard_panel_breaks(c, lo, hi)
     for k in kinks
         lo < k < hi && push!(breaks, k)

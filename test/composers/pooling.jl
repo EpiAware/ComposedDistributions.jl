@@ -81,9 +81,15 @@ end
     # Complete pooling: one shared free `alpha` across every stratum (tie).
     complete = compose(
         (
-            north = shared(:sh, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))),
-            east = shared(:sh, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))),
-            south = shared(:sh, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))),
+            north = shared(
+                :sh, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
+            ),
+            east = shared(
+                :sh, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
+            ),
+            south = shared(
+                :sh, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
+            ),
         )
     )
     @test flat_dimension(complete) == 1
@@ -225,7 +231,9 @@ end
         sd::Float64
     end
     Distributions.params(m::NonFoldableNameLeaf) = (m.mean, m.sd)
-    Distributions.logpdf(m::NonFoldableNameLeaf, x::Real) = logpdf(Normal(m.mean, m.sd), x)
+    Distributions.logpdf(m::NonFoldableNameLeaf, x::Real) = logpdf(
+        Normal(m.mean, m.sd), x
+    )
     Base.minimum(::NonFoldableNameLeaf) = -Inf
     Base.maximum(::NonFoldableNameLeaf) = Inf
     # A `Ref` read is not effect-free, so this can't constant-fold even
@@ -234,7 +242,9 @@ end
     # the runtime name walk depended on being absent.
     names_ref = Ref{Tuple{Symbol, Symbol}}((:mean, :sd))
     ComposedDistributions.param_names(::NonFoldableNameLeaf) = names_ref[]
-    ComposedDistributions.leaf_ctor(::NonFoldableNameLeaf) = (a, b) -> NonFoldableNameLeaf(a, b)
+    function ComposedDistributions.leaf_ctor(::NonFoldableNameLeaf)
+        return (a, b) -> NonFoldableNameLeaf(a, b)
+    end
 
     tree = compose(
         (
@@ -332,8 +342,12 @@ end
     # term: its latents are ordinary `Normal(0, 1)` per-row priors.
     noncentred = compose(
         (
-            a = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))),
-            b = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))),
+            a = uncertain(
+                Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))
+            ),
+            b = uncertain(
+                Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))
+            ),
         )
     )
     @test isempty(centred_pool_rows(noncentred))
@@ -382,7 +396,9 @@ end
     # protocol, so drive it directly here.
     bad = compose(
         (
-            a = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))),
+            a = uncertain(
+                Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))
+            ),
             b = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, Normal(0.0, 1.0))),
         )
     )
@@ -392,7 +408,9 @@ end
     # error: centred and non-centred members cannot share a group.
     mixed = compose(
         (
-            a = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))),
+            a = uncertain(
+                Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))
+            ),
             b = uncertain(
                 Gamma(2.0, 1.0);
                 alpha = pool(:g, LogNormal(0.0, 1.0); noncentred = false)
@@ -404,8 +422,12 @@ end
     # A consistent group passes and returns the tree.
     good = compose(
         (
-            a = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))),
-            b = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))),
+            a = uncertain(
+                Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))
+            ),
+            b = uncertain(
+                Gamma(2.0, 1.0); alpha = pool(:g, LogNormal(0.0, 1.0))
+            ),
         )
     )
     @test validate_pool_groups(good) === good

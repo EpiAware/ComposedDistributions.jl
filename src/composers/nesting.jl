@@ -158,9 +158,10 @@ _is_name_tuple(x) = x isa Tuple && all(n -> n isa Symbol, x)
     T = nameof(typeof(node))
     throw(
         ArgumentError(
-            "$(T) does not carry its child names as its first type parameter, " *
-                "so `component_names` cannot be derived. Give it that layout (the " *
-                "shape the flat-vector codec also requires), or define " *
+            "$(T) does not carry its child names as its first type " *
+                "parameter, so `component_names` cannot be derived. Give it " *
+                "that layout (the shape the flat-vector codec also " *
+                "requires), or define " *
                 "`ComposedDistributions.component_names(::$(T))`."
         )
     )
@@ -178,18 +179,24 @@ end
 
 Base.length(d::AbstractComposedDistribution{Multivariate}) = child_nleaves(d)
 
-function Base.eltype(::Type{T}) where {T <: AbstractComposedDistribution{Multivariate}}
+function Base.eltype(
+        ::Type{T}
+    ) where {T <: AbstractComposedDistribution{Multivariate}}
     P = Base.unwrap_unionall(T).parameters
     return length(P) >= 2 && P[2] isa Type && P[2] <: Tuple ?
         _composer_eltype(fieldtypes(P[2])) : Float64
 end
 
-function Base.rand(rng::AbstractRNG, d::AbstractComposedDistribution{Multivariate})
+function Base.rand(
+        rng::AbstractRNG, d::AbstractComposedDistribution{Multivariate}
+    )
     out = Vector{float(eltype(d))}(undef, length(d))
     child_rand!(out, 0, rng, d)
     return out
 end
-Base.rand(d::AbstractComposedDistribution{Multivariate}) = rand(default_rng(), d)
+function Base.rand(d::AbstractComposedDistribution{Multivariate})
+    return rand(default_rng(), d)
+end
 
 function Distributions.logpdf(
         d::AbstractComposedDistribution{Multivariate},
@@ -218,13 +225,14 @@ _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 # A non-terminal one_of node (a `Resolve`/`Compete` whose outcomes are subtrees)
 # spans multiple event slots, but the flat value path a `Sequential`/`Parallel`
 # child walks (`child_nleaves`/`child_logpdf`/`child_rand!`) treats a one_of
-# child as a single scalar slot (its marginal time-to-resolution). A non-terminal
-# node has no scalar marginal, so the flat `rand`/`logpdf` of a tree nesting one
-# would otherwise fail deep inside the mixture collapse with a cryptic
-# `as_mixture` error. Composition itself stays permissive: a non-terminal one_of nests
-# fine for the structural verbs (`update`/`prune`/`tie`/`splice`, which walk the
-# tree by name and never touch the flat value vector), so the clear error lives
-# at the flat value boundary rather than at construction.
+# child as a single scalar slot (its marginal time-to-resolution). A
+# non-terminal node has no scalar marginal, so the flat `rand`/`logpdf` of a
+# tree nesting one would otherwise fail deep inside the mixture collapse with a
+# cryptic `as_mixture` error. Composition itself stays permissive: a
+# non-terminal one_of nests fine for the structural verbs
+# (`update`/`prune`/`tie`/`splice`, which walk the tree by name and never touch
+# the flat value vector), so the clear error lives at the flat value boundary
+# rather than at construction.
 @noinline function _throw_nonterminal_nesting(c)
     throw(
         ArgumentError(
@@ -550,7 +558,9 @@ function child_logpdf(
         d::AbstractComposedDistribution{Multivariate}, x, offset,
         n::Int
     )
-    return _composite_logpdf(node_children(d), @view x[(offset + 1):(offset + n)])
+    return _composite_logpdf(
+        node_children(d), @view x[(offset + 1):(offset + n)]
+    )
 end
 
 # Backward-compatible internal alias (see `child_nleaves`).
@@ -673,9 +683,11 @@ end
 # matching sub-slice of this node's own slice, the generic "concatenating"
 # default (see `child_nleaves` above).
 function child_rand!(
-        out, offset, rng::AbstractRNG, d::AbstractComposedDistribution{Multivariate}
+        out, offset, rng::AbstractRNG,
+        d::AbstractComposedDistribution{Multivariate}
     )
-    sub = _composite_rand(rng, node_children(d), float(nonmissingtype(eltype(out))))
+    T = float(nonmissingtype(eltype(out)))
+    sub = _composite_rand(rng, node_children(d), T)
     @inbounds for k in eachindex(sub)
         out[offset + k] = sub[k]
     end
@@ -684,6 +696,6 @@ end
 
 # Backward-compatible internal alias (see `child_nleaves`).
 
-# The recursive indented-tree printing and the `params`/`composed_to_table` traversal
-# share the hand-rolled, type-stable helpers defined in `introspection.jl`
-# (`_named_children`, `_show_children`, `_node_header`).
+# The recursive indented-tree printing and the `params`/`composed_to_table`
+# traversal share the hand-rolled, type-stable helpers defined in
+# `introspection.jl` (`_named_children`, `_show_children`, `_node_header`).

@@ -510,10 +510,12 @@ end
     T = nameof(typeof(leaf))
     throw(
         ArgumentError(
-            "$(T) defines `inner_dist` but not `rewrap_leaf`, so rebuilding it " *
-                "would silently drop the wrapper layer it carries. Define " *
-                "`ComposedDistributions.rewrap_leaf(d::$(T), inner)` returning a " *
-                "$(T) rebuilt around `inner`, keeping the layer's own fixed fields."
+            "$(T) defines `inner_dist` but not `rewrap_leaf`, so " *
+                "rebuilding it would silently drop the wrapper layer it " *
+                "carries. Define " *
+                "`ComposedDistributions.rewrap_leaf(d::$(T), inner)` " *
+                "returning a $(T) rebuilt around `inner`, keeping the " *
+                "layer's own fixed fields."
         )
     )
 end
@@ -1024,10 +1026,10 @@ function _check_leaf_param_alignment(free)
         getfield(free, fs[i]) === v && continue
         throw(
             ArgumentError(
-                "$(typeof(free)) has parameters $(tvals) whose order does not " *
-                    "match its field order $(fs[1:n]); define " *
-                    "`ComposedDistributions.param_names` (and `leaf_ctor` in step " *
-                    "with it) for $(typeof(free))"
+                "$(typeof(free)) has parameters $(tvals) whose order does " *
+                    "not match its field order $(fs[1:n]); define " *
+                    "`ComposedDistributions.param_names` (and `leaf_ctor` in " *
+                    "step with it) for $(typeof(free))"
             )
         )
     end
@@ -1178,12 +1180,12 @@ end
 # Prints as the bare name; `nameof` recovers it as a `Symbol`.
 _node_kind(x) = Base.typename(typeof(x)).wrapper
 
-# A (possibly wrapped) leaf's wrapper layers, outermost to innermost, folded
-# out of the single-layer `inner_dist` peel: `truncated(shared(:inc, Gamma(...)))`
+# A (possibly wrapped) leaf's wrapper layers, outermost to innermost, folded out
+# of the single-layer `inner_dist` peel: `truncated(shared(:inc, Gamma(...)))`
 # gives its `Truncated`, `Shared` and `Gamma` layers in that order, each then
 # emitting its own `:node` row (and any `node_attributes`) at the leaf's one
-# edge. The fold terminates at a plain leaf, whose inner is itself, so a
-# wrapper with no `inner_dist` method appears as one opaque node row.
+# edge. The fold terminates at a plain leaf, whose inner is itself, so a wrapper
+# with no `inner_dist` method appears as one opaque node row.
 function _leaf_layers(x)
     inner = inner_dist(x)
     return _peeled(x, inner) ? (x, _leaf_layers(inner)...) : (x,)
@@ -1466,10 +1468,10 @@ _cell_string(x::Type) = string(nameof(x))
 Flatten a composed distribution's full structure into one node/attribute/
 parameter table.
 
-`composed_to_table(d)` returns a Tables.jl column table (a [`_ComposedTable`](@ref)
-wrapping a `NamedTuple` of equal-length column vectors) with one row per
-composer node, per leaf (wrapper) layer, per fixed-structure attribute, and
-per scalar free parameter. Columns:
+`composed_to_table(d)` returns a Tables.jl column table (a
+[`_ComposedTable`](@ref) wrapping a `NamedTuple` of equal-length column vectors)
+with one row per composer node, per leaf (wrapper) layer, per fixed-structure
+attribute, and per scalar free parameter. Columns:
 
 - `edge`: the dotted path of names to the row's node/leaf (e.g. `:onset_admit`),
   or the tag/group for a [`shared`](@ref)/pooled parameter row (see below).
@@ -1561,21 +1563,16 @@ function composed_to_table(d::AbstractComposedDistribution)
     _walk_rows!(s, Set{Symbol}(), d, ())
     return _ComposedTable(
         (
-            edge = s.edge, param = s.param, node = s.node,
-            role = s.role, value = s.value, support = s.support, prior = s.prior,
+            edge = s.edge, param = s.param, node = s.node, role = s.role,
+            value = s.value, support = s.support, prior = s.prior,
         )
     )
 end
 
-# Internal convenience: the historical `params_table(d)` shape, run from the
-# `_ParamSink` walk directly (the same zero-extra-work path `centred_pool_rows`
-# / `required_parameters` use) rather than by filtering `composed_to_table` —
-# an independent computation from the `_FullSink` walk `composed_to_table`
-# runs, so the package's own test suite can assert the two stay in lockstep
-# (the "golden projection parity" testitem). Kept for the test suite so it
-# does not restate the walk at every call site; not part of the public API —
-# a user filters `composed_to_table` directly: `filter(row -> row.role ==
-# :param, Tables.rows(composed_to_table(d)))`.
+# The parameter rows only, from the `_ParamSink` walk rather than by filtering
+# `composed_to_table`. It is computed independently of the `_FullSink` walk, so
+# the test suite checks the two agree. Not public: a user filters
+# `composed_to_table` for `role == :param` rows.
 function _param_rows(d::AbstractComposedDistribution)
     s = _ParamSink()
     _walk_rows!(s, Set{Symbol}(), d, ())
@@ -1594,13 +1591,15 @@ end
 # `DataFrame(tree)` yields the full node/attribute/param table; filter its
 # `role` column to `:param` for the parameter-only one. Deliberately no
 # `Base.getproperty`/`Base.propertynames` override here (unlike
-# [`_ComposedTable`](@ref)): a composed distribution's own fields (`.components`,
-# `.delays`, ...) must keep working, so only the explicit Tables.jl generic
-# functions are forwarded.
+# [`_ComposedTable`](@ref)): a composed distribution's own fields
+# (`.components`, `.delays`, ...) must keep working, so only the explicit
+# Tables.jl generic functions are forwarded.
 Tables.istable(::Type{<:AbstractComposedDistribution}) = true
 Tables.columnaccess(::Type{<:AbstractComposedDistribution}) = true
 Tables.rowaccess(::Type{<:AbstractComposedDistribution}) = true
-Tables.columns(d::AbstractComposedDistribution) = Tables.columns(composed_to_table(d))
+function Tables.columns(d::AbstractComposedDistribution)
+    return Tables.columns(composed_to_table(d))
+end
 function Tables.columnnames(d::AbstractComposedDistribution)
     return Tables.columnnames(composed_to_table(d))
 end
@@ -1610,7 +1609,9 @@ end
 function Tables.getcolumn(d::AbstractComposedDistribution, nm::Symbol)
     return Tables.getcolumn(composed_to_table(d), nm)
 end
-Tables.schema(d::AbstractComposedDistribution) = Tables.schema(composed_to_table(d))
+function Tables.schema(d::AbstractComposedDistribution)
+    return Tables.schema(composed_to_table(d))
+end
 Tables.rows(d::AbstractComposedDistribution) = Tables.rows(composed_to_table(d))
 
 # Pre-order walk over the composer tree. `path` is the tuple of names from the
@@ -1688,7 +1689,9 @@ function _branch_prob_rows!(sink, c::Resolve, edge, ::Nothing)
     return nothing
 end
 
-function _branch_prob_rows!(sink, c::Resolve, edge, prior::Distributions.Dirichlet)
+function _branch_prob_rows!(
+        sink, c::Resolve, edge, prior::Distributions.Dirichlet
+    )
     v = _simplex_to_stick(collect(c.branch_probs))
     betas = _dirichlet_stick_betas(prior)
     names = _stick_param_names(length(component_names(c)))
@@ -1775,9 +1778,10 @@ function _walk_rows!(sink, seen, leaf, path)
         ArgumentError(
             "$(nameof(typeof(inner))) has vector-valued (non-scalar) " *
                 "parameters $(native); vector-parameter leaves are not " *
-                "representable as the scalar :param rows of composed_to_table " *
-                "(e.g. Categorical's probability vector); read or update this " *
-                "leaf's parameters directly rather than through the table"
+                "representable as the scalar :param rows of " *
+                "composed_to_table (e.g. Categorical's probability vector); " *
+                "read or update this leaf's parameters directly rather than " *
+                "through the table"
         )
     )
     vals = (native..., map(e -> e.value, extras)...)
@@ -2146,13 +2150,16 @@ end
 # are present on any composed distribution). Reject it with a clear error
 # naming the fix instead: `composed_to_table` makes the intent to copy rows
 # explicit.
-function update(::AbstractComposedDistribution, other::AbstractComposedDistribution)
+function update(
+        ::AbstractComposedDistribution, other::AbstractComposedDistribution
+    )
     throw(
         ArgumentError(
-            "update(d, table): the second argument is a $(nameof(typeof(other))) " *
-                "(a composed distribution), not a table. Composed distributions are " *
-                "now Tables.jl sources, so pass composed_to_table(other) explicitly " *
-                "if you meant to copy its rows."
+            "update(d, table): the second argument is a " *
+                "$(nameof(typeof(other))) (a composed distribution), not a " *
+                "table. Composed distributions are now Tables.jl sources, so " *
+                "pass composed_to_table(other) explicitly if you meant to " *
+                "copy its rows."
         )
     )
 end
@@ -2198,13 +2205,14 @@ end
 
 _is(::Val{b}) where {b} = b
 
-# `_update` is the recursive worker. The whole top-level `params` is threaded down
-# as the `shared` source: a shared-tagged leaf is keyed at the top level by its
-# tag (matching `composed_to_table`'s tag edge), so every occurrence reads the
-# one entry; per-node keys are validated against the per-occurrence params with the
-# shared tags excluded. `merge` carries the mode (see `_has_distribution_value`);
-# the composer recursion is mode-agnostic (it already tolerates absent children),
-# only the leaf method and the `Resolve` branch-probability block branch on it.
+# `_update` is the recursive worker. The whole top-level `params` is threaded
+# down as the `shared` source: a shared-tagged leaf is keyed at the top level by
+# its tag (matching `composed_to_table`'s tag edge), so every occurrence reads
+# the one entry; per-node keys are validated against the per-occurrence params
+# with the shared tags excluded. `merge` carries the mode (see
+# `_has_distribution_value`); the composer recursion is mode-agnostic (it
+# already tolerates absent children), only the leaf method and the `Resolve`
+# branch-probability block branch on it.
 
 function _update(
         d::Union{Sequential, Parallel}, params::NamedTuple, shared,
@@ -2291,10 +2299,11 @@ function _update_branch_probs(
         bp isa NamedTuple && return _update_branch_probs_strict(c, delays, bp)
         throw(
             ArgumentError(
-                "update(Resolve, ...): a `branch_probs` update in merge mode must " *
-                    "be a `Dirichlet` over the outcomes or `no_prior()` (making the " *
-                    "simplex uncertain) or a per-outcome `NamedTuple` (pinning fixed " *
-                    "probabilities); got a $(typeof(bp))"
+                "update(Resolve, ...): a `branch_probs` update in merge " *
+                    "mode must be a `Dirichlet` over the outcomes or " *
+                    "`no_prior()` (making the simplex uncertain) or a " *
+                    "per-outcome `NamedTuple` (pinning fixed probabilities); " *
+                    "got a $(typeof(bp))"
             )
         )
     end
@@ -2557,7 +2566,9 @@ function node_rebuild(c::Resolve, delays::Tuple)
     )
 end
 node_rebuild(c::Compete, delays::Tuple) = Compete(component_names(c), delays)
-node_rebuild(d::Choose, alts::Tuple) = Choose(component_names(d), alts, d.selector)
+function node_rebuild(d::Choose, alts::Tuple)
+    return Choose(component_names(d), alts, d.selector)
+end
 
 @doc """
 
@@ -2726,10 +2737,11 @@ end
 function _table_to_nested_updates(table)
     Tables.istable(table) || throw(
         ArgumentError(
-            "update(d, table) needs a Tables.jl table (composed_to_table-shaped: " *
-                "edge/param columns, plus value and/or prior); got $(typeof(table)). " *
-                "Pass a NamedTuple for a single targeted edit, or an " *
-                "AbstractVector{<:Real} for a flat parameter vector."
+            "update(d, table) needs a Tables.jl table " *
+                "(composed_to_table-shaped: edge/param columns, plus value " *
+                "and/or prior); got $(typeof(table)). Pass a NamedTuple for " *
+                "a single targeted edit, or an AbstractVector{<:Real} for a " *
+                "flat parameter vector."
         )
     )
     cols = Tables.columns(table)
@@ -2785,9 +2797,8 @@ end
 # DistributionsInference.jl's job; see the package docstring), so bare
 # `uncertain(tree)` (Uncertain.jl) needs a way to mark every currently-fixed
 # free parameter estimated with no prior guessed. `_estimate_all` builds that
-# nested NamedTuple, mirroring the former default-prior assembly's shape
-# (walk `params_table`, `_nest_insert!` each unset row) but inserting the
-# `NoPrior` marker unconditionally rather than picking a distribution.
+# nested NamedTuple: it walks the parameter rows and inserts a `NoPrior` marker
+# for each unset row with `_nest_insert!`.
 
 # One `no_prior()` marker per currently-fixed row (`prior === nothing`); an
 # already-estimated row (a real prior, `pool(...)`, or an existing `no_prior()`

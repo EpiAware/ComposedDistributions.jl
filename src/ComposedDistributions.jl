@@ -206,8 +206,8 @@ include("composers/equality.jl")
 include("composers/compose.jl")
 include("composers/introspection.jl")
 # Structural edits (`update` node replace / `prune` / `splice`): after
-# introspection so it reuses `node_rebuild`, `component_names`, `_split_edge` and
-# the `update` value method.
+# introspection so it reuses `node_rebuild`, `component_names`, `_split_edge`
+# and the `update` value method.
 include("composers/structural_edits.jl")
 # Event-skeleton topology + the `@events` macro. After introspection (the fill
 # adds an `update(::EventSkeleton; ...)` method to the `update` generic) and the

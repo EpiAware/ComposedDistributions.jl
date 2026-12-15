@@ -64,14 +64,15 @@ end
 #
 # A `Convolved` / `Difference` node used as a leaf is a pre-formed composite
 # delay whose parameters *are* its components' parameters. The prior/params
-# interface sees through it to the component leaves: `composed_to_table` inventories
-# each component's scalar parameters under a `component_i` path segment (so a
-# two-Gamma `Convolved` at edge `:total` lists `total.component_1.shape`,
-# `total.component_1.scale`, `total.component_2.shape`, ...), and `update`
-# rebuilds the composite from the updated components. A component may itself be
-# an [`uncertain`](@ref) / [`Varying`](@ref) leaf or a nested composite (the walk
-# recurses), so the uncertain-first codec estimates a spec'd component parameter
-# like any other leaf parameter.
+# interface sees through it to the component leaves: `composed_to_table`
+# inventories each component's scalar parameters under a `component_i` path
+# segment (so a two-Gamma `Convolved` at edge `:total` lists
+# `total.component_1.shape`, `total.component_1.scale`,
+# `total.component_2.shape`, ...), and `update` rebuilds the composite from the
+# updated components. A component may itself be an [`uncertain`](@ref) /
+# [`Varying`](@ref) leaf or a nested composite (the walk recurses), so the
+# uncertain-first codec estimates a spec'd component parameter like any other
+# leaf parameter.
 #
 # So the composite joins the shared `node_children` / `node_rebuild` walk the
 # composer nodes use: its components *are* its node children, which lets the
@@ -82,9 +83,10 @@ end
 # read `node_children`), so only the parameter inventory, reconstruction, and
 # deferred-leaf resolution see inside it.
 
-# A composite's node children are its component delays; `node_rebuild` reassembles it
-# from a new component tuple, preserving the solver method. Pairing these lets the
-# composite ride every `node_children` / `node_rebuild` walk.
+# A composite's node children are its component delays; `node_rebuild`
+# reassembles it from a new component tuple, preserving the solver method.
+# Pairing these lets the composite ride every `node_children` / `node_rebuild`
+# walk.
 node_children(d::Convolved) = d.components
 node_children(d::Difference) = (d.x, d.y)
 node_rebuild(d::Convolved, comps::Tuple) = Convolved(comps; method = d.method)
@@ -166,12 +168,12 @@ function _update(
 end
 
 # Deferred-leaf resolution sees through a composite the same way, riding the
-# shared `node_children` / `node_rebuild` walk: a composite reports `has_uncertain`
-# / `has_varying` when any component does (so a fitting-loop guard and
-# `observed_distribution`'s collapse guard catch an un-pinned / un-resolved
-# component), and `instantiate` resolves each component against the context and
-# reassembles the composite. These win over the univariate-leaf base cases
-# (`false` / identity) because the concrete-type union is more specific.
+# shared `node_children` / `node_rebuild` walk: a composite reports
+# `has_uncertain` / `has_varying` when any component does (so a fitting-loop
+# guard and `observed_distribution`'s collapse guard catch an un-pinned /
+# un-resolved component), and `instantiate` resolves each component against the
+# context and reassembles the composite. These win over the univariate-leaf base
+# cases (`false` / identity) because the concrete-type union is more specific.
 has_uncertain(d::Union{Convolved, Difference}) = any(
     has_uncertain,
     node_children(d)

@@ -6,7 +6,9 @@
 
     cfr_node = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
     race = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
-    record(node, vals, extra...) = NamedTuple{(event_names(node)..., extra...)}(vals)
+    record(node, vals, extra...) = NamedTuple{(event_names(node)..., extra...)}(
+        vals
+    )
 end
 
 @testitem "obs_time: an outcome-free Resolve record is at risk" setup = [

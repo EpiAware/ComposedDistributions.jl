@@ -52,13 +52,13 @@ end
 
 # --- names -----------------------------------------------------------------
 
-# The representative name of a spec node: a `_Hole`'s own name, a chain's terminal
-# event (the destination the chain resolves to), and a group's deterministic
-# join of its branch representatives (`_or_` for one_of, `_and_` for parallel).
-# This is both the step name a node takes inside an enclosing chain / parallel
-# and the outcome name a branch takes inside a one_of. A group's auto-name is
-# structural, so the user references only the branch fill keys, never the group
-# name.
+# The representative name of a spec node: a `_Hole`'s own name, a chain's
+# terminal event (the destination the chain resolves to), and a group's
+# deterministic join of its branch representatives (`_or_` for one_of, `_and_`
+# for parallel). This is both the step name a node takes inside an enclosing
+# chain / parallel and the outcome name a branch takes inside a one_of. A
+# group's auto-name is structural, so the user references only the branch fill
+# keys, never the group name.
 _spec_name(h::_Hole) = h.name
 _spec_name(s::_SeqSpec) = _spec_name(s.steps[end])
 function _spec_name(o::_OneOfSpec)

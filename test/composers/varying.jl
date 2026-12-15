@@ -291,7 +291,9 @@ end
     # structure, so only the reference's free parameters are inventoried.
     # Compare the columns (a _ComposedTable has no value-`==`), reached via the
     # forwarded property access.
-    tbl = _param_rows(compose((onset_admit = d, admit_death = LogNormal(0.5, 0.4))))
+    tbl = _param_rows(
+        compose((onset_admit = d, admit_death = LogNormal(0.5, 0.4)))
+    )
     ref = _param_rows(
         compose(
             (
