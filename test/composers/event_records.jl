@@ -221,4 +221,18 @@ end
     )
     rec = (onset = 0.0, admit = 1.0, death = 2.0, report = 1.0, interval = 1.0)
     @test_throws ArgumentError logpdf(dag, rec)
+    # A branch that is another node, not a leaf or a chain of leaves.
+    pick = choose(:a => g1, :b => g2)
+    nested = compose((onset_admit = g1, onset_x = pick))
+    rec = (onset = 0.0, admit = 1.0, x = 2.0)
+    @test_throws ArgumentError logpdf(nested, rec)
+end
+
+@testitem "event records: a step record with a choose node" setup = [
+    EventRecordFixture,
+] begin
+    pick = choose(:a => g1, :b => g2)
+    for d in (compose((x = pick, y = g2)), sequential(:x => pick, :y => g2))
+        @test logpdf(d, (x = 1.0, y = 2.0)) ≈ logpdf(d, [1.0, 2.0])
+    end
 end
