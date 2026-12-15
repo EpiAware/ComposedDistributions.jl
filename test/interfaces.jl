@@ -102,8 +102,8 @@ end
     import ForwardDiff
 
     # The reusable public checklist over the package's own fixture registry: a
-    # bare leaf, Sequential, Parallel, Resolve, Compete, choose, a nested mix and
-    # the deep-nesting matrix (a Sequential of Parallel, a Choose of
+    # bare leaf, Sequential, Parallel, Resolve, Compete, choose, a nested mix
+    # and the deep-nesting matrix (a Sequential of Parallel, a Choose of
     # Sequentials). ForwardDiff is injected so the AD-safety contract (a finite
     # logpdf gradient) runs on every fixture carrying an `ad` probe.
     for fix in example_fixtures()
@@ -129,10 +129,12 @@ end
 
 @testitem "composed-interface conformance and the keyword entry point" begin
     using ComposedDistributions, Distributions
-    using ComposedDistributions.TestUtils: test_composed_interface, test_interface
+    using ComposedDistributions.TestUtils: test_composed_interface,
+        test_interface
 
-    # `test_composed_interface` wraps the node-extension checklist and the public
-    # checklist, and asserts the node subtypes `AbstractComposedDistribution`.
+    # `test_composed_interface` wraps the node-extension checklist and the
+    # public checklist, and asserts the node subtypes
+    # `AbstractComposedDistribution`.
     node = compose(
         (
             onset_admit = Gamma(2.0, 1.0),

@@ -136,7 +136,9 @@ end
     cmp = compete(:death => v(1.5), :recover => Gamma(3.0, 2.0))
     rcmp = instantiate(cmp, Context(time = 10.0))
     @test rcmp isa ComposedDistributions.Compete
-    @test rcmp == compete(:death => Gamma(1.5, 2.0), :recover => Gamma(3.0, 2.0))
+    @test rcmp == compete(
+        :death => Gamma(1.5, 2.0), :recover => Gamma(3.0, 2.0)
+    )
 end
 
 @testitem "has_varying: flags an un-instantiated tree" begin
@@ -152,7 +154,9 @@ end
     @test !has_varying(instantiate(chain, Context(time = 3.0)))
 
     # A stationary tree and a plain leaf are never flagged; a bare Varying is.
-    @test !has_varying(sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)))
+    @test !has_varying(
+        sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    )
     @test !has_varying(Gamma(2.0, 1.0))
     @test has_varying(varying(t -> Gamma(2.0, 1.0 + 0.1 * t)))
 
@@ -370,7 +374,8 @@ end
     @test instantiate(leaf, Context(inc_shape = 3.0)) == Gamma(3.0, 1.0)
 
     # `with_covariates` threads a sampled parameter onto an observed context, so
-    # observed covariates (time) and latent parameters (inc_shape) share one bag.
+    # observed covariates (time) and latent parameters (inc_shape) share one
+    # bag.
     obs = Context(time = 4.0)
     full = with_covariates(obs; inc_shape = 2.5)
     @test full.covariates.time == 4.0
@@ -407,11 +412,15 @@ end
     # (the forward-simulation form, where no data has named the branch).
     resolved_all = instantiate(ch, Context(time = 10.0))
     @test resolved_all isa ComposedDistributions.Choose
-    @test logpdf(resolved_all, 3.0; kind = :index) == logpdf(Gamma(2.0, 2.0), 3.0)
+    @test logpdf(resolved_all, 3.0; kind = :index) == logpdf(
+        Gamma(2.0, 2.0), 3.0
+    )
 
     # Selector present: collapse to the chosen alternative, resolved at the
     # context — the categorical selection unified with covariate indexing.
-    @test instantiate(ch, Context(kind = :index, time = 10.0)) == Gamma(2.0, 2.0)
+    @test instantiate(ch, Context(kind = :index, time = 10.0)) == Gamma(
+        2.0, 2.0
+    )
 
     # A stationary alternative selects with no other covariate needed.
     @test instantiate(ch, Context(kind = :sourced)) == Gamma(4.0, 1.5)
@@ -448,7 +457,9 @@ end
     # The `outcome = true` keyword forwards to the reference too.
     rng2 = Xoshiro(2)
     rng2_ref = Xoshiro(2)
-    @test rand(rng2, node_v; outcome = true) == rand(rng2_ref, ref_node; outcome = true)
+    @test rand(rng2, node_v; outcome = true) == rand(
+        rng2_ref, ref_node; outcome = true
+    )
 
     # A standalone record round-trips through logpdf at the reference.
     rec = rand(Xoshiro(3), node_v)
@@ -539,7 +550,9 @@ end
     @test instantiate(sw, Context(x = 15.0)) == above
 
     # An explicit reference overrides the default.
-    sw2 = ComposedDistributions.threshold(:x, 10.0; below, above, reference = above)
+    sw2 = ComposedDistributions.threshold(
+        :x, 10.0; below, above, reference = above
+    )
     @test sw2.reference == above
 
     # A composite node works as either regime too (threshold builds on
@@ -581,7 +594,9 @@ end
     # The count forms delegate as well: a leaf reference gives the plain
     # Distributions vector, a one_of reference its vector of records.
     @test rand(Xoshiro(4), leaf_v, 3) == rand(Xoshiro(4), leaf_v.reference, 3)
-    @test isequal(rand(Xoshiro(5), node_v, 3), rand(Xoshiro(5), node_v.reference, 3))
+    @test isequal(
+        rand(Xoshiro(5), node_v, 3), rand(Xoshiro(5), node_v.reference, 3)
+    )
 
     Random.seed!(3)
     counted = rand(leaf_v, 3)
@@ -610,13 +625,19 @@ end
     # Nested in a chain, the wrapped outcome contributes its own name to the
     # flat event walk rather than falling to the composer-outcome branch.
     chain_v = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => res_v)
-    chain_bare = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => res_bare)
+    chain_bare = sequential(
+        :onset_admit => Gamma(2.0, 1.0), :admit_out => res_bare
+    )
     @test event_names(chain_v) == event_names(chain_bare)
 
     # As the FIRST edge of a chain the wrapper must still yield the edge-name
     # split that anchors the root origin event (`:onset` out of `:onset_admit`).
-    first_v = sequential(:onset_admit => v_leaf, :admit_death => Gamma(2.0, 1.5))
-    first_bare = sequential(:onset_admit => bare, :admit_death => Gamma(2.0, 1.5))
+    first_v = sequential(
+        :onset_admit => v_leaf, :admit_death => Gamma(2.0, 1.5)
+    )
+    first_bare = sequential(
+        :onset_admit => bare, :admit_death => Gamma(2.0, 1.5)
+    )
     @test event_names(first_v) == event_names(first_bare)
     @test event_names(first_v) == (:onset, :admit, :death)
 

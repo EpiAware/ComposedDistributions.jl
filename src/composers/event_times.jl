@@ -67,7 +67,7 @@ function _deaccum_time!(vals, rec, base, path, ::Any)
     return t
 end
 
-@doc "
+@doc """
 Convert a drawn record of per-step increments into absolute positions measured
 from the composed tree's origin.
 
@@ -104,7 +104,7 @@ event_times(tree, (path_step_a = 1.0, path_step_b = 2.0, side = 3.0))
 # See also
 - [`event_increments`](@ref): the inverse transform.
 - [`event_names`](@ref): the flat event layout this reuses.
-"
+"""
 function event_times(d::Union{Sequential, Parallel}, rec::NamedTuple)
     vals = _record_valtype(rec)[]
     _accum_time!(vals, rec, zero(_record_valtype(rec)), (), d)
@@ -117,7 +117,7 @@ function event_times(d::UnivariateDistribution, ::Any)
     _throw_bare_record("event_times", d)
 end
 
-@doc "
+@doc """
 Invert [`event_times`](@ref): convert a record of absolute positions back into
 the per-step increments the scorer (`logpdf`) consumes.
 
@@ -144,7 +144,7 @@ event_increments(tree, (a = 1.0, b = 3.0))
 
 # See also
 - [`event_times`](@ref): the forward transform.
-"
+"""
 function event_increments(d::Union{Sequential, Parallel}, rec::NamedTuple)
     vals = _record_valtype(rec)[]
     _deaccum_time!(vals, rec, zero(_record_valtype(rec)), (), d)
@@ -162,9 +162,9 @@ end
 @noinline function _throw_bare_record(fn, d)
     throw(
         ArgumentError(
-            "$(fn) needs a composed tree (a Sequential or Parallel); a bare " *
-                "$(nameof(typeof(d))) leaf/one_of node has no per-step record to " *
-                "transform"
+            "$(fn) needs a composed tree (a Sequential or Parallel); a " *
+                "bare $(nameof(typeof(d))) leaf/one_of node has no per-step " *
+                "record to transform"
         )
     )
 end

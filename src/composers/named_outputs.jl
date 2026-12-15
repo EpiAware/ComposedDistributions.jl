@@ -1,6 +1,6 @@
 # --- generic realisation ----------------------------------------------------
 
-"""
+@doc raw"""
     _composer_rand(rng, d)
 
 The vector-valued realisation of a composer: the generic per-leaf-value draw
@@ -64,16 +64,16 @@ function _named_composer_rand(rng::AbstractRNG, d)
     return _as_named(_output_names(d), _composer_rand(rng, d))
 end
 
-# The output names matching the per-value vector of `rand(d)`: the per-value leaf
-# names (one name per leaf value, no latent origin).
+# The output names matching the per-value vector of `rand(d)`: the per-value
+# leaf names (one name per leaf value, no latent origin).
 _output_names(d::Union{Sequential, Parallel}) = _value_names(d)
 
 # Per-value leaf names of a composer, in the same depth-first layout as the
-# generic `_composite_rand`: one name per leaf value, a nested composer recursing
-# into its children, a leaf / `Resolve` named by its component name. Names from
-# nested levels are joined into a single dotted-underscore path (`:r1_step_1`) so
-# a positional default repeated across nesting levels still yields unique
-# NamedTuple keys (a leaf at the top level keeps its bare name).
+# generic `_composite_rand`: one name per leaf value, a nested composer
+# recursing into its children, a leaf / `Resolve` named by its component name.
+# Names from nested levels are joined into a single dotted-underscore path
+# (`:r1_step_1`) so a positional default repeated across nesting levels still
+# yields unique NamedTuple keys (a leaf at the top level keeps its bare name).
 function _value_names(d::Union{Sequential, Parallel})
     out = Symbol[]
     names = component_names(d)
@@ -165,7 +165,7 @@ function logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     return _parallel_record_logpdf(d, E, V, x)
 end
 
-@doc raw"
+@doc raw"""
 
 The positional value vector of a `Sequential` or `Parallel` composer from a
 labelled draw.
@@ -193,14 +193,15 @@ ComposedDistributions.named_value_vector(chain, (b_c = 1.0, a_b = 2.5))
  2.5
  1.0
 ```
-"
+"""
 function named_value_vector(d::Union{Sequential, Parallel}, x::NamedTuple)
     vnames = _value_names(d)
     for k in keys(x)
         k in vnames || throw(
             ArgumentError(
-                "draw field $(repr(k)) is not a value of this composer; expected " *
-                    "$(collect(vnames)) (reordering is allowed; names are not)"
+                "draw field $(repr(k)) is not a value of this composer; " *
+                    "expected $(collect(vnames)) (reordering is allowed; " *
+                    "names are not)"
             )
         )
     end

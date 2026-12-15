@@ -11,12 +11,12 @@
 # `Uncertain` is the *latent* case of a deferred leaf — a leaf that is not yet a
 # concrete distribution but a map to one, delegating silently to a fallback
 # until resolved, and guarded by a `has_*` predicate. Its sibling is the
-# *observed* case, `Varying` (`varying.jl`): `Varying` maps an observed covariate
-# read from a `Context` and is resolved by `instantiate`; `Uncertain` maps a
-# latent parameter draw with a prior and is resolved by `rand` (the marginal)
-# or collapsed by `update`. The two share the `node_children` guard walk (see
-# `has_uncertain` below) and `Varying`'s `instantiate` shares the `node_rebuild`
-# reconstruction machinery. Maintenance notes:
+# *observed* case, `Varying` (`varying.jl`): `Varying` maps an observed
+# covariate read from a `Context` and is resolved by `instantiate`; `Uncertain`
+# maps a latent parameter draw with a prior and is resolved by `rand` (the
+# marginal) or collapsed by `update`. The two share the `node_children` guard
+# walk (see `has_uncertain` below) and `Varying`'s `instantiate` shares the
+# `node_rebuild` reconstruction machinery. Maintenance notes:
 #
 #   - The specs are priors attached to the template's free parameters, so the
 #     leaf protocol treats the uncertainty like a wrapper: `free_leaf` peels to
@@ -59,7 +59,7 @@ function _is_spec_value(v)
     )
 end
 
-@doc raw"
+@doc raw"""
 
 A leaf distribution whose parameters are themselves distributions.
 
@@ -100,7 +100,7 @@ parameters with [`update`](@ref)`(tree, params)`.
 # See also
 - [`uncertain`](@ref): the public constructor.
 - [`update`](@ref): collapse an uncertain leaf to a concrete distribution.
-"
+"""
 struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
     UnivariateDistribution{VS}
     "The concrete (possibly wrapped) template leaf: family, fixed parameter
@@ -113,8 +113,9 @@ struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
     function Uncertain(template::L, specs::S) where {L, S <: NamedTuple}
         template isa Uncertain && throw(
             ArgumentError(
-                "the template of an Uncertain must be a concrete distribution; " *
-                    "nest uncertainty in the parameter specs instead"
+                "the template of an Uncertain must be a concrete " *
+                    "distribution; nest uncertainty in the parameter specs " *
+                    "instead"
             )
         )
         isempty(specs) && throw(
@@ -126,13 +127,15 @@ struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
         tvals = params(free_leaf(template))
         all(v -> v isa Real, tvals) || throw(
             ArgumentError(
-                "the template of an Uncertain must have scalar parameters; " *
-                    "$(template) has composite (non-scalar) parameters $(tvals) " *
-                    "(e.g. a Convolved/Difference leaf, whose parameters are its " *
-                    "components' own parameter tuples); make an individual component " *
-                    "uncertain instead — build the composite from uncertain components, " *
-                    "or target one via `update(tree, (leaf = (component_1 = " *
-                    "(param = prior,),),))`"
+                "the template of an Uncertain must have scalar " *
+                    "parameters; $(template) has composite (non-scalar) " *
+                    "parameters $(tvals) (e.g. a Convolved/Difference leaf, " *
+                    "whose parameters are its components' own parameter " *
+                    "tuples); make an individual component uncertain instead " *
+                    "— build the composite from uncertain components, or " *
+                    "target one via " *
+                    "`update(tree, " *
+                    "(leaf = (component_1 = (param = prior,),),))`"
             )
         )
         _check_leaf_param_alignment(free_leaf(template))
@@ -158,7 +161,7 @@ struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
     end
 end
 
-@doc raw"
+@doc raw"""
 
 Attach parameter uncertainty to a distribution: parameters that are themselves
 distributions, nestable to any depth.
@@ -241,15 +244,15 @@ Parameters:
 # See also
 - [`Uncertain`](@ref): the wrapper type.
 - [`update`](@ref): collapse an uncertain leaf to a concrete distribution.
-"
+"""
 function uncertain(template; kwargs...)
     nt = values(kwargs)
     pnames = leaf_param_names(template)
     for (k, v) in pairs(nt)
         k in pnames || throw(
             ArgumentError(
-                "unknown parameter $(repr(k)) for $(template); expected one of " *
-                    "$(collect(pnames))"
+                "unknown parameter $(repr(k)) for $(template); expected " *
+                    "one of $(collect(pnames))"
             )
         )
         v isa Real || _is_spec_value(v) ||
@@ -333,8 +336,9 @@ function uncertain(::Type{D}; kwargs...) where {D}
     for n in pnames
         haskey(nt, n) || throw(
             ArgumentError(
-                "uncertain($(nameof(D)); ...) needs every parameter given " *
-                    "explicitly; missing $(repr(n)) (expected $(collect(pnames)))"
+                "uncertain($(nameof(D)); ...) needs every parameter " *
+                    "given explicitly; missing $(repr(n)) (expected " *
+                    "$(collect(pnames)))"
             )
         )
     end
@@ -366,7 +370,7 @@ end
 # promotes something reaches for `uncertain` instead, and gets a loud error
 # if it turns out to promote nothing.
 
-@doc raw"
+@doc raw"""
 
 Promote one or more of an existing tree's free parameters to uncertain.
 
@@ -438,7 +442,7 @@ composed_to_table(everything).prior
 - [`Uncertain`](@ref): the leaf type a promoted parameter's spec builds.
 - [`no_prior`](@ref): the marker `uncertain(tree)` (bare) applies.
 - [`has_uncertain`](@ref): check whether any promotion remains unresolved.
-"
+"""
 function uncertain(d::AbstractComposedDistribution, params::NamedTuple)
     _has_distribution_value(params) || throw(
         ArgumentError(
@@ -603,7 +607,7 @@ std(d::Uncertain) = std(d.template)
 
 sampler(d::Uncertain) = d
 
-@doc "
+@doc """
 
 Draw the marginal of an uncertain distribution: draw every uncertain parameter
 from its spec (recursively, so a nested `Uncertain` spec draws via its own
@@ -617,7 +621,7 @@ parameter, rather than failing deep inside the draw with a confusing
 `MethodError`.
 
 See also: [`Uncertain`](@ref), [`update`](@ref), [`no_prior`](@ref)
-"
+"""
 function Base.rand(rng::AbstractRNG, d::Uncertain)
     unresolved = Tuple(k for (k, v) in pairs(d.specs) if v isa NoPrior)
     isempty(unresolved) || throw(
@@ -662,13 +666,13 @@ function _uncertain_leaf(template, drawn::NamedTuple)
     return _update_leaf(template, newvals)
 end
 
-@doc "
+@doc """
 
 Print an [`Uncertain`](@ref) leaf as its constructor form: the template and
 the `name = spec` pairs.
 
 See also: [`uncertain`](@ref)
-"
+"""
 function Base.show(io::IO, d::Uncertain)
     specs = join(("$(k) = $(v)" for (k, v) in pairs(d.specs)), ", ")
     print(io, "uncertain(", _leaf_label(d.template), "; ", specs, ")")
@@ -720,7 +724,7 @@ Distributions.truncated(d::Uncertain, ::Nothing, ::Nothing) = d
 # mirrors this exactly, including the `Multivariate`/`AbstractOneOf` split
 # that keeps the two methods below from colliding on a univariate one_of node).
 
-@doc "
+@doc """
 
 Whether a composed distribution still contains an [`Uncertain`](@ref) leaf.
 
@@ -766,7 +770,7 @@ false
 - [`Uncertain`](@ref), [`uncertain`](@ref): the leaf and its constructor.
 - [`update`](@ref): collapse an uncertain leaf to a concrete distribution.
 - [`has_varying`](@ref): the same guard for the observed (varying) case.
-"
+"""
 function has_uncertain(d::AbstractComposedDistribution{Multivariate})
     return any(has_uncertain, node_children(d))
 end

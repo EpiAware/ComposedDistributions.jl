@@ -1,4 +1,4 @@
-@doc raw"
+@doc raw"""
 
 A data-selected disjunction over independent named alternatives.
 
@@ -52,7 +52,7 @@ shared by every alternative that uses it.
 - [`choose`](@ref): friendly constructor over `name => dist` pairs
 - [`Resolve`](@ref): exactly one of several shared-origin outcomes (mixture)
 - [`Parallel`](@ref): independent shared-origin branches (product)
-"
+"""
 struct Choose{names, A <: Tuple} <:
     AbstractComposedDistribution{Multivariate, Continuous}
     "Tuple of the alternative distributions, one per name."
@@ -108,7 +108,7 @@ function from_table(
     return Choose(names, children, attrs.selector)
 end
 
-@doc "
+@doc """
 
 Build a [`Choose`](@ref) data-selected disjunction from `name => dist`
 alternatives.
@@ -160,7 +160,7 @@ logpdf(d, 3.0; kind = :index)
 
 # See also
 - [`Choose`](@ref): the disjunction type
-"
+"""
 function choose(alternatives::Pair...; selector::Symbol = :kind)
     length(alternatives) >= 2 ||
         throw(
@@ -229,21 +229,23 @@ end
 function Base.length(::Choose)
     throw(
         ArgumentError(
-            "length(::Choose) needs a selection; the realisation length is the " *
-                "selected alternative's. Use `length(ComposedDistributions._pick(" *
-                "d, kind))` or pass `kind` to `logpdf`/`rand`."
+            "length(::Choose) needs a selection; the realisation length " *
+                "is the selected alternative's. Use " *
+                "`length(ComposedDistributions._pick(d, kind))` or pass " *
+                "`kind` to `logpdf`/`rand`."
         )
     )
 end
 
 # The public `params(::Choose)` is positional, mirroring `params(::Resolve)`: a
-# tuple of each alternative's `params` in alternative order. The name-keyed nested
-# params tree (what prior introspection threads when a `Choose` is a child) goes
-# through `_select_params`/`_child_params` in `introspection.jl`, keyed by the
-# alternative names so a nested `Choose` yields a name-keyed subtree.
+# tuple of each alternative's `params` in alternative order. The name-keyed
+# nested params tree (what prior introspection threads when a `Choose` is a
+# child) goes through `_select_params`/`_child_params` in `introspection.jl`,
+# keyed by the alternative names so a nested `Choose` yields a name-keyed
+# subtree.
 params(d::Choose) = map(params, d.alternatives)
 
-@doc "
+@doc """
 
 Log probability density of the selected alternative at `x`.
 
@@ -278,13 +280,14 @@ round(logpdf(d, 3.0; kind = :short); digits = 6)
 ```
 
 See also: [`Choose`](@ref)
-"
+"""
 # A scalar `x` scores a univariate selected alternative; a vector `x` scores a
 # (possibly composer) selected alternative whose realisation is a flat vector.
 # Both route through the type-stable `_pick`. Typing `x` keeps these methods
-# distinct from the generic multivariate `logpdf(::Distribution, ::AbstractArray)`
-# batch methods (the Aqua ambiguity check), since a `Choose`'s active dimension
-# is the selected alternative's, not fixed.
+# distinct from the generic multivariate
+# `logpdf(::Distribution, ::AbstractArray)` batch methods (the Aqua ambiguity
+# check), since a `Choose`'s active dimension is the selected alternative's, not
+# fixed.
 function logpdf(
         d::Choose, x::Real; kind::Union{Symbol, Nothing} = nothing
     )
@@ -324,7 +327,7 @@ function _alternative_vector_logpdf(
 end
 _alternative_vector_logpdf(alt, x) = sum(logpdf(alt, xi) for xi in x)
 
-@doc "
+@doc """
 
 Score a self-describing [`Choose`](@ref) record (the shape a bare `rand(d)`
 returns).
@@ -362,7 +365,7 @@ logpdf(d, rand(Xoshiro(1), d, 4; kind = :path); kind = :path)
 ```
 
 See also: [`Choose`](@ref), [`rand`](@ref)
-"
+"""
 function logpdf(
         d::Choose, x::NamedTuple;
         kind::Union{Symbol, Nothing} = nothing
@@ -376,15 +379,16 @@ function logpdf(
         return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
     haskey(x, d.selector) || throw(
         ArgumentError(
-            "logpdf(::Choose, record) needs the selector field $(repr(d.selector)) " *
-                "to name the drawn alternative; pass `kind` for a bare value instead"
+            "logpdf(::Choose, record) needs the selector field " *
+                "$(repr(d.selector)) to name the drawn alternative; pass " *
+                "`kind` for a bare value instead"
         )
     )
     kind = x[d.selector]
     kind isa Symbol || throw(
         ArgumentError(
-            "the Choose selector field $(repr(d.selector)) must hold a Symbol " *
-                "naming the alternative; got $(typeof(kind))"
+            "the Choose selector field $(repr(d.selector)) must hold a " *
+                "Symbol naming the alternative; got $(typeof(kind))"
         )
     )
     inner = _drop_named_field(x, d.selector)
@@ -405,8 +409,8 @@ end
 function _choose_record_logpdf(d, inner::NamedTuple)
     haskey(inner, :value) || throw(
         ArgumentError(
-            "a leaf Choose alternative record needs a `value` field; got fields " *
-                "$(collect(keys(inner)))"
+            "a leaf Choose alternative record needs a `value` field; got " *
+                "fields $(collect(keys(inner)))"
         )
     )
     return logpdf(d, inner.value)
@@ -419,12 +423,12 @@ function _drop_named_field(row::NamedTuple, field::Symbol)
     return NamedTuple{ks}(map(k -> row[k], ks))
 end
 
-@doc "
+@doc """
 
 Probability density of the selected alternative at `x`.
 
 See also: [`logpdf`](@ref)
-"
+"""
 function pdf(d::Choose, x::Real; kind::Union{Symbol, Nothing} = nothing)
     return exp(logpdf(d, x; kind = kind))
 end
@@ -435,7 +439,7 @@ function pdf(
     return exp(logpdf(d, x; kind = kind))
 end
 
-@doc "
+@doc """
 
 Sample a [`Choose`](@ref), returning a self-describing record tagging which
 alternative was drawn.
@@ -455,7 +459,7 @@ alternative, so this is the in-tree / committed-selection path
 (`logpdf(d, draw; kind)` scores it).
 
 See also: [`Choose`](@ref), [`logpdf`](@ref)
-"
+"""
 function Base.rand(
         rng::AbstractRNG, d::Choose; kind::Union{Symbol, Nothing} = nothing
     )
@@ -474,7 +478,7 @@ function Base.rand(d::Choose; kind::Union{Symbol, Nothing} = nothing)
     return rand(default_rng(), d; kind = kind)
 end
 
-@doc "
+@doc """
 
 Draw `n` independent [`Choose`](@ref) realisations.
 
@@ -510,7 +514,7 @@ logpdf(d, xs; kind = :short)
 ```
 
 See also: [`rand`](@ref)`(::Choose)`, [`logpdf`](@ref)
-"
+"""
 function Base.rand(
         rng::AbstractRNG, d::Choose, n::Int;
         kind::Union{Symbol, Nothing} = nothing
@@ -534,12 +538,12 @@ end
 _choose_draw_fields(draw::NamedTuple) = draw
 _choose_draw_fields(draw) = (; value = draw)
 
-@doc "
+@doc """
 
 Print a [`Choose`](@ref) node as its selector and named alternatives.
 
 See also: [`Choose`](@ref)
-"
+"""
 function Base.show(io::IO, ::MIME"text/plain", d::Choose)
     n = _n_alternatives(d)
     names = component_names(d)

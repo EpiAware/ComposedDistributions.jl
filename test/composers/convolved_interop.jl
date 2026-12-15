@@ -177,7 +177,9 @@ end
             (Symbol("gap.component_1"), :alpha), (
                 Symbol("gap.component_1"), :theta,
             ),
-            (Symbol("gap.component_2"), :mu), (Symbol("gap.component_2"), :sigma),
+            (Symbol("gap.component_2"), :mu), (
+                Symbol("gap.component_2"), :sigma,
+            ),
         ]
     )
 end
@@ -455,8 +457,9 @@ end
     @test event(resolved, :total) == conv_late
 
     # Resolved, the Convolved leaf is seen through like a plain Convolved leaf:
-    # its two components' four scalar params are inventoried (four rows) plus the
-    # LogNormal's two, and none is spec'd, so the estimated dimension is zero.
+    # its two components' four scalar params are inventoried (four rows) plus
+    # the LogNormal's two, and none is spec'd, so the estimated dimension is
+    # zero.
     tbl = _param_rows(resolved)
     @test length(collect(ComposedDistributions.Tables.rows(tbl))) == 6
     @test ComposedDistributions.flat_dimension(resolved) == 0
@@ -490,7 +493,8 @@ end
 
     # ... and for a `Real` re-pin (no no-op survives: a Real at a valid
     # component path pins that component, see the round-trip testitem, but a
-    # Real at the composite level with no component segment errors just the same).
+    # Real at the composite level with no component segment errors just the
+    # same).
     @test_throws r"(?=.*component_1)(?=.*component_2)" update(
         seq, (total = (alpha = 9.0,), report = (mu = 0.1, sigma = 0.2))
     )

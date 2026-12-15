@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ComposedDistributions.TestUtils
 
 Public interface-conformance harness for the composers.
@@ -61,8 +61,8 @@ export test_interface, example_fixtures, test_rejects_invalid,
 
 # --- per-fixture descriptor -------------------------------------------------
 #
-# A fixture is the distribution plus the metadata the checklist needs that is not
-# recoverable from the object alone: a known event-name `path` to round-trip
+# A fixture is the distribution plus the metadata the checklist needs that is
+# not recoverable from the object alone: a known event-name `path` to round-trip
 # through `event`, an in-support `draw` to score, a `kind` selector for a
 # `Choose`, and the shape of the overall `mean(d)` moment.
 
@@ -72,7 +72,8 @@ Base.@kwdef struct InterfaceFixture{D}
     "An in-support realisation to score (a scalar for a univariate node, a flat
     `Vector` or a labelled `NamedTuple` for a multivariate composer)."
     draw::Any = nothing
-    "A known `event` path (tuple of Symbols) that must round-trip, or `nothing`."
+    "A known `event` path (tuple of Symbols) that must round-trip, or
+    `nothing`."
     path::Union{Nothing, Tuple} = nothing
     "The `kind` keyword for a `Choose` fixture, or `nothing`."
     kind::Union{Nothing, Symbol} = nothing
@@ -80,8 +81,8 @@ Base.@kwdef struct InterfaceFixture{D}
     scalar. A standalone one_of node (`Resolve` / `Compete`) is univariate for
     its moments but draws a named event record, so it is detected separately."
     univariate::Bool = false
-    "The shape of the overall `mean(d)`/`var(d)`/`std(d)` moment: `:scalar` for a
-    univariate-collapsible node (a leaf, `Sequential`, `Resolve`, `Compete`),
+    "The shape of the overall `mean(d)`/`var(d)`/`std(d)` moment: `:scalar` for
+    a univariate-collapsible node (a leaf, `Sequential`, `Resolve`, `Compete`),
     `:vector` for a genuinely multivariate `Parallel` (a per-endpoint
     NamedTuple), or `:none` to skip the overall-moment check (a `Choose`, or a
     node with no closed-form moment)."
@@ -89,11 +90,11 @@ Base.@kwdef struct InterfaceFixture{D}
     "Whether the node collapses to a univariate endpoint via
     `observed_distribution` (a chain / univariate)."
     has_endpoint::Bool = true
-    "An AD-safety probe `(f, θ)`: a closure `f(θ::Vector) -> Real` reconstructing
-    the node from a parameter vector and returning a scalar log density, plus an
-    in-support point `θ`. When supplied (and an `ad_gradient` backend is passed to
-    `test_interface`), the harness asserts the gradient is finite. `nothing`
-    skips it."
+    "An AD-safety probe `(f, θ)`: a closure `f(θ::Vector) -> Real`
+    reconstructing the node from a parameter vector and returning a scalar log
+    density, plus an in-support point `θ`. When supplied (and an `ad_gradient`
+    backend is passed to `test_interface`), the harness asserts the gradient is
+    finite. `nothing` skips it."
     ad::Union{Nothing, Tuple{Function, Vector{Float64}}} = nothing
 end
 
@@ -155,8 +156,8 @@ function test_interface(
 end
 
 # `ad_gradient` is an injected gradient backend (e.g. `ForwardDiff.gradient`):
-# the harness lives in `src` and is dependency-light (no AD dep of its own), so a
-# caller in the test env passes the backend it has loaded. `nothing` skips the
+# the harness lives in `src` and is dependency-light (no AD dep of its own), so
+# a caller in the test env passes the backend it has loaded. `nothing` skips the
 # AD-safety contract check.
 function test_interface(fix::InterfaceFixture; ad_gradient = nothing)
     d = fix.dist
@@ -192,8 +193,8 @@ end
 _check_choose(::Any, fix) = nothing
 
 # The overall `mean(d)` is a scalar for a univariate-collapsible node and a
-# per-endpoint NamedTuple for a `Parallel`. Any multivariate composed output is a
-# labelled `NamedTuple`; a univariate (collapsible) output stays a scalar.
+# per-endpoint NamedTuple for a `Parallel`. Any multivariate composed output is
+# a labelled `NamedTuple`; a univariate (collapsible) output stays a scalar.
 function _check_moments_and_rand(d, fix)
     _is_choose(d) && return nothing
     @testset "moments and rand" begin
@@ -239,8 +240,8 @@ function _check_logpdf(d, fix)
     return nothing
 end
 
-# Score `draw` under `d`: a scalar for a univariate node, a flat per-value vector
-# or a labelled NamedTuple for a composer.
+# Score `draw` under `d`: a scalar for a univariate node, a flat per-value
+# vector or a labelled NamedTuple for a composer.
 _score(d, draw::Real) = logpdf(d, draw)
 _score(d, draw::NamedTuple) = logpdf(d, draw)
 _score(d, draw::AbstractVector) = logpdf(d, draw)
@@ -368,8 +369,9 @@ function _check_event_names(d, fix)
             @test !isempty(event_names(d))
             @test !isempty(keys(tree))
         elseif _contains_choose(d)
-            # A nested Choose collapses its alternatives to one shared flat slot,
-            # so the flat count tracks the event layout, not the tree leaf count.
+            # A nested Choose collapses its alternatives to one shared flat
+            # slot, so the flat count tracks the event layout, not the tree leaf
+            # count.
             @test length(ComposedDistributions._flat_event_names(d)) ==
                 ComposedDistributions._event_nleaves(d.components) + 1
             @test !isempty(keys(tree))
@@ -382,7 +384,8 @@ function _check_event_names(d, fix)
 end
 
 # Whether a composer tree contains a nested `Choose` anywhere (its alternatives
-# share one flat event slot, so the tree-vs-flat leaf-count equality is relaxed).
+# share one flat event slot, so the tree-vs-flat leaf-count equality is
+# relaxed).
 _contains_choose(::Choose) = true
 _contains_choose(c::AbstractMultiChild) = any(_contains_choose, c.components)
 _contains_choose(c::AbstractOneOf) = any(_contains_choose, c.delays)
@@ -475,7 +478,9 @@ function example_fixtures()
 
     seq = Sequential((G(2.0, 1.0), LN(0.5, 0.4)), (:onset_admit, :admit_death))
     par = Parallel((G(2.0, 1.0), LN(1.0, 0.5)), (:admit, :notif))
-    comp = resolve(:death => (G(2.0, 3.5), 0.4), :discharge => (G(1.0, 8.0), 0.6))
+    comp = resolve(
+        :death => (G(2.0, 3.5), 0.4), :discharge => (G(1.0, 8.0), 0.6)
+    )
     cmp = compete(:death => G(2.0, 1.0), :recover => G(1.5, 2.0))
     sel = choose(:short => G(2.0, 1.0), :long => G(5.0, 1.0))
     nested = compose(
@@ -531,8 +536,8 @@ function example_fixtures()
             draw = [1.5, 0.8], path = (:onset_admit,), overall = :scalar
         ),
         # A Parallel is genuinely multivariate: the overall moment is a
-        # per-endpoint NamedTuple. It has several independent endpoints and so no
-        # single observed scalar.
+        # per-endpoint NamedTuple. It has several independent endpoints and so
+        # no single observed scalar.
         InterfaceFixture(;
             name = "Parallel", dist = par,
             draw = [1.2, 2.3], path = (:admit,), overall = :vector,
@@ -557,16 +562,16 @@ function example_fixtures()
             kind = :short, path = (:short,), overall = :none,
             has_endpoint = false
         ),
-        # A nested tree branches off a shared origin (a Parallel at its root), so
-        # its overall moment is a per-endpoint NamedTuple and it has no single
-        # collapsed endpoint.
+        # A nested tree branches off a shared origin (a Parallel at its root),
+        # so its overall moment is a per-endpoint NamedTuple and it has no
+        # single collapsed endpoint.
         InterfaceFixture(;
             name = "nested mix", dist = nested,
             draw = flat_draw(nested), path = (:admit_path, :admit_death),
             overall = :vector, has_endpoint = false
         ),
-        # A Sequential whose step is a Parallel (a chain that fans out): no single
-        # observed endpoint and no closed-form overall moment.
+        # A Sequential whose step is a Parallel (a chain that fans out): no
+        # single observed endpoint and no closed-form overall moment.
         InterfaceFixture(;
             name = "deep: Sequential of Parallel",
             dist = seq_of_par, draw = flat_draw(seq_of_par),
@@ -658,7 +663,8 @@ object.
 """ function test_rejects_invalid()
     G = Distributions.Gamma
     return @testset "construction rejects invalid input" begin
-        # Resolve: branch probabilities out of range, and fewer than two outcomes.
+        # Resolve: branch probabilities out of range, and fewer than two
+        # outcomes.
         @test_throws ArgumentError resolve(
             :a => (G(1.0, 1.0), 0.9),
             :b => (G(1.0, 1.0), 0.9)
@@ -939,7 +945,8 @@ function test_leaf_protocol_completeness(
                         "ComposedDistributions.shared_tag: the :$tag tie on " *
                         "the wrapped leaf was not visible through the " *
                         "wrapper (got $(repr(got))). Define " *
-                        "ComposedDistributions.shared_tag(::$(nameof(typeof(wtagged)))) " *
+                        "ComposedDistributions.shared_tag(" *
+                        "::$(nameof(typeof(wtagged)))) " *
                         "forwarding to the wrapped leaf."
                 )
             else

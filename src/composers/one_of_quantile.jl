@@ -37,7 +37,7 @@ function _one_of_quantile(d, p::Real)
     )
 end
 
-@doc "
+@doc """
 
 Compute the quantile (inverse cdf) of a one_of node's marginal: the
 fixed-probability mixture of a [`Resolve`](@ref), or the racing-hazard
@@ -81,5 +81,5 @@ round(quantile(node, 0.9); digits = 4)
 ```
 
 See also: [`Resolve`](@ref), [`Compete`](@ref), [`cdf`](@ref)
-"
+"""
 quantile(d::AbstractOneOf, p::Real) = _one_of_quantile(d, p)

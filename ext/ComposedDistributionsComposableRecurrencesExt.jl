@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ComposedDistributionsComposableRecurrencesExt
 
 Makes composed trees work inside ComposableRecurrences (CR) operators.

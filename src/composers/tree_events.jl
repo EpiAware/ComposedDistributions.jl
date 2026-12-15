@@ -26,12 +26,13 @@ function _is_positional_edge_name(name::Symbol)
         _has_positional_suffix(s, "branch_")
 end
 
-# Split an underscore-joined edge name `:onset_admit` into its `(:onset, :admit)`
-# origin/target event names. A name with no single internal split (or a
-# positional default) has no derivable split and returns `nothing`, so the caller
-# falls back to positional event names. This is the underscored ("_" separator)
-# event/value namespace, distinct from the dotted ("." separator) parameter-path
-# namespace (`_join_path` / `_split_edge` in introspection.jl).
+# Split an underscore-joined edge name `:onset_admit` into its
+# `(:onset, :admit)` origin/target event names. A name with no single internal
+# split (or a positional default) has no derivable split and returns `nothing`,
+# so the caller falls back to positional event names. This is the underscored
+# ("_" separator) event/value namespace, distinct from the dotted ("."
+# separator) parameter-path namespace (`_join_path` / `_split_edge` in
+# introspection.jl).
 function _split_edge_name(name::Symbol)
     _is_positional_edge_name(name) && return nothing
     s = string(name)
@@ -43,7 +44,7 @@ end
 
 # --- flat event-name layout for a tree --------------------------------------
 
-"""
+@doc raw"""
     _flat_event_names(d)
 
 The internal worker behind the public [`event_names`](@ref) (flat) accessor: the
@@ -131,8 +132,8 @@ end
 # Append one edge's target event(s) and return the edge's terminal event name
 # (what a following chain step hangs off). A leaf edge pushes its single target
 # (the second half of its split name, else positional); a nested composer
-# recurses and returns its terminal (its last leaf for a chain, the shared origin
-# for a parallel, mirroring `_terminal_offset`).
+# recurses and returns its terminal (its last leaf for a chain, the shared
+# origin for a parallel, mirroring `_terminal_offset`).
 function _walk_edge!(
         names, edge_name::Symbol, child,
         origin::Symbol, counter
@@ -153,16 +154,17 @@ end
 
 # A nested `Resolve` edge contributes event name(s) per outcome, anchored at the
 # parent `origin`. A leaf outcome (a plain delay) is one event slot named by the
-# outcome: the death/discharge columns of a record are each their own slot, so the
-# observed outcome is identified by which slot is present. A non-terminal outcome
-# whose payload is a composer subtree instead emits the subtree's
-# event names, anchored at the outcome's resolution event (the subtree origin),
-# sharing that slot exactly like a nested-composer origin: the outcome's resolution
-# is the subtree origin, so the subtree's `_walk_targets!` hangs off it rather than
-# introducing a fresh origin slot. The edge/parameter names are unaffected (params
-# still belong to the Resolve outcomes, see `composed_to_table`). A Resolve is a
-# terminal node for a following chain step (the chain does not continue through a
-# single outcome), so its terminal name is the shared origin it hangs off.
+# outcome: the death/discharge columns of a record are each their own slot, so
+# the observed outcome is identified by which slot is present. A non-terminal
+# outcome whose payload is a composer subtree instead emits the subtree's event
+# names, anchored at the outcome's resolution event (the subtree origin),
+# sharing that slot exactly like a nested-composer origin: the outcome's
+# resolution is the subtree origin, so the subtree's `_walk_targets!` hangs off
+# it rather than introducing a fresh origin slot. The edge/parameter names are
+# unaffected (params still belong to the Resolve outcomes, see
+# `composed_to_table`). A Resolve is a terminal node for a following chain step
+# (the chain does not continue through a single outcome), so its terminal name
+# is the shared origin it hangs off.
 function _walk_edge!(
         names, edge_name::Symbol, child::AbstractOneOf,
         origin::Symbol, counter
@@ -179,10 +181,10 @@ end
 
 # Append the event name(s) of one one_of outcome. A leaf outcome pushes its
 # single name; a composer outcome walks its subtree anchored at the outcome's
-# resolution event (the subtree origin). The outcome name itself is not pushed for
-# a composer outcome: that name labels the resolution event, which is the parent
-# anchor shared into the subtree (no extra slot), so the subtree's own target
-# events fill the outcome's slice.
+# resolution event (the subtree origin). The outcome name itself is not pushed
+# for a composer outcome: that name labels the resolution event, which is the
+# parent anchor shared into the subtree (no extra slot), so the subtree's own
+# target events fill the outcome's slice.
 function _walk_one_of_outcome!(
         names, oname::Symbol,
         delay, origin::Symbol, counter
@@ -222,8 +224,8 @@ function _walk_one_of_outcome!(
 end
 
 # A nested `Choose` edge contributes the event name(s) of its default (first)
-# alternative: the alternatives share one event-slot width, so the slot layout is
-# the same whichever routes, and the default names the slot for `event_names`
+# alternative: the alternatives share one event-slot width, so the slot layout
+# is the same whichever routes, and the default names the slot for `event_names`
 # / `rand`. A leaf alternative pushes the split target of the edge name (so a
 # `:admit_death` Choose edge still names its slot `:death`); a composer
 # alternative recurses through its own walk.
@@ -260,17 +262,17 @@ end
 
 # Reserved row fields that are not events: a multiplicity weight (`weight` /
 # `count`), a per-record observation horizon (`obs_time`, the hanta
-# right-truncation observation time D), a per-record δ-bounded observation-window
-# width (`obs_window`, which adds a lower edge a width δ below the horizon, giving
-# the finite window `[obs_time - δ, obs_time]`), and a per-record Resolve
-# branch-probability override (`branch_probs`) that rides a nested-Resolve tree
-# row and is excluded from by-name event matching.
+# right-truncation observation time D), a per-record δ-bounded
+# observation-window width (`obs_window`, which adds a lower edge a width δ
+# below the horizon, giving the finite window `[obs_time - δ, obs_time]`), and a
+# per-record Resolve branch-probability override (`branch_probs`) that rides a
+# nested-Resolve tree row and is excluded from by-name event matching.
 const _RESERVED_ROW_FIELDS = (
     :weight, :count, :obs_time, :obs_window, :interval, :branch_probs,
     :branch_prob,
 )
 
-@doc raw"
+@doc raw"""
 The reserved per-record field names in a scoring row.
 
 A row passed to `logpdf(tree, row)` (or a table of such rows) is matched to the
@@ -319,7 +321,7 @@ reserved_record_fields()
 # See also
 - [`event_names`](@ref): the event namespace a row is otherwise matched against.
 - [`composed_to_table`](@ref): the parameter namespace (dotted node paths).
-"
+"""
 reserved_record_fields() = _RESERVED_ROW_FIELDS
 
 # Bounded Levenshtein distance, for suggesting a reserved field a row mis-typed.
@@ -383,12 +385,14 @@ function _row_event_vector_by_name(enames::Tuple, row::NamedTuple)
         near = _reserved_near_miss(k)
         throw(
             ArgumentError(
-                "row field $(repr(k)) is not an event of this tree; expected " *
-                    "events $(collect(enames)) (reordering is allowed; names are not)" *
+                "row field $(repr(k)) is not an event of this tree; " *
+                    "expected events $(collect(enames)) (reordering is " *
+                    "allowed; names are not)" *
                     (
                     near === nothing ? "" :
-                        ". Did you mean the reserved field $(repr(near))? Reserved " *
-                        "fields are $(collect(reserved_record_fields()))"
+                        ". Did you mean the reserved field $(repr(near))? " *
+                        "Reserved fields are " *
+                        "$(collect(reserved_record_fields()))"
                 )
             )
         )
@@ -397,8 +401,8 @@ function _row_event_vector_by_name(enames::Tuple, row::NamedTuple)
     for (i, name) in enumerate(enames)
         haskey(row, name) || throw(
             ArgumentError(
-                "row is missing required event $(repr(name)); expected events " *
-                    "$(collect(enames))"
+                "row is missing required event $(repr(name)); expected " *
+                    "events $(collect(enames))"
             )
         )
         v = row[name]

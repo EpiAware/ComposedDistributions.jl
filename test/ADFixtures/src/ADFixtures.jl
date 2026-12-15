@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ADFixtures
 
 Shared AD gradient scenarios and backend metadata for ComposedDistributions.
@@ -52,7 +52,7 @@ function _reference(f, θ, contexts)
     )
 end
 
-"""
+@doc raw"""
     backends()
 
 AD backends tested, as `(; name, backend)` named tuples. The `name` is what
@@ -112,7 +112,7 @@ end
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
-"""
+@doc raw"""
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
 The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
@@ -124,9 +124,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     if category !== :marginal
         throw(
             ArgumentError(
-                "unknown scenario category $(repr(category)); `:marginal` is the " *
-                    "only category (the `:latent` group lives in " *
-                    "DistributionsInference.jl)"
+                "unknown scenario category $(repr(category)); " *
+                    "`:marginal` is the only category (the `:latent` group " *
+                    "lives in DistributionsInference.jl)"
             )
         )
     end
@@ -381,10 +381,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Choose selected-branch marginal: a `Choose` scored at the named `:index`
-    # alternative routes through the type-stable `_pick`/`_select_logpdf` to that
-    # branch's own `logpdf`, so the gradient flows through the selected Gamma's
-    # shape/scale. The `kind` selector is discrete (held constant), so only the
-    # scored branch is a gradient path.
+    # alternative routes through the type-stable `_pick`/`_select_logpdf` to
+    # that branch's own `logpdf`, so the gradient flows through the selected
+    # Gamma's shape/scale. The `kind` selector is discrete (held constant), so
+    # only the scored branch is a gradient path.
     _push!(
         "Choose selected-branch logpdf",
         (

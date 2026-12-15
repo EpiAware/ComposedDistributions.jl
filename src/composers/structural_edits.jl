@@ -1,6 +1,6 @@
 # --- path-walk core ---------------------------------------------------------
 
-"""
+@doc raw"""
     _edit_at(node, path, op)
 
 The path-walk core shared by [`update`](@ref), [`prune`](@ref) and
@@ -111,7 +111,7 @@ end
 
 # --- prune: drop a Resolve arm / Choose alternative / step ----------------
 
-@doc "
+@doc """
 
 Drop a branch from a composed distribution (a topology edit).
 
@@ -152,7 +152,7 @@ event_names(event(tree2, :resolution))
 # See also
 - [`splice`](@ref): insert a before/after step at a node (the other topology edit)
 - [`update`](@ref): replace a node or its values (keeps the shape)
-"
+"""
 function prune(d::Union{Sequential, Parallel, Resolve, Choose}, path::Symbol)
     # A single `Symbol` goes through `_as_path` (so a dotted `:a.b` splits); two
     # or more `Symbol`s are the literal varargs path.
@@ -248,7 +248,7 @@ end
 
 # --- splice: insert a before/after step at a node ---------------------------
 
-@doc "
+@doc """
 
 Splice before/after steps around a node in a composed distribution (a topology
 edit).
@@ -292,7 +292,7 @@ event_names(event(tree2, :admit_death))
 # See also
 - [`prune`](@ref): drop a branch (the other topology edit)
 - [`update`](@ref): replace a node or its values (keeps the shape)
-"
+"""
 function splice(
         d::Union{Sequential, Parallel, Resolve, Choose},
         path::Symbol; before = nothing, after = nothing

@@ -20,11 +20,11 @@ Optimization = "7f7a1694-90dd-40f0-9382-eb1efda571ba"
 OptimizationOptimJL = "36348300-93cb-4f02-beb5-3c3902f8871e"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 
-# Temporary pin, dropped once ConvolvedDistributions 0.5.0 registers.
 [sources]
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "0b2a898c4f3048438a68d090e8fe9e75671ae1ec"}  # pragma: allowlist secret
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "0b2a898c4f3048438a68d090e8fe9e75671ae1ec"}
 ComposedDistributions = {path = ".."}
 ADFixtures = {path = "../test/ADFixtures"}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "0e0334d8b1d2b62a8965273b120086b5850590ed"}
 
 [compat]
 AlgebraOfGraphics = "0.13"
@@ -32,7 +32,7 @@ CairoMakie = "0.15"
 Chairmarks = "1"
 ConvolvedDistributions = "0.5"
 DataFramesMeta = "0.15"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"
 Markdown = "1"
 Statistics = "1"

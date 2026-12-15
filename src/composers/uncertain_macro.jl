@@ -48,7 +48,7 @@ function _rewrite_uncertain(ex)
     return _maybe_uncertain(Expr(ex.head, new_args...))
 end
 
-@doc "
+@doc """
 
 Read distribution-valued constructor arguments as parameter priors.
 
@@ -99,7 +99,7 @@ Parallel (2 branches)
 # See also
 - [`uncertain`](@ref): the constructor this expands to.
 - [`Uncertain`](@ref): the leaf type it builds.
-"
+"""
 macro uncertain(ex)
     return esc(_rewrite_uncertain(ex))
 end

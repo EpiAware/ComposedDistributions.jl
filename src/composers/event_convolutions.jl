@@ -4,7 +4,7 @@
 # `ComposedDistributionsComposableRecurrencesExt`, which also gives trees a
 # `ComposableRecurrences.delay_masses` method so a tree is a CR delay.
 
-@doc raw"
+@doc raw"""
 Push a series through a composed tree: one ComposableRecurrences
 `Convolution` per output event.
 
@@ -64,5 +64,5 @@ map(op -> op(infections), ops)  # (admit = [...], death = [...])
 # See also
 - [`observed_distribution`](@ref): the collapsed total of a chain.
 - [`event_names`](@ref): the event names the result is keyed by.
-"
+"""
 function event_convolutions end

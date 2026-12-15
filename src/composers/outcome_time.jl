@@ -12,7 +12,7 @@ struct _OutcomeTime{N <: AbstractOneOf, L, P <: Real} <:
     mass::P
 end
 
-@doc "
+@doc """
 
 The law of a one-of node's outcome time, given that a named outcome happens.
 
@@ -50,7 +50,7 @@ round(cdf(gt, Inf); digits = 6)
 # See also
 - `Distributions.probs`: the probability of each outcome.
 - [`event`](@ref): an outcome's latent delay, before the race.
-"
+"""
 function outcome_time(node::AbstractOneOf, name::Symbol)
     k = findfirst(==(name), component_names(node))
     k === nothing && throw(

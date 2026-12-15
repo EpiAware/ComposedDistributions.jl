@@ -7,7 +7,7 @@
 # record whose origin is the real one, whose selection event is the window
 # ending at `obs_time`, and whose other events are unseen.
 
-@doc raw"
+@doc raw"""
 A composed tree whose records are truncated on one event.
 
 Built by `truncated(tree; on = event)`. Scoring a record divides the tree's
@@ -18,7 +18,7 @@ the reserved field `obs_window = δ`, the selection is instead that `on`
 happened in `[obs_time - δ, obs_time]`. Every record needs an `obs_time`.
 
 See also: [`reserved_record_fields`](@ref)
-"
+"""
 struct TruncatedTree{on, T}
     tree::T
 end

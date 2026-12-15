@@ -1,4 +1,4 @@
-@doc raw"
+@doc raw"""
 
 The log density a one_of node uses for a branch's delay in its model
 quantities.
@@ -30,5 +30,5 @@ ComposedDistributions.branch_logdensity(Gamma(2.0, 1.0), 1.5) ≈
 
 true
 ```
-"
+"""
 branch_logdensity(d, t::Real) = logpdf(d, t)

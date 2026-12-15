@@ -71,13 +71,14 @@ end
     @test gradient(f_ctor, AutoMooncakeForward(), θ_ctor) ≈ 2 .* θ_ctor
 end
 
-# Constructing a `Resolve` / `Compete` from a heterogeneous outcome tuple must be
-# differentiable under Enzyme: the verb / struct constructors build their tuples
-# with `map`, not a `Tuple(gen)` comprehension. A generator-collect lowers to
-# `collect_to!` building a non-concrete `Array` temporary Enzyme's type analysis
-# rejects (`IllegalTypeAnalysisException`), so differentiating through the
-# construction proves the `map` form holds (finding C8). The gradient matches
-# ForwardDiff. One item per direction, so each backend cell runs only its own.
+# Constructing a `Resolve` / `Compete` from a heterogeneous outcome tuple must
+# be differentiable under Enzyme: the verb / struct constructors build their
+# tuples with `map`, not a `Tuple(gen)` comprehension. A generator-collect
+# lowers to `collect_to!` building a non-concrete `Array` temporary Enzyme's
+# type analysis rejects (`IllegalTypeAnalysisException`), so differentiating
+# through the construction proves the `map` form holds (finding C8). The
+# gradient matches ForwardDiff. One item per direction, so each backend cell
+# runs only its own.
 @testsnippet OneOfConstructionAD begin
     using ADTypes: AutoEnzyme, AutoForwardDiff
     using ComposedDistributions
@@ -175,10 +176,10 @@ end
 end
 
 # A Gamma-family shape landing exactly on `1.0` routes a nonzero cotangent into
-# `LogExpFunctions.xlogy`'s `iszero(x)` branch inside `Distributions.gammalogpdf`
-# (`xlogy(shape - 1, x / scale)` with `shape - 1 == 0`). Mooncake has no rule for
-# `xlogy`/`xlog1py` and derives a wrong (zero) gradient there instead of the
-# correct `log(y)`.
+# `LogExpFunctions.xlogy`'s `iszero(x)` branch inside
+# `Distributions.gammalogpdf` (`xlogy(shape - 1, x / scale)` with
+# `shape - 1 == 0`). Mooncake has no rule for `xlogy`/`xlog1py` and derives a
+# wrong (zero) gradient there instead of the correct `log(y)`.
 # `EpiAwareADToolsLogExpFunctionsMooncakeExt` imports the ChainRulesCore rules
 # for both functions. Importing via `@from_chainrules` (both AD directions)
 # rather than `@from_rrule` (reverse only) closes the forward-mode gap too, so

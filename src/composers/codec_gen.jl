@@ -307,9 +307,8 @@ function _leaf_unflatten_expr(access, ::Type{L}, ctx::_CodecCtx) where {L}
         speckeys = ()
         specvaltypes = ()
     end
-    pool_names, materialize, materialize_groups, extra_slots = _leaf_pool_layout!(
-        ctx, speckeys, specvaltypes
-    )
+    layout = _leaf_pool_layout!(ctx, speckeys, specvaltypes)
+    pool_names, materialize, materialize_groups, extra_slots = layout
     slot_exprs = Any[]
     for _ in 1:(length(speckeys) + extra_slots)
         ctx.idx += 1
@@ -403,7 +402,7 @@ function _root_merge_expr(root_expr, ctx::_CodecCtx)
     return :(merge($(parts...)))
 end
 
-@doc "
+@doc """
 
 Rebuild the full nested parameter `NamedTuple` from an estimated flat vector.
 
@@ -446,7 +445,7 @@ Parallel (2 branches)
 - [`flatten`](@ref): the inverse, nested NamedTuple -> flat vector.
 - [`reconstruct`](@ref): flat vector straight to a rebuilt distribution.
 - [`update`](@ref): rebuild the distribution from the result.
-"
+"""
 @generated function unflatten(d::T, x::AbstractVector) where {
         T <:
         AbstractComposedDistribution,
@@ -462,7 +461,7 @@ Parallel (2 branches)
     end
 end
 
-@doc "
+@doc """
 
 The estimated parameter dimension of a composed distribution.
 
@@ -497,8 +496,10 @@ ComposedDistributions.flat_dimension(tree)
 
 # See also
 - [`flatten`](@ref), [`unflatten`](@ref): the flat <-> nested codec.
-"
-@generated function flat_dimension(d::T) where {T <: AbstractComposedDistribution}
+"""
+@generated function flat_dimension(d::T) where {
+        T <: AbstractComposedDistribution,
+    }
     ctx = _CodecCtx()
     Base.invokelatest(_unflatten_expr, :d, T, ctx)
     n = ctx.idx
@@ -683,7 +684,7 @@ function _leaf_flatten_reads!(
     return nothing
 end
 
-@doc "
+@doc """
 
 Flatten a nested parameter `NamedTuple` to the estimated flat vector.
 
@@ -722,7 +723,7 @@ ComposedDistributions.flatten(tree, nt)
 # See also
 - [`unflatten`](@ref): the inverse, flat vector -> nested NamedTuple.
 - [`flat_dimension`](@ref): the estimated length.
-"
+"""
 @generated function flatten(d::T, nt::NamedTuple) where {
         T <:
         AbstractComposedDistribution,
@@ -737,7 +738,7 @@ ComposedDistributions.flatten(tree, nt)
     end
 end
 
-@doc "
+@doc """
 
 Rebuild a composed distribution straight from its estimated flat vector.
 
@@ -775,7 +776,7 @@ Parallel (2 branches)
 # See also
 - [`unflatten`](@ref), [`flatten`](@ref): the flat <-> nested codec.
 - [`update`](@ref): the general edit verb this composes.
-"
+"""
 function reconstruct(d::AbstractComposedDistribution, x::AbstractVector)
     return update(d, unflatten(d, x))
 end

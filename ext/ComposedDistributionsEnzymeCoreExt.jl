@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ComposedDistributionsEnzymeCoreExt
 
 Marks the quadrature-window helpers of a `Compete` race inactive for Enzyme.

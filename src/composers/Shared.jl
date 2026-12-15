@@ -3,7 +3,7 @@
 # path: every `Distributions` method delegates to the wrapped leaf, so AD
 # flows straight through; only introspection/reconstruction read the tag.
 
-@doc "
+@doc """
 
 A name-tagged leaf tied across the branches of a composed distribution.
 
@@ -25,7 +25,7 @@ parameters are inventoried, sampled and reconstructed.
 # See also
 - [`shared`](@ref): constructor over a name and a distribution.
 - [`composed_to_table`](@ref), [`update`](@ref): dedup occurrences by tag.
-"
+"""
 struct Shared{tag, D} <: UnivariateDistribution{ValueSupport}
     "The wrapped leaf distribution."
     dist::D
@@ -39,7 +39,7 @@ function Shared{tag}(dist::D) where {tag, D}
 end
 Shared(tag::Symbol, dist) = Shared{tag}(dist)
 
-@doc "
+@doc """
 
 Tag a leaf distribution as a shared parameter group named `name`.
 
@@ -78,10 +78,10 @@ event_names(d)
 # See also
 - [`Shared`](@ref): the tagged-leaf type.
 - [`tie`](@ref): the tree-level, path-based spelling of the same tie.
-"
+"""
 shared(name::Symbol, dist) = Shared(name, dist)
 
-@doc raw"
+@doc raw"""
 The shared tag of a (possibly wrapped) leaf, or `nothing` when untagged.
 
 A `shared(:tag, dist)` leaf carries a tag that ties every occurrence to one set
@@ -109,7 +109,7 @@ ComposedDistributions.shared_tag(shared(:inc, Gamma(2.0, 1.0)))
 # See also
 - [`shared`](@ref): constructs a tagged leaf.
 - [`tie`](@ref): the tree-level, path-based spelling of the same tie.
-"
+"""
 shared_tag(::Shared{tag}) where {tag} = tag
 @inline function shared_tag(leaf)
     inner = inner_dist(leaf)
@@ -174,12 +174,12 @@ logccdf(d::Shared, x::Real) = logccdf(d.dist, x)
 quantile(d::Shared, p::Real) = quantile(d.dist, p)
 Base.rand(rng::AbstractRNG, d::Shared) = rand(rng, d.dist)
 
-@doc "
+@doc """
 
 Print a [`Shared`](@ref) tagged leaf as its tag and wrapped distribution.
 
 See also: [`shared`](@ref)
-"
+"""
 function Base.show(io::IO, d::Shared{tag}) where {tag}
     print(io, "shared(", repr(tag), ", ", _leaf_label(d.dist), ")")
     return nothing
@@ -188,10 +188,10 @@ end
 # --- shared-tag collection (for dedup in params/sampling) -------------------
 
 # Collect the first-occurrence leaf per shared tag in pre-order, as a
-# `tag => leaf` ordered pairs vector. The first occurrence defines the tag's free
-# parameters (its inner family) for the prior table and the sampling submodel;
-# later occurrences reuse the one sampled value. Used by `composed_parameters_model`
-# to sample each shared group once.
+# `tag => leaf` ordered pairs vector. The first occurrence defines the tag's
+# free parameters (its inner family) for the prior table and the sampling
+# submodel; later occurrences reuse the one sampled value. Used by
+# `composed_parameters_model` to sample each shared group once.
 function _collect_shared(d)
     acc = Pair{Symbol, Any}[]
     seen = Set{Symbol}()
@@ -227,16 +227,16 @@ end
 
 # --- tie: tree-level, path-based shared-leaf grouping -----------------------
 #
-# `shared(:tag, dist)` tags a leaf locally, where the leaf is built. `tie` is the
-# same tie done at the tree level: given a composed `d` and the paths of two or
-# more leaves, it walks to each named leaf and wraps it in `Shared(name, leaf)`,
-# producing the exact artefact a hand-written `shared(name, dist)` would. Every
-# tag consumer (`composed_to_table`, `update`,
+# `shared(:tag, dist)` tags a leaf locally, where the leaf is built. `tie` is
+# the same tie done at the tree level: given a composed `d` and the paths of two
+# or more leaves, it walks to each named leaf and wraps it in
+# `Shared(name, leaf)`, producing the exact artefact a hand-written
+# `shared(name, dist)` would. Every tag consumer (`composed_to_table`, `update`,
 # `composed_parameters_model`, the compute-reuse) reads the tag, not how it was
 # placed, so a `tie`d tree and a hand-`shared`d tree are identical. The walk
-# reuses `_edit_at` (the `update` path machinery); paths take the
-# same forms `event`/`update` accept (a bare `Symbol`, a dotted-path `Symbol`
-# like `:"sourced.inc"`, or a tuple of edge names).
+# reuses `_edit_at` (the `update` path machinery); paths take the same forms
+# `event`/`update` accept (a bare `Symbol`, a dotted-path `Symbol` like
+# `:"sourced.inc"`, or a tuple of edge names).
 
 # Normalise an `event`/`update` path form to a tuple of edge-name steps:
 # a tuple stays as-is, a dotted `Symbol` (`:a.b`) splits, a bare `Symbol` is one
@@ -257,7 +257,7 @@ function _tie_signature(leaf)
     return leaf_signature(leaf)
 end
 
-@doc "
+@doc """
 
 Tie leaves at named paths of a composed distribution into one shared group.
 
@@ -319,7 +319,7 @@ composed table (15 rows)
 # See also
 - [`shared`](@ref): the leaf-local spelling of the same tie.
 - [`event`](@ref), [`update`](@ref): share the path forms `tie` accepts.
-"
+"""
 function tie(
         d::Union{Sequential, Parallel, AbstractOneOf, Choose},
         paths...; name::Symbol
@@ -353,9 +353,10 @@ function tie(
         elseif leafsig != sig
             throw(
                 ArgumentError(
-                    "tie(:$name): leaf at $(repr(raw)) is not parameter-" *
-                        "compatible with the others (family/params $(leafsig) " *
-                        "vs $(sig)); tied leaves become one parameter group"
+                    "tie(:$name): leaf at $(repr(raw)) is not " *
+                        "parameter-compatible with the others (family/params " *
+                        "$(leafsig) vs $(sig)); tied leaves become one " *
+                        "parameter group"
                 )
             )
         end

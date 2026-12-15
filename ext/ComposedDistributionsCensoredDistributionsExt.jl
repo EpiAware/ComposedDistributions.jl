@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ComposedDistributionsCensoredDistributionsExt
 
 Makes CensoredDistributions' censoring wrappers (`PrimaryCensored`,

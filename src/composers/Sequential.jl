@@ -1,4 +1,4 @@
-@doc raw"
+@doc raw"""
 
 A chain of independent steps composed from any univariate distributions.
 
@@ -31,7 +31,7 @@ sum of the step values.
 # See also
 - [`Parallel`](@ref): independent branches
 - [`Resolve`](@ref): exactly one of several outcomes
-"
+"""
 struct Sequential{names, C <: Tuple} <:
     AbstractMultiChild{Continuous}
     "Tuple of the step distributions ``D_1, \\dots, D_k`` (each univariate or a
@@ -81,7 +81,7 @@ end
 # than the inner constructor's friendly "needs at least one component".
 Sequential() = throw(ArgumentError("Sequential needs at least one component"))
 
-@doc "
+@doc """
 
 Compose univariate distributions into a [`Sequential`](@ref) chain.
 
@@ -104,11 +104,11 @@ length(rand(d))
 
 # See also
 - [`Sequential`](@ref): the composer type
-"
+"""
 Sequential(c1, cs...) = Sequential((c1, cs...))
 Sequential(components::AbstractVector) = Sequential(Tuple(components))
 
-@doc "
+@doc """
 
 Compose univariate distributions into a [`Sequential`](@ref) chain.
 
@@ -155,7 +155,7 @@ event_names(d)
 - [`Sequential`](@ref): the composer type
 - [`parallel`](@ref), [`resolve`](@ref), [`compete`](@ref): the sibling constructors
 - [`compose`](@ref): the NamedTuple/table/matrix front-end
-"
+"""
 Base.@constprop :aggressive function sequential(steps::Pair...)
     length(steps) >= 1 ||
         throw(ArgumentError("sequential needs at least one step"))
@@ -187,7 +187,7 @@ function Base.eltype(::Type{<:Sequential{names, C}}) where {names, C <: Tuple}
     return _composer_eltype(fieldtypes(C))
 end
 
-@doc "
+@doc """
 
 The child names of a composed distribution.
 
@@ -213,9 +213,9 @@ ComposedDistributions.component_names(tree)
 # See also
 - [`event_names`](@ref): the public *edge*-name accessor
 - `_flat_event_names`: the flat *event* names
-"
+"""
 
-@doc "
+@doc """
 
 Nested, name-keyed parameters of the chain.
 
@@ -226,21 +226,21 @@ step (recursing into nested composers; a leaf delegates to its standard/extended
 [`compose`](@ref), not through `Distribution(params...)`.
 
 See also: [`composed_to_table`](@ref), [`event_names`](@ref), [`event`](@ref)
-"
+"""
 params(d::Sequential) = _composed_params(d)
 
-@doc "
+@doc """
 
 Log probability density of a chain's step-value vector.
 
 See also: [`Sequential`](@ref)
-"
+"""
 function logpdf(d::Sequential, x::AbstractVector)
     length(x) == length(d) || _throw_logpdf_dimmismatch(d, x, "step")
     return _composite_logpdf(d.components, x)
 end
 
-@doc "
+@doc """
 
 Log probability density of a chain's step-value vector admitting `missing`
 steps: `missing` in a slot means that step was not observed (the ecosystem-
@@ -248,21 +248,21 @@ wide convention), scoring the observed steps and integrating out the rest (each
 unobserved step's own marginal contributes zero log density).
 
 See also: [`Sequential`](@ref)
-"
+"""
 function logpdf(d::Sequential, x::AbstractVector{>:Missing})
     length(x) == length(d) || _throw_logpdf_dimmismatch(d, x, "step")
     return _composite_logpdf(d.components, x)
 end
 
-@doc "
+@doc """
 
 Probability density of a chain's step-value vector.
 
 See also: [`logpdf`](@ref)
-"
+"""
 pdf(d::Sequential, x::AbstractVector) = exp(logpdf(d, x))
 
-@doc "
+@doc """
 
 Sample a chain realisation as a `NamedTuple` keyed by the per-step value
 names: one entry per leaf step, a nested [`Sequential`](@ref)/[`Parallel`](@ref)
@@ -270,19 +270,19 @@ step contributing its own sub-values under dotted-joined names, and a
 [`Resolve`](@ref) step contributing its own collapsed scalar.
 
 See also: [`Sequential`](@ref)
-"
+"""
 Base.rand(rng::AbstractRNG, d::Sequential) = _named_composer_rand(rng, d)
 
 Base.rand(d::Sequential) = rand(default_rng(), d)
 sampler(d::Sequential) = d
 
-@doc "
+@doc """
 
 Print a [`Sequential`](@ref) chain as a recursive indented tree, descending
 into any nested composer children so the whole structure is shown at once.
 
 See also: [`Sequential`](@ref)
-"
+"""
 function Base.show(io::IO, ::MIME"text/plain", d::Sequential)
     _show_composer_tree(io, d)
     return nothing

@@ -5,14 +5,15 @@
 # tree through the existing `sequential` / `parallel` / `resolve` / `compete`
 # verbs. The spec is deliberately Turing- and ModifiedDistributions-free: a fill
 # value is any valid leaf (a plain distribution, an `uncertain(...)` leaf, a
-# ModifiedDistributions modifier leaf, or a pre-built subtree), so the fill never
-# hard-codes to a distribution family. A ModifiedDistributions leaf composes
-# through ModifiedDistributions' own `ModifiedDistributionsComposedDistributionsExt`
-# because the composer verbs already admit any `UnivariateDistribution`.
+# ModifiedDistributions modifier leaf, or a pre-built subtree), so the fill
+# never hard-codes to a distribution family. A ModifiedDistributions leaf
+# composes through ModifiedDistributions' own
+# `ModifiedDistributionsComposedDistributionsExt` because the composer verbs
+# already admit any `UnivariateDistribution`.
 
 # --- the structural spec nodes ---------------------------------------------
 
-@doc "
+@doc """
 
 The supertype of the event-skeleton spec nodes.
 
@@ -23,7 +24,7 @@ The nodes carry names and composition structure only, no distributions.
 # See also
 - [`EventSkeleton`](@ref): the skeleton wrapper the nodes sit under.
 - [`@events`](@ref): the macro that lowers an operator diagram to them.
-"
+"""
 abstract type _AbstractEventSpec end
 
 # A named hole: the fill target. `:name` is the key `update(skeleton; ...)`
@@ -87,7 +88,7 @@ _hole_names(spec::_AbstractEventSpec) = _collect_holes!(Symbol[], spec)
 
 # --- the skeleton wrapper --------------------------------------------------
 
-@doc "
+@doc """
 
 An event-tree topology: named events and their composition structure, with *no*
 distributions attached yet.
@@ -135,7 +136,7 @@ event_names(tree)
 - [`update`](@ref): fill the holes to build the concrete composed tree.
 - [`sequential`](@ref), [`parallel`](@ref), [`resolve`](@ref),
   [`compete`](@ref): the verbs the fill lowers to.
-"
+"""
 struct EventSkeleton{S <: _AbstractEventSpec}
     spec::S
 
@@ -143,8 +144,8 @@ struct EventSkeleton{S <: _AbstractEventSpec}
         holes = _hole_names(spec)
         allunique(holes) || throw(
             ArgumentError(
-                "an event skeleton reuses an event name; every hole name must be " *
-                    "unique, got $(holes)"
+                "an event skeleton reuses an event name; every hole name " *
+                    "must be unique, got $(holes)"
             )
         )
         return new{S}(spec)
@@ -173,7 +174,7 @@ end
 
 # --- the fill: substitute holes and build the concrete tree ----------------
 
-@doc "
+@doc """
 
 Fill an [`EventSkeleton`](@ref)'s holes with distributions and build the concrete
 composed tree.
@@ -234,7 +235,7 @@ keys(rand(tree))
 # See also
 - [`@events`](@ref): the macro that builds the skeleton.
 - [`EventSkeleton`](@ref): the topology type.
-"
+"""
 function update(skel::EventSkeleton; fills...)
     fill_nt = values(fills)
     holes = _hole_names(skel)
@@ -292,11 +293,13 @@ function _fill(o::_OneOfSpec, fills::NamedTuple)
     end
     throw(
         ArgumentError(
-            "a `|` node fill mixes fixed-probability `(dist, prob)` outcomes with " *
-                "bare-distribution outcomes; fill every branch with a `(dist, prob)` " *
-                "tuple for a fixed-probability Resolve, or every branch with a bare " *
-                "distribution for a racing-hazard Compete (the last branch alone may " *
-                "omit its probability, taking the residual). Branches: $(collect(names))"
+            "a `|` node fill mixes fixed-probability `(dist, prob)` " *
+                "outcomes with bare-distribution outcomes; fill every branch " *
+                "with a `(dist, prob)` tuple for a fixed-probability " *
+                "Resolve, or every branch with a bare distribution for a " *
+                "racing-hazard Compete (the last branch alone may omit its " *
+                "probability, taking the residual). Branches: " *
+                "$(collect(names))"
         )
     )
 end
