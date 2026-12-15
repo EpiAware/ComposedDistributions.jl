@@ -520,15 +520,14 @@ using ComposedDistributions, Distributions
 chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     :admit_death => LogNormal(0.5, 0.4))
 at_day5 = instantiate(chain, Context(time = 5.0))  # concrete, stationary chain
-observed_distribution(at_day5)                     # the convolution kernel at t = 5
+event(at_day5, :onset_admit)                       # the step's law at t = 5
 
 # output
 
-Convolved distribution
+Gamma distribution
 Parameters:
-  components   = (Gamma(2.0, 1.5), LogNormal(0.5, 0.4))
-  method       = ConvolvedDistributions.AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
-  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
+  α = 2.0
+  θ = 1.5
 ```
 
 # See also
