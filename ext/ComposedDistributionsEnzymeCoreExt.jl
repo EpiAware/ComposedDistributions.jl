@@ -10,10 +10,14 @@ still flows through the integrand evaluated on that window.
 """
 module ComposedDistributionsEnzymeCoreExt
 
-using ComposedDistributions: _hazard_window, _hazard_panel_breaks
+using ComposedDistributions: _hazard_window, _hazard_panel_breaks,
+    _row_event_vector_by_name
 using EnzymeCore: EnzymeRules
 
 EnzymeRules.inactive(::typeof(_hazard_window), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_panel_breaks), args...) = nothing
+
+# A record's event times are read as data (converted to `Float64`).
+EnzymeRules.inactive(::typeof(_row_event_vector_by_name), args...) = nothing
 
 end
