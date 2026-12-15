@@ -855,7 +855,7 @@ end
 end
 
 @testitem "structural edits: update node, prune, splice" begin
-    using ComposedDistributions: event, splice
+    using ComposedDistributions: event, prune, splice
     using ComposedDistributions: update
     using Distributions
 
@@ -924,7 +924,7 @@ end
 end
 
 @testitem "structural edits through a nested Compete: update, prune, tie" begin
-    using ComposedDistributions: event, tie
+    using ComposedDistributions: event, prune, tie
     using ComposedDistributions: update
     using Distributions
 
