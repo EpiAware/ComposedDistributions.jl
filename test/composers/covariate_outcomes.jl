@@ -86,3 +86,27 @@ end
     end
     @test isfinite(ForwardDiff.derivative(score, 1.0))
 end
+
+@testitem "covariate outcomes: delays are fitted through the table" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: reconstruct, flat_dimension
+
+    cfr(age) = 1 / (1 + exp(-(age - 60) / 10))
+    death = uncertain(Gamma(2.0, 3.0); alpha = LogNormal(0.7, 0.3))
+    tree = compose(
+        (
+            outcome = resolve(
+                :death => (death, cfr), :recover => NoEvent();
+                covariate = :age
+            ),
+        )
+    )
+    @test compose(composed_to_table(tree)) == tree
+    @test flat_dimension(tree) == 1
+
+    # The fitted delay reaches the node instantiated at a record's age.
+    fitted = instantiate(reconstruct(tree, [2.5]), Context(age = 80.0))
+    rec = (event_1 = 0.0, death = 5.0, recover = missing)
+    ref = log(cfr(80.0)) + logpdf(Gamma(2.5, 3.0), 5.0)
+    @test logpdf(fitted.components[1], rec) ≈ ref
+end
