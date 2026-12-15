@@ -38,7 +38,9 @@
                         (
                             b = compose(
                                 (
-                                    c = Gamma(2.0, 1.0), d = LogNormal(0.2, 0.3),
+                                    c = Gamma(2.0, 1.0), d = LogNormal(
+                                        0.2, 0.3
+                                    ),
                                 )
                             ),
                         )
@@ -132,7 +134,9 @@
                 (
                     w = uncertain(
                         Gamma(2.0, 1.0);
-                        alpha = pool(:d, LogNormal(0.0, 1.0); noncentred = false)
+                        alpha = pool(
+                            :d, LogNormal(0.0, 1.0); noncentred = false
+                        )
                     ),
                 )
             ),
@@ -145,8 +149,12 @@
             ),
             :shared_and_pooled => compose(
                 (
-                    a = shared(:g, uncertain(Gamma(2.0, 1.0); alpha = pool(:d))),
-                    b = shared(:g, uncertain(Gamma(2.0, 1.0); alpha = pool(:d))),
+                    a = shared(
+                        :g, uncertain(Gamma(2.0, 1.0); alpha = pool(:d))
+                    ),
+                    b = shared(
+                        :g, uncertain(Gamma(2.0, 1.0); alpha = pool(:d))
+                    ),
                 )
             ),
         ]
@@ -361,7 +369,9 @@ end
     @test_throws r"from_table" compose(composed_to_table(moment))
 
     # The one method it needs, and it round-trips.
-    ComposedDistributions.from_table(::Type{MomGamma}, v::NamedTuple) = MomGamma(
+    ComposedDistributions.from_table(
+        ::Type{MomGamma}, v::NamedTuple
+    ) = MomGamma(
         (
             v.m /
                 v.s

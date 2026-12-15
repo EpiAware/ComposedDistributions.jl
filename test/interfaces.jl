@@ -590,7 +590,9 @@ dropped" begin
     )
 
     # A wrapper that completes the pair rebuilds and keeps its fixed field.
-    ComposedDistributions.rewrap_leaf(d::HalfWrap, inner) = HalfWrap(inner, d.scale)
+    ComposedDistributions.rewrap_leaf(d::HalfWrap, inner) = HalfWrap(
+        inner, d.scale
+    )
     rebuilt = ComposedDistributions.rewrap_leaf(w, Gamma(5.0, 1.0))
     @test rebuilt isa HalfWrap
     @test rebuilt.scale == 3.0
@@ -707,7 +709,9 @@ end
     # A tree with a single observed time is lowered to it: a chain to its
     # convolved total, a Resolve or Compete to the time it resolves.
     seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-    res = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
+    res = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+    )
     cmp = compete(:death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5))
     for node in (seq, res, cmp)
         time = node isa Sequential ? observed_distribution(node) : node
@@ -721,7 +725,9 @@ end
     end
 
     # A tree with several endpoints has no single observed time.
-    fork = compose(:onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0))
+    fork = compose(
+        :onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0)
+    )
     for (f, verb) in ((truncated, "truncated"), (censored, "censored"))
         @test_throws "$verb(...) acts on a single observed time" f(
             fork; upper = 10.0
@@ -783,15 +789,17 @@ naming the hook" setup = [ExpectedFailureSink] begin
     using ComposedDistributions.TestUtils: test_leaf_protocol_completeness
     import ComposedDistributions: free_leaf, rewrap_leaf
 
-    # A wrapper implementing only the two mandatory hooks: it peels/rebuilds correctly but
-    # silently drops an attached prior and a shared tie, because the optional
-    # hooks (`uncertain_specs`, `shared_tag`) fall back to their fixed-leaf
-    # defaults instead of forwarding to `.inner`.
+    # A wrapper implementing only the two mandatory hooks: it peels/rebuilds
+    # correctly but silently drops an attached prior and a shared tie, because
+    # the optional hooks (`uncertain_specs`, `shared_tag`) fall back to their
+    # fixed-leaf defaults instead of forwarding to `.inner`.
     struct IncompleteWrap{D} <: Distributions.ContinuousUnivariateDistribution
         inner::D
     end
     free_leaf(d::IncompleteWrap) = free_leaf(d.inner)
-    rewrap_leaf(d::IncompleteWrap, inner) = IncompleteWrap(rewrap_leaf(d.inner, inner))
+    rewrap_leaf(d::IncompleteWrap, inner) = IncompleteWrap(
+        rewrap_leaf(d.inner, inner)
+    )
     Distributions.params(d::IncompleteWrap) = Distributions.params(d.inner)
     Distributions.logpdf(d::IncompleteWrap, x::Real) = logpdf(d.inner, x)
     Base.rand(rng::AbstractRNG, d::IncompleteWrap) = rand(rng, d.inner)

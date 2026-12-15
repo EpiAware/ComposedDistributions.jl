@@ -313,7 +313,8 @@ end
 
 @doc """
 
-Assert a composed distribution's estimated-parameter dimension matches its table.
+Assert a composed distribution's estimated-parameter dimension matches its
+table.
 
 `test_estimation_dimension(d)` checks that
 [`ComposedDistributions.flat_dimension`](@ref)`(d)` equals the number of
@@ -677,11 +678,12 @@ end
 
 Assert a composer node satisfies the public node-extension contract.
 
-`test_node_interface(node)` checks that `node`'s `child_nleaves` / `child_logpdf`
-/ `child_rand!` (whether the node's own methods or the generic defaults derived
-from [`ComposedDistributions.node_children`](@ref)) round-trip on a flat event
-vector, the same way the composers walk one, and that its estimated-parameter
-dimension agrees with its own table (see below). It asserts that
+`test_node_interface(node)` checks that `node`'s `child_nleaves` /
+`child_logpdf` / `child_rand!` (whether the node's own methods or the generic
+defaults derived from [`ComposedDistributions.node_children`](@ref)) round-trip
+on a flat event vector, the same way the composers walk one, and that its
+estimated-parameter dimension agrees with its own table (see below). It asserts
+that
 
 - `child_nleaves(node)` is a positive `Int`;
 - `child_rand!` fills exactly the node's `offset + 1 : offset + n` slot, leaving
@@ -933,12 +935,12 @@ function test_leaf_protocol_completeness(
             got = shared_tag(wtagged)
             if got !== tag
                 error(
-                    "$name does not implement ComposedDistributions." *
-                        "shared_tag: the :$tag tie on the wrapped leaf was " *
-                        "not visible through the wrapper (got $(repr(got))). " *
-                        "Define ComposedDistributions.shared_tag(::" *
-                        "$(nameof(typeof(wtagged)))) forwarding to the wrapped " *
-                        "leaf."
+                    "$name does not implement " *
+                        "ComposedDistributions.shared_tag: the :$tag tie on " *
+                        "the wrapped leaf was not visible through the " *
+                        "wrapper (got $(repr(got))). Define " *
+                        "ComposedDistributions.shared_tag(::$(nameof(typeof(wtagged)))) " *
+                        "forwarding to the wrapped leaf."
                 )
             else
                 @test got == tag
@@ -948,16 +950,17 @@ function test_leaf_protocol_completeness(
         # leaf_mean / leaf_var: must resolve to finite reals through the
         # wrapper (correctness of the value, when the wrapper changes the
         # moment, is the wrapper package's own responsibility to assert).
-        @testset "leaf_mean / leaf_var (moments visible through the wrapper)" begin
+        @testset "leaf_mean / leaf_var visible through the wrapper" begin
             m, v = try
                 leaf_mean(plain), leaf_var(plain)
             catch e
                 error(
-                    "$name does not resolve ComposedDistributions.leaf_mean" *
-                        "/leaf_var through the wrapper ($(sprint(showerror, e)))" *
-                        ". Override them on $(nameof(typeof(plain))) if the " *
-                        "wrapper's structure changes the moment, or make sure " *
-                        "mean/var resolve on the wrapped leaf otherwise."
+                    "$name does not resolve " *
+                        "ComposedDistributions.leaf_mean/leaf_var through " *
+                        "the wrapper ($(sprint(showerror, e))). Override " *
+                        "them on $(nameof(typeof(plain))) if the wrapper's " *
+                        "structure changes the moment, or make sure mean/var " *
+                        "resolve on the wrapped leaf otherwise."
                 )
             end
             @test m isa Real && isfinite(m)
@@ -1013,9 +1016,10 @@ function test_sampling_consistency(
     r1 = rand(rng, d)
     r1 isa Real || throw(
         ArgumentError(
-            "test_sampling_consistency needs a scalar-realising `d` (rand(d) " *
-                "gave a $(typeof(r1))); pass observed_distribution(d) for a " *
-                "Sequential/Parallel, or a genuinely univariate object directly."
+            "test_sampling_consistency needs a scalar-realising `d` " *
+                "(rand(d) gave a $(typeof(r1))); pass " *
+                "observed_distribution(d) for a Sequential/Parallel, or a " *
+                "genuinely univariate object directly."
         )
     )
     return @testset "sampling-vs-density consistency: $name" begin
@@ -1025,7 +1029,7 @@ function test_sampling_consistency(
         # sample itself (so the grid always lands where the mass is).
         sorted = sort(Float64.(draws))
         band = cdf_tol_factor / sqrt(nsamples)
-        @testset "empirical cdf within the Kolmogorov band of the analytic cdf" begin
+        @testset "empirical cdf within the Kolmogorov band" begin
             qs = (0.05, 0.25, 0.5, 0.75, 0.95)
             for q in qs
                 x = sorted[clamp(round(Int, q * nsamples), 1, nsamples)]
@@ -1035,7 +1039,7 @@ function test_sampling_consistency(
             end
         end
 
-        @testset "empirical moments within the Monte Carlo error of mean/var" begin
+        @testset "empirical moments within the Monte Carlo error" begin
             n = length(sorted)
             emp_mean = Statistics.mean(sorted)
             emp_var = Statistics.var(sorted)

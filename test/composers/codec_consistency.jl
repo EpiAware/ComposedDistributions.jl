@@ -13,15 +13,15 @@
 #
 # Rather than unify the two (one shared, pluggable walker with a "collect
 # runtime rows" instantiation and a "generate an expression" one), this test
-# builds every composer/leaf shape the walk must handle and
-# asserts, for each, that feeding the parameter walk's own current values (in
-# table order) through the codec (`reconstruct`) reproduces the SAME values — which
-# can only hold if table order and codec order are the same bijection onto
-# the tree's estimated parameters. A silent divergence (a reordering, a skip
-# that disagrees between the two walks) breaks this immediately. Pool's
-# ordering is deliberately not re-covered here: DistributionsInference.jl's
-# `test/composed_ext.jl` non-centred pooled round-trip already exercises it
-# end to end through real NUTS sampling and readback.
+# builds every composer/leaf shape the walk must handle and asserts, for each,
+# that feeding the parameter walk's own current values (in table order) through
+# the codec (`reconstruct`) reproduces the SAME values — which can only hold if
+# table order and codec order are the same bijection onto the tree's estimated
+# parameters. A silent divergence (a reordering, a skip that disagrees between
+# the two walks) breaks this immediately. Pool's ordering is deliberately not
+# re-covered here: DistributionsInference.jl's `test/composed_ext.jl`
+# non-centred pooled round-trip already exercises it end to end through real
+# NUTS sampling and readback.
 #
 # Leaf parameter names need no comparison here: the generated codec's leaf
 # case calls the SAME instance-level hooks (`param_names`, `leaf_param_names`,

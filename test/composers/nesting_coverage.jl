@@ -18,7 +18,9 @@
     end
     Pair2(children::C, names) where {C <: Tuple} = Pair2{names, C}(children)
     node_children(d::Pair2) = d.children
-    node_rebuild(d::Pair2, children::Tuple) = Pair2(children, component_names(d))
+    node_rebuild(d::Pair2, children::Tuple) = Pair2(
+        children, component_names(d)
+    )
     component_names(::Pair2{names}) where {names} = names
 end
 
@@ -104,7 +106,9 @@ end
     using Distributions
 
     node = resolve(
-        :death => (sequential(:a_b => Gamma(1.0, 1.0), :b_c => Gamma(2.0, 1.0)), 0.3),
+        :death => (
+            sequential(:a_b => Gamma(1.0, 1.0), :b_c => Gamma(2.0, 1.0)), 0.3,
+        ),
         :discharge => (Gamma(3.0, 1.0), 0.7)
     )
     chain = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)

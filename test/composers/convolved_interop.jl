@@ -174,7 +174,9 @@ end
     # component_1 is the minuend (Gamma), component_2 the subtrahend (Normal).
     @test Set((r.edge, r.param) for r in comp_rows) == Set(
         [
-            (Symbol("gap.component_1"), :alpha), (Symbol("gap.component_1"), :theta),
+            (Symbol("gap.component_1"), :alpha), (
+                Symbol("gap.component_1"), :theta,
+            ),
             (Symbol("gap.component_2"), :mu), (Symbol("gap.component_2"), :sigma),
         ]
     )

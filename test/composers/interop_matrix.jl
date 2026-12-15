@@ -36,7 +36,9 @@
         any(!ismissing, Base.tail(values(x)))
 
     # The event-time record of a draw, followed up to `D`.
-    followed_up(t::Sequential, x, D) = merge(event_record(t, x), (obs_time = D,))
+    followed_up(t::Sequential, x, D) = merge(
+        event_record(t, x), (obs_time = D,)
+    )
     followed_up(::ComposedDistributions.AbstractOneOf, x, D) =
         merge(x, (obs_time = D,))
 end
@@ -92,12 +94,15 @@ end
                     @test isfinite(logpdf(t, rec))
                 end
                 # A record with nothing seen by `D` is the at-risk term.
+                names = event_names(t)
+                blank = (0.0, ntuple(_ -> missing, length(names) - 1)...)
                 unseen = tn === :chain ?
-                    (onset = 0.0, admit = missing, death = missing, obs_time = D) :
+                    (
+                        onset = 0.0, admit = missing, death = missing,
+                        obs_time = D,
+                    ) :
                     merge(
-                        NamedTuple{event_names(t)}(
-                            (0.0, ntuple(_ -> missing, length(event_names(t)) - 1)...)
-                        ),
+                        NamedTuple{names}(blank),
                         (obs_time = D,)
                     )
                 @test isfinite(logpdf(t, unseen))
@@ -118,7 +123,9 @@ end
             end
             # The daily masses sum to the tree's occurrence probability.
             ic = interval_censored(t, 1.0)
-            @test sum(pdf(ic, k) for k in 0:200) ≈ occurrence_probability(t) atol = 1.0e-4
+            @test sum(pdf(ic, k) for k in 0:200) ≈ occurrence_probability(
+                t
+            ) atol = 1.0e-4
             pc = primary_censored(t, Uniform(0.0, 1.0))
             @test isfinite(logpdf(pc, 3.0))
         end

@@ -71,7 +71,8 @@ function _outcome_time(c::Resolve, k::Int)
     d = c.delays[k]
     _is_no_event(d) && throw(
         ArgumentError(
-            "outcome $(repr(component_names(c)[k])) is a NoEvent, which has no time"
+            "outcome $(repr(component_names(c)[k])) is a NoEvent, which " *
+                "has no time"
         )
     )
     return _OutcomeTime(c, k, d, occurrence_probability(d))

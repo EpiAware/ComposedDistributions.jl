@@ -1306,7 +1306,8 @@ end
     leaf = MomentLeaf{LogNormal}((8.0, 2.0))
     tree = sequential(:onset_admit => leaf, :admit_death => Gamma(2.0, 1.0))
 
-    # composed_to_table reports the moments, not the LogNormal's native (mu, sigma).
+    # composed_to_table reports the moments, not the LogNormal's native (mu,
+    # sigma).
     tbl = composed_to_table(tree)
     @test :mean in tbl.param
     @test :sd in tbl.param

@@ -16,7 +16,9 @@ end
     @test event_names(chain) == (:onset, :admit, :death)
     r = event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
     @test r == (onset = 0.0, admit = 2.5, death = 3.5)
-    shifted = event_record(chain, (onset_admit = 2.5, admit_death = 1.0); origin = 4.0)
+    shifted = event_record(
+        chain, (onset_admit = 2.5, admit_death = 1.0); origin = 4.0
+    )
     @test shifted == (onset = 4.0, admit = 6.5, death = 7.5)
 end
 
@@ -71,7 +73,8 @@ end
 ] begin
     rec = (onset = 0.0, admit = 2.0, death = 3.0, interval = 1.0)
     inner(a) = cdf(g2, 4.0 - a) - cdf(g2, 3.0 - a)
-    ref = quadgk(s -> quadgk(a -> pdf(g1, a - s) * inner(a), 2.0, 3.0)[1], 0.0, 1.0)[1]
+    at(s) = quadgk(a -> pdf(g1, a - s) * inner(a), 2.0, 3.0)[1]
+    ref = quadgk(at, 0.0, 1.0)[1]
     @test logpdf(chain, rec) ≈ log(ref) rtol = 1.0e-6
 end
 
@@ -106,7 +109,9 @@ end
     bad_width = (onset = 0.0, admit = 2.0, death = missing, interval = 0.0)
     @test_throws ArgumentError logpdf(chain, bad_width)
     nested = sequential(:a_b => g1, :b_c => parallel(:x => g1, :y => g2))
-    rec = NamedTuple{event_names(nested)}(ntuple(_ -> 1.0, length(event_names(nested))))
+    rec = NamedTuple{event_names(nested)}(
+        ntuple(_ -> 1.0, length(event_names(nested)))
+    )
     @test_throws ArgumentError logpdf(nested, (rec..., interval = 1.0))
 end
 
@@ -156,9 +161,12 @@ end
     t = sequential(:onset_admit => g1, :admit_outcome => r)
     @test event_names(t) == (:onset, :admit, :death, :recover)
 
-    daily = (onset = 0.0, admit = 2.0, death = 7.0, recover = missing, interval = 1.0)
+    daily = (
+        onset = 0.0, admit = 2.0, death = 7.0, recover = missing, interval = 1.0,
+    )
     inner(a) = 0.3 * (cdf(gd, 8.0 - a) - cdf(gd, 7.0 - a))
-    ref = quadgk(s -> quadgk(a -> pdf(g1, a - s) * inner(a), 2.0, 3.0)[1], 0.0, 1.0)[1]
+    at(s) = quadgk(a -> pdf(g1, a - s) * inner(a), 2.0, 3.0)[1]
+    ref = quadgk(at, 0.0, 1.0)[1]
     @test logpdf(t, daily) ≈ log(ref) rtol = 1.0e-6
 
     at_risk = (
@@ -241,7 +249,9 @@ end
 ] begin
     g3 = LogNormal(1.0, 0.5)
     p = parallel(
-        :path => sequential(:onset_admit => g1, :admit_death => Gamma(1.0, 1.0)),
+        :path => sequential(
+            :onset_admit => g1, :admit_death => Gamma(1.0, 1.0)
+        ),
         :onset_report => g3
     )
     @test event_names(p) == (:onset, :admit, :death, :report)
@@ -254,7 +264,9 @@ end
     EventRecordFixture,
 ] begin
     p = parallel(:onset_admit => g1, :onset_report => LogNormal(1.0, 0.5))
-    @test_throws ArgumentError logpdf(p, (onset = missing, admit = 3.0, report = 2.0))
+    @test_throws ArgumentError logpdf(
+        p, (onset = missing, admit = 3.0, report = 2.0)
+    )
     dag = compose(
         (onset_admit = g1, admit_death = Gamma(1.0, 1.0), onset_report = g2)
     )

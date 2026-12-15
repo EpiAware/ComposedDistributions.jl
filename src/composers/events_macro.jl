@@ -45,10 +45,10 @@ function _events_flatten(ex, op::Symbol)
 end
 
 # Lower one diagram expression to an `Expr` that builds its spec node. A bare
-# Symbol builds a `_Hole`; a `→` / `|` / `&` call builds a `_SeqSpec` / `_OneOfSpec`
-# / `_ParSpec` over its flattened, recursively lowered operands. The structural
-# types are interpolated as objects, so the emitted call resolves them without
-# reference to the caller's scope.
+# Symbol builds a `_Hole`; a `→` / `|` / `&` call builds a `_SeqSpec` /
+# `_OneOfSpec` / `_ParSpec` over its flattened, recursively lowered operands.
+# The structural types are interpolated as objects, so the emitted call resolves
+# them without reference to the caller's scope.
 function _events_lower(ex)
     if ex isa Symbol
         return Expr(:call, _Hole, QuoteNode(ex))

@@ -51,10 +51,7 @@ Only the round-trip shape is an inverse; the authoring shape has none.
 `compose` *always* returns a composer, never a bare univariate leaf.
 A single branch stays a [`Parallel`](@ref)-of-one and a single step a
 one-element [`Sequential`](@ref); the wrapper is never collapsed away.
-A bare leaf is used directly at the scoring layer, where downstream helpers
-such as `record_distributions` and `composed_distribution_model` accept a
-bare `UnivariateDistribution`, so callers do not need `compose` to pass one
-through.
+A bare leaf needs no `compose`: score it directly.
 
 # Examples
 ```jldoctest
@@ -290,8 +287,9 @@ function _compose_table(table)
         throw(
         ArgumentError(
             "compose(table): the table has both the authoring columns " *
-                "(`name`/`dist`) and the round-trip columns (`edge`/`param`/`role`), " *
-                "so which shape it is meant to be is ambiguous; drop one set"
+                "(`name`/`dist`) and the round-trip columns " *
+                "(`edge`/`param`/`role`), so which shape it is meant to be " *
+                "is ambiguous; drop one set"
         )
     )
     round_trip && return _compose_round_trip_table(table)
@@ -301,21 +299,23 @@ function _compose_table(table)
     # about the tree's structure. Say that rather than list columns.
     (:edge in names && :param in names) && throw(
         ArgumentError(
-            "compose(table): this looks like the parameter-only projection of a " *
-                "composed table (`edge`/`param` but no `role` column), which cannot " *
-                "be composed — it carries only `:param` rows, so it records the " *
-                "tree's parameters but not its structure. Pass the whole " *
-                "composed_to_table(d) instead, or use update(d, table) to write " *
-                "these values onto an existing tree"
+            "compose(table): this looks like the parameter-only " *
+                "projection of a composed table (`edge`/`param` but no " *
+                "`role` column), which cannot be composed — it carries only " *
+                "`:param` rows, so it records the tree's parameters but not " *
+                "its structure. Pass the whole composed_to_table(d) instead, " *
+                "or use update(d, table) to write these values onto an " *
+                "existing tree"
         )
     )
     authoring ||
         throw(
         ArgumentError(
             "compose(table): the table needs either `name` and `dist` " *
-                "columns (the authoring shape) or the `edge`/`param`/`node`/" *
-                "`role`/`value` columns composed_to_table writes (the round-trip " *
-                "shape); got columns $(collect(names))"
+                "columns (the authoring shape) or the " *
+                "`edge`/`param`/`node`/`role`/`value` columns " *
+                "composed_to_table writes (the round-trip shape); got " *
+                "columns $(collect(names))"
         )
     )
     dists = Tables.getcolumn(cols, :dist)

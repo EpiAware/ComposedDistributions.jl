@@ -120,7 +120,9 @@ end
 # world-age risk. Landing here rather than falling through to the leaf branch
 # below keeps a downstream node from silently reporting zero estimated
 # parameters.
-function _generic_node_unflatten_expr(access, ::Type{T}, ctx::_CodecCtx) where {T}
+function _generic_node_unflatten_expr(
+        access, ::Type{T}, ctx::_CodecCtx
+    ) where {T}
     names, ctypes = _generic_node_layout(T)
     keys_out = Symbol[]
     vals_out = Any[]
@@ -154,12 +156,13 @@ function _generic_node_layout(::Type{T}) where {T}
             !(P[2] isa Type) || !(P[2] <: Tuple)
         throw(
             ArgumentError(
-                "$T subtypes AbstractComposedDistribution but does not expose " *
-                    "a (names::Tuple{Vararg{Symbol}}, children::Tuple-type) layout " *
-                    "as its first two type parameters, so the flat-vector codec " *
-                    "cannot read its layout at compile time. Give it that shape " *
-                    "(see the \"Writing a new composer node\" developer docs " *
-                    "section on node_children/node_rebuild), or avoid calling " *
+                "$T subtypes AbstractComposedDistribution but does not " *
+                    "expose a (names::Tuple{Vararg{Symbol}}, " *
+                    "children::Tuple-type) layout as its first two type " *
+                    "parameters, so the flat-vector codec cannot read its " *
+                    "layout at compile time. Give it that shape (see the " *
+                    "\"Writing a new composer node\" developer docs section " *
+                    "on node_children/node_rebuild), or avoid calling " *
                     "flat_dimension/flatten/unflatten/reconstruct on a tree " *
                     "containing it."
             )
@@ -169,9 +172,9 @@ function _generic_node_layout(::Type{T}) where {T}
     ctypes = P[2].parameters
     length(names) == length(ctypes) || throw(
         ArgumentError(
-            "$T declares $(length(names)) names but $(length(ctypes)) child " *
-                "types; node_children(::$(nameof(T))) must return one child per " *
-                "name, matching component_names(::$(nameof(T)))"
+            "$T declares $(length(names)) names but $(length(ctypes)) " *
+                "child types; node_children(::$(nameof(T))) must return one " *
+                "child per name, matching component_names(::$(nameof(T)))"
         )
     )
     return names, ctypes
@@ -252,22 +255,21 @@ end
 # override for its *fixed* values to come out right (see the
 # `ext_demo`-derived test in codec_gen.jl).
 #
-# `_leaf_entry`'s own substitution contract (introspection.jl) consumes
-# `slots` positionally IN `leaf_param_names(leaf)` ORDER, not `speckeys`'s own
-# kwargs order (a user can write `uncertain(Gamma(2, 1); theta = ..., alpha =
-# ...)`, theta first, while Gamma's native order is `(alpha, theta)`). No type-level
-# table carries that order at generation time, so this walk cannot bake
-# per-name literal `x` indices in `leaf_param_names` order -- and it does not
-# try to:
-# `slot_exprs` below is simply the RAW, CONSECUTIVE `k = length(speckeys)`
-# positions this leaf occupies in `x`, in NO particular per-name order, and
-# `_leaf_entry` resolves the name<->slot correspondence itself at RUNTIME
-# (calling `leaf_param_names(leaf)` on the actual instance it is handed,
-# ordinary dispatch, no world-age concern since this runs from the returned
-# CODE, not the generator). `flatten`'s `_leaf_flatten_reads!` reads the same
-# `k`-length block back out in the same runtime-resolved order via
-# `_leaf_flatten_values`, so the two stay in lockstep without either knowing
-# the order at generation time.
+# `_leaf_entry`'s own substitution contract (introspection.jl) consumes `slots`
+# positionally IN `leaf_param_names(leaf)` ORDER, not `speckeys`'s own kwargs
+# order (a user can write `uncertain(Gamma(2, 1); theta = ..., alpha =
+# ...)`, theta first, while Gamma's native order is `(alpha,
+# theta)`). No type-level table carries that order at generation time, so this
+# walk cannot bake per-name literal `x` indices in `leaf_param_names` order --
+# and it does not try to: `slot_exprs` below is simply the RAW, CONSECUTIVE
+# `k = length(speckeys)` positions this leaf occupies in `x`, in NO particular
+# per-name order, and `_leaf_entry` resolves the name<->slot correspondence
+# itself at RUNTIME (calling `leaf_param_names(leaf)` on the actual instance it
+# is handed, ordinary dispatch, no world-age concern since this runs from the
+# returned CODE, not the generator). `flatten`'s `_leaf_flatten_reads!` reads
+# the same `k`-length block back out in the same runtime-resolved order via
+# `_leaf_flatten_values`, so the two stay in lockstep without either knowing the
+# order at generation time.
 #
 # A `Pool` spec needs more than that, though: `_walk_rows!`/`_pool_rows!`
 # (introspection.jl/Pool.jl) insert a first-seen group's hyperparameter rows

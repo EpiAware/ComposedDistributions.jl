@@ -217,9 +217,8 @@ pooled = compose(
 # lowers the group to ordinary scalar rows: the population's hyperparameters
 # `district.mu`, `district.sigma` (once), plus one latent per stratum. A
 # `LogNormal` population is reparameterised non-centred, so the latent is
-# `<stratum>.alpha.z ~ Normal(0, 1)` and each stratum's alpha is reconstructed as
-# `exp(mu + sigma*z_k)`.
-# So `K = 3` strata estimate `2 + 3 = 5` parameters.
+# `<stratum>.alpha.z ~ Normal(0, 1)` and each stratum's alpha is reconstructed
+# as `exp(mu + sigma*z_k)`. So `K = 3` strata estimate `2 + 3 = 5` parameters.
 
 pooled_full = composed_to_table(pooled)
 pooled_rows = pooled_full.role .== :param;

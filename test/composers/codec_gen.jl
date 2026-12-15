@@ -30,7 +30,9 @@ end
 
     x = [2.5]
     nt = unflatten(tree, x)
-    @test nt == (onset = (alpha = 2.5, theta = 3.0), death = (mu = 0.5, sigma = 0.4))
+    @test nt == (
+        onset = (alpha = 2.5, theta = 3.0), death = (mu = 0.5, sigma = 0.4),
+    )
     @test flatten(tree, nt) == x
 
     collapsed = reconstruct(tree, x)
@@ -164,7 +166,9 @@ end
 
     tree = compose(
         (
-            a = uncertain(Gamma(2.0, 3.0); alpha = pool(:g1), theta = pool(:g2)),
+            a = uncertain(
+                Gamma(2.0, 3.0); alpha = pool(:g1), theta = pool(:g2)
+            ),
             b = uncertain(Gamma(4.0, 5.0); alpha = pool(:g1)),
             c = uncertain(Gamma(6.0, 7.0); theta = pool(:g2)),
         )
@@ -234,7 +238,9 @@ end
     )
     tree = compose(
         (
-            onset = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2)),
+            onset = uncertain(
+                Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2)
+            ),
             outcome = inner,
         )
     )
@@ -261,7 +267,9 @@ end
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
 
-    inc = shared(:inc, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2)))
+    inc = shared(
+        :inc, uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
+    )
     sel = choose(
         :index => inc,
         :sourced => compose(
@@ -300,12 +308,12 @@ end
 end
 
 # `_leaf_unflatten_expr` (codec_gen.jl) builds a leaf's `unflatten` entry by
-# calling the runtime seam (`_leaf_entry`, introspection.jl) rather than
-# baking each fixed parameter's value straight into the generated code. The
-# emitted flat-vector layout (which name owns which `x` slot) is fixed, so
-# every tree covered by the `codec: property round-trip` items above must
-# `unflatten` to exactly the expected nested `NamedTuple`, both in value and in
-# (fully concrete, `@inferred`-stable) type. This item re-collects those same trees and
+# calling the runtime seam (`_leaf_entry`, introspection.jl) rather than baking
+# each fixed parameter's value straight into the generated code. The emitted
+# flat-vector layout (which name owns which `x` slot) is fixed, so every tree
+# covered by the `codec: property round-trip` items above must `unflatten` to
+# exactly the expected nested `NamedTuple`, both in value and in (fully
+# concrete, `@inferred`-stable) type. This item re-collects those same trees and
 # expected results as one dedicated parity check, so a future generation-time
 # change to this file has one place that fails loudly on any drift.
 @testitem "codec: layout parity -- unflatten matches the expected layout on \

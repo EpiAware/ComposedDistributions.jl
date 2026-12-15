@@ -325,22 +325,21 @@ event(bumped, :onset)
 # ## Summary
 #
 # - [`@events`](@ref) lowers a `→`/`|`/`&` operator diagram to an
-#   [`EventSkeleton`](@ref): names and structure, no distributions.
-# - [`update`](@ref)`(skeleton; name = fill, ...)` fills every hole and builds
-#   the concrete tree through the ordinary composer verbs, validating that every
-#   hole is filled and every fill key names a hole.
-# - The `|` group becomes a [`Resolve`](@ref) or a [`Compete`](@ref) depending
-#   on whether the fill values carry probabilities; a branch that is itself a
-#   nested chain has no probability to carry, so it forces a `Compete`.
-# - A fill value is any valid leaf — a plain distribution, a [`shared`](@ref)
-#   leaf, an [`@uncertain`](@ref) leaf, a [`varying`](@ref) leaf, or a pre-built
-#   subtree — so one skeleton reuses across pathogens, regions or scenarios by
-#   filling it differently each time.
-# - A filled skeleton is an ordinary composed tree, so [`splice`](@ref),
-#   [`prune`](@ref) and [`update`](@ref) edit it, and [`composed_to_table`](@ref)
-#   with `update(tree, table)` is a round-trip bulk-edit surface.
-# - A group's auto-name (`_or_` for one_of, `_and_` for parallel) is
-#   structural; a fill names only the branch holes, never the group.
+# [`EventSkeleton`](@ref): names and structure, no distributions. -
+# [`update`](@ref)`(skeleton; name = fill, ...)` fills every hole and builds the
+# concrete tree through the ordinary composer verbs, validating that every hole
+# is filled and every fill key names a hole. - The `|` group becomes a
+# [`Resolve`](@ref) or a [`Compete`](@ref) depending on whether the fill values
+# carry probabilities; a branch that is itself a nested chain has no probability
+# to carry, so it forces a `Compete`. - A fill value is any valid leaf — a plain
+# distribution, a [`shared`](@ref) leaf, an [`@uncertain`](@ref) leaf, a
+# [`varying`](@ref) leaf, or a pre-built subtree — so one skeleton reuses across
+# pathogens, regions or scenarios by filling it differently each time. - A
+# filled skeleton is an ordinary composed tree, so [`splice`](@ref),
+# [`prune`](@ref) and [`update`](@ref) edit it, and [`composed_to_table`](@ref)
+# with `update(tree, table)` is a round-trip bulk-edit surface. - A group's
+# auto-name (`_or_` for one_of, `_and_` for parallel) is structural; a fill
+# names only the branch holes, never the group.
 #
 # ## Where next
 #

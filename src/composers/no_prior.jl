@@ -116,9 +116,9 @@ _has_distribution_value(::NoPrior) = true
 function Base.rand(::AbstractRNG, ::NoPrior)
     throw(
         ArgumentError(
-            "cannot draw from no_prior(): it marks a parameter estimated with " *
-                "no prior chosen yet; attach one with uncertain(tree; param = " *
-                "prior, ...) or update(tree, table) before drawing"
+            "cannot draw from no_prior(): it marks a parameter estimated " *
+                "with no prior chosen yet; attach one with uncertain(tree; " *
+                "param = prior, ...) or update(tree, table) before drawing"
         )
     )
 end
