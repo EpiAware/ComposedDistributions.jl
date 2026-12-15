@@ -68,11 +68,11 @@ expected = map(op -> op(onsets), ops)   # admit, death and discharge series
 Each link of a chain is censored on the grid and the links are convolved, so loading CensoredDistributions supplies the default double interval censoring.
 A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay.
 A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly.
-Resolve uncertain or varying leaves first with [`update`](@ref) or [`instantiate`](@ref).
+Resolve uncertain or varying leaves first with [`update`](@ref ComposedDistributions.update) or [`instantiate`](@ref).
 
 ## How do I fix a parameter across branches?
 
-Use [`shared`](@ref) or [`tie`](@ref) to make several leaves one free parameter: `shared` tags a leaf where it is built, `tie` walks an assembled tree to named leaves and ties them.
+Use [`shared`](@ref) or [`tie`](@ref ComposedDistributions.tie) to make several leaves one free parameter: `shared` tags a leaf where it is built, `tie` walks an assembled tree to named leaves and ties them.
 Either way [`composed_to_table`](@ref) then inventories the tied occurrences once under the shared tag rather than as separate parameters.
 See [Composing distributions](@ref composing-distributions) for a worked example.
 

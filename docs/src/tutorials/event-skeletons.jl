@@ -14,7 +14,7 @@
 #
 # [`@events`](@ref) separates the two: write the topology once as a readable
 # operator diagram, an [`EventSkeleton`](@ref) with named holes and no
-# distributions, then fill the holes with [`update`](@ref) as many times as
+# distributions, then fill the holes with [`update`](@ref ComposedDistributions.update) as many times as
 # there are settings.
 # This tutorial builds a hospital pathway skeleton and fills it several ways:
 # two pathogens, a racing-hazard outcome, a parallel branch, a nested outcome
@@ -49,7 +49,7 @@ skeleton
 
 # ## Filling the skeleton
 #
-# [`update`](@ref)`(skeleton; name = fill, ...)` substitutes every hole and
+# [`update`](@ref ComposedDistributions.update)`(skeleton; name = fill, ...)` substitutes every hole and
 # builds the concrete tree through the ordinary composer verbs: the `→` chain
 # becomes a [`Sequential`](@ref) and the `|` group a [`Resolve`](@ref) or
 # [`Compete`](@ref), decided by the fill value type (see
@@ -82,7 +82,7 @@ record = rand(Xoshiro(1), pathogen_a)
 
 logpdf(pathogen_a, record)
 
-# [`event`](@ref) reaches the resolve node by its auto-name to read the outcome
+# [`event`](@ref ComposedDistributions.event) reaches the resolve node by its auto-name to read the outcome
 # split directly.
 
 outcome = event(pathogen_a, :death_or_discharge)
@@ -257,7 +257,7 @@ event(south, :onset)
 # A filled skeleton is an ordinary composed tree, so the topology edits apply to
 # it directly: reuse a skeleton for the common case, then adjust the one tree
 # that differs rather than writing a new diagram.
-# [`splice`](@ref) inserts a step around a node, here a reporting delay after
+# [`splice`](@ref ComposedDistributions.splice) inserts a step around a node, here a reporting delay after
 # admission.
 
 with_report = splice(
@@ -267,14 +267,14 @@ with_report = splice(
 
 event(with_report, :admission, :admission_report)
 
-# [`update`](@ref)`(tree, path => node)` replaces a node in place, keeping the
+# [`update`](@ref ComposedDistributions.update)`(tree, path => node)` replaces a node in place, keeping the
 # shape; here it retunes the admission delay.
 
 retuned = update(pathogen_a, :admission => LogNormal(0.7, 0.3))
 
 event(retuned, :admission)
 
-# [`prune`](@ref) drops an outcome and renormalises the remaining branch
+# [`prune`](@ref ComposedDistributions.prune) drops an outcome and renormalises the remaining branch
 # probabilities.
 # A `Resolve` keeps at least two outcomes, so pruning needs a three-way split to
 # drop from.
@@ -299,7 +299,7 @@ probs(event(dropped, :death_or_discharge_or_transfer))
 # ## Bulk edits through the parameter table
 #
 # [`composed_to_table`](@ref) is a Tables.jl table, and
-# [`update`](@ref)`(tree, table)` folds one back in (its `:node`/`:attribute`
+# [`update`](@ref ComposedDistributions.update)`(tree, table)` folds one back in (its `:node`/`:attribute`
 # rows are filtered out first), so the table is a round-trip edit surface:
 # read it, change a `value` (or a whole column, in a `DataFrame` or a
 # spreadsheet), and apply it in one call.
@@ -327,7 +327,7 @@ event(bumped, :onset)
 #
 # - [`@events`](@ref) lowers a `→`/`|`/`&` operator diagram to an
 # [`EventSkeleton`](@ref): names and structure, no distributions. -
-# [`update`](@ref)`(skeleton; name = fill, ...)` fills every hole and builds the
+# [`update`](@ref ComposedDistributions.update)`(skeleton; name = fill, ...)` fills every hole and builds the
 # concrete tree through the ordinary composer verbs, validating that every hole
 # is filled and every fill key names a hole. - The `|` group becomes a
 # [`Resolve`](@ref) or a [`Compete`](@ref) depending on whether the fill values
@@ -336,8 +336,8 @@ event(bumped, :onset)
 # distribution, a [`shared`](@ref) leaf, an [`@uncertain`](@ref) leaf, a
 # [`varying`](@ref) leaf, or a pre-built subtree — so one skeleton reuses across
 # pathogens, regions or scenarios by filling it differently each time. - A
-# filled skeleton is an ordinary composed tree, so [`splice`](@ref),
-# [`prune`](@ref) and [`update`](@ref) edit it, and [`composed_to_table`](@ref)
+# filled skeleton is an ordinary composed tree, so [`splice`](@ref ComposedDistributions.splice),
+# [`prune`](@ref ComposedDistributions.prune) and [`update`](@ref ComposedDistributions.update) edit it, and [`composed_to_table`](@ref)
 # with `update(tree, table)` is a round-trip bulk-edit surface. - A group's
 # auto-name (`_or_` for one_of, `_and_` for parallel) is structural; a fill
 # names only the branch holes, never the group.

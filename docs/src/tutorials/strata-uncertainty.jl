@@ -149,7 +149,7 @@ rand(Xoshiro(1), resolved)
 # Every other query — `logpdf`, `mean`, and the rest — silently uses the template
 # value while a leaf is still uncertain, so guard a scoring or fitting loop with
 # [`has_uncertain`](@ref).
-# [`update`](@ref) collapses the uncertain leaf to a concrete one, and the guard
+# [`update`](@ref ComposedDistributions.update) collapses the uncertain leaf to a concrete one, and the guard
 # then passes.
 
 fitted = update(
@@ -171,7 +171,7 @@ logpdf(fitted, rand(Xoshiro(2), fitted))
 # with this prior": the spec is the prior and the declaration in one, and every
 # parameter without a spec stays fixed.
 # The estimation layer keys off exactly these specs.
-# [`flatten`](@ref) / [`unflatten`](@ref) / `flat_dimension` and
+# [`flatten`](@ref ComposedDistributions.flatten) / [`unflatten`](@ref ComposedDistributions.unflatten) / `flat_dimension` and
 # `distribution_to_logdensity` target the spec'd parameters only, so a tree with
 # no uncertain leaves estimates nothing (a pure likelihood at the fixed tree),
 # and the flat table is a derived view.
@@ -201,7 +201,7 @@ promoted = uncertain(resolved)
 # drawn from one common _population_ distribution whose own parameters are
 # estimated, so a data-poor stratum shrinks towards the population while a
 # data-rich one moves freely.
-# A [`pool`](@ref) spec, placed inside [`uncertain`](@ref) where a prior would
+# A [`pool`](@ref ComposedDistributions.pool) spec, placed inside [`uncertain`](@ref) where a prior would
 # go, declares that. The population is an ordinary distribution — usually an
 # [`uncertain`](@ref) one, so its free parameters carry their priors like any
 # other uncertain leaf. The strata are the leaves that name the same group.
@@ -266,8 +266,8 @@ gamma_pool = compose(
 (gamma_pool_dimension = ComposedDistributions.flat_dimension(gamma_pool),)
 
 # One edit to the `alpha` spec moves along the whole pooling spectrum: a
-# [`shared`](@ref)/[`tie`](@ref) gives one tied value, an independent
-# [`uncertain`](@ref) gives unlinked per-stratum values, and [`pool`](@ref) gives
+# [`shared`](@ref)/[`tie`](@ref ComposedDistributions.tie) gives one tied value, an independent
+# [`uncertain`](@ref) gives unlinked per-stratum values, and [`pool`](@ref ComposedDistributions.pool) gives
 # the population hyperparameters plus the linked per-stratum latents.
 #
 # ## Summary
@@ -278,13 +278,13 @@ gamma_pool = compose(
 #   together; [`has_varying`](@ref) guards a tree that is not yet resolved.
 # - [`shared`](@ref) ties a parameter across strata, and the tie survives
 #   `instantiate`.
-# - [`pool`](@ref) partially pools a parameter across the leaves of a group: each
+# - [`pool`](@ref ComposedDistributions.pool) partially pools a parameter across the leaves of a group: each
 #   stratum's parameter is drawn from one shared, estimated population
 #   distribution, the middle of the pooling spectrum.
 # - An [`uncertain`](@ref) leaf carries a parameter's prior;
 #   [`composed_to_table`](@ref) rides it on the `prior` column, `rand` draws
 #   the marginal, and
-#   [`update`](@ref) collapses it to a concrete leaf, guarded by
+#   [`update`](@ref ComposedDistributions.update) collapses it to a concrete leaf, guarded by
 #   [`has_uncertain`](@ref).
 #
 # ## Where next

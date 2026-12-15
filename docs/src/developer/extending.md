@@ -106,25 +106,25 @@ The two required methods:
 
 | Method | Role |
 |---|---|
-| [`inner_dist`](@ref) | peel one wrapper layer to the inner distribution |
-| [`rewrap_leaf`](@ref) | rebuild the wrapper around a new inner delay |
+| [`inner_dist`](@ref ComposedDistributions.inner_dist) | peel one wrapper layer to the inner distribution |
+| [`rewrap_leaf`](@ref ComposedDistributions.rewrap_leaf) | rebuild the wrapper around a new inner delay |
 
 Everything else is optional, and each default is correct for a wrapper that carries nothing of that kind.
 Override one only when the wrapper does.
 
 | Optional method | Role | Default when unimplemented |
 |---|---|---|
-| [`free_leaf`](@ref) | peel to the innermost free delay | recursion through `inner_dist` |
-| [`node_attributes`](@ref) | the layer's own fixed, non-parameter structure | `(;)` (none) |
-| [`param_names`](@ref) | the inner delay's native parameter names | positional (`:param_1`, ...) |
-| [`leaf_param_names`](@ref) | the estimable names, native then extra | `param_names` alone |
-| [`leaf_ctor`](@ref) | the constructor that rebuilds the inner delay | the type's own constructor |
-| [`uncertain_specs`](@ref) | attached priors, or `nothing` when fixed | `nothing` (fixed) |
-| [`shared_tag`](@ref) | the shared tie tag, or `nothing` | `nothing` (untied) |
-| [`leaf_mean`](@ref), [`leaf_var`](@ref) | per-leaf moments | the inner free delay's moment |
-| [`extra_leaf_params`](@ref) | modifier-owned free parameters and supports | `(;)` (none) |
-| [`set_extra_leaf_params`](@ref) | rebuild with new extra values | identity |
-| [`leaf_detail_lines`](@ref) | `inspect` rendering lines | the type's own `show` |
+| [`free_leaf`](@ref ComposedDistributions.free_leaf) | peel to the innermost free delay | recursion through `inner_dist` |
+| [`node_attributes`](@ref ComposedDistributions.node_attributes) | the layer's own fixed, non-parameter structure | `(;)` (none) |
+| [`param_names`](@ref ComposedDistributions.param_names) | the inner delay's native parameter names | positional (`:param_1`, ...) |
+| [`leaf_param_names`](@ref ComposedDistributions.leaf_param_names) | the estimable names, native then extra | `param_names` alone |
+| [`leaf_ctor`](@ref ComposedDistributions.leaf_ctor) | the constructor that rebuilds the inner delay | the type's own constructor |
+| [`uncertain_specs`](@ref ComposedDistributions.uncertain_specs) | attached priors, or `nothing` when fixed | `nothing` (fixed) |
+| [`shared_tag`](@ref ComposedDistributions.shared_tag) | the shared tie tag, or `nothing` | `nothing` (untied) |
+| [`leaf_mean`](@ref ComposedDistributions.leaf_mean), [`leaf_var`](@ref ComposedDistributions.leaf_var) | per-leaf moments | the inner free delay's moment |
+| [`extra_leaf_params`](@ref ComposedDistributions.extra_leaf_params) | modifier-owned free parameters and supports | `(;)` (none) |
+| [`set_extra_leaf_params`](@ref ComposedDistributions.set_extra_leaf_params) | rebuild with new extra values | identity |
+| [`leaf_detail_lines`](@ref ComposedDistributions.leaf_detail_lines) | `inspect` rendering lines | the type's own `show` |
 
 The peel and rebuild pair is the base of the protocol.
 `inner_dist` peels a single layer, and the read-through hooks (`free_leaf`, `shared_tag`, `uncertain_specs`, `extra_leaf_params`) recurse through it, so one method covers all of them.
@@ -190,7 +190,7 @@ A leaf whose fields fall short of `N`, or whose declared field type at some slot
 
 A leaf type whose fields do not line up with its `params`, in order, overrides `param_names` explicitly, in step with `leaf_ctor`.
 The motivating case is a moment-parameterised wrapper naming a mean and a standard deviation rather than a shape and a scale.
-`uncertain(...)` checks the alignment at construction time for any leaf whose derivation used the fieldname branch, restricted to `Real`-valued parameter slots, and throws naming [`param_names`](@ref) and [`leaf_ctor`](@ref) as the fix when a field's value does not match its corresponding `params` slot.
+`uncertain(...)` checks the alignment at construction time for any leaf whose derivation used the fieldname branch, restricted to `Real`-valued parameter slots, and throws naming [`param_names`](@ref ComposedDistributions.param_names) and [`leaf_ctor`](@ref ComposedDistributions.leaf_ctor) as the fix when a field's value does not match its corresponding `params` slot.
 `TestUtils.test_interface`/`test_node_interface` run the same check over every real leaf of a tree, so a conformance run catches the mismatch too.
 
 A leaf's `params` must be type-stable: the derivation reads `typeof(params(leaf))`, so a type-unstable `params` widens every codec return type built from that leaf.
@@ -217,10 +217,10 @@ The names come from the `param_names` override, not from the fields.
 A node combines named children into a bigger structure: a table row, a slice of the flat estimated-parameter vector, a slice of the flat event vector.
 Two methods carry the whole contract, reached by the qualified name (`public`, not exported):
 
-- [`node_children`](@ref)`(node)` returns the node's children as a `Tuple`, positionally matching [`component_names`](@ref);
-- [`node_rebuild`](@ref)`(node, children)` rebuilds a node of the same type and own fixed structure around a new children tuple.
+- [`node_children`](@ref ComposedDistributions.node_children)`(node)` returns the node's children as a `Tuple`, positionally matching [`component_names`](@ref ComposedDistributions.component_names);
+- [`node_rebuild`](@ref ComposedDistributions.node_rebuild)`(node, children)` rebuilds a node of the same type and own fixed structure around a new children tuple.
 
-[`component_names`](@ref) needs no method: it is derived from the node's first type parameter, the same place the codec below already requires the names to live, so declaring them once serves both.
+[`component_names`](@ref ComposedDistributions.component_names) needs no method: it is derived from the node's first type parameter, the same place the codec below already requires the names to live, so declaring them once serves both.
 A node holding its names elsewhere overrides it, and one with no such parameter gets an error naming the fix rather than a guess.
 
 Those two are all a plain node needs.
@@ -240,11 +240,11 @@ A univariate leaf is the base case for that walk: it occupies one slot (`child_n
 Any type implementing the `Distributions.jl` univariate interface is therefore a valid leaf with no package-specific hooks, as the leaf section above says.
 Its estimable parameter names are derived from its own fields (see [Parameter names](@ref parameter-names)); a leaf whose fields do not line up with its `params`, in order, is the one case that needs a method of its own.
 
-Add [`node_attributes`](@ref) when the node carries fixed structure that is not a free parameter, as a `Choose`'s selector is; its `node` label and its children's rows need no method of their own.
+Add [`node_attributes`](@ref ComposedDistributions.node_attributes) when the node carries fixed structure that is not a free parameter, as a `Choose`'s selector is; its `node` label and its children's rows need no method of their own.
 
 ### Codec (flatten/unflatten/fit) support
 
-A tree's estimated-parameter codec ([`flat_dimension`](@ref)/[`flatten`](@ref)/[`unflatten`](@ref)/[`reconstruct`](@ref), the primitive a sampler-driven fit routes through) is generated once per distinct tree *type*, from a compile-time walk over that type alone.
+A tree's estimated-parameter codec ([`flat_dimension`](@ref ComposedDistributions.flat_dimension)/[`flatten`](@ref ComposedDistributions.flatten)/[`unflatten`](@ref ComposedDistributions.unflatten)/[`reconstruct`](@ref ComposedDistributions.reconstruct), the primitive a sampler-driven fit routes through) is generated once per distinct tree *type*, from a compile-time walk over that type alone.
 It uses no `Dict` and no per-call tree walk, so the reverse-mode AD backends differentiate through it (see the module banner on `src/composers/codec_gen.jl`).
 That compile-time walk cannot call `node_children`/`component_names`, or any other method a downstream package defines: a `@generated` function calling a method a *different*, downstream package supplies is a Julia world-age hazard, verified by a two-package harness that reproduces a `MethodError: ... world age` even after both packages are fully loaded.
 `node_children` itself, an ordinary *runtime* dispatch called from the code the generator emits rather than from the generator itself, carries no such risk, which is exactly why it is fine to require but a compile-time equivalent is not.
@@ -389,26 +389,26 @@ A composed tree exposes its structure through name introspection.
 - `component_names(node)` — the `Tuple` of immediate child names;
 - [`composed_to_table`](@ref) — the full node/attribute/parameter inventory (one row per composer node, leaf wrapper layer, fixed-structure attribute and free parameter); a composed distribution is itself a Tables.jl source over this table.
   Filter its `role` column to `:param` for the free-parameter-only rows;
-- [`node_attributes`](@ref) — a node or leaf layer's own fixed, non-parameter structure, one `:attribute` row each.
+- [`node_attributes`](@ref ComposedDistributions.node_attributes) — a node or leaf layer's own fixed, non-parameter structure, one `:attribute` row each.
   This is the only method a downstream type defines to control its rows in that table: the `node` column holds the type itself, and a wrapped leaf's layers are peeled through `inner_dist`;
-- over the built-ins: [`event_names`](@ref) (the flat per-event name tuple, one entry per leaf edge plus the origin), [`event_tree`](@ref) (the same names nested) and [`event`](@ref) (fetch a child or descend a name path).
+- over the built-ins: [`event_names`](@ref) (the flat per-event name tuple, one entry per leaf edge plus the origin), [`event_tree`](@ref) (the same names nested) and [`event`](@ref ComposedDistributions.event) (fetch a child or descend a name path).
 
 ### Reading a table back
 
 `compose(table)` is the inverse of `composed_to_table`: it rebuilds a tree from the rows, so `compose(composed_to_table(d)) == d`.
 It works by dispatching on the table's `node` column, which holds the type itself rather than the type's name, so there is no name-to-type registry for a downstream package to register with.
 
-One generic, [`from_table`](@ref), says how a type rebuilds itself.
+One generic, [`from_table`](@ref ComposedDistributions.from_table), says how a type rebuilds itself.
 It has three arities, one per role, and two of them are defaulted so the extension cost does not move:
 
-- [`from_table`](@ref)`(::Type{T}, values)` rebuilds a leaf.
+- [`from_table`](@ref ComposedDistributions.from_table)`(::Type{T}, values)` rebuilds a leaf.
   The default is `T(values...)`, right for any Distributions.jl family whose `params` are its constructor arguments, so **a leaf still costs zero methods**.
   A leaf whose free parameters are not its constructor arguments (one overriding `param_names`/`rebuild_leaf`) needs a method; the default detects that case and throws rather than building a wrong leaf silently.
-- [`from_table`](@ref)`(::Type{T}, names, children, attrs)` rebuilds a composer node.
+- [`from_table`](@ref ComposedDistributions.from_table)`(::Type{T}, names, children, attrs)` rebuilds a composer node.
   The default is `T(children, names)`, the shape `Sequential`, `Parallel` and the `Both` example above already use.
   So **a node built that way still costs only the two methods of the node contract**.
   A node whose constructor takes something else needs a method; `Choose`, `Compete` and `Resolve` each have one.
-- [`from_table`](@ref)`(::Type{T}, inner, attrs)` re-applies a leaf-wrapper layer.
+- [`from_table`](@ref ComposedDistributions.from_table)`(::Type{T}, inner, attrs)` re-applies a leaf-wrapper layer.
   This one has **no default**: a wrapper's fixed structure is its own, so a wrapper type needs a method here to round-trip.
   It receives back exactly what that layer's `node_attributes` reported.
   An `uncertain` layer needs none, because its specs ride the `prior` column.
