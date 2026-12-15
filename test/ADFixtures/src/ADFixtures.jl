@@ -231,6 +231,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0], (Constant(obs),)
     )
 
+    # A step-keyed record: each value scores its own step, and a missing value
+    # is not observed, so it is marginalised.
+    _push!(
+        "Parallel step-keyed record logpdf",
+        (θ, rec) -> logpdf(
+            parallel(:onset => Gamma(θ[1], 1.5), :death => Gamma(3.0, θ[2])),
+            rec
+        ),
+        [2.0, 2.0], (Constant((onset = 2.0, death = missing)),)
+    )
+
     # Step-keyed records with a follow-up time: a missing step is right
     # censored at `obs_time`, so the gradient flows through the survival of
     # the censored step as well as the density of the observed one.
