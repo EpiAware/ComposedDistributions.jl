@@ -41,7 +41,7 @@
 # The shared hyperparameters live at the top level under the group key and are
 # threaded to every member exactly like a `shared` tag's value (see `_update`).
 
-@doc raw"
+@doc raw"""
 A partial-pooling spec: a parameter drawn, across a group of leaves, from one
 shared population distribution.
 
@@ -73,7 +73,7 @@ population).
 - [`pool`](@ref): the public constructor.
 - [`shared`](@ref)/[`tie`](@ref): complete pooling (the tied extreme).
 - [`uncertain`](@ref): builds a population with hyperparameter priors.
-"
+"""
 struct Pool{group, noncentred, P}
     "The population distribution; its free parameters are the hyperparameters."
     population::P
@@ -88,7 +88,7 @@ function Pool{group, noncentred}(population::P) where {
     return Pool{group, noncentred, P}(population)
 end
 
-@doc "
+@doc """
 The pooling-group name (`Symbol`) of a [`Pool`](@ref) spec.
 
 # Examples
@@ -104,10 +104,10 @@ ComposedDistributions.pool_group(spec)
 ```
 
 See also: [`pool_noncentred`](@ref), [`pool`](@ref)
-"
+"""
 pool_group(::Pool{group}) where {group} = group
 
-@doc "
+@doc """
 Whether a [`Pool`](@ref) spec uses the non-centred (location-scale)
 parameterisation.
 
@@ -124,8 +124,10 @@ true
 ```
 
 See also: [`pool_group`](@ref), [`pool`](@ref)
-"
-pool_noncentred(::Pool{group, noncentred}) where {group, noncentred} = noncentred
+"""
+pool_noncentred(::Pool{group, noncentred}) where {
+    group, noncentred,
+} = noncentred
 
 # The default population: a `LogNormal` whose location `mu` and scale `sigma`
 # are both estimated (weakly-informative priors), reparameterised non-centred.
@@ -139,7 +141,7 @@ function _default_pool_population()
     )
 end
 
-@doc raw"
+@doc raw"""
 Declare a parameter partially pooled across the leaves of a `group`, drawn from
 a shared `population` distribution.
 
@@ -216,7 +218,7 @@ ComposedDistributions.flat_dimension(model)
 - [`Pool`](@ref): the spec type.
 - [`uncertain`](@ref): builds the population with hyperparameter priors.
 - [`shared`](@ref)/[`tie`](@ref): the complete-pooling (tied) extreme.
-"
+"""
 function pool(
         group::Symbol,
         population = _default_pool_population();
@@ -226,9 +228,10 @@ function pool(
     nc = noncentred === nothing ? ls : noncentred
     (nc && !ls) && throw(
         ArgumentError(
-            "non-centred pooling is only available for a location-scale population " *
-                "(Normal or LogNormal); a $(nameof(_population_family(population))) " *
-                "population must use the centred parameterisation (noncentred = false)"
+            "non-centred pooling is only available for a location-scale " *
+                "population (Normal or LogNormal); a " *
+                "$(nameof(_population_family(population))) population must " *
+                "use the centred parameterisation (noncentred = false)"
         )
     )
     return Pool{group, nc}(population)
@@ -240,10 +243,10 @@ end
 #
 # This asks which family the population is, not how to rebuild it, so it reads
 # the peeled type directly rather than going through `leaf_ctor`. The two are
-# the same for a leaf whose params are its constructor arguments, but a leaf that
-# overrides `leaf_ctor` returns a callable that is not a family: routing this
-# through the hook would make `_is_location_scale` false for such a leaf and
-# silently demote a non-centred pool to a centred one.
+# the same for a leaf whose params are its constructor arguments, but a leaf
+# that overrides `leaf_ctor` returns a callable that is not a family: routing
+# this through the hook would make `_is_location_scale` false for such a leaf
+# and silently demote a non-centred pool to a centred one.
 _population_template(pop) = pop
 _population_template(pop::Uncertain) = pop.template
 function _population_family(pop)
@@ -278,13 +281,14 @@ _pool_seen_key(group::Symbol) = Symbol("pool.", group)
 # The population reconstructed at a draw of its hyperparameters: an `uncertain`
 # population collapsed at the drawn spec'd values (fixed parameters kept from
 # the template); a plain population is already concrete. Reused by both the
-# non-centred reconstruction (to read `(loc, scale)`) and the centred prior term.
+# non-centred reconstruction (to read `(loc, scale)`) and the centred prior
+# term.
 function _collapse_population(pop::Uncertain, hyper::NamedTuple)
     return _uncertain_leaf(pop.template, hyper)
 end
 _collapse_population(pop, ::NamedTuple) = pop
 
-@doc "
+@doc """
 
 Check a composed tree's structural invariants, before fitting or reading it.
 
@@ -317,14 +321,14 @@ Parallel (2 branches)
 # See also
 - [`validate_pool_groups`](@ref), [`validate_tree_names`](@ref): the
   individual gates.
-"
+"""
 function validate_tree(d)
     validate_pool_groups(d)
     validate_tree_names(d)
     return d
 end
 
-@doc "
+@doc """
 The centred latent's prior marker, carried on the `prior` column of a centred
 pooled parameter's row.
 
@@ -341,7 +345,7 @@ centred-pooled row's prior to `nothing`.
 
 See also: [`centred_pool_rows`](@ref), [`pool_centred_logprior`](@ref),
 [`pool`](@ref)
-"
+"""
 struct CentredPoolPrior{P <: Pool}
     pool::P
 end
@@ -499,7 +503,9 @@ function _leaf_entry_grouped(
         names, vals, speckeys, materialize, specs, slots
     )
     entry = NamedTuple{names}(entry_vals)
-    entry = isempty(pool_names) ? entry : _wrap_pool_entries(entry, Val(pool_names))
+    entry = isempty(pool_names) ? entry : _wrap_pool_entries(
+            entry, Val(pool_names)
+        )
     return entry, NamedTuple{group_keys}(group_vals)
 end
 
@@ -690,9 +696,10 @@ function _pool_hyper(shared, p::Pool)
     group = pool_group(p)
     (shared isa NamedTuple && haskey(shared, group)) || throw(
         ArgumentError(
-            "update(...) is missing the pooled population $(repr(group)); a " *
-                "`pool($(repr(group)), ...)` leaf needs a top-level `$(group)` " *
-                "entry with the population hyperparameters"
+            "update(...) is missing the pooled population " *
+                "$(repr(group)); a `pool($(repr(group)), ...)` leaf needs a " *
+                "top-level `$(group)` entry with the population " *
+                "hyperparameters"
         )
     )
     return shared[group]
@@ -702,14 +709,15 @@ end
 function _pool_z(leaf_params::NamedTuple, pname::Symbol)
     haskey(leaf_params, pname) || throw(
         ArgumentError(
-            "pooled parameter $(repr(pname)) is missing its latent in the update"
+            "pooled parameter $(repr(pname)) is missing its latent in " *
+                "the update"
         )
     )
     entry = leaf_params[pname]
     (entry isa NamedTuple && haskey(entry, :z)) || throw(
         ArgumentError(
-            "pooled parameter $(repr(pname)) must be updated with a `(z = ...,)` " *
-                "latent; got $(entry)"
+            "pooled parameter $(repr(pname)) must be updated with a " *
+                "`(z = ...,)` latent; got $(entry)"
         )
     )
     return entry.z
@@ -726,7 +734,7 @@ end
 # `distribution_to_logdensity` construction), so a tree with only non-centred
 # (or no) pooling adds no per-evaluation cost.
 
-@doc raw"
+@doc raw"""
 
 The centred pooled parameters' `(path, param, pool)` triples, in table order.
 
@@ -764,7 +772,7 @@ ComposedDistributions.centred_pool_rows(tree)
 
 # See also
 - [`CentredPoolPrior`](@ref), [`pool_centred_logprior`](@ref)
-"
+"""
 function centred_pool_rows(dist)
     s = _ParamSink()
     _walk_rows!(s, Set{Symbol}(), dist, ())
@@ -776,7 +784,7 @@ function centred_pool_rows(dist)
     return rows
 end
 
-@doc raw"
+@doc raw"""
 
 Sum each centred member's log-density against its population reconstructed at
 the current hyperparameters (read from the flattened draw `nt`).
@@ -808,7 +816,7 @@ ComposedDistributions.pool_centred_logprior(rows, nt)
 
 # See also
 - [`centred_pool_rows`](@ref), [`CentredPoolPrior`](@ref)
-"
+"""
 function pool_centred_logprior(rows, nt)
     isempty(rows) && return 0.0
     return sum(rows) do (path, param, pool)
@@ -827,7 +835,7 @@ end
 # (called once at DistributionsInference.jl's `distribution_to_logdensity`
 # construction, not per gradient evaluation) rejects a mismatch eagerly.
 
-@doc raw"
+@doc raw"""
 
 Check that every leaf of each `pool` group declares the same population
 distribution and parameterisation, throwing an `ArgumentError` on a mismatch.
@@ -859,7 +867,7 @@ Parallel (2 branches)
 
 # See also
 - [`validate_tree_names`](@ref)
-"
+"""
 function validate_pool_groups(d)
     acc = Dict{Symbol, Pool}()
     _collect_pools!(acc, d)
@@ -892,7 +900,9 @@ function _collect_pools!(acc::Dict, leaf)
 end
 
 function _assert_pool_compatible(a::Pool, b::Pool)
-    (a.population == b.population && pool_noncentred(a) == pool_noncentred(b)) ||
+    (
+        a.population == b.population && pool_noncentred(a) == pool_noncentred(b)
+    ) ||
         throw(
         ArgumentError(
             "pool($(repr(pool_group(a)))) is declared inconsistently across " *
@@ -917,7 +927,7 @@ end
 # deliberate tie (`shared`/`tie`, or a pool group with several members) is the
 # intended feature and is not flagged; only a name crossing roles is an error.
 
-@doc raw"
+@doc raw"""
 
 Check that no `pool` group, `shared` tag, or top-level edge name in the tree
 collides with one from another of those three roles, throwing an
@@ -953,7 +963,7 @@ true
 
 # See also
 - [`validate_pool_groups`](@ref)
-"
+"""
 function validate_tree_names(d)
     pools = Dict{Symbol, Pool}()
     _collect_pools!(pools, d)
@@ -962,25 +972,25 @@ function validate_tree_names(d)
     for group in keys(pools)
         group in roots && throw(
             ArgumentError(
-                "$(repr(group)) is used as both a pool group and a top-level " *
-                    "edge name in the same tree; rename one to avoid a readback " *
-                    "namespace collision"
+                "$(repr(group)) is used as both a pool group and a " *
+                    "top-level edge name in the same tree; rename one to " *
+                    "avoid a readback namespace collision"
             )
         )
     end
     for (tag, _) in shared_tags
         haskey(pools, tag) && throw(
             ArgumentError(
-                "$(repr(tag)) is used as both a shared tag and a pool group in " *
-                    "the same tree; rename one to avoid a readback namespace " *
-                    "collision"
+                "$(repr(tag)) is used as both a shared tag and a pool " *
+                    "group in the same tree; rename one to avoid a readback " *
+                    "namespace collision"
             )
         )
         tag in roots && throw(
             ArgumentError(
-                "$(repr(tag)) is used as both a shared tag and a top-level edge " *
-                    "name in the same tree; rename one to avoid a readback " *
-                    "namespace collision"
+                "$(repr(tag)) is used as both a shared tag and a " *
+                    "top-level edge name in the same tree; rename one to " *
+                    "avoid a readback namespace collision"
             )
         )
     end
@@ -1002,7 +1012,7 @@ _has_distribution_value(::Pool) = true
 
 # --- the spec surface: rand, show, equality ---------------------------------
 
-@doc "
+@doc """
 Draw the marginal of one pooled parameter: draw from the population (its own
 hyperparameters, then the parameter).
 
@@ -1012,10 +1022,10 @@ members, comes from sampling the flat priors and rebuilding with
 [`update`](@ref)`(tree, `[`unflatten`](@ref)`(tree, x))`.
 
 See also: [`Pool`](@ref), [`pool`](@ref)
-"
+"""
 Base.rand(rng::AbstractRNG, p::Pool) = rand(rng, p.population)
 
-@doc "
+@doc """
 Draw `n` independent marginal draws of one pooled parameter.
 
 Mirrors the single-draw [`rand`](@ref)`(::Pool)`: delegates to the
@@ -1024,15 +1034,15 @@ single-draw form, this is the marginal of one pooled parameter in isolation,
 not the joint prior-predictive of a whole pooled tree.
 
 See also: [`Pool`](@ref), [`pool`](@ref)
-"
+"""
 Base.rand(rng::AbstractRNG, p::Pool, n::Int) = rand(rng, p.population, n)
 Base.rand(p::Pool, n::Int) = rand(default_rng(), p, n)
 
-@doc "
+@doc """
 Print a [`Pool`](@ref) spec as its constructor form.
 
 See also: [`pool`](@ref)
-"
+"""
 function Base.show(io::IO, p::Pool)
     print(
         io, "pool(", repr(pool_group(p)), ", ",

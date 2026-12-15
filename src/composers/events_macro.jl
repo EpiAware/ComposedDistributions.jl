@@ -72,13 +72,13 @@ end
 
 function _events_bad(ex)
     error(
-        "@events: unsupported expression `$(ex)`; write event names joined by " *
-            "→ (chain), | (one_of) and & (parallel), grouped with parentheses, " *
-            "e.g. `onset → admission → (death | discharge)`"
+        "@events: unsupported expression `$(ex)`; write event names " *
+            "joined by → (chain), | (one_of) and & (parallel), grouped with " *
+            "parentheses, e.g. `onset → admission → (death | discharge)`"
     )
 end
 
-@doc "
+@doc """
 
 Declare an event-tree topology as a readable operator diagram.
 
@@ -132,7 +132,7 @@ event_names(tree)
 - [`update`](@ref): fill the holes to build the concrete tree.
 - [`sequential`](@ref), [`parallel`](@ref), [`resolve`](@ref),
   [`compete`](@ref): the verbs the fill lowers to.
-"
+"""
 macro events(body)
     spec = _events_body_expr(body)
     return Expr(:call, EventSkeleton, _events_lower(spec))

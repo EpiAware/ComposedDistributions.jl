@@ -751,7 +751,7 @@ end
     )
 end
 
-@doc raw"
+@doc raw"""
 Convert a drawn record of per-step values into an event-time record.
 
 The result is keyed by [`event_names`](@ref): the origin at `origin` and each
@@ -785,7 +785,7 @@ event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
 
 # See also
 - [`event_times`](@ref): absolute times keyed by step.
-"
+"""
 function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
     _check_flat_chain(d)
     steps = values(NamedTuple{component_names(d)}(draw))

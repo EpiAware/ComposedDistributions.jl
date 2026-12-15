@@ -51,7 +51,10 @@
         x = Float64.(collect(table.value[est]))
         rebuilt = reconstruct(d, x)
         table2 = _param_rows(rebuilt)
-        all(isapprox.(collect(table2.value), collect(table.value); atol = 1.0e-10)) ||
+        close = isapprox.(
+            collect(table2.value), collect(table.value); atol = 1.0e-10
+        )
+        all(close) ||
             return (:value_mismatch, table.edge, table.value, table2.value)
         return :ok
     end

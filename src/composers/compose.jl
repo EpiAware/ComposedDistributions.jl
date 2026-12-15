@@ -1,4 +1,4 @@
-@doc "
+@doc """
 
 Build a nested composer stack from a friendly front-end input.
 
@@ -77,7 +77,7 @@ structure, as the example above shows.
 
 # See also
 - [`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref): the composers
-"
+"""
 function compose end
 
 # --- NamedTuple front-end --------------------------------------------------
@@ -99,14 +99,14 @@ end
 
 # --- shared-origin front-end ----------------------------------------------
 # `compose(origin; branch = ...)` shares `origin` across the named branches: the
-# branches fan out from one origin, so the result is a Sequential whose last step
-# is a Parallel of the branch tails. Convolving the stack returns one series per
-# branch, each delayed by `origin` convolved with the branch tail (e.g. a shared
-# incubation, then a reporting branch and a death branch). The origin is not
-# type-bounded (a duck-typed leaf is a valid origin), so this shares its
-# positional signature with the table front-end below -- keyword arguments do
-# not dispatch -- and the two live in one method there, splitting on whether any
-# branch was given. This worker does the fan-out half.
+# branches fan out from one origin, so the result is a Sequential whose last
+# step is a Parallel of the branch tails. Convolving the stack returns one
+# series per branch, each delayed by `origin` convolved with the branch tail
+# (e.g. a shared incubation, then a reporting branch and a death branch). The
+# origin is not type-bounded (a duck-typed leaf is a valid origin), so this
+# shares its positional signature with the table front-end below -- keyword
+# arguments do not dispatch -- and the two live in one method there, splitting
+# on whether any branch was given. This worker does the fan-out half.
 function _compose_origin(origin, nt::NamedTuple)
     tails = map(_compose_child, Tuple(nt))
     return Sequential((_compose_child(origin), Parallel(tails, keys(nt))))
@@ -121,7 +121,7 @@ end
 # recursive lowering (a `Pair` value that is itself a `NamedTuple`, vector, or
 # tuple nests exactly as it would if written positionally).
 
-@doc "
+@doc """
 
 Varargs-pairs spelling of the [`compose`](@ref) NamedTuple front-end.
 
@@ -148,7 +148,7 @@ true
 
 # See also
 - [`compose`](@ref): the primary NamedTuple/table/matrix front-end.
-"
+"""
 function compose(pairs::Pair{Symbol}...)
     isempty(pairs) &&
         throw(ArgumentError("compose(pairs::Pair{Symbol}...) needs ≥1 pair"))
@@ -186,9 +186,9 @@ end
 
 # Lower a single front-end value to a composer child. A nested NamedTuple
 # recurses (carrying its own keys); a bare vector/tuple of composables becomes a
-# Sequential with default `:step_i` names (a plain vector has no names to carry).
-# A pre-built multivariate composer value (Sequential/Parallel/Choose, or a
-# downstream `AbstractComposedDistribution` node) drops in unchanged, so a
+# Sequential with default `:step_i` names (a plain vector has no names to
+# carry). A pre-built multivariate composer value (Sequential/Parallel/Choose,
+# or a downstream `AbstractComposedDistribution` node) drops in unchanged, so a
 # `compose(...)` result nests as a child and a `Sequential((...), names)` value
 # keeps readable step names. Anything else drops in unchanged: a leaf (a plain
 # distribution, a `Resolve`, or a duck-typed leaf implementing the univariate
@@ -348,7 +348,9 @@ function _compose_table(table)
         )
     end
     # Flat table: each row is a branch, the `name` column its branch name.
-    return Parallel(Tuple(dists), _coerce_names(row_names, :branch, length(dists)))
+    return Parallel(
+        Tuple(dists), _coerce_names(row_names, :branch, length(dists))
+    )
 end
 
 # Fold the rows sharing a non-zero `compete` group id into one `Resolve` node
@@ -365,8 +367,9 @@ function _compose_table_one_of(dists, row_names, compete, prob, chain)
     )
     # One first-seen pass assigns each row a branch key: a `compete:id` for a
     # one_of group, else `chain:id` for a chained leaf (a zero/`missing`
-    # `compete` and `chain` both make a fresh singleton key). The branch order is
-    # the keys' first appearance, and `members` holds each key's rows in order.
+    # `compete` and `chain` both make a fresh singleton key). The branch order
+    # is the keys' first appearance, and `members` holds each key's rows in
+    # order.
     order = Any[]
     members = Dict{Any, Vector{Int}}()
     leaf_counter = 0
@@ -417,8 +420,8 @@ function _one_of_from_rows(dists, row_names, prob, idx, gid)
         p = prob[i]
         p === missing && throw(
             ArgumentError(
-                "row $(row_names[i]) is in compete group $gid but has a missing " *
-                    "`prob`"
+                "row $(row_names[i]) is in compete group $gid but has a " *
+                    "missing `prob`"
             )
         )
         Symbol(row_names[i]) => (dists[i], p)
@@ -428,16 +431,19 @@ end
 
 # Group rows by the `chain` column: rows sharing a non-zero group id fold into
 # one Sequential branch (in row order); a zero/`missing` group is a leaf branch.
-# Branches appear in first-seen group order, matching the NamedTuple value order.
-# Each branch is named by the first row of its group; the steps within a chained
-# branch are named by their own rows' `name` entries (Option A).
+# Branches appear in first-seen group order, matching the NamedTuple value
+# order. Each branch is named by the first row of its group; the steps within a
+# chained branch are named by their own rows' `name` entries (Option A).
 function _compose_table_chained(dists, row_names, groups)
     # Group ids must be non-negative: a zero/`missing` group is a unique leaf,
     # to which a fresh negative id is assigned, so a negative user group would
     # collide with those auto-generated leaf ids.
     all(g -> g === missing || g >= 0, groups) ||
-        throw(ArgumentError("`chain` group ids must be non-negative or missing"))
-    order = Int[]              # group ids in first-seen order (0 -> unique leaf)
+        throw(
+        ArgumentError("`chain` group ids must be non-negative or missing")
+    )
+    # group ids in first-seen order (0 -> unique leaf)
+    order = Int[]
     members = Dict{Int, Vector{Int}}()
     leaf_counter = 0
     for i in eachindex(dists)

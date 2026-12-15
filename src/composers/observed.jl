@@ -1,4 +1,4 @@
-@doc "
+@doc """
 
 The univariate scalar a downstream observation observes for a composer.
 
@@ -30,7 +30,7 @@ nameof(typeof(od)), length(od.components)
 
 # See also
 - `convolved`: the chain-step convolution
-"
+"""
 observed_distribution(d) = d
 
 function observed_distribution(d::Sequential)
@@ -42,9 +42,10 @@ function observed_distribution(d::Sequential)
     # guidance rather than silently convolving the template values.
     has_uncertain(d) && throw(
         ArgumentError(
-            "cannot collapse a chain with uncertain leaves to its observed " *
-                "convolved total; pin the parameters with `update(tree, params)` to " *
-                "collapse each uncertain leaf to its concrete template first"
+            "cannot collapse a chain with uncertain leaves to its " *
+                "observed convolved total; pin the parameters with " *
+                "`update(tree, params)` to collapse each uncertain leaf to " *
+                "its concrete template first"
         )
     )
     return length(leaves) == 1 ? only(leaves) : convolved(leaves)
@@ -55,8 +56,8 @@ end
 function observed_distribution(::Parallel)
     throw(
         ArgumentError(
-            "a Parallel has several independent observed endpoints and no single " *
-                "observed scalar; lower each branch, e.g. " *
+            "a Parallel has several independent observed endpoints and " *
+                "no single observed scalar; lower each branch, e.g. " *
                 "`observed_distribution(event(d, name))`"
         )
     )
@@ -109,8 +110,9 @@ _leaf_parts(c::Sequential) = _observed_leaves(c.components)
 function _leaf_parts(::Parallel)
     throw(
         ArgumentError(
-            "cannot collapse a Sequential chain whose step is a Parallel to a " *
-                "single observed time; censor the Parallel's branches instead"
+            "cannot collapse a Sequential chain whose step is a Parallel " *
+                "to a single observed time; censor the Parallel's branches " *
+                "instead"
         )
     )
 end

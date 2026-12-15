@@ -17,11 +17,11 @@
 #
 # The abstract is parametric on variate form `F` (`Univariate` / `Multivariate`)
 # so one supertype spans the univariate and multivariate members while
-# preserving `Distribution{F, S}` — the `UnivariateDistribution{S}` alias for the
-# univariate `AbstractOneOf` members stays intact, so existing dispatch is
+# preserving `Distribution{F, S}` — the `UnivariateDistribution{S}` alias for
+# the univariate `AbstractOneOf` members stays intact, so existing dispatch is
 # unchanged. Downstream extension packages (CensoredDistributions and its
-# siblings) dispatch on these supertypes, so the names and shape match the shared
-# contract.
+# siblings) dispatch on these supertypes, so the names and shape match the
+# shared contract.
 
 @doc """
     AbstractComposedDistribution{F<:VariateForm, S<:ValueSupport}

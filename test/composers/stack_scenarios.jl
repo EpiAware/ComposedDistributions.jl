@@ -320,8 +320,8 @@ end
     marginal = merge(draw, (admit_out = coalesce(values(draw.admit_out)...),))
     @test logpdf(stack, marginal) ≈ logpdf(stack, collect(values(marginal)))
 
-    # Monte-Carlo the observed total (onset gap plus resolution time) against the
-    # additive analytic mean (leaf mean plus the mixture marginal mean).
+    # Monte-Carlo the observed total (onset gap plus resolution time) against
+    # the additive analytic mean (leaf mean plus the mixture marginal mean).
     N = 40000
     total = Vector{Float64}(undef, N)
     for i in 1:N
@@ -356,7 +356,9 @@ end
     # and recovery race (Compete) and a separate reporting chain (onset→notify→
     # confirm). Mixes a racing one_of and a continuous chain under one Parallel.
     mix = parallel(
-        :fate => compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0)),
+        :fate => compete(
+            :death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0)
+        ),
         :report => sequential(
             :onset_notify => Gamma(1.5, 1.0),
             :notify_confirm => Gamma(1.0, 1.5)

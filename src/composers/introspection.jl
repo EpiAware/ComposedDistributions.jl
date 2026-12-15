@@ -112,7 +112,7 @@ end
 # printing each leaf's full `text/plain` representation (every field) under an
 # indented prefix.
 
-@doc "
+@doc """
 
 Print a composed distribution's full nested detail.
 
@@ -152,7 +152,7 @@ Parallel (2 branches)
 # See also
 - [`event_tree`](@ref): the nested tree of event names
 - [`composed_to_table`](@ref): the flat structural inventory
-"
+"""
 function inspect(io::IO, d)
     if _is_composer_dist(d)
         println(io, _node_header(d))
@@ -198,7 +198,7 @@ function _inspect_leaf(io::IO, leaf, prefix::String)
     return nothing
 end
 
-@doc raw"
+@doc raw"""
 
 Per-leaf `inspect` detail lines for a (possibly wrapped) leaf.
 
@@ -232,12 +232,12 @@ ComposedDistributions.leaf_detail_lines(Gamma(2.0, 1.0))
 # See also
 - [`free_leaf`](@ref), [`rewrap_leaf`](@ref): the sibling leaf-wrapper hooks.
 - [`inspect`](@ref): the tree-printing entry point this feeds.
-"
+"""
 leaf_detail_lines(leaf) = split(sprint(show, MIME"text/plain"(), leaf), '\n')
 
 # --- nested name-keyed params (hand-rolled, type-stable) --------------------
 
-@doc "
+@doc """
 
 Nested, name-keyed parameters of a composed distribution.
 
@@ -249,7 +249,7 @@ prior introspection via [`composed_to_table`](@ref); a composed distribution
 reconstructs through [`compose`](@ref), not through `Distribution(params...)`.
 
 See also: [`composed_to_table`](@ref), [`event_names`](@ref), [`event`](@ref)
-"
+"""
 function _composed_params(d::Union{Sequential, Parallel})
     names = component_names(d)
     vals = map(_child_params, d.components)
@@ -311,9 +311,9 @@ end
 # what the nested params tree threads when a `Choose` is a child, so a `Choose`
 # under a `Sequential`/`Parallel` yields a name-keyed subtree rather than a
 # positional tuple. Per-branch params are namespaced per alternative
-# (`index.…`/`sourced.…`); a tag shared across alternatives via `shared(:tag,...)`
-# still appears once per occurrence here and is inventoried/sampled once by
-# `composed_to_table`/the prior model.
+# (`index.…`/`sourced.…`); a tag shared across alternatives via
+# `shared(:tag,...)` still appears once per occurrence here and is
+# inventoried/sampled once by `composed_to_table`/the prior model.
 function _select_params(d::Choose)
     vals = map(_child_params, d.alternatives)
     return NamedTuple{component_names(d)}(vals)
@@ -334,7 +334,7 @@ end
 # plain leaf is the identity for both. The public `Distributions.params` is
 # unchanged.
 
-@doc raw"
+@doc raw"""
 
 Innermost free delay of a (possibly wrapped) leaf.
 
@@ -366,9 +366,9 @@ Parameters:
 # See also
 - [`rewrap_leaf`](@ref): the inverse rebuild.
 - [`inner_dist`](@ref): the single-layer peel hook this recurses through.
-"
+"""
 
-@doc raw"
+@doc raw"""
 
 The next inner distribution layer of a (possibly wrapped) leaf.
 
@@ -409,7 +409,7 @@ Parameters:
 # See also
 - [`free_leaf`](@ref): reach the innermost free delay via this hook.
 - [`rewrap_leaf`](@ref): the inverse rebuild.
-"
+"""
 inner_dist(leaf) = leaf
 inner_dist(d::Truncated) = d.untruncated
 
@@ -423,7 +423,7 @@ inner_dist(d::Truncated) = d.untruncated
 @inline _peeled(leaf, inner) = true
 @inline _peeled(::T, ::T) where {T} = false
 
-@doc raw"
+@doc raw"""
 
 Innermost free delay of a (possibly wrapped) leaf.
 
@@ -454,7 +454,7 @@ Parameters:
 # See also
 - [`rewrap_leaf`](@ref): the inverse rebuild.
 - [`inner_dist`](@ref): the single-layer peel hook this recurses through.
-"
+"""
 @inline function free_leaf(leaf)
     inner = inner_dist(leaf)
     return _peeled(leaf, inner) ? free_leaf(inner) : leaf
@@ -468,7 +468,7 @@ end
 # since `reconstruct` rebuilds through `update`, so the mismatch is refused
 # rather than absorbed. Every wrapper shipped here defines its own method and
 # never reaches this branch.
-@doc raw"
+@doc raw"""
 
 Rebuild the same wrapper around a new inner delay `inner`.
 
@@ -500,7 +500,7 @@ Truncation:
 
 # See also
 - [`free_leaf`](@ref): peel to the inner free delay.
-"
+"""
 function rewrap_leaf(leaf, inner)
     _peeled(leaf, inner_dist(leaf)) || return inner
     return _throw_missing_rewrap(leaf)
@@ -526,7 +526,7 @@ function rewrap_leaf(d::Truncated, inner)
     )
 end
 
-@doc raw"
+@doc raw"""
 
 The constructor that rebuilds a leaf's free delay from a positional tuple of
 parameter values, in [`leaf_param_names`](@ref) order (excluding any trailing
@@ -567,7 +567,7 @@ Parameters:
 - [`leaf_signature`](@ref): the tie-identity pairing this constructor feeds.
 - [`free_leaf`](@ref): peel to the inner free delay.
 - [`rewrap_leaf`](@ref): re-apply the fixed structure around a rebuilt delay.
-"
+"""
 function leaf_ctor(leaf)
     inner = free_leaf(leaf)
     # A bare leaf: its own type constructor rebuilds it. Reached only when no
@@ -586,7 +586,7 @@ end
 # makes it the same function object, so dropping the underscore is
 # source-compatible.
 
-@doc raw"
+@doc raw"""
 
 Rebuild a leaf's free delay from a positional tuple of parameter values, in
 [`leaf_param_names`](@ref) order (excluding any trailing
@@ -640,7 +640,7 @@ Parameters:
 - [`leaf_ctor`](@ref): the constructor this default rebuild composes.
 - [`leaf_signature`](@ref): the tie-identity pairing, kept separate from
   reconstruction.
-"
+"""
 function rebuild_leaf(leaf, vals::Tuple)
     inner = free_leaf(leaf)
     _peeled(leaf, inner) || return _unchecked_build(leaf_ctor(leaf), vals)
@@ -656,7 +656,7 @@ function _unchecked_build(ctor, vals::Tuple)
     return ctor(vals...)
 end
 
-@doc raw"
+@doc raw"""
 
 Leaf-level distribution-valued parameter specs, or `nothing` for a fixed leaf.
 
@@ -691,7 +691,7 @@ true
 - [`leaf_detail_lines`](@ref): the sibling extension hook for `inspect`
   rendering.
 - [`has_uncertain`](@ref): the boolean check built on this protocol.
-"
+"""
 @inline function uncertain_specs(leaf)
     inner = inner_dist(leaf)
     return _peeled(leaf, inner) ? uncertain_specs(inner) : nothing
@@ -702,7 +702,7 @@ end
 # makes it the same function object, so dropping the underscore is
 # source-compatible.
 
-@doc raw"
+@doc raw"""
 The extra, modifier-owned parameters of a leaf, keyed by name.
 
 A `NamedTuple` mapping each extra-parameter name to a `(value, support)`
@@ -733,13 +733,13 @@ NamedTuple()
 # See also
 - [`set_extra_leaf_params`](@ref): the setter dual that rebuilds the leaf.
 - [`leaf_param_names`](@ref): appends the extra names after the native ones.
-"
+"""
 @inline function extra_leaf_params(leaf)
     inner = inner_dist(leaf)
     return _peeled(leaf, inner) ? extra_leaf_params(inner) : (;)
 end
 
-@doc raw"
+@doc raw"""
 Set a leaf's extra, modifier-owned parameters by name and rebuild the leaf.
 
 The setter dual of [`extra_leaf_params`](@ref): `vals` is a `NamedTuple` mapping
@@ -769,7 +769,7 @@ Parameters:
 
 # See also
 - [`extra_leaf_params`](@ref): reads the extra parameters and their supports.
-"
+"""
 set_extra_leaf_params(leaf, ::NamedTuple{()}) = leaf
 set_extra_leaf_params(d::Truncated, ::NamedTuple{()}) = d
 function set_extra_leaf_params(d::Truncated, vals::NamedTuple)
@@ -779,11 +779,11 @@ function set_extra_leaf_params(d::Truncated, vals::NamedTuple)
     )
 end
 
-# Whether a leaf distribution constructor `ctor` accepts a `check_args` keyword for
-# the sampled value tuple `vals`. `_unchecked_build` uses it so leaf
+# Whether a leaf distribution constructor `ctor` accepts a `check_args` keyword
+# for the sampled value tuple `vals`. `_unchecked_build` uses it so leaf
 # reconstruction skips the argument check (a sampler probing an out-of-support
-# point yields a non-finite log density rather than throwing mid-gradient)
-# only where the family supports it.
+# point yields a non-finite log density rather than throwing mid-gradient) only
+# where the family supports it.
 #
 # Decided by dispatch, with no method-table reflection on the AD path (Mooncake
 # forward has no rule for the `hasmethod` lookup): when the package loads, one
@@ -864,7 +864,7 @@ end
     return :($names)
 end
 
-@doc raw"
+@doc raw"""
 
 The scalar parameter names of a leaf distribution, matched positionally to
 `params(leaf)`.
@@ -904,14 +904,14 @@ ComposedDistributions.param_names(Gamma(2.0, 1.0))
 # See also
 - [`leaf_ctor`](@ref): the matching rebuild.
 - [`inner_dist`](@ref): the peel a wrapper's own names follow.
-"
+"""
 function param_names(d)
     inner = inner_dist(d)
     _peeled(d, inner) && return param_names(inner)
     return _derived_param_names(typeof(d), typeof(params(d)))
 end
 
-@doc raw"
+@doc raw"""
 The estimable parameter names of a (possibly wrapped) leaf.
 
 The inner free delay's `param_names`, padding with positional fallbacks
@@ -940,7 +940,7 @@ ComposedDistributions.leaf_param_names(Gamma(2.0, 1.0))
 
 # See also
 - [`extra_leaf_params`](@ref): the extra names appended after the native ones.
-"
+"""
 function leaf_param_names(leaf)
     inner = free_leaf(leaf)
     vals = params(inner)
@@ -954,7 +954,7 @@ function leaf_param_names(leaf)
     return (names..., keys(extra_leaf_params(leaf))...)
 end
 
-@doc raw"
+@doc raw"""
 
 The `(constructor, parameter-names)` signature [`tie`](@ref) groups leaves by:
 tied leaves become one free parameter, so they must share a rebuild and a
@@ -994,7 +994,7 @@ ComposedDistributions.leaf_signature(Gamma(2.0, 1.0))
 - [`leaf_ctor`](@ref), [`rebuild_leaf`](@ref): the reconstruction hooks a
   non-native leaf's signature is built from, or replaces.
 - [`tie`](@ref): the leaf-grouping verb keyed on this signature.
-"
+"""
 function leaf_signature(leaf)
     inner = free_leaf(leaf)
     fam = _peeled(leaf, inner) ? first(leaf_signature(inner)) : leaf_ctor(leaf)
@@ -1191,7 +1191,7 @@ function _leaf_layers(x)
     return _peeled(x, inner) ? (x, _leaf_layers(inner)...) : (x,)
 end
 
-@doc raw"
+@doc raw"""
 
 A node or leaf (wrapper) layer's own fixed-structure attributes, for the
 `:attribute` rows of [`composed_to_table`](@ref).
@@ -1226,7 +1226,7 @@ ComposedDistributions.node_attributes(truncated(Gamma(2.0, 1.0); upper = 10.0))
 # See also
 - [`composed_to_table`](@ref): the table this feeds.
 - [`inner_dist`](@ref): the peel a wrapper layer's own rows follow.
-"
+"""
 node_attributes(x) = (;)
 
 # `Truncated`'s bounds are fixed structure, not free parameters (its inner
@@ -1377,7 +1377,7 @@ end
 # forwards `tbl.edge`/`tbl.param`/... to the columns. Only the
 # `show(::MIME"text/plain")` is customised, to render a padded ASCII table.
 
-@doc "
+@doc """
 
 A Tables.jl column table of a composed distribution's structure.
 
@@ -1390,7 +1390,7 @@ vectors, forwarding the whole Tables.jl column interface and column access
 display is customised.
 
 See also: [`composed_to_table`](@ref), [`update`](@ref)`(tree, table)`.
-"
+"""
 struct _ComposedTable{C <: NamedTuple}
     columns::C
 end
@@ -1463,7 +1463,7 @@ _cell_string(x) = x === nothing ? "" : string(x)
 # has loaded (`string(Gamma)` is `Distributions.Gamma` unless it is in scope).
 _cell_string(x::Type) = string(nameof(x))
 
-@doc "
+@doc """
 
 Flatten a composed distribution's full structure into one node/attribute/
 parameter table.
@@ -1557,7 +1557,7 @@ tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
 - [`node_attributes`](@ref): the one hook a downstream node or leaf-wrapper
   type defines to control its own rows here.
 - [`inner_dist`](@ref): the peel a wrapped leaf's per-layer rows follow.
-"
+"""
 function composed_to_table(d::AbstractComposedDistribution)
     s = _FullSink()
     _walk_rows!(s, Set{Symbol}(), d, ())
@@ -1835,7 +1835,7 @@ function _update_leaf(leaf, vals::Tuple)
     )
 end
 
-@doc "
+@doc """
 
 Update a composed distribution's parameters or replace named nodes — the
 single verb for every shape-preserving edit, dispatching on the second
@@ -2033,7 +2033,7 @@ Parallel (2 branches)
 - [`no_prior`](@ref): the marker `uncertain(tree)` (bare) applies
 - [`flatten`](@ref), [`unflatten`](@ref): the flat <-> nested codec
 - [`prune`](@ref), [`splice`](@ref): topology edits that change the shape
-"
+"""
 function update end
 
 # Typed on the abstract root, not an enumerated
@@ -2066,7 +2066,7 @@ function update(d::AbstractComposedDistribution, x::AbstractVector)
     return update(d, unflatten(d, x))
 end
 
-@doc "
+@doc """
 
 Bulk-`update` a composed distribution from a Tables.jl table.
 
@@ -2139,7 +2139,7 @@ Parallel (2 branches)
 - [`composed_to_table`](@ref): the table shape this reads.
 - [`update`](@ref)`(d, params::NamedTuple)`: the underlying pipeline.
 - [`uncertain`](@ref)`(tree, ...)`: the promotion-only entry point.
-"
+"""
 function update(d::AbstractComposedDistribution, table)
     return update(d, _table_to_nested_updates(table))
 end
@@ -2234,8 +2234,8 @@ function _update(
     return node_rebuild(d, parts)
 end
 
-# A `Choose` updates each alternative; a tag shared across alternatives reads one
-# entry from `shared` and is placed in every occurrence.
+# A `Choose` updates each alternative; a tag shared across alternatives reads
+# one entry from `shared` and is placed in every occurrence.
 function _update(d::Choose, params::NamedTuple, shared, merge::Val)
     names = component_names(d)
     _check_child_keys(params, names, :Choose, shared)
@@ -2314,9 +2314,10 @@ function _update_branch_probs(
     bp = params.branch_probs
     bp isa NamedTuple || throw(
         ArgumentError(
-            "update(Resolve, ...): a strict `branch_probs` update must be a " *
-                "NamedTuple (stick coordinates for an uncertain node, or per-outcome " *
-                "probabilities for a fixed one); got a $(typeof(bp))"
+            "update(Resolve, ...): a strict `branch_probs` update must " *
+                "be a NamedTuple (stick coordinates for an uncertain node, " *
+                "or per-outcome probabilities for a fixed one); got a " *
+                "$(typeof(bp))"
         )
     )
     return _update_branch_probs_strict(c, delays, bp)
@@ -2395,7 +2396,8 @@ _update(d::NoEvent, ::NamedTuple, shared, ::Val) = d
 # and rebuild (collapsing any uncertain leaf); in merge mode introduce/extend
 # uncertainty via `_merge_leaf`. A shared-tagged leaf reads its entry from the
 # top-level `shared` under its tag; in merge mode an absent tag entry is a no-op
-# (an empty merge keeps the leaf), so a partial merge leaves untouched leaves be.
+# (an empty merge keeps the leaf), so a partial merge leaves untouched leaves
+# be.
 function _update(leaf, params::NamedTuple, shared, merge::Val)
     tag = shared_tag(leaf)
     if _is(merge)
@@ -2443,9 +2445,10 @@ function _check_merge_keys(updates::NamedTuple, expected::Tuple, what)
     return nothing
 end
 
-# A child's per-occurrence params: a shared-tagged child carries no per-occurrence
-# entry (its values live at the top level under its tag), so an absent key is fine
-# and an empty NamedTuple is threaded down (the leaf then reads `shared`).
+# A child's per-occurrence params: a shared-tagged child carries no
+# per-occurrence entry (its values live at the top level under its tag), so an
+# absent key is fine and an empty NamedTuple is threaded down (the leaf then
+# reads `shared`).
 function _child_params(params::NamedTuple, name::Symbol)
     return haskey(params, name) ? params[name] : NamedTuple()
 end
@@ -2454,8 +2457,9 @@ end
 function _shared_entry(shared::NamedTuple, tag::Symbol, leaf)
     haskey(shared, tag) || throw(
         ArgumentError(
-            "update(...) is missing the shared parameter $(repr(tag)) " *
-                "(a `shared($(repr(tag)), ...)` leaf needs a top-level `$tag` entry)"
+            "update(...) is missing the shared parameter $(repr(tag)) (a " *
+                "`shared($(repr(tag)), ...)` leaf needs a top-level `$tag` " *
+                "entry)"
         )
     )
     return shared[tag]
@@ -2748,8 +2752,9 @@ function _table_to_nested_updates(table)
     colnames = Tables.columnnames(cols)
     (:edge in colnames && :param in colnames) || throw(
         ArgumentError(
-            "update(d, table) needs `edge` and `param` columns (as produced by " *
-                "composed_to_table); got columns $(collect(colnames))"
+            "update(d, table) needs `edge` and `param` columns (as " *
+                "produced by composed_to_table); got columns " *
+                "$(collect(colnames))"
         )
     )
     edges = Tables.getcolumn(cols, :edge)
@@ -2781,8 +2786,8 @@ function _table_to_nested_updates(table)
             throw(
                 ArgumentError(
                     "update(d, table) row $(i) (edge=$(edges[i]), " *
-                        "param=$(params_col[i])) has neither a usable `prior` nor a " *
-                        "`value` entry"
+                        "param=$(params_col[i])) has neither a usable " *
+                        "`prior` nor a `value` entry"
                 )
             )
         end
@@ -2868,7 +2873,7 @@ _composer_child_node(::Any, ::Symbol) = nothing
 
 # --- name introspection ----------------------------------------------------
 
-@doc "
+@doc """
 
 The *flat* event names of a composed distribution.
 
@@ -2898,15 +2903,15 @@ event_names(tree)
 - [`event_tree`](@ref): the *nested* tree of event names
 - [`event`](@ref): fetch a child or subtree by name path
 - [`composed_to_table`](@ref): the flat structural table
-"
+"""
 function event_names(d::Union{Sequential, Parallel, AbstractOneOf})
     return _flat_event_names(d)
 end
-# A `Choose` has no single flat layout (the active alternative is data-selected),
-# so its flat event names are its alternative names.
+# A `Choose` has no single flat layout (the active alternative is
+# data-selected), so its flat event names are its alternative names.
 event_names(d::Choose) = component_names(d)
 
-@doc "
+@doc """
 
 The *nested* tree of event names of a composed distribution.
 
@@ -2935,7 +2940,7 @@ event_tree(tree)
 # See also
 - [`event_names`](@ref): the *flat* per-event names
 - [`event`](@ref): fetch a child or subtree by name path
-"
+"""
 function event_tree(d::Union{Sequential, Parallel})
     names = component_names(d)
     vals = ntuple(
@@ -3007,7 +3012,7 @@ function _event_child(d::Choose, name::Symbol)
     return d.alternatives[idx]
 end
 
-@doc "
+@doc """
 
 Fetch a composed distribution's child (event/edge), or descend a name path.
 
@@ -3046,7 +3051,7 @@ Parameters:
 # See also
 - [`event_names`](@ref): list a node's flat event names
 - [`event_tree`](@ref): the nested tree of event names
-"
+"""
 function event(d)
     # No name is an error: `event` needs at least one name to fetch.
     throw(ArgumentError("event needs at least one name"))

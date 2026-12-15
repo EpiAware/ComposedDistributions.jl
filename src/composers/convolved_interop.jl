@@ -10,15 +10,15 @@
 # --- difference of two observed totals ---------------------------------------
 
 # Collapse a composed chain operand to its observed total delay; a bare
-# distribution (including a univariate `Resolve` / `Compete` marginal) is already
-# the observed quantity and passes through unchanged. After collapsing, both
-# operands are univariate, so the univariate ConvolvedDistributions `difference`
-# runs and there is no dispatch recursion (the collapsed operands are no longer
-# `Sequential`).
+# distribution (including a univariate `Resolve` / `Compete` marginal) is
+# already the observed quantity and passes through unchanged. After collapsing,
+# both operands are univariate, so the univariate ConvolvedDistributions
+# `difference` runs and there is no dispatch recursion (the collapsed operands
+# are no longer `Sequential`).
 _observed_operand(d::Sequential) = observed_distribution(d)
 _observed_operand(d) = d
 
-@doc "
+@doc """
 
 Difference of two observed total delays, `Z = X - Y`.
 
@@ -45,7 +45,7 @@ true
 # See also
 - [`observed_distribution`](@ref): the chain-to-total-delay collapse.
 - `Difference`: the univariate difference distribution.
-"
+"""
 function ConvolvedDistributions.difference(a::Sequential, b; kwargs...)
     return difference(_observed_operand(a), _observed_operand(b); kwargs...)
 end
@@ -76,12 +76,12 @@ end
 #
 # So the composite joins the shared `node_children` / `node_rebuild` walk the
 # composer nodes use: its components *are* its node children, which lets the
-# deferred-leaf guards (`has_uncertain` / `has_varying`) and `instantiate` recurse
-# through it with the same machinery rather than a parallel per-composite path.
-# It nonetheless stays a single flat scored slot (`length` 1) and an atomic node
-# to the structural edits (`prune` / `splice` navigate by child name and do not
-# read `node_children`), so only the parameter inventory, reconstruction, and
-# deferred-leaf resolution see inside it.
+# deferred-leaf guards (`has_uncertain` / `has_varying`) and `instantiate`
+# recurse through it with the same machinery rather than a parallel
+# per-composite path. It nonetheless stays a single flat scored slot (`length`
+# 1) and an atomic node to the structural edits (`prune` / `splice` navigate by
+# child name and do not read `node_children`), so only the parameter inventory,
+# reconstruction, and deferred-leaf resolution see inside it.
 
 # A composite's node children are its component delays; `node_rebuild`
 # reassembles it from a new component tuple, preserving the solver method.
@@ -148,12 +148,13 @@ end
 
 # `update` rebuilds a composite from its updated components: the nested
 # NamedTuple is keyed by `component_i`, one entry per component, each recursing
-# through the leaf update (strict replace or merge-mode uncertainty). Mirrors the
-# `Sequential`/`Parallel` recursion but rebuilds a `Convolved`/`Difference`,
+# through the leaf update (strict replace or merge-mode uncertainty). Mirrors
+# the `Sequential`/`Parallel` recursion but rebuilds a `Convolved`/`Difference`,
 # keeping the composite an atomic (single-slot) leaf everywhere else. A value
 # aimed at the composite's own level (no `component_i` segment, whether a `Real`
-# or a distribution) hits the shared unexpected-key check and errors informatively
-# listing the component keys, rather than vanishing as a silent no-op.
+# or a distribution) hits the shared unexpected-key check and errors
+# informatively listing the component keys, rather than vanishing as a silent
+# no-op.
 function _update(
         d::Union{Convolved, Difference}, params::NamedTuple, shared,
         merge::Val

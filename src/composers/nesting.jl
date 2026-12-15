@@ -12,7 +12,7 @@
 # discriminate a one_of payload shape (`_is_prob_payload` in `Resolve.jl`),
 # so a duck-typed leaf gets the right `resolve` / `compete` error rather
 # than a misleading one.
-@doc "
+@doc """
 
 Whether a value is admissible as a composer child.
 
@@ -60,7 +60,7 @@ false
 # See also
 - [`value_support`](@ref): the matching type-domain leaf hook.
 - [`compose`](@ref): the front end whose children this gates.
-"
+"""
 is_composable(
     ::Union{
         Number, AbstractString, Symbol, AbstractArray, Tuple,
@@ -69,7 +69,7 @@ is_composable(
 ) = false
 is_composable(::Any) = true
 
-@doc "
+@doc """
 
 The `Distributions.ValueSupport` a leaf's draws take, in the type domain.
 
@@ -108,13 +108,13 @@ Discrete
 # See also
 - [`is_composable`](@ref): the matching admission gate for a leaf.
 - [`Uncertain`](@ref): the wrapper whose supertype this fixes.
-"
+"""
 value_support(::Type{<:Distribution{<:VariateForm, VS}}) where {VS} = VS
 function value_support(::Type{L}) where {L}
     return eltype(L) <: Integer ? Discrete : Continuous
 end
 
-@doc "
+@doc """
 
 The child names of a composer node, positionally matching
 [`node_children`](@ref).
@@ -145,7 +145,7 @@ ComposedDistributions.component_names(compose((onset = Gamma(2.0, 1.0), report =
 
 # See also
 - [`node_children`](@ref): the children these name.
-"
+"""
 function component_names(node::AbstractComposedDistribution)
     names = Base.unwrap_unionall(typeof(node)).parameters[1]
     _is_name_tuple(names) || _throw_no_names(node)
@@ -212,14 +212,16 @@ end
 # (univariate but multi-slot) also counts: its event layout spans more than one
 # slot. A leaf delay (including the `NoEvent` marker) is terminal. Defined here
 # (not in `Resolve.jl`) so `Sequential` / `Parallel` / `Choose` are all loaded.
-_is_composer_outcome(::Union{Sequential, Parallel, Choose, AbstractOneOf}) = true
+_is_composer_outcome(
+    ::Union{Sequential, Parallel, Choose, AbstractOneOf}
+) = true
 _is_composer_outcome(::Any) = false
 
 # Whether a one_of node is non-terminal: any outcome's payload is a composer
 # subtree. A non-terminal one_of node is multivariate (its outcomes span their
-# subtrees' event slots), so its scalar `logpdf` / `mean` / `as_mixture` error and
-# its outputs are NamedTuples; an all-leaf node is the plain
-# univariate (collapsible) terminal node.
+# subtrees' event slots), so its scalar `logpdf` / `mean` / `as_mixture` error
+# and its outputs are NamedTuples; an all-leaf node is the plain univariate
+# (collapsible) terminal node.
 _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 
 # A non-terminal one_of node (a `Resolve`/`Compete` whose outcomes are subtrees)
@@ -236,13 +238,14 @@ _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 @noinline function _throw_nonterminal_nesting(c)
     throw(
         ArgumentError(
-            "a non-terminal one_of node (a $(nameof(typeof(c))) whose outcomes " *
-                "are subtrees) cannot be scored or sampled while nested inside a " *
-                "Sequential/Parallel: the flat value path (rand/logpdf) treats a " *
-                "nested one_of as one scalar slot, its time-to-resolution, but a " *
-                "subtree-outcome node has no scalar marginal. Keep the subtree-outcome " *
-                "one_of at the top level, or give its outcomes leaf delays. Structural " *
-                "edits (update/prune/tie/splice) do work on such a nested node."
+            "a non-terminal one_of node (a $(nameof(typeof(c))) whose " *
+                "outcomes are subtrees) cannot be scored or sampled while " *
+                "nested inside a Sequential/Parallel: the flat value path " *
+                "(rand/logpdf) treats a nested one_of as one scalar slot, " *
+                "its time-to-resolution, but a subtree-outcome node has no " *
+                "scalar marginal. Keep the subtree-outcome one_of at the top " *
+                "level, or give its outcomes leaf delays. Structural edits " *
+                "(update/prune/tie/splice) do work on such a nested node."
         )
     )
 end
@@ -290,7 +293,7 @@ end
 # write `x[offset + 1 : offset + n]`. Composing two nodes is concatenation, so a
 # nested node recurses by passing the same `(x, offset, n)` inward.
 
-"""
+@doc raw"""
     child_nleaves(node)
 
 Number of flat event-vector slots a composer node occupies (one per leaf below
@@ -339,8 +342,8 @@ function child_nleaves(c::Choose)
     widths = map(child_nleaves, c.alternatives)
     all(==(n), widths) || throw(
         ArgumentError(
-            "a nested Choose needs every alternative to have the same leaf count " *
-                "to occupy a fixed flat slot; got $(widths)"
+            "a nested Choose needs every alternative to have the same " *
+                "leaf count to occupy a fixed flat slot; got $(widths)"
         )
     )
     return n
@@ -395,25 +398,25 @@ end
 # as `child_nleaves`, so the value and event layouts coincide for Resolve-free
 # trees and `length`/the generic value path are untouched.
 _event_child_nleaves(c) = child_nleaves(c)
-# Both one_of nodes (the mixture `Resolve` and the racing-hazard
-# `Compete`) expose event slots per outcome. A leaf outcome (a plain
-# delay) occupies one slot; a non-terminal outcome whose payload is itself a
-# composer subtree (`Sequential`/`Parallel`/`Choose`/nested `Resolve`) occupies
-# its whole subtree's event-slot width, anchored at the outcome's
-# resolution event (shared like a nested-composer origin). The all-leaf fast path
-# is exactly `_n_branches(c)` (every outcome contributes one slot), the
-# terminal-Resolve layout; a composer outcome instead recurses through
-# `_event_child_nleaves`, so its sub-event slots are summed in. Dispatch on the
-# shared supertype so the mixture and racing nodes share the layout.
+# Both one_of nodes (the mixture `Resolve` and the racing-hazard `Compete`)
+# expose event slots per outcome. A leaf outcome (a plain delay) occupies one
+# slot; a non-terminal outcome whose payload is itself a composer subtree
+# (`Sequential`/`Parallel`/`Choose`/nested `Resolve`) occupies its whole
+# subtree's event-slot width, anchored at the outcome's resolution event (shared
+# like a nested-composer origin). The all-leaf fast path is exactly
+# `_n_branches(c)` (every outcome contributes one slot), the terminal-Resolve
+# layout; a composer outcome instead recurses through `_event_child_nleaves`, so
+# its sub-event slots are summed in. Dispatch on the shared supertype so the
+# mixture and racing nodes share the layout.
 function _event_child_nleaves(c::AbstractOneOf)
     return _one_of_outcome_nleaves(c.delays)
 end
 
-# Sum the event-slot width of each one_of outcome: a leaf outcome is one slot,
-# a composer outcome is its own `_event_child_nleaves` (its subtree's slots).
+# Sum the event-slot width of each one_of outcome: a leaf outcome is one slot, a
+# composer outcome is its own `_event_child_nleaves` (its subtree's slots).
 # head/tail recursion for the same `Any`-inference reason as `_event_nleaves`
-# (`sum`/`mapreduce` over a heterogeneous outcome tuple widens to `Any` on the CI
-# compilers and poisons the downstream event-vector length).
+# (`sum`/`mapreduce` over a heterogeneous outcome tuple widens to `Any` on the
+# CI compilers and poisons the downstream event-vector length).
 _one_of_outcome_nleaves(::Tuple{}) = 0
 function _one_of_outcome_nleaves(delays::Tuple)
     return _one_of_outcome_slots(first(delays)) +
@@ -421,7 +424,8 @@ function _one_of_outcome_nleaves(delays::Tuple)
 end
 
 # Event-slot width of one one_of outcome's payload: a leaf delay (including the
-# no-event marker) is one slot; a composer payload recurses to its subtree width.
+# no-event marker) is one slot; a composer payload recurses to its subtree
+# width.
 _one_of_outcome_slots(::Any) = 1
 function _one_of_outcome_slots(
         d::Union{
@@ -431,7 +435,9 @@ function _one_of_outcome_slots(
     )
     return _event_child_nleaves(d)
 end
-_event_child_nleaves(c::Union{Sequential, Parallel}) = _event_nleaves(c.components)
+_event_child_nleaves(c::Union{Sequential, Parallel}) = _event_nleaves(
+    c.components
+)
 # A nested `Choose` occupies its (common) alternative's event-slot width: every
 # alternative must expose the same number of event slots to share one flat slot,
 # so the chosen alternative for a row lands in the same slice whichever it is.
@@ -440,8 +446,9 @@ function _event_child_nleaves(c::Choose)
     widths = map(_event_child_nleaves, c.alternatives)
     all(==(n), widths) || throw(
         ArgumentError(
-            "a nested Choose needs every alternative to expose the same number of " *
-                "event slots to occupy a fixed flat slot; got $(widths)"
+            "a nested Choose needs every alternative to expose the same " *
+                "number of event slots to occupy a fixed flat slot; got " *
+                "$(widths)"
         )
     )
     return n
@@ -489,7 +496,7 @@ end
     )
 end
 
-"""
+@doc raw"""
     child_logpdf(node, x, offset, n)
 
 A composer node's contribution to the joint log density, scoring its `n`-wide
@@ -569,8 +576,8 @@ end
 # The row/record path overrides this by the row's selector value (`_pick` /
 # `_resolve_selects`). This is the single source of the "Choose routes to its
 # first alternative" rule shared by every tree walk -- the flat value path here,
-# the event-name walk (`tree_events.jl`), the per-event moment / discretisation /
-# sampling walks (`composed_moments.jl` / `censored_rand.jl`), and the AD'd
+# the event-name walk (`tree_events.jl`), the per-event moment / discretisation
+# / sampling walks (`composed_moments.jl` / `censored_rand.jl`), and the AD'd
 # scorer (`censored_scoring_tree.jl` / `censored_one_of.jl`). It is a pure
 # structural accessor (no leaf values, no closures), so the scorer routing
 # through it stays AD-safe (it inlines to the bare `first(c.alternatives)`).
@@ -612,7 +619,7 @@ function _may_miss(c::AbstractOneOf)
 end
 _may_miss(d::AbstractComposedDistribution) = any(_may_miss, node_children(d))
 
-"""
+@doc raw"""
     child_rand!(out, offset, rng, node)
 
 Draw a composer node in place into its slice `out[offset + 1 : offset + n]` of the

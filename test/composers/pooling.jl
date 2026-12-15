@@ -24,7 +24,9 @@
         :region,
         uncertain(
             Normal(0.0, 1.0);
-            mu = Normal(0.5, 0.3), sigma = truncated(Normal(0.0, 0.2); lower = 0)
+            mu = Normal(0.5, 0.3), sigma = truncated(
+                Normal(0.0, 0.2); lower = 0
+            )
         )
     )
     @test pool_noncentred(q)
@@ -130,7 +132,8 @@ end
     )
     tbl = _param_rows(model)
 
-    # The population's hyperparameters are inventoried once under the group edge.
+    # The population's hyperparameters are inventoried once under the group
+    # edge.
     hyper = findall(==(:district), tbl.edge)
     @test tbl.param[hyper] == [:mu, :sigma]
     @test tbl.prior[hyper[1]] == Normal(0.0, 1.0)

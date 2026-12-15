@@ -27,7 +27,9 @@
 
     # Attaching also works on a named node inside a tree.
     tree = compose((resolution = r, tail = LogNormal(0.5, 0.4)))
-    utree = update(tree, (resolution = (branch_probs = Dirichlet([1.0, 1.0]),),))
+    utree = update(
+        tree, (resolution = (branch_probs = Dirichlet([1.0, 1.0]),),)
+    )
     @test has_uncertain(utree)
     @test has_uncertain(event(utree, :resolution))
     @test !has_uncertain(event(utree, :tail))

@@ -25,7 +25,7 @@
 # `_check_branch_probs_resolved`) carries the same guard on its
 # `branch_prob_prior`.
 
-@doc raw"
+@doc raw"""
 
 A singleton marker: this parameter is estimated, with no prior chosen yet.
 
@@ -64,10 +64,10 @@ true
 - [`no_prior`](@ref): the constructor.
 - [`uncertain`](@ref): attaches a spec (a prior, `no_prior()`, or `pool(...)`).
 - [`Uncertain`](@ref): the leaf a spec attaches to.
-"
+"""
 struct NoPrior end
 
-@doc raw"
+@doc raw"""
 
 Mark a parameter estimated, with no prior chosen yet.
 
@@ -93,7 +93,7 @@ Parameters:
 # See also
 - [`NoPrior`](@ref): the marker type.
 - [`uncertain`](@ref): attaches it (or a real prior) as a spec.
-"
+"""
 no_prior() = NoPrior()
 
 Base.show(io::IO, ::NoPrior) = print(io, "no_prior()")

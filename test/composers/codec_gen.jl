@@ -233,7 +233,9 @@ end
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
 
     inner = update(
-        resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)),
+        resolve(
+            :death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+        ),
         (branch_probs = Dirichlet(ones(2)),)
     )
     tree = compose(

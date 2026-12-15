@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ComposedDistributions
 
 The verb grammar for n-ary composition over any `Distributions.jl`
@@ -148,8 +148,8 @@ export EventSkeleton, @events
 export Pool, pool
 
 # Context-indexed (non-stationary) leaves: a `Varying` leaf varies with a
-# covariate (time, strata, ...); `instantiate(tree, Context(...))` resolves a tree
-# against a context to a concrete stationary tree. `required_covariates` /
+# covariate (time, strata, ...); `instantiate(tree, Context(...))` resolves a
+# tree against a context to a concrete stationary tree. `required_covariates` /
 # `required_parameters` / `missing_covariates` let a caller validate a data
 # source's columns up front instead of discovering a gap reactively.
 export Varying, varying, Context, AbstractContext, instantiate, with_covariates,
@@ -192,8 +192,8 @@ include("composers/Parallel.jl")
 include("composers/branch_density.jl")
 include("composers/Resolve.jl")
 # Racing-hazard one_of node (the `min`-of-delays dual of convolve). After
-# Resolve since it builds on `AbstractOneOf` / the `_n_branches` / `_is_no_event`
-# helpers.
+# Resolve since it builds on `AbstractOneOf` / the `_n_branches` /
+# `_is_no_event` helpers.
 include("composers/Compete.jl")
 # Numeric inverse cdf for the one_of family (`Resolve` / `Compete`), by
 # bracketed bisection on their marginal `cdf`. After Compete.jl so both

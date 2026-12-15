@@ -162,7 +162,8 @@ end
     @test event_names(t) == (:onset, :admit, :death, :recover)
 
     daily = (
-        onset = 0.0, admit = 2.0, death = 7.0, recover = missing, interval = 1.0,
+        onset = 0.0, admit = 2.0, death = 7.0, recover = missing,
+        interval = 1.0,
     )
     inner(a) = 0.3 * (cdf(gd, 8.0 - a) - cdf(gd, 7.0 - a))
     at(s) = quadgk(a -> pdf(g1, a - s) * inner(a), 2.0, 3.0)[1]

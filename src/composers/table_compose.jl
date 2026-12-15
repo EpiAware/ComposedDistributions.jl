@@ -32,7 +32,7 @@
 # name-to-type registry anywhere and no load-order or world-age hazard: an
 # unloaded type simply cannot appear in a table you are holding.
 
-@doc "
+@doc """
 
 Rebuild a tree component from its [`composed_to_table`](@ref) rows.
 
@@ -126,7 +126,7 @@ Sequential (2 steps)
 # See also
 - [`composed_to_table`](@ref): the table this reads.
 - [`compose`](@ref): the front end that drives it.
-"
+"""
 function from_table end
 
 # The leaf arity. `_check_leaf_coordinates` is the post-check described in the
@@ -152,7 +152,8 @@ function _from_table_construct(::Type{T}, values::NamedTuple) where {T}
             ArgumentError(
                 "compose(table): cannot rebuild a $(T) leaf by calling " *
                     "it with its parameter values $(values). Define " *
-                    "`ComposedDistributions.from_table(::Type{<:$(T)}, values)` " *
+                    "`ComposedDistributions.from_table(" *
+                    "::Type{<:$(T)}, values)` " *
                     "for a leaf whose free parameters are not its " *
                     "constructor arguments"
             )
@@ -188,7 +189,8 @@ function from_table(::Type{T}, inner, attrs::NamedTuple) where {T}
         ArgumentError(
             "compose(table): $(T) is a leaf-wrapper layer with no way to " *
                 "rebuild it. Define " *
-                "`ComposedDistributions.from_table(::Type{<:$(T)}, inner, attrs)`, " *
+                "`ComposedDistributions.from_table(" *
+                "::Type{<:$(T)}, inner, attrs)`, " *
                 "taking the layer's node_attributes back ($(keys(attrs)) " *
                 "here) and re-applying the layer around `inner`"
         )
@@ -210,7 +212,8 @@ function from_table(
             ArgumentError(
                 "compose(table): cannot rebuild a $(T) node by calling " *
                     "it with its children and names. Define " *
-                    "`ComposedDistributions.from_table(::Type{<:$(T)}, names, children, attrs)`"
+                    "`ComposedDistributions.from_table(" *
+                    "::Type{<:$(T)}, names, children, attrs)`"
             )
         )
     end
@@ -445,17 +448,13 @@ end
 function _compose_round_trip_table(table)
     cols = Tables.columns(table)
     colnames = Tables.columnnames(cols)
-    missing_cols = filter(
-        c -> !(c in colnames), (
-            :edge, :param, :node, :role,
-            :value,
-        )
-    )
+    required = (:edge, :param, :node, :role, :value)
+    missing_cols = filter(c -> !(c in colnames), required)
     isempty(missing_cols) || throw(
         ArgumentError(
             "compose(table): a round-trip table needs $(missing_cols) as " *
                 "well as " *
-                "$(intersect((:edge, :param, :node, :role, :value), colnames)); " *
+                "$(intersect(required, colnames)); " *
                 "got columns $(collect(colnames)). The parameter-only " *
                 "projection (`role == :param` rows) cannot be composed — it " *
                 "carries no `:node` or `:attribute` rows, so it does not " *

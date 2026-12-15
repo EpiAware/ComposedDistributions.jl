@@ -274,7 +274,9 @@ end
     @test occurrence_probability(bad) ≈ 1.0 atol = 1.0e-3
     @test mean(bad) > 0
     @test var(bad) >= 0
-    ref_bad = reference_probs(bad, ComposedDistributions._hazard_quad_window(bad))
+    ref_bad = reference_probs(
+        bad, ComposedDistributions._hazard_quad_window(bad)
+    )
     @test p_bad.composite ≈ ref_bad.composite atol = 1.0e-6
     @test p_bad.b ≈ ref_bad.b atol = 1.0e-6
 
@@ -309,12 +311,16 @@ end
     @test all(isfinite, values(p_race))
     @test all(p -> 0.0 <= p <= 1.0, values(p_race))
     @test sum(values(p_race)) <= 1.0
-    ref_race = reference_probs(race, ComposedDistributions._hazard_quad_window(race))
+    ref_race = reference_probs(
+        race, ComposedDistributions._hazard_quad_window(race)
+    )
     @test p_race.skewed ≈ ref_race.skewed atol = 1.0e-2
     @test p_race.skewed > p_race.b  # matches the converged split
 
     # A mixture of both stays finite and never throws.
-    mix = compete(:composite => composite, :heavy => heavy, :b => Gamma(3.0, 2.0))
+    mix = compete(
+        :composite => composite, :heavy => heavy, :b => Gamma(3.0, 2.0)
+    )
     p_mix = probs(mix)
     @test all(isfinite, values(p_mix))
     @test all(p -> 0.0 <= p <= 1.0, values(p_mix))
@@ -381,7 +387,8 @@ end
         resolve(:death => (Gamma(1.5, 1.0), cfr), :disch => Gamma(2.0, 1.5))
     @test compete((death = Gamma(2.0, 3.0), recover = Gamma(3.0, 2.0))) ==
         compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-    # `choose`'s NamedTuple form keeps `selector` a keyword (not an alternative).
+    # `choose`'s NamedTuple form keeps `selector` a keyword (not an
+    # alternative).
     @test choose(
         (index = Gamma(2.0, 1.0), sourced = Gamma(4.0, 1.5));
         selector = :kind
@@ -813,7 +820,9 @@ end
     # tree. Use a local multi-line stub rather than relying on a specific
     # Distributions.jl type staying multi-line across releases.
     struct _MultiLineLeaf <: Distributions.ContinuousUnivariateDistribution end
-    Base.show(io::IO, ::_MultiLineLeaf) = print(io, "MultiLineLeaf(\n  a = 1,\n  b = 2\n)")
+    Base.show(io::IO, ::_MultiLineLeaf) = print(
+        io, "MultiLineLeaf(\n  a = 1,\n  b = 2\n)"
+    )
 
     tree = compose((mixed = _MultiLineLeaf(), plain = Gamma(2.0, 1.0)))
     lines = split(rstrip(sprint(show, MIME"text/plain"(), tree), '\n'), '\n')
@@ -883,7 +892,9 @@ end
     )
 
     # A Resolve/Choose can't be pruned below two remaining outcomes.
-    two_arm = resolve(:a => (Gamma(1.5, 1.0), 0.4), :b => (Gamma(2.0, 1.0), 0.6))
+    two_arm = resolve(
+        :a => (Gamma(1.5, 1.0), 0.4), :b => (Gamma(2.0, 1.0), 0.6)
+    )
     @test_throws "Resolve needs at least two remaining outcomes" prune(
         compose((res = two_arm,)), :res, :a
     )
@@ -1269,10 +1280,11 @@ end
     using ComposedDistributions
 
     # A moment-parameterised leaf: it reports a mean and a standard deviation as
-    # its parameters and evaluates through the LogNormal those moments imply. Its
-    # family is a type parameter, so the bare `MomentLeaf` UnionAll cannot be
-    # called positionally — this is exactly the leaf shape that the hard-coded
-    # `Base.typename(typeof(inner)).wrapper` reconstruction could not rebuild.
+    # its parameters and evaluates through the LogNormal those moments imply.
+    # Its family is a type parameter, so the bare `MomentLeaf` UnionAll cannot
+    # be called positionally — this is exactly the leaf shape that the
+    # hard-coded `Base.typename(typeof(inner)).wrapper` reconstruction could not
+    # rebuild.
     struct MomentLeaf{D} <: ContinuousUnivariateDistribution
         vals::Tuple{Float64, Float64}
     end

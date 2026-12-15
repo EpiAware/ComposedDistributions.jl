@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ComposedDistributionsMooncakeExt
 
 Shields `_split_edge` (the flat-vector codec's `Symbol` path-splitter,

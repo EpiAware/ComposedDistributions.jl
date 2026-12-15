@@ -1,4 +1,4 @@
-@doc raw"
+@doc raw"""
 
 Independent branches composed from any univariate distributions.
 
@@ -29,7 +29,7 @@ censored specialisation layered on top elsewhere, not part of this type.
 # See also
 - [`Sequential`](@ref): a chain of additive steps
 - [`Resolve`](@ref): exactly one of several outcomes
-"
+"""
 struct Parallel{names, C <: Tuple} <:
     AbstractMultiChild{Continuous}
     "Tuple of the branch distributions (each univariate or a nested composer)."
@@ -78,7 +78,7 @@ end
 # than the inner constructor's friendly "needs at least one branch".
 Parallel() = throw(ArgumentError("Parallel needs at least one branch"))
 
-@doc "
+@doc """
 
 Compose univariate distributions into [`Parallel`](@ref) branches.
 
@@ -101,11 +101,11 @@ length(rand(d))
 
 # See also
 - [`Parallel`](@ref): the composer type
-"
+"""
 Parallel(c1, cs...) = Parallel((c1, cs...))
 Parallel(components::AbstractVector) = Parallel(Tuple(components))
 
-@doc "
+@doc """
 
 Compose univariate distributions into [`Parallel`](@ref) branches.
 
@@ -150,7 +150,7 @@ event_names(d)
 - [`Parallel`](@ref): the composer type
 - [`sequential`](@ref), [`resolve`](@ref), [`compete`](@ref): the sibling constructors
 - [`compose`](@ref): the NamedTuple/table/matrix front-end
-"
+"""
 Base.@constprop :aggressive function parallel(branches::Pair...)
     length(branches) >= 1 ||
         throw(ArgumentError("parallel needs at least one branch"))
@@ -176,7 +176,7 @@ end
 
 # Branch names, one per component.
 
-@doc "
+@doc """
 
 Nested, name-keyed parameters of the branches.
 
@@ -187,21 +187,21 @@ via [`composed_to_table`](@ref); a composed distribution reconstructs through
 [`compose`](@ref), not through `Distribution(params...)`.
 
 See also: [`composed_to_table`](@ref), [`event_names`](@ref), [`event`](@ref)
-"
+"""
 params(d::Parallel) = _composed_params(d)
 
-@doc "
+@doc """
 
 Log probability density of a branch-value vector, summed over branches.
 
 See also: [`Parallel`](@ref)
-"
+"""
 function logpdf(d::Parallel, x::AbstractVector)
     length(x) == length(d) || _throw_logpdf_dimmismatch(d, x, "branch")
     return _composite_logpdf(d.components, x)
 end
 
-@doc "
+@doc """
 
 Log probability density of a branch-value vector admitting `missing` branches:
 `missing` in a slot means that branch was not observed (the ecosystem-wide
@@ -209,21 +209,21 @@ convention), scoring the observed branches and integrating out the rest (each
 unobserved branch's own marginal contributes zero log density).
 
 See also: [`Parallel`](@ref)
-"
+"""
 function logpdf(d::Parallel, x::AbstractVector{>:Missing})
     length(x) == length(d) || _throw_logpdf_dimmismatch(d, x, "branch")
     return _composite_logpdf(d.components, x)
 end
 
-@doc "
+@doc """
 
 Probability density of a branch-value vector.
 
 See also: [`logpdf`](@ref)
-"
+"""
 pdf(d::Parallel, x::AbstractVector) = exp(logpdf(d, x))
 
-@doc "
+@doc """
 
 Sample a branch realisation as a `NamedTuple` keyed by the per-branch value
 names: one entry per leaf branch, a nested
@@ -232,19 +232,19 @@ under dotted-joined names, and a [`Resolve`](@ref) branch contributing its own
 collapsed scalar.
 
 See also: [`Parallel`](@ref)
-"
+"""
 Base.rand(rng::AbstractRNG, d::Parallel) = _named_composer_rand(rng, d)
 
 Base.rand(d::Parallel) = rand(default_rng(), d)
 sampler(d::Parallel) = d
 
-@doc "
+@doc """
 
 Print a [`Parallel`](@ref) composer as a recursive indented tree, descending
 into any nested composer children so the whole structure is shown at once.
 
 See also: [`Parallel`](@ref)
-"
+"""
 function Base.show(io::IO, ::MIME"text/plain", d::Parallel)
     _show_composer_tree(io, d)
     return nothing

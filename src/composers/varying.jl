@@ -23,7 +23,7 @@
 
 # --- the per-record / per-step context -------------------------------------
 
-@doc "
+@doc """
 
 Supertype of the covariate contexts a composed tree is resolved against.
 
@@ -35,10 +35,10 @@ context. [`instantiate`](@ref) dispatches on `AbstractContext`.
 # See also
 - [`Context`](@ref): the concrete covariate bag.
 - [`instantiate`](@ref): resolves a tree against a context.
-"
+"""
 abstract type AbstractContext end
 
-@doc "
+@doc """
 
 The covariate context a [`Varying`](@ref) leaf is resolved against.
 
@@ -63,7 +63,7 @@ ctx.covariates.time
 # See also
 - [`instantiate`](@ref): resolve a tree/leaf against a context.
 - [`Varying`](@ref): the context-indexed leaf.
-"
+"""
 struct Context{NT <: NamedTuple} <: AbstractContext
     "The covariates keyed by name (`time`, `region`, sampled params, ...)."
     covariates::NT
@@ -91,11 +91,12 @@ end
     )
 end
 
-# Whether a context carries a named covariate. The `Choose`-on-the-seam path uses
-# this to decide select-vs-resolve-all; a custom `AbstractContext` extends it.
+# Whether a context carries a named covariate. The `Choose`-on-the-seam path
+# uses this to decide select-vs-resolve-all; a custom `AbstractContext` extends
+# it.
 _has_covariate(ctx::Context, name::Symbol) = haskey(ctx.covariates, name)
 
-@doc "
+@doc """
 
 Add or override covariates on a [`Context`](@ref), returning a new context.
 
@@ -136,7 +137,7 @@ drawn = with_covariates(base; inc_shape = 2.3)   # sampler adds a latent param
 # See also
 - [`rebind_covariates`](@ref): change covariates the context already carries.
 - [`Context`](@ref), [`instantiate`](@ref), [`Varying`](@ref).
-"
+"""
 function with_covariates(ctx::Context; covariates...)
     new = NamedTuple(covariates)
     _check_new_covariates(keys(ctx.covariates), keys(new))
@@ -160,7 +161,7 @@ end
     )
 end
 
-@doc "
+@doc """
 
 Change covariates a [`Context`](@ref) already carries, returning a new context.
 
@@ -191,7 +192,7 @@ rebind_covariates(ctx; inc_shape = 2.5).covariates
 # See also
 - [`with_covariates`](@ref): add new covariates.
 - [`Context`](@ref), [`Varying`](@ref).
-"
+"""
 function rebind_covariates(ctx::Context; covariates...)
     new = NamedTuple(covariates)
     for k in keys(new)
@@ -202,7 +203,7 @@ end
 
 # --- the Varying leaf -------------------------------------------------------
 
-@doc "
+@doc """
 
 A context-indexed leaf: a delay whose distribution varies with a covariate.
 
@@ -242,7 +243,7 @@ inventoried (see the design note's open questions).
 - [`varying`](@ref): friendly constructor.
 - [`instantiate`](@ref): resolves the leaf against a context.
 - [`Context`](@ref): the covariate bag.
-"
+"""
 struct Varying{F, D} <: UnivariateDistribution{Continuous}
     "Map from a covariate value to a `UnivariateDistribution`."
     f::F
@@ -252,7 +253,7 @@ struct Varying{F, D} <: UnivariateDistribution{Continuous}
     reference::D
 end
 
-@doc "
+@doc """
 
 Build a [`Varying`](@ref) context-indexed leaf.
 
@@ -287,7 +288,7 @@ mean(instantiate(d, Context(time = 5.0))) # the delay at t = 5
 # See also
 - [`Varying`](@ref): the leaf type.
 - [`instantiate`](@ref): resolve against a context.
-"
+"""
 function varying(f; covariate::Symbol = :time, reference = f(0.0))
     is_composable(reference) || throw(
         ArgumentError(
@@ -298,7 +299,7 @@ function varying(f; covariate::Symbol = :time, reference = f(0.0))
     return Varying(f, covariate, reference)
 end
 
-@doc "
+@doc """
 
 Build a covariate-threshold [`Varying`](@ref) node: one subtree below a
 covariate value, another at or above it.
@@ -332,7 +333,7 @@ instantiate(sw, Context(x = 15.0))   # the `above` subtree
 
 # See also
 - [`varying`](@ref): the general covariate-indexed map this specialises.
-"
+"""
 function threshold(
         covariate::Symbol, cutoff::Real;
         below, above, reference = below
@@ -365,7 +366,9 @@ sampler(d::Varying) = sampler(d.reference)
 # keyword (e.g. `rand(varying_node; outcome = true)`), so a `Varying`
 # wrapping a `Resolve`/`Compete` supports its reference's full sampling
 # surface, not just the bare draw.
-Base.rand(rng::AbstractRNG, d::Varying; kwargs...) = rand(rng, d.reference; kwargs...)
+Base.rand(rng::AbstractRNG, d::Varying; kwargs...) = rand(
+    rng, d.reference; kwargs...
+)
 function Base.rand(d::Varying; kwargs...)
     return rand(default_rng(), d.reference; kwargs...)
 end
@@ -399,13 +402,13 @@ function from_table(::Type{<:Varying}, inner, attrs::NamedTuple)
 end
 shared_tag(d::Varying) = shared_tag(d.reference)
 
-@doc "
+@doc """
 
 Print a [`Varying`](@ref) leaf as its constructor form: the covariate it maps
 and its reference distribution.
 
 See also: [`varying`](@ref)
-"
+"""
 function Base.show(io::IO, d::Varying)
     print(io, "varying(", d.covariate, " -> ", _leaf_label(d.reference), ")")
     return nothing
@@ -446,7 +449,9 @@ event_tree(d::Varying) = event_tree(d.reference)
 # keeps a plain-leaf reference on its existing `::Any` branch (the name,
 # unchanged) and only a composite reference expands to its own nested
 # NamedTuple.
-_event_tree_child(name::Symbol, d::Varying) = _event_tree_child(name, d.reference)
+_event_tree_child(name::Symbol, d::Varying) = _event_tree_child(
+    name, d.reference
+)
 
 # The flat, data-free value-vector contract (`child_nleaves`/`child_logpdf`/
 # `child_rand!`, see nesting.jl): a `Varying` nested as a `Sequential`/
@@ -496,7 +501,7 @@ end
 
 # --- the resolution seam ----------------------------------------------------
 
-@doc "
+@doc """
 
 Resolve a composed tree (or a leaf) against a [`Context`](@ref).
 
@@ -533,7 +538,7 @@ Parameters:
 # See also
 - [`Varying`](@ref), [`Context`](@ref): the leaf and the covariate bag.
 - [`observed_distribution`](@ref): collapse the resolved chain to its kernel.
-"
+"""
 instantiate(d, ::Nothing) = d
 instantiate(d, ::AbstractContext) = d
 # Recurses into the produced subtree, not just `d.f(...)` alone: `f` can
@@ -563,11 +568,12 @@ end
 
 # A `Choose` selects an alternative by an observed data field (its `selector`).
 # That is the categorical instance of covariate indexing, so it joins the same
-# seam: if the context carries the selector covariate, `instantiate` selects that
-# alternative and resolves it (collapsing the disjunction to the chosen branch),
-# unifying `Choose`'s `kind`-keyword dispatch with the continuous covariate case.
-# Without the selector in the context there is no selection yet, so every
-# alternative is resolved and the `Choose` is kept (the forward-simulation form).
+# seam: if the context carries the selector covariate, `instantiate` selects
+# that alternative and resolves it (collapsing the disjunction to the chosen
+# branch), unifying `Choose`'s `kind`-keyword dispatch with the continuous
+# covariate case. Without the selector in the context there is no selection yet,
+# so every alternative is resolved and the `Choose` is kept (the
+# forward-simulation form).
 function instantiate(d::Choose, ctx::AbstractContext)
     if _has_covariate(ctx, d.selector)
         return instantiate(_pick(d, _covariate(ctx, d.selector)), ctx)
@@ -584,7 +590,7 @@ end
 
 # --- guarding against a forgotten `instantiate` -----------------------------
 
-@doc "
+@doc """
 
 Whether a composed distribution still contains an un-resolved [`Varying`](@ref) leaf.
 
@@ -624,7 +630,7 @@ false
 - [`instantiate`](@ref): resolve every varying leaf against a context.
 - [`Varying`](@ref): the context-indexed leaf.
 - [`has_uncertain`](@ref): the same guard for the latent (uncertain) case.
-"
+"""
 has_varying(d::Varying) = true
 has_varying(::Any) = false
 has_varying(d::Truncated) = has_varying(d.untruncated)
@@ -651,7 +657,7 @@ has_varying(d::AbstractOneOf) = any(has_varying, node_children(d))
 # A dedicated tree walk (not routed through `node_children`) since it needs
 # per-position edge names (`component_names`), like `composed_to_table`'s walk.
 
-@doc "
+@doc """
 
 The covariate names a composed distribution's [`Varying`](@ref) leaves and
 data-selected [`Choose`](@ref) disjunctions will read, keyed to the node paths
@@ -688,7 +694,7 @@ Dict{Symbol, Vector{Symbol}} with 1 entry:
 - [`required_parameters`](@ref): the symmetric sibling over unpinned parameters.
 - [`missing_covariates`](@ref): check a [`Context`](@ref) against this set.
 - [`has_varying`](@ref): the boolean guard this generalises.
-"
+"""
 function required_covariates(d)
     acc = Dict{Symbol, Vector{Symbol}}()
     _walk_covariates!(acc, d, ())
@@ -730,7 +736,9 @@ end
 
 # Fixed-structure wrappers are transparent: a `Varying` leaf nested under a
 # `Truncated`/`Censored`/`Shared` wrapper still reports its covariate.
-_walk_covariates!(acc, d::Truncated, path) = _walk_covariates!(acc, d.untruncated, path)
+_walk_covariates!(acc, d::Truncated, path) = _walk_covariates!(
+    acc, d.untruncated, path
+)
 function _walk_covariates!(acc, d::Distributions.Censored, path)
     return _walk_covariates!(acc, d.uncensored, path)
 end
@@ -738,7 +746,7 @@ _walk_covariates!(acc, d::Shared, path) = _walk_covariates!(acc, d.dist, path)
 
 _walk_covariates!(acc, ::Any, path) = nothing
 
-@doc "
+@doc """
 
 The unpinned (estimated) parameters a composed distribution's
 [`composed_to_table`](@ref) still needs, as `(edge, param)` pairs.
@@ -773,7 +781,7 @@ required_parameters(tree)
 # See also
 - [`required_covariates`](@ref): the symmetric sibling over covariate columns.
 - [`composed_to_table`](@ref): the full structural inventory this reads.
-"
+"""
 function required_parameters(d)
     s = _ParamSink()
     _walk_rows!(s, Set{Symbol}(), d, ())
@@ -784,7 +792,7 @@ function required_parameters(d)
     ]
 end
 
-@doc "
+@doc """
 
 The covariate names [`required_covariates`](@ref)`(d)` lists that a
 [`Context`](@ref) does not carry.
@@ -816,7 +824,8 @@ Symbol[]
 # See also
 - [`required_covariates`](@ref): the full set this checks against.
 - [`instantiate`](@ref): resolve a tree once its covariates are all present.
-"
+"""
 function missing_covariates(d, ctx::AbstractContext)
-    return [name for name in keys(required_covariates(d)) if !_has_covariate(ctx, name)]
+    names = keys(required_covariates(d))
+    return [name for name in names if !_has_covariate(ctx, name)]
 end
