@@ -34,8 +34,8 @@ __precompile__(false)
 
 using ComposedDistributions
 using ComposedDistributions: unflatten, update
-using Distributions: Dirac, Gamma, LogNormal, Normal, Uniform, logpdf, probs,
-    truncated, censored
+using Distributions: Dirac, Exponential, Gamma, LogNormal, Normal, Uniform,
+    logpdf, probs, truncated, censored
 using ConvolvedDistributions: convolved
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -540,6 +540,36 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(r -> logpdf(chain, r), data)
         end,
         [2.0, 0.5, 3.0], (Constant(mixed_records),)
+    )
+
+    # A race between a delay from onset and a delay from infection, scored by
+    # event time: exact, windowed and unseen outcomes with exact onsets.
+    anchored_records = [
+        (infection = 0.0, onset = 4.0, self = 5.0, traced = missing),
+        (
+            infection = 0.0, onset = 3.0, self = missing,
+            traced_lower = 6.0, traced_upper = 7.0,
+        ),
+        (
+            infection = 0.0, onset = 2.0, self = missing, traced = missing,
+            obs_time = 8.0,
+        ),
+    ]
+    _push!(
+        "Anchored race, a delay from onset against one from infection",
+        (θ, data) -> begin
+            case = compose(
+                (
+                    infection_onset = LogNormal(θ[1], 0.5),
+                    isolation = compete(
+                        :self => from_event(:onset, Exponential(θ[2])),
+                        :traced => Gamma(θ[3], 2.0)
+                    ),
+                )
+            )
+            sum(r -> logpdf(case, r), data)
+        end,
+        [1.2, 2.0, 4.0], (Constant(anchored_records),)
     )
 
     # A death-or-no-event split scored by event time: a daily-windowed death,

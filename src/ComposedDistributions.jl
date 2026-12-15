@@ -118,6 +118,9 @@ export Choose, choose
 # interface treats its occurrences as one free parameter.
 export Shared, shared
 
+# Timing a leaf from a named earlier event.
+export from_event
+
 # Parameter uncertainty: a leaf whose parameters are themselves distributions
 # (nestable). `rand` draws the marginal; `update(tree, params)` collapses an
 # uncertain leaf to its concrete template. `has_uncertain` flags a tree that
@@ -279,6 +282,7 @@ include("composers/event_times.jl")
 include("composers/event_records.jl")
 include("composers/outcome_records.jl")
 include("composers/truncated_records.jl")
+include("composers/from_event.jl")
 
 # The reusable interface-conformance harness (`TestUtils.test_interface` and
 # friends). Last: it uses the whole public surface defined above.
