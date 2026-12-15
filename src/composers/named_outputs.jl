@@ -52,7 +52,7 @@ end
 # derivation). A result that is already a `NamedTuple` passes through unchanged.
 function _as_named(names::Tuple, v::AbstractVector)
     length(names) == length(v) || _throw_as_named_dimmismatch(names, v)
-    return NamedTuple{names}(Tuple(v))
+    return NamedTuple{names}(ntuple(i -> v[i], Val(length(names))))
 end
 _as_named(::Tuple, v::NamedTuple) = v
 
@@ -76,26 +76,27 @@ _output_names(d::Union{Sequential, Parallel}) = _value_names(d)
 # Names from nested levels are joined into a single dotted-underscore path
 # (`:r1_step_1`) so a positional default repeated across nesting levels still
 # yields unique NamedTuple keys (a leaf at the top level keeps its bare name).
-function _value_names(d::Union{Sequential, Parallel})
+_value_names(d::Union{Sequential, Parallel}) = _value_names_of(typeof(d))
+
+# Read from the tree's type only, so a concrete tree's names fold to a
+# constant (see `_event_names_of`).
+Base.@assume_effects :foldable function _value_names_of(::Type{T}) where {T}
     out = Symbol[]
-    names = component_names(d)
-    for i in eachindex(d.components)
-        _append_value_names!(out, (names[i],), d.components[i])
+    for (name, C) in zip(_node_names(T), _child_types(T))
+        _append_value_names!(out, (name,), C)
     end
     return Tuple(out)
 end
 
 function _append_value_names!(
-        out, path::Tuple,
-        child::Union{Sequential, Parallel}
-    )
-    cnames = component_names(child)
-    for i in eachindex(child.components)
-        _append_value_names!(out, (path..., cnames[i]), child.components[i])
+        out, path::Tuple, ::Type{C}
+    ) where {C <: Union{Sequential, Parallel}}
+    for (name, D) in zip(_node_names(C), _child_types(C))
+        _append_value_names!(out, (path..., name), D)
     end
     return out
 end
-function _append_value_names!(out, path::Tuple, ::Any)
+function _append_value_names!(out, path::Tuple, ::Type)
     push!(out, _join_value_path(path))
     return out
 end

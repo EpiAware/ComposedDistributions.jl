@@ -63,11 +63,17 @@ column is an event time), distinct from the edge names
 ([`component_names`](@ref) / the parameter inventory).
 """
 function _flat_event_names(d::Union{Sequential, Parallel})
+    return _event_names_of(typeof(d))
+end
+
+# The walk reads only the tree's type, so the compiler folds the names of a
+# concrete tree to a constant and `Val(_flat_event_names(d))` infers.
+Base.@assume_effects :foldable function _event_names_of(::Type{T}) where {T}
     names = Symbol[]
     counter = Ref(0)
-    origin = _root_origin_name(d, counter)
+    origin = _root_origin_name(T, counter)
     push!(names, origin)
-    _walk_targets!(names, d, origin, counter)
+    _walk_targets!(names, T, origin, counter)
     return Tuple(names)
 end
 
@@ -76,55 +82,68 @@ end
 # its own it exposes the origin plus one slot per outcome named by its outcomes.
 _flat_event_names(c::AbstractOneOf) = (:event_1, component_names(c)...)
 
+# The type-level view of a node the walks read: its child names and the types
+# of its children, outcomes, default alternative or reference.
+_node_names(::Type{<:Union{Sequential{n}, Parallel{n}}}) where {n} = n
+_node_names(::Type{<:Compete{n}}) where {n} = n
+_node_names(::Type{<:Resolve{n}}) where {n} = n
+_child_types(::Type{T}) where {T} = Tuple(fieldtype(T, :components).parameters)
+_outcome_types(::Type{T}) where {T} = Tuple(fieldtype(T, :delays).parameters)
+_default_alternative(::Type{T}) where {T <: Choose} =
+    first(fieldtype(T, :alternatives).parameters)
+
 # The root origin event name E_0: derived from the first edge's name split, else
 # positional. For a `Sequential` the first edge is `components[1]`; for a
 # `Parallel` it is the first branch. A nested first child recurses to its own
 # first edge.
-function _root_origin_name(d::Union{Sequential, Parallel}, counter)
-    name1 = component_names(d)[1]
-    pair = _edge_origin_pair(name1, d.components[1])
+function _root_origin_name(
+        ::Type{T}, counter
+    ) where {T <: Union{Sequential, Parallel}}
+    pair = _root_origin_name_or_nothing(T)
     pair === nothing && return _next_event_name(counter)
     return pair
 end
 
 # The origin event name implied by an edge: the first half of a split edge name,
 # recursing into a nested child's first edge. `nothing` when no name splits.
-function _edge_origin_pair(edge_name::Symbol, child)
+function _edge_origin_pair(edge_name::Symbol, ::Type)
     split = _split_edge_name(edge_name)
     return split === nothing ? nothing : split[1]
 end
 function _edge_origin_pair(
-        edge_name::Symbol, child::Union{Sequential, Parallel}
-    )
-    return _root_origin_name_or_nothing(child)
+        edge_name::Symbol, ::Type{C}
+    ) where {C <: Union{Sequential, Parallel}}
+    return _root_origin_name_or_nothing(C)
 end
 # A nested `Choose` as a first edge derives its origin from the edge name split
 # (a leaf alternative) or its default alternative's own first edge (a composer
 # alternative); the alternatives share the slot layout, so the default names it.
-function _edge_origin_pair(edge_name::Symbol, child::Choose)
-    return _edge_origin_pair(edge_name, _flat_select_alternative(child))
+function _edge_origin_pair(edge_name::Symbol, ::Type{C}) where {C <: Choose}
+    return _edge_origin_pair(edge_name, _default_alternative(C))
 end
-function _root_origin_name_or_nothing(d::Union{Sequential, Parallel})
-    name1 = component_names(d)[1]
-    return _edge_origin_pair(name1, d.components[1])
+function _root_origin_name_or_nothing(
+        ::Type{T}
+    ) where {T <: Union{Sequential, Parallel}}
+    return _edge_origin_pair(_node_names(T)[1], _child_types(T)[1])
 end
 
-# Append the target event(s) of each edge of composer `d` hanging off `origin`.
+# Append the target event(s) of each edge of composer `T` hanging off `origin`.
 # A `Sequential` threads the terminal event forward step to step; a `Parallel`
 # hangs every branch off the shared origin.
-function _walk_targets!(names, d::Sequential, origin::Symbol, counter)
+function _walk_targets!(
+        names, ::Type{T}, origin::Symbol, counter
+    ) where {T <: Sequential}
     prev = origin
-    enames = component_names(d)
-    for i in eachindex(d.components)
-        prev = _walk_edge!(names, enames[i], d.components[i], prev, counter)
+    for (name, C) in zip(_node_names(T), _child_types(T))
+        prev = _walk_edge!(names, name, C, prev, counter)
     end
     return nothing
 end
-
-function _walk_targets!(names, d::Parallel, origin::Symbol, counter)
-    enames = component_names(d)
-    for i in eachindex(d.components)
-        _walk_edge!(names, enames[i], d.components[i], origin, counter)
+function _walk_targets!(
+        names, ::Type{T}, origin::Symbol, counter
+    ) where {T <: Parallel}
+    for (name, C) in zip(_node_names(T), _child_types(T))
+        _walk_edge!(names, name, C, origin, counter)
     end
     return nothing
 end
@@ -135,21 +154,18 @@ end
 # recurses and returns its terminal (its last leaf for a chain, the shared
 # origin for a parallel, mirroring `_terminal_offset`).
 function _walk_edge!(
-        names, edge_name::Symbol, child,
-        origin::Symbol, counter
+        names, edge_name::Symbol, ::Type, origin::Symbol, counter
     )
     split = _split_edge_name(edge_name)
     target = split === nothing ? _next_event_name(counter) : split[2]
     push!(names, target)
     return target
 end
-
 function _walk_edge!(
-        names, edge_name::Symbol,
-        child::Union{Sequential, Parallel}, origin::Symbol, counter
-    )
-    _walk_targets!(names, child, origin, counter)
-    return _nested_terminal_name(child, names, origin)
+        names, edge_name::Symbol, ::Type{C}, origin::Symbol, counter
+    ) where {C <: Union{Sequential, Parallel}}
+    _walk_targets!(names, C, origin, counter)
+    return _nested_terminal_name(C, names, origin)
 end
 
 # A nested `Resolve` edge contributes event name(s) per outcome, anchored at the
@@ -166,15 +182,10 @@ end
 # (the chain does not continue through a single outcome), so its terminal name
 # is the shared origin it hangs off.
 function _walk_edge!(
-        names, edge_name::Symbol, child::AbstractOneOf,
-        origin::Symbol, counter
-    )
-    cnames = component_names(child)
-    for k in eachindex(cnames)
-        _walk_one_of_outcome!(
-            names, cnames[k], child.delays[k],
-            origin, counter
-        )
+        names, edge_name::Symbol, ::Type{C}, origin::Symbol, counter
+    ) where {C <: AbstractOneOf}
+    for (oname, D) in zip(_node_names(C), _outcome_types(C))
+        _walk_one_of_outcome!(names, oname, D, origin, counter)
     end
     return origin
 end
@@ -186,61 +197,53 @@ end
 # parent anchor shared into the subtree (no extra slot), so the subtree's own
 # target events fill the outcome's slice.
 function _walk_one_of_outcome!(
-        names, oname::Symbol,
-        delay, origin::Symbol, counter
+        names, oname::Symbol, ::Type, origin::Symbol, counter
     )
     push!(names, oname)
     return nothing
 end
-
 function _walk_one_of_outcome!(
-        names, oname::Symbol,
-        delay::Union{Sequential, Parallel}, origin::Symbol, counter
-    )
-    _walk_targets!(names, delay, oname, counter)
+        names, oname::Symbol, ::Type{D}, origin::Symbol, counter
+    ) where {D <: Union{Sequential, Parallel}}
+    _walk_targets!(names, D, oname, counter)
     return nothing
 end
 
 # A `Choose` outcome routes to one alternative of a shared event-slot width; its
 # default alternative names the slot(s), anchored at the outcome's resolution.
 function _walk_one_of_outcome!(
-        names, oname::Symbol, delay::Choose,
-        origin::Symbol, counter
-    )
+        names, oname::Symbol, ::Type{D}, origin::Symbol, counter
+    ) where {D <: Choose}
     return _walk_one_of_outcome!(
-        names, oname,
-        _flat_select_alternative(delay), origin, counter
+        names, oname, _default_alternative(D), origin, counter
     )
 end
 
 # A nested `Resolve` outcome (a one_of node as a one_of branch) recurses
 # through the one_of walk, anchored at the outcome's resolution event.
 function _walk_one_of_outcome!(
-        names, oname::Symbol, delay::AbstractOneOf,
-        origin::Symbol, counter
-    )
-    _walk_edge!(names, oname, delay, oname, counter)
+        names, oname::Symbol, ::Type{D}, origin::Symbol, counter
+    ) where {D <: AbstractOneOf}
+    _walk_edge!(names, oname, D, oname, counter)
     return nothing
 end
 
 # A nested `Choose` edge contributes the event name(s) of its default (first)
 # alternative: the alternatives share one event-slot width, so the slot layout
-# is the same whichever routes, and the default names the slot for `event_names`
-# / `rand`. A leaf alternative pushes the split target of the edge name (so a
+# is the same whichever routes, and the default names it for `event_names` /
+# `rand`. A leaf alternative pushes the split target of the edge name (so a
 # `:admit_death` Choose edge still names its slot `:death`); a composer
 # alternative recurses through its own walk.
 function _walk_edge!(
-        names, edge_name::Symbol, child::Choose,
-        origin::Symbol, counter
-    )
+        names, edge_name::Symbol, ::Type{C}, origin::Symbol, counter
+    ) where {C <: Choose}
     return _walk_edge!(
-        names, edge_name, _flat_select_alternative(child),
-        origin, counter
+        names, edge_name, _default_alternative(C), origin, counter
     )
 end
 
-_nested_terminal_name(::Parallel, names, origin::Symbol) = origin
-_nested_terminal_name(::Sequential, names, origin::Symbol) = names[end]
+_nested_terminal_name(::Type{<:Parallel}, names, origin::Symbol) = origin
+_nested_terminal_name(::Type{<:Sequential}, names, origin::Symbol) = names[end]
 
 # Allocate the next positional event name `:event_i`.
 function _next_event_name(counter)

@@ -485,18 +485,21 @@ end
 _event_child_nleaves(d::Varying) = _event_child_nleaves(d.reference)
 _one_of_outcome_slots(d::Varying) = _one_of_outcome_slots(d.reference)
 _is_composer_outcome(d::Varying) = _is_composer_outcome(d.reference)
-function _edge_origin_pair(edge_name::Symbol, child::Varying)
-    return _edge_origin_pair(edge_name, child.reference)
+_reference_type(::Type{V}) where {V <: Varying} = fieldtype(V, :reference)
+function _edge_origin_pair(edge_name::Symbol, ::Type{V}) where {V <: Varying}
+    return _edge_origin_pair(edge_name, _reference_type(V))
 end
 function _walk_edge!(
-        names, edge_name::Symbol, child::Varying, origin::Symbol, counter
-    )
-    return _walk_edge!(names, edge_name, child.reference, origin, counter)
+        names, edge_name::Symbol, ::Type{V}, origin::Symbol, counter
+    ) where {V <: Varying}
+    R = _reference_type(V)
+    return _walk_edge!(names, edge_name, R, origin, counter)
 end
 function _walk_one_of_outcome!(
-        names, oname::Symbol, delay::Varying, origin::Symbol, counter
-    )
-    return _walk_one_of_outcome!(names, oname, delay.reference, origin, counter)
+        names, oname::Symbol, ::Type{V}, origin::Symbol, counter
+    ) where {V <: Varying}
+    R = _reference_type(V)
+    return _walk_one_of_outcome!(names, oname, R, origin, counter)
 end
 
 # --- the resolution seam ----------------------------------------------------
