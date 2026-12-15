@@ -72,8 +72,8 @@ Base.@kwdef struct InterfaceFixture{D}
     "An in-support realisation to score (a scalar for a univariate node, a flat
     `Vector` or a labelled `NamedTuple` for a multivariate composer)."
     draw::Any = nothing
-    "A known `event` path (tuple of Symbols) that must round-trip, or " *
-        "`nothing`."
+    "A known `event` path (tuple of Symbols) that must round-trip, or
+    `nothing`."
     path::Union{Nothing, Tuple} = nothing
     "The `kind` keyword for a `Choose` fixture, or `nothing`."
     kind::Union{Nothing, Symbol} = nothing
