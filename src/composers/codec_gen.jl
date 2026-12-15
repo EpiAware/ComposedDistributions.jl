@@ -26,18 +26,33 @@
 #
 # Used by the generated `unflatten`/`flatten`/`flat_dimension` below.
 
-# Refuse eagerly when `d` still carries a `Varying` leaf: unlike `Uncertain`,
-# whose row already tracks concrete template values, a `Varying` leaf's row
-# reports its `reference` only, so the codec would otherwise silently ignore
-# the covariate dependence rather than score it.
+# Refuse eagerly when `d` carries a `Varying` leaf with estimated parameters:
+# unlike `Uncertain`, whose row already tracks concrete template values, a
+# `Varying` leaf's row reports its `reference` only, so the codec would
+# otherwise estimate parameters the covariate map ignores. A varying leaf with
+# nothing estimated is fixed structure, so a tree holding one still encodes,
+# and a likelihood can `instantiate` it per record.
 function _reject_varying(d, what)
-    has_varying(d) && throw(
+    _estimated_varying(d) && throw(
         ArgumentError(
-            "cannot $what a tree with varying leaves; resolve them with " *
-                "`instantiate(tree, context)` first"
+            "cannot $what a tree whose varying leaves have uncertain " *
+                "parameters; the covariate map ignores them. Resolve the " *
+                "leaves with `instantiate(tree, context)` first"
         )
     )
     return nothing
+end
+
+# Whether a varying leaf below `d` has estimated parameters. An unknown node
+# that holds a varying leaf counts as estimated, so it is refused as before.
+_estimated_varying(d) = has_varying(d)
+_estimated_varying(d::Varying) = has_uncertain(d.reference)
+_estimated_varying(d::Truncated) = _estimated_varying(d.untruncated)
+_estimated_varying(d::Shared) = _estimated_varying(d.dist)
+function _estimated_varying(
+        d::Union{AbstractComposedDistribution{Multivariate}, AbstractOneOf}
+    )
+    return any(_estimated_varying, node_children(d))
 end
 
 # Hoisted into its own `@noinline` function (not inlined into `unflatten`'s

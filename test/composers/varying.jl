@@ -706,3 +706,33 @@ end
     @test logpdf(seq_v, observed) ≈ logpdf(seq_bare, observed)
     @test logpdf(seq_v, observed) ≈ logpdf(seq_v, [3.2, 1.7])
 end
+
+@testitem "varying: a tree with fixed varying leaves still encodes" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: reconstruct, flat_dimension
+
+    # The varying leaf has nothing estimated, so the codec can rebuild the
+    # tree and a likelihood can instantiate it per record.
+    leaf = varying(t -> Gamma(2.0, 1.0 + t); covariate = :time)
+    prior = LogNormal(0.7, 0.2)
+    tree = sequential(
+        :onset_admit => uncertain(Gamma(2.0, 1.0); alpha = prior),
+        :admit_death => leaf,
+    )
+    @test flat_dimension(tree) == 1
+    fitted = reconstruct(tree, [2.5])
+    rec = (onset_admit = 1.0, admit_death = 2.0)
+    ref = logpdf(Gamma(2.5, 1.0), 1.0) + logpdf(Gamma(2.0, 4.0), 2.0)
+    @test logpdf(instantiate(fitted, Context(time = 3.0)), rec) ≈ ref
+
+    # A varying leaf with estimated parameters is still refused: the map
+    # ignores them.
+    estimated = sequential(
+        :onset_admit => uncertain(Gamma(2.0, 1.0); alpha = prior),
+        :admit_death => varying(
+            t -> Gamma(2.0, 1.0 + t);
+            reference = uncertain(Gamma(2.0, 1.0); alpha = prior)
+        ),
+    )
+    @test_throws ArgumentError reconstruct(estimated, [1.0, 2.0])
+end
