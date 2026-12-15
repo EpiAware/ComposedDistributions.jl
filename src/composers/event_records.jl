@@ -201,7 +201,7 @@ struct _OutcomeLaw{D, P} <: UnivariateDistribution{Continuous}
     dist::D
     p::P
 end
-pdf(d::_OutcomeLaw, x::Real) = d.p * pdf(d.dist, x)
+pdf(d::_OutcomeLaw, x::Real) = d.p * pdf_ad_safe(d.dist, x)
 cdf(d::_OutcomeLaw, x::Real) = d.p * cdf_ad_safe(d.dist, x)
 function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
     return L.p * _uniform_window_mass(L.dist, w, hi, lo)
@@ -240,7 +240,7 @@ function pdf(d::_QuadratureConvolution, x::Real)
     x <= 0 && return zero(_quadrature_eltype(d, x))
     us, ws = _window_nodes(0.0, Float64(x))
     return sum(
-        ws[n] * pdf(d.first, us[n]) * pdf(d.second, x - us[n])
+        ws[n] * pdf(d.first, us[n]) * pdf_ad_safe(d.second, x - us[n])
             for n in eachindex(us)
     )
 end
@@ -391,7 +391,9 @@ function _message_at(L, u::Real, nxt::_Window, ::_One)
 end
 function _message_at(L, u::Real, nxt::_Window, m::_NodeValues)
     vs, ws = _window_nodes(nxt)
-    return sum(ws[n] * pdf(L, vs[n] - u) * m[n] for n in eachindex(vs))
+    # Two windows on the same day share nodes, so a gap can be exactly zero:
+    # the AD-safe density is zero there with a zero derivative, not NaN.
+    return sum(ws[n] * pdf_ad_safe(L, vs[n] - u) * m[n] for n in eachindex(vs))
 end
 
 # The last anchor's message from what follows it: nothing, or (with a
