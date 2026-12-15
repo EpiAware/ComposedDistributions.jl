@@ -20,7 +20,7 @@ EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 # ConvolvedDistributions 0.5.0 and the EpiAwareADTools 0.2.5 it needs.
 [sources]
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}  # pragma: allowlist secret
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "000b5398f304e8ecb0154357d9371c6a7d40ab9b"}  # pragma: allowlist secret
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "223e2f94032387fa35219faf8526b51ef768bafa"}  # pragma: allowlist secret
 ADFixtures = {path = "../ADFixtures"}
 ComposedDistributions = {path = "../.."}
 
