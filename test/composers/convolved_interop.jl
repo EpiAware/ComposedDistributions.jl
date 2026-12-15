@@ -503,3 +503,17 @@ end
         (gap = (alpha = Normal(1.0, 2.0),), other = (mu = 0.1, sigma = 0.2))
     )
 end
+
+@testitem "observed_distribution infers a concrete law" begin
+    using ComposedDistributions, ConvolvedDistributions, Distributions, Test
+    chain = sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    @test @inferred(observed_distribution(chain)) isa
+        ConvolvedDistributions.Convolved
+    nested = sequential(
+        :a => Gamma(2.0, 1.0),
+        :b => sequential(:c => LogNormal(0.5, 0.4), :d => Gamma(1.0, 1.0))
+    )
+    @test length(@inferred(observed_distribution(nested)).components) == 3
+    one = sequential(:a => Gamma(2.0, 1.0))
+    @test @inferred(observed_distribution(one)) == Gamma(2.0, 1.0)
+end
