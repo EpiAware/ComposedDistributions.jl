@@ -40,6 +40,7 @@ pages = [
     ],
     "How-to guides" => [
         "Time- and covariate-varying distributions" => "how-to/varying-distributions.md",
+        "Censoring every event of a tree" => "how-to/censoring-every-event.md",
         "FAQ" => "how-to/faq.md",
     ],
     "Explanation" => [
