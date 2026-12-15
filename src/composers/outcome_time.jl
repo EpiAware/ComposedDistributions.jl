@@ -89,6 +89,48 @@ minimum(d::_OutcomeTime) = minimum(d.law)
 maximum(d::_OutcomeTime) = maximum(d.law)
 insupport(d::_OutcomeTime, x::Real) = minimum(d) <= x <= maximum(d)
 
+# The mean time to the outcome, given that it happens. A race integrates the
+# cause's sub-density over the race's quadrature window; a point-mass cause
+# wins only at its point.
+function mean(d::_OutcomeTime{<:Compete})
+    c, k = d.node, d.cause
+    point = _point_mass(c.delays[k])
+    point === nothing || return float(point)
+    lo, hi = _hazard_window(c)
+    first_moment = _hazard_panelled_integrate(
+        u -> u * exp(_hazard_cause_logpdf(c, k, u)), lo, hi, c
+    )
+    return first_moment / d.mass
+end
+# A Resolve outcome's delay that always happens keeps its own mean.
+function mean(d::_OutcomeTime{<:Resolve})
+    occurrence_probability(d.law) == 1 && return mean(d.law)
+    return _survival_mean(d)
+end
+
+# The mean of a law on `[lo, ∞)` from its survival: `lo + ∫ S(t) dt`, over
+# doubling panels until the survival is negligible.
+function _survival_mean(d)
+    lo = float(minimum(d))
+    isfinite(lo) || throw(
+        ArgumentError("the mean of $(d) needs a finite lower support bound")
+    )
+    total, a, width = zero(lo), lo, one(lo)
+    for _ in 1:60
+        total += _gl_integrate(t -> ccdf(d, t), a, a + width)
+        ccdf(d, a + width) < 1.0e-12 && break
+        a, width = a + width, 2 * width
+    end
+    return lo + total
+end
+
+# A Gauss-Legendre integral over `[a, b]` with the event-record rule.
+function _gl_integrate(f, a, b)
+    nodes, weights = _EVENT_RECORD_RULE
+    half, mid = (b - a) / 2, (a + b) / 2
+    return half * sum(w * f(mid + half * x) for (x, w) in zip(nodes, weights))
+end
+
 # The quantile by bisection on the cdf: the upper bracket doubles until it holds
 # the level.
 function quantile(d::_OutcomeTime, p::Real)
