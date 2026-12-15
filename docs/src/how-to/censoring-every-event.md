@@ -22,6 +22,8 @@ tree = model(1.5)
 event_names(tree)
 ```
 
+Each event of the tree is a field of its records, and the two outcomes of the race are events in their own right.
+
 ## Records from a line list
 
 [`event_record`](@ref) turns a draw into a record keyed by event times.

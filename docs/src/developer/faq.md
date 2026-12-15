@@ -11,7 +11,8 @@ It is already covered by the repository's `.gitignore`, so it never gets committ
 ## I pulled `main` after a cross-repo dependency change and something looks stale
 
 Check the `[sources]` block in `Project.toml`.
-Entries pinned to a branch (`rev = "<branch>"`, kept there only until the package registers — see the comment above `[sources]`) are resolved once and then frozen in the local `Manifest.toml`.
+Entries pinned to a branch (`rev = "<branch>"`) are resolved once and then frozen in the local `Manifest.toml`.
+They stay pinned only until the package registers, as the comment above `[sources]` says.
 A plain `git pull` updates this repository's own source but does not touch that frozen resolution, so an upstream branch can move on and your local environment will keep using the old git-tree-sha with no warning or error.
 An entry pinned to a commit SHA does not move.
 
