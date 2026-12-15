@@ -31,6 +31,7 @@ A hospital pathway: an admission delay with literature uncertainty on its typica
 using ComposedDistributions
 using ComposedDistributions: update
 using Distributions, Random
+using ComposedDistributions: event
 
 cfr = 0.12   # case-fatality ratio among admitted cases
 

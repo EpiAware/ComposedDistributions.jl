@@ -116,7 +116,7 @@ export Choose, choose
 
 # Shared-parameter tie: tie a leaf across branches by name so the prior/params
 # interface treats its occurrences as one free parameter.
-export Shared, shared, tie
+export Shared, shared
 
 # Parameter uncertainty: a leaf whose parameters are themselves distributions
 # (nestable). `rand` draws the marginal; `update(tree, params)` collapses an
@@ -145,7 +145,7 @@ export EventSkeleton, @events
 # `Normal(0, 1)` latent per member), a general population is scored centred. The
 # middle of the pooling spectrum between `shared`/`tie` (complete) and
 # independent `uncertain` (none).
-export Pool, pool
+export Pool
 
 # Context-indexed (non-stationary) leaves: a `Varying` leaf varies with a
 # covariate (time, strata, ...); `instantiate(tree, Context(...))` resolves a tree
@@ -158,22 +158,13 @@ export Varying, varying, Context, AbstractContext, instantiate, with_covariates,
 
 # Introspection: the flat parameter table and name introspection.
 # `event_names` is the flat per-event name tuple; `event_tree` the nested tree
-# of event names; `event` fetches a child or descends a path. `inspect` is the
-# opt-in detailed tree print. `update` is `public`, not exported (see
-# `public.jl`): several ecosystem packages have their own `update`-shaped
-# verb, and exporting it risks an ambiguous-binding clash when two packages
-# both export a same-named generic.
-export composed_to_table, event_names, event_tree, event, inspect,
-    reserved_record_fields
+# of event names. `event`, `inspect` and `update` are `public`, not exported
+# (see `public.jl`).
+export composed_to_table, event_names, event_tree, reserved_record_fields
 
 # Record transforms: `event_times` maps a drawn record of per-step increments
 # to absolute positions from the origin; `event_increments` is the inverse.
 export event_times, event_increments, event_record
-
-# Structural edits on a composed tree. `update` (the `path => new_node` method)
-# replaces a named node keeping the shape; `prune` drops a branch and `splice`
-# inserts a step (topology edits).
-export prune, splice
 
 export observed_distribution, outcome_time
 

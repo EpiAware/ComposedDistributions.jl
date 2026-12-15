@@ -8,6 +8,13 @@
 # generic function.
 public update
 
+# Short, generic verbs that would clash with other packages' exports on
+# `using`: call them qualified (`ComposedDistributions.event`) or import them
+# by name. `event` fetches a child or descends a path; `inspect` prints a
+# tree in detail; `prune` drops a branch and `splice` inserts a step; `tie`
+# ties a leaf across branches; `pool` partially pools a parameter.
+public event, inspect, prune, splice, tie, pool
+
 # The composer node-extension contract (see
 # `docs/src/developer/extending.md`, "Writing a new composer node"): a new
 # node implements `node_children` / `node_rebuild` / `component_names`, which

@@ -287,6 +287,7 @@ since they become one group.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: tie
 
 d = choose(:index => compose((inc = Gamma(2.0, 1.0),)),
     :sourced => compose((src = LogNormal(0.5, 0.4), inc = Gamma(2.0, 1.0))))

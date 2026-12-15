@@ -129,6 +129,7 @@ Writes to `io` (default `stdout`) and returns nothing.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: inspect
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
@@ -1908,6 +1909,7 @@ directly with `update`.
 ```jldoctest
 using ComposedDistributions, Distributions
 using ComposedDistributions: update
+using ComposedDistributions: event
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
@@ -1945,6 +1947,7 @@ changes use [`prune`](@ref) or [`splice`](@ref).
 ```jldoctest
 using ComposedDistributions, Distributions
 using ComposedDistributions: update
+using ComposedDistributions: event
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
@@ -1977,6 +1980,7 @@ from a sampler output after reading it into the flat coordinate system.
 ```jldoctest
 using ComposedDistributions, Distributions
 using ComposedDistributions: update
+using ComposedDistributions: event
 
 tree = compose((onset_admit = uncertain(Gamma(2.0, 1.0);
     alpha = LogNormal(log(2.0), 0.2)),
@@ -3028,6 +3032,7 @@ the valid children if a name along the path is not a child at that level
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: event
 
 tree = compose((admit_path = compose((onset_admit = Gamma(2.0, 1.0),
         admit_death = LogNormal(0.5, 0.4))),

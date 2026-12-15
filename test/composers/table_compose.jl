@@ -1,4 +1,5 @@
 @testsnippet RoundTripFixtures begin
+    using ComposedDistributions: pool
     # A snippet gets no default imports, so the package is named explicitly.
     using ComposedDistributions
     using ComposedDistributions: update, component_names
@@ -193,6 +194,7 @@ end
 end
 
 @testitem "compose(table): an edited table composes to the edited tree" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Tables
 
@@ -400,6 +402,7 @@ end
 end
 
 @testitem "compose(table): structure a parameter-only view cannot carry" begin
+    using ComposedDistributions: event
     using ComposedDistributions: shared_tag
     using Distributions
 
@@ -494,6 +497,7 @@ end
 @testitem "compose(table) round-trips a leaf with an extra parameter" setup = [
     ExtraParamLeaves,
 ] begin
+    using ComposedDistributions: event
     using Tables
     thinned = ExtraThin(LogNormal(1.0, 0.5), 0.3)
     tree = compose((onset = thinned, other = Gamma(2.0, 1.0)))

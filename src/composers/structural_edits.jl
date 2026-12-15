@@ -135,6 +135,7 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: event, prune
 
 node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
     :disch => (Gamma(2.0, 1.5), 0.5),
@@ -276,6 +277,7 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: event, splice
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))

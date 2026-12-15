@@ -193,6 +193,7 @@ end
 
 @testitem "rand(p, n): Pool batches from the population" begin
     using ComposedDistributions: pool
+    using ComposedDistributions: pool
     using Distributions, Random
 
     p = pool(:district)
