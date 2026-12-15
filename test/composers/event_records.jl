@@ -181,6 +181,32 @@ end
     @test logpdf(t, rec) ≈ log(ref) rtol = 1.0e-6
 end
 
+@testitem "event records: daily windows before a race outcome" setup = [
+    EventRecordFixture,
+] begin
+    c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    t = sequential(:onset_admit => g1, :admit_end => c)
+    sub(x) = pdf(Gamma(2.0, 1.0), x) * ccdf(LogNormal(0.5, 0.4), x)
+    # Onset uniform on [0, 1), admission missing, outcome `a` in [4, 5).
+    mass(s) = quadgk(
+        y -> sub(y) * (cdf(g1, 5.0 - s - y) - cdf(g1, max(4.0 - s - y, 0.0))),
+        0.0, 4.0 - s, 5.0 - s; rtol = 1.0e-12
+    )[1]
+    ref = quadgk(mass, 0.0, 1.0; rtol = 1.0e-12)[1]
+    rec = (onset = 0.0, admit = missing, a = 4.0, b = missing, interval = 1.0)
+    @test logpdf(t, rec) ≈ log(ref) rtol = 1.0e-8
+    # A wide window on the outcome with an exact onset.
+    wide = (
+        onset = 0.0, admit = missing, a = missing, a_lower = 2.0, a_upper = 9.0,
+        b = missing,
+    )
+    ref2 = quadgk(
+        y -> sub(y) * (cdf(g1, 9.0 - y) - cdf(g1, max(2.0 - y, 0.0))),
+        0.0, 2.0, 9.0; rtol = 1.0e-12
+    )[1]
+    @test logpdf(t, wide) ≈ log(ref2) rtol = 1.0e-8
+end
+
 @testitem "event records: a Parallel tree from a windowed origin" setup = [
     EventRecordFixture,
 ] begin
