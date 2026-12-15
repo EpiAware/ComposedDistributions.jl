@@ -117,18 +117,11 @@ function _survival_mean(d)
     )
     total, a, width = zero(lo), lo, one(lo)
     for _ in 1:60
-        total += _gl_integrate(t -> ccdf(d, t), a, a + width)
+        total += integrate(_HAZARD_PANEL_GL, t -> ccdf(d, t), a, a + width)
         ccdf(d, a + width) < 1.0e-12 && break
         a, width = a + width, 2 * width
     end
     return lo + total
-end
-
-# A Gauss-Legendre integral over `[a, b]` with the event-record rule.
-function _gl_integrate(f, a, b)
-    nodes, weights = _EVENT_RECORD_RULE
-    half, mid = (b - a) / 2, (a + b) / 2
-    return half * sum(w * f(mid + half * x) for (x, w) in zip(nodes, weights))
 end
 
 # The quantile by bisection on the cdf: the upper bracket doubles until it holds
