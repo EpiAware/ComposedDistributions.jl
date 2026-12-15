@@ -212,12 +212,16 @@ event_names(tree)
 
 record = rand(Xoshiro(7), tree)
 
-# The labelled draw round-trips through `logpdf`, either as the record or as its
-# flat vector of values.
+# The resolution's slot is a nested record: the outcome that occurred holds its
+# time and the other outcome is `missing`.
+# The labelled draw round-trips through `logpdf`, which scores the time and the
+# outcome jointly.
+# Giving the slot its time alone scores the time, marginal over the outcome.
 
+resolved_at = coalesce(values(record.path_admit_resolve)...)
 (
-    from_record = logpdf(tree, record),
-    from_vector = logpdf(tree, collect(values(record))),
+    with_outcome = logpdf(tree, record),
+    time_only = logpdf(tree, merge(record, (path_admit_resolve = resolved_at,))),
 )
 
 # A `Resolve` node scores and samples its marginal time to resolution directly.

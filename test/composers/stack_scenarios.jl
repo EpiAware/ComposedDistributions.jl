@@ -310,13 +310,15 @@ end
 
     @test event(stack, :admit_out) isa Resolve
 
-    # rand/logpdf round-trip through the nested one_of (a scalar value slot).
+    # rand/logpdf round-trip through the nested one_of: its slot records the
+    # outcome, and its time alone is the marginal value slot.
     rng = MersenneTwister(20240505)
     draw = rand(rng, stack)
     @test keys(draw) == (:onset_admit, :admit_out)
-    @test draw.admit_out isa Real
+    @test keys(draw.admit_out) == (:death, :disch)
     @test isfinite(logpdf(stack, draw))
-    @test logpdf(stack, draw) ≈ logpdf(stack, collect(values(draw)))
+    marginal = merge(draw, (admit_out = coalesce(values(draw.admit_out)...),))
+    @test logpdf(stack, marginal) ≈ logpdf(stack, collect(values(marginal)))
 
     # Monte-Carlo the observed total (onset gap plus resolution time) against the
     # additive analytic mean (leaf mean plus the mixture marginal mean).
@@ -324,7 +326,7 @@ end
     total = Vector{Float64}(undef, N)
     for i in 1:N
         d = rand(rng, stack)
-        total[i] = d.onset_admit + d.admit_out
+        total[i] = d.onset_admit + coalesce(values(d.admit_out)...)
     end
     @test mean(total) ≈ mean(stack) atol = 0.08
     @test var(total) ≈ var(stack) rtol = 0.06
@@ -342,7 +344,7 @@ end
     @test event(edited, :admit_out, :death) == Gamma(3.0, 2.0)
 
     # One ForwardDiff gradient over the observation, finite.
-    g = ForwardDiff.gradient(v -> logpdf(stack, v), collect(values(draw)))
+    g = ForwardDiff.gradient(v -> logpdf(stack, v), collect(values(marginal)))
     @test length(g) == 2 && all(isfinite, g)
 end
 
@@ -364,12 +366,15 @@ end
     @test event(mix, :fate) isa Compete
     @test event(mix, :report) isa Sequential
 
-    # rand/logpdf round-trip (the Compete arm is one scalar value slot).
+    # rand/logpdf round-trip: the Compete arm's slot records the winning cause,
+    # and its time alone is the marginal value slot.
     rng = MersenneTwister(20240606)
     draw = rand(rng, mix)
     @test keys(draw) == (:fate, :report_onset_notify, :report_notify_confirm)
+    @test keys(draw.fate) == (:death, :recover)
     @test isfinite(logpdf(mix, draw))
-    @test logpdf(mix, draw) ≈ logpdf(mix, collect(values(draw)))
+    marginal = merge(draw, (fate = coalesce(values(draw.fate)...),))
+    @test logpdf(mix, marginal) ≈ logpdf(mix, collect(values(marginal)))
 
     # Per-endpoint moments: the fate endpoint is the racing marginal, the report
     # endpoint the reporting chain's total. Monte-Carlo both.
@@ -382,7 +387,7 @@ end
     report = Vector{Float64}(undef, N)
     for i in 1:N
         d = rand(rng, mix)
-        fate[i] = d.fate
+        fate[i] = coalesce(values(d.fate)...)
         report[i] = d.report_onset_notify + d.report_notify_confirm
     end
     @test mean(fate) ≈ m.fate atol = 0.1
@@ -392,7 +397,7 @@ end
     @test sum(values(probs(event(mix, :fate)))) ≈ 1.0 atol = 1.0e-3
 
     # One ForwardDiff gradient over the observation, finite.
-    g = ForwardDiff.gradient(v -> logpdf(mix, v), collect(values(draw)))
+    g = ForwardDiff.gradient(v -> logpdf(mix, v), collect(values(marginal)))
     @test length(g) == 3 && all(isfinite, g)
 end
 
@@ -423,8 +428,12 @@ end
     draw = rand(rng, deep)
     @test keys(draw) ==
         (:incubation, :branches_hosp_admit_disch, :branches_fatal)
+    @test keys(draw.branches_fatal) == (:death, :disch)
     @test isfinite(logpdf(deep, draw))
-    @test logpdf(deep, draw) ≈ logpdf(deep, collect(values(draw)))
+    marginal = merge(
+        draw, (branches_fatal = coalesce(values(draw.branches_fatal)...),)
+    )
+    @test logpdf(deep, marginal) ≈ logpdf(deep, collect(values(marginal)))
 
     # composed_to_table walks the full tree with dotted edge paths.
     edges = composed_to_table(deep).edge
@@ -438,7 +447,7 @@ end
     @test event(edited, :incubation) == Gamma(3.0, 0.7)
 
     # One ForwardDiff gradient over the observation, finite.
-    g = ForwardDiff.gradient(v -> logpdf(deep, v), collect(values(draw)))
+    g = ForwardDiff.gradient(v -> logpdf(deep, v), collect(values(marginal)))
     @test length(g) == 3 && all(isfinite, g)
 end
 

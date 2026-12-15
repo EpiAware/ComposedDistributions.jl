@@ -242,6 +242,42 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 2.0], (Constant((onset = 2.0, death = missing)),)
     )
 
+    # A one_of node nested in a step-keyed composer: a nested outcome record
+    # scores the winning time and the cause jointly, a plain time scores the
+    # time marginal over the cause.
+    _push!(
+        "Parallel nested Compete outcome record logpdf",
+        (θ, rec) -> logpdf(
+            compose(
+                (
+                    contact = compete(
+                        :transmit => Gamma(θ[1], 2.0),
+                        :isolate => Gamma(3.0, θ[2])
+                    ),
+                    onset = LogNormal(1.5, 0.5),
+                )
+            ),
+            rec
+        ),
+        [2.5, 1.0],
+        (Constant((contact = (transmit = missing, isolate = 1.29), onset = 3.73)),)
+    )
+    _push!(
+        "Sequential nested Resolve outcome record logpdf",
+        (θ, rec) -> logpdf(
+            sequential(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :admit_resolve => resolve(
+                    :death => (Gamma(2.0, θ[2]), 0.3),
+                    :recover => (Gamma(2.0, 1.0), 0.7)
+                )
+            ),
+            rec
+        ),
+        [2.0, 3.0],
+        (Constant((onset_admit = 1.0, admit_resolve = (death = 2.0, recover = missing))),)
+    )
+
     # Step-keyed records with a follow-up time: a missing step is right
     # censored at `obs_time`, so the gradient flows through the survival of
     # the censored step as well as the density of the observed one.
