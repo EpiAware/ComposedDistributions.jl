@@ -17,6 +17,8 @@ Load the package:
 using ComposedDistributions
 ```
 
+This brings the composers and the record tools into scope.
+
 ## What ComposedDistributions does
 
 A composed distribution is a multi-state event process: named events linked by delays, wired into a tree.
@@ -25,7 +27,8 @@ See [Why ComposedDistributions?](../index.md) on the home page for the full moti
 
 ## A first example
 
-A hospital pathway: an admission delay with literature uncertainty on its typical duration, then a death-versus-discharge split where the death probability is the case-fatality ratio, alongside a reporting delay truncated at a 21-day cutoff (reports arriving later are excluded) and a referral delay censored at 14 days (a referral still pending at day 14 is recorded as arriving then) — both plain Distributions.jl wrappers used here as ordinary leaves.
+A hospital pathway: an admission delay with literature uncertainty on its typical duration, then a death-versus-discharge split where the death probability is the case-fatality ratio, alongside a reporting delay truncated at a 21-day cutoff (reports arriving later are excluded) and a referral delay censored at 14 days (a referral still pending at day 14 is recorded as arriving then).
+Both are plain Distributions.jl wrappers, used here as ordinary leaves.
 
 ```@example overview
 using ComposedDistributions
@@ -51,6 +54,8 @@ Scoring needs every uncertain parameter resolved, so `onset_admit` is pinned to 
 ```@example overview
 record = rand(Xoshiro(1), admission)
 ```
+
+The draw is a named record with one field per step and branch, and the outcome slot names which outcome occurred.
 
 ```@example overview
 resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
@@ -83,7 +88,8 @@ total = observed_distribution(event(pinned, :path))
 mean(total)
 ```
 
-Fitting `admission` itself — estimating the uncertain leaf from data rather than pinning it by hand — is DistributionsInference.jl's job; see its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for the full walkthrough.
+Fitting `admission` itself, by estimating the uncertain leaf from data rather than pinning it by hand, is DistributionsInference.jl's job.
+See its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for the full walkthrough.
 
 ## Two spellings for named children
 
