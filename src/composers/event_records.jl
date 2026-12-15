@@ -765,13 +765,16 @@ function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
     _check_flat_chain(d)
     steps = values(NamedTuple{component_names(d)}(draw))
     t0 = float(origin)
-    return NamedTuple{_flat_event_names(d)}((t0, _step_event_times(t0, steps)...))
+    times = (t0, _step_event_times(t0, steps)...)
+    return NamedTuple{_flat_event_names(d)}(times)
 end
 
 # Each step's end time from the time `t` it starts; a final nested outcome
 # record gives each outcome's time, `missing` for those that did not occur.
 _step_event_times(t, ::Tuple{}) = ()
-_step_event_times(t, steps::Tuple{NamedTuple}) = map(v -> t + v, values(only(steps)))
+function _step_event_times(t, steps::Tuple{NamedTuple})
+    return map(v -> t + v, values(only(steps)))
+end
 function _step_event_times(t, steps::Tuple)
     next = t + first(steps)
     return (next, _step_event_times(next, Base.tail(steps))...)
