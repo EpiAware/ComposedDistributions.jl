@@ -75,3 +75,36 @@ end
     bad = (contact = 1.0, onset = (transmit = 1.0,))
     @test_throws ArgumentError logpdf(contacts, bad)
 end
+
+@testitem "outcome records: a record naming other outcomes errors" setup = [
+    OutcomeRecordTrees,
+] begin
+    both = (contact = (transmit = 1.0, isolate = 1.29), onset = 3.73)
+    @test_throws ArgumentError logpdf(contacts, both)
+    other = (contact = (transmit = missing, spread = 1.29), onset = 3.73)
+    @test_throws ArgumentError logpdf(contacts, other)
+end
+
+@testitem "outcome records: a varying slot records the winning cause" setup = [
+    OutcomeRecordTrees,
+] begin
+    vrace = varying(_ -> race; reference = race)
+    tree = compose((contact = vrace, onset = onset))
+    x = rand(Xoshiro(2), tree)
+    @test isequal(x, rand(Xoshiro(2), contacts))
+    @test logpdf(tree, x) ≈ logpdf(contacts, x)
+end
+
+@testitem "outcome records: a chain stops after an unrealised event" setup = [
+    OutcomeRecordTrees,
+] begin
+    long = sequential(:a => chain, :b => admit, :c => race)
+    draws = [rand(Xoshiro(i), long) for i in 1:50]
+    @test keys(first(draws)) == (:a_onset_admit, :a_admit_resolve, :b, :c)
+    # Recovery ends the chain, so every later slot is unrealised.
+    stopped = filter(r -> ismissing(r.a_admit_resolve.death), draws)
+    @test !isempty(stopped)
+    @test all(r -> ismissing(r.b), stopped)
+    @test all(r -> keys(r.c) == (:transmit, :isolate), stopped)
+    @test all(r -> all(ismissing, values(r.c)), stopped)
+end
