@@ -21,11 +21,14 @@ end
     using ComposedDistributions, Distributions, ModifiedDistributions, Random
     cause = gate(Weibull(1.5, 2.0), 1.0, 3.0)
     p = occurrence_probability(cause)
-    t = sequential(:a_b => cause, :b_c => Gamma(2.0, 1.0), :c_d => Gamma(1.0, 1.0))
+    t = sequential(
+        :a_b => cause, :b_c => Gamma(2.0, 1.0), :c_d => Gamma(1.0, 1.0)
+    )
     draws = [rand(Xoshiro(i), t) for i in 1:4000]
     frac = count(d -> d.a_b === missing, draws) / length(draws)
     @test frac ≈ 1 - p atol = 0.03
-    @test all(d -> d.a_b !== missing || (d.b_c === missing && d.c_d === missing), draws)
+    stopped(d) = d.b_c === missing && d.c_d === missing
+    @test all(d -> d.a_b !== missing || stopped(d), draws)
     @test all(d -> d.a_b === missing || d.b_c isa Float64, draws)
 end
 

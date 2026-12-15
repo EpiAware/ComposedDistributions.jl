@@ -36,7 +36,9 @@ _start(o::_Window) = o.lo
 # The observation of each event in `E`, in order, read from `row`. Which fields
 # exist is settled from the record's type when the method is compiled; the
 # values are read at run time.
-@generated function _event_observations(::Val{E}, row::NamedTuple{K}) where {E, K}
+@generated function _event_observations(
+        ::Val{E}, row::NamedTuple{K}
+    ) where {E, K}
     width = :interval in K ? :(row.interval) : :(missing)
     exprs = map(E) do e
         lk = Symbol(e, :_lower)
@@ -90,7 +92,9 @@ end
 end
 
 # The record's follow-up time, or `nothing`.
-_follow_up(row::NamedTuple{K}) where {K} = :obs_time in K ? _time_or_nothing(row.obs_time) : nothing
+function _follow_up(row::NamedTuple{K}) where {K}
+    return :obs_time in K ? _time_or_nothing(row.obs_time) : nothing
+end
 _time_or_nothing(::Missing) = nothing
 _time_or_nothing(t::Real) = Float64(t)
 
@@ -116,7 +120,9 @@ end
 # Whether a record is keyed by events (`E`) rather than by steps (`V`): every
 # key is reserved, an event or an event's window bound, and some key is an event
 # or a bound that is not also a step name.
-@generated function _is_event_record(::Val{E}, ::Val{V}, ::Type{<:NamedTuple{K}}) where {E, V, K}
+@generated function _is_event_record(
+        ::Val{E}, ::Val{V}, ::Type{<:NamedTuple{K}}
+    ) where {E, V, K}
     bounds = Set{Symbol}()
     for e in E
         push!(bounds, Symbol(e, :_lower), Symbol(e, :_upper))
@@ -134,7 +140,9 @@ end
 # scored by event time. When it also carries a key that is neither reserved, an
 # event, a window bound nor a step, the key is reported here, with the closest
 # valid key, rather than being read as a malformed step record.
-@generated function _check_event_record_keys(::Val{E}, ::Val{V}, ::Type{<:NamedTuple{K}}) where {E, V, K}
+@generated function _check_event_record_keys(
+        ::Val{E}, ::Val{V}, ::Type{<:NamedTuple{K}}
+    ) where {E, V, K}
     bounds = Symbol[]
     for e in E
         push!(bounds, Symbol(e, :_lower), Symbol(e, :_upper))
@@ -144,7 +152,8 @@ end
     for k in K
         (k in valid || k in V) && continue
         near = _closest_key(k, valid)
-        return :(_throw_unknown_record_key($(QuoteNode(k)), $(QuoteNode(near)), $E))
+        key, hint = QuoteNode(k), QuoteNode(near)
+        return :(_throw_unknown_record_key($key, $hint, $E))
     end
     return :(nothing)
 end
@@ -162,22 +171,24 @@ end
 @noinline function _throw_unknown_record_key(k, near, events)
     throw(
         ArgumentError(
-            "record field $(repr(k)) is not an event, an event window bound " *
-                "(`<event>_lower`/`<event>_upper`) or a reserved field; events " *
-                "are $(collect(events)) and reserved fields are " *
-                "$(collect(reserved_record_fields()))" *
+            "record field $(repr(k)) is not an event, an event window " *
+                "bound (`<event>_lower`/`<event>_upper`) or a reserved " *
+                "field; events are $(collect(events)) and reserved fields " *
+                "are $(collect(reserved_record_fields()))" *
                 (near === nothing ? "" : ". Did you mean $(repr(near))?")
         )
     )
 end
 
 # Whether a one_of record uses windows or an interval width.
-@generated function _uses_event_windows(::Val{E}, ::Type{<:NamedTuple{K, T}}) where {E, K, T}
+@generated function _uses_event_windows(
+        ::Val{E}, ::Type{<:NamedTuple{K, T}}
+    ) where {E, K, T}
     for (k, t) in zip(K, T.parameters)
         t === Missing && continue
         k === :interval && return true
         for e in E
-            (k === Symbol(e, :_lower) || k === Symbol(e, :_upper)) && return true
+            k in (Symbol(e, :_lower), Symbol(e, :_upper)) && return true
         end
     end
     return false
@@ -196,7 +207,9 @@ function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
     return L.p * _uniform_window_mass(L.dist, w, hi, lo)
 end
 
-_outcome_sublaw(c::Resolve, ::Val{i}) where {i} = _OutcomeLaw(c.delays[i], c.branch_probs[i])
+function _outcome_sublaw(c::Resolve, ::Val{i}) where {i}
+    return _OutcomeLaw(c.delays[i], c.branch_probs[i])
+end
 _outcome_sublaw(c::Compete, ::Val{i}) where {i} = _HazardCauseDelay(c, i)
 
 # The law of the steps between two anchors: the single step, or the
@@ -227,7 +240,8 @@ function pdf(d::_QuadratureConvolution, x::Real)
     x <= 0 && return zero(_quadrature_eltype(d, x))
     us, ws = _window_nodes(0.0, Float64(x))
     return sum(
-        ws[n] * pdf(d.first, us[n]) * pdf(d.second, x - us[n]) for n in eachindex(us)
+        ws[n] * pdf(d.first, us[n]) * pdf(d.second, x - us[n])
+            for n in eachindex(us)
     )
 end
 cdf(d::_QuadratureConvolution, x::Real) = _quadrature_cdf(d, x)
@@ -235,12 +249,14 @@ function _quadrature_cdf(d::_QuadratureConvolution, x::Real)
     x <= 0 && return zero(_quadrature_eltype(d, x))
     us, ws = _window_nodes(0.0, Float64(x))
     return sum(
-        ws[n] * pdf(d.first, us[n]) * cdf_ad_safe(d.second, x - us[n]) for n in eachindex(us)
+        ws[n] * pdf(d.first, us[n]) * cdf_ad_safe(d.second, x - us[n])
+            for n in eachindex(us)
     )
 end
 _quadrature_eltype(d::_QuadratureConvolution, x) = typeof(pdf(d.first, one(x)))
 function _uniform_window_mass(
-        L::Union{_QuadratureConvolution, _HazardCauseDelay}, w::Real, hi::Real, lo::Real
+        L::Union{_QuadratureConvolution, _HazardCauseDelay},
+        w::Real, hi::Real, lo::Real
     )
     return _quadrature_window_mass(L, w, hi, lo)
 end
@@ -261,7 +277,9 @@ _window_mass(Y::_HazardCauseDelay, a, b) = _against_cause(_ -> true, Y, a, b)
 function cdf(d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, x::Real)
     return _against_cause(y -> cdf_ad_safe(d.first, x - y), d.second, -Inf, x)
 end
-function _window_mass(d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, a, b)
+function _window_mass(
+        d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, a, b
+    )
     g = y -> _window_mass(d.first, a - y, b - y)
     return _against_cause(g, d.second, -Inf, b, a)
 end
@@ -275,10 +293,14 @@ end
 
 # A convolved leading law has no cheap cdf, so it keeps the quadrature over its
 # own density.
-const _ConvolvedThenCause = _QuadratureConvolution{<:Convolved, <:_HazardCauseDelay}
+const _ConvolvedThenCause = _QuadratureConvolution{
+    <:Convolved, <:_HazardCauseDelay,
+}
 cdf(d::_ConvolvedThenCause, x::Real) = _quadrature_cdf(d, x)
 _window_mass(d::_ConvolvedThenCause, a, b) = cdf(d, b) - cdf(d, a)
-function _uniform_window_mass(L::_ConvolvedThenCause, w::Real, hi::Real, lo::Real)
+function _uniform_window_mass(
+        L::_ConvolvedThenCause, w::Real, hi::Real, lo::Real
+    )
     return _quadrature_window_mass(L, w, hi, lo)
 end
 
@@ -364,7 +386,9 @@ function _anchor_message(L, o::_Window, nxt, m)
 end
 
 _message_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u) * _scalar(m)
-_message_at(L, u::Real, nxt::_Window, ::_One) = _window_mass(L, nxt.lo - u, nxt.hi - u)
+function _message_at(L, u::Real, nxt::_Window, ::_One)
+    return _window_mass(L, nxt.lo - u, nxt.hi - u)
+end
 function _message_at(L, u::Real, nxt::_Window, m::_NodeValues)
     vs, ws = _window_nodes(nxt)
     return sum(ws[n] * pdf(L, vs[n] - u) * m[n] for n in eachindex(vs))
@@ -502,35 +526,40 @@ end
 end
 
 function _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D, ::Val{0})
-    return log(_anchored_likelihood((leaves..., node), (chain_obs..., _Unseen()), D))
+    steps, obs = (leaves..., node), (chain_obs..., _Unseen())
+    return log(_anchored_likelihood(steps, obs, D))
 end
-function _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D, ::Val{i}) where {i}
+function _one_of_tail_logpdf(
+        leaves, node, chain_obs, outcome_obs, D, ::Val{i}
+    ) where {i}
     if node isa Resolve && node.delays[i] isa NoEvent
         return log(_anchored_likelihood(leaves, chain_obs, nothing)) +
             log(node.branch_probs[i])
     end
     law = _outcome_sublaw(node, Val(i))
-    return log(_anchored_likelihood((leaves..., law), (chain_obs..., outcome_obs[i]), D))
+    steps, obs = (leaves..., law), (chain_obs..., outcome_obs[i])
+    return log(_anchored_likelihood(steps, obs, D))
 end
 
 # A chain of leaves, optionally ending in a terminal Resolve or Compete, is
 # scored by event times here; any other nested node is not.
 function _check_flat_chain(d::Sequential)
     for (k, c) in enumerate(d.components)
-        k == length(d.components) && c isa AbstractOneOf && !_is_nonterminal(c) &&
-            continue
+        terminal = k == length(d.components) && c isa AbstractOneOf
+        terminal && !_is_nonterminal(c) && continue
         c isa AbstractComposedDistribution && throw(
             ArgumentError(
-                "an event-time record is scored for a chain of leaf delays; " *
-                    "this chain has a nested $(nameof(typeof(c))) step. Score " *
-                    "it with a record of step values instead."
+                "an event-time record is scored for a chain of leaf " *
+                    "delays; this chain has a nested $(nameof(typeof(c))) " *
+                    "step. Score it with a record of step values instead."
             )
         )
     end
     return nothing
 end
 
-# --- parallel trees ------------------------------------------------------------
+# --- parallel trees
+# ------------------------------------------------------------
 #
 # A Parallel tree's branches all start at its shared origin: a leaf delay, or a
 # chain of leaf delays. Each branch passes its message back to the origin, and
@@ -538,7 +567,9 @@ end
 # The origin must be observed (exactly or by window), because branches that
 # share an unseen origin are not independent.
 
-function _parallel_event_logpdf(d::Parallel, ::Val{E}, row::NamedTuple) where {E}
+function _parallel_event_logpdf(
+        d::Parallel, ::Val{E}, row::NamedTuple
+    ) where {E}
     obs = _event_observations(Val(E), row)::Tuple
     origin = first(obs)
     origin isa _Unseen && _throw_unseen_origin()
@@ -550,8 +581,8 @@ end
 @noinline function _throw_unseen_origin()
     throw(
         ArgumentError(
-            "a Parallel event-time record needs its origin observed, exactly or " *
-                "by a window: its branches share the origin's time"
+            "a Parallel event-time record needs its origin observed, " *
+                "exactly or by a window: its branches share the origin's time"
         )
     )
 end
@@ -592,7 +623,8 @@ function _check_parallel_branches(d::Parallel, origin::Symbol)
             _throw_parallel_branch(names[k])
         else
             split = _split_edge_name(names[k])
-            split === nothing || split[1] === origin || _throw_parallel_edge(names[k], origin)
+            split === nothing || split[1] === origin ||
+                _throw_parallel_edge(names[k], origin)
         end
     end
     return nothing
@@ -600,23 +632,25 @@ end
 @noinline function _throw_parallel_branch(name)
     throw(
         ArgumentError(
-            "an event-time record is scored for a Parallel tree whose branches " *
-                "are leaf delays or chains of leaf delays; branch $(repr(name)) " *
-                "is another node"
+            "an event-time record is scored for a Parallel tree whose " *
+                "branches are leaf delays or chains of leaf delays; branch " *
+                "$(repr(name)) is another node"
         )
     )
 end
 @noinline function _throw_parallel_edge(name, origin)
     throw(
         ArgumentError(
-            "branch $(repr(name)) of this Parallel tree starts at another event, " *
-                "not at the shared origin $(repr(origin)); nest a chain with " *
-                "`sequential` to score it by event time"
+            "branch $(repr(name)) of this Parallel tree starts at another " *
+                "event, not at the shared origin $(repr(origin)); nest a " *
+                "chain with `sequential` to score it by event time"
         )
     )
 end
 
-function _parallel_record_logpdf(d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple) where {E, V}
+function _parallel_record_logpdf(
+        d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple
+    ) where {E, V}
     _check_event_record_keys(Val(E), Val(V), typeof(x))
     if _is_event_record(Val(E), Val(V), typeof(x))
         _check_parallel_branches(d, first(E))
@@ -628,7 +662,9 @@ function _parallel_record_logpdf(d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple)
 end
 
 # A step-keyed or event-keyed chain record: the record's keys decide which.
-function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTuple) where {E, V}
+function _sequential_record_logpdf(
+        d::Sequential, ::Val{E}, ::Val{V}, x::NamedTuple
+    ) where {E, V}
     _check_event_record_keys(Val(E), Val(V), typeof(x))
     if _is_event_record(Val(E), Val(V), typeof(x))
         _check_flat_chain(d)
@@ -639,7 +675,8 @@ function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTu
     return logpdf(d, named_value_vector(d, x))
 end
 
-# --- step-keyed records with follow-up ------------------------------------------
+# --- step-keyed records with follow-up
+# ------------------------------------------
 #
 # A step-keyed record holds each step's (or branch's) own delay. `missing` means
 # the value was not observed. With `obs_time = D` the record was followed up to
@@ -694,9 +731,9 @@ end
 function _check_leaf_steps(d::Union{Sequential, Parallel})
     any(c -> c isa AbstractComposedDistribution, d.components) && throw(
         ArgumentError(
-            "obs_time on a step-keyed record needs every step to be a leaf " *
-                "delay; this $(nameof(typeof(d))) has a nested node. Score it " *
-                "with an event-keyed record instead"
+            "obs_time on a step-keyed record needs every step to be a " *
+                "leaf delay; this $(nameof(typeof(d))) has a nested node. " *
+                "Score it with an event-keyed record instead"
         )
     )
     return nothing
@@ -705,10 +742,11 @@ end
 @noinline function _throw_gap_in_steps()
     throw(
         ArgumentError(
-            "a step-keyed record with obs_time has an unobserved step between " *
-                "observed ones; its time is then known only through the steps " *
-                "around it. Score it with an event-keyed record (keyed by " *
-                "event_names), which integrates over the unobserved event"
+            "a step-keyed record with obs_time has an unobserved step " *
+                "between observed ones; its time is then known only through " *
+                "the steps around it. Score it with an event-keyed record " *
+                "(keyed by event_names), which integrates over the " *
+                "unobserved event"
         )
     )
 end
@@ -752,13 +790,16 @@ function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
     _check_flat_chain(d)
     steps = values(NamedTuple{component_names(d)}(draw))
     t0 = float(origin)
-    return NamedTuple{_flat_event_names(d)}((t0, _step_event_times(t0, steps)...))
+    times = (t0, _step_event_times(t0, steps)...)
+    return NamedTuple{_flat_event_names(d)}(times)
 end
 
 # Each step's end time from the time `t` it starts; a final nested outcome
 # record gives each outcome's time, `missing` for those that did not occur.
 _step_event_times(t, ::Tuple{}) = ()
-_step_event_times(t, steps::Tuple{NamedTuple}) = map(v -> t + v, values(only(steps)))
+function _step_event_times(t, steps::Tuple{NamedTuple})
+    return map(v -> t + v, values(only(steps)))
+end
 function _step_event_times(t, steps::Tuple)
     next = t + first(steps)
     return (next, _step_event_times(next, Base.tail(steps))...)
@@ -775,7 +816,8 @@ function _one_of_event_logpdf(c::AbstractOneOf, row::NamedTuple)
     obs = _event_observations(Val(_flat_event_names(c)), row)::Tuple
     origin = (first(obs),)
     outcome_obs = Base.tail(obs)
+    D = _follow_up(row)
     return _one_of_tail_logpdf(
-        (), c, origin, outcome_obs, _follow_up(row), _observed_outcome(outcome_obs)
+        (), c, origin, outcome_obs, D, _observed_outcome(outcome_obs)
     )
 end

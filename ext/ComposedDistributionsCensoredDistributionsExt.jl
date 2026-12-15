@@ -16,9 +16,9 @@ It reads CensoredDistributions' public accessors only.
 """
 module ComposedDistributionsCensoredDistributionsExt
 
-using ComposedDistributions: ComposedDistributions, AbstractComposedDistribution,
-    AbstractContext, Shared, Uncertain, has_uncertain, has_varying, shared_tag,
-    _lower
+using ComposedDistributions: ComposedDistributions,
+    AbstractComposedDistribution, AbstractContext, Shared, Uncertain,
+    has_uncertain, has_varying, shared_tag, _lower
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, get_dist, get_primary_event, interval_censored,
     interval_width, is_regular_intervals, primary_censored, solver_method
@@ -82,9 +82,8 @@ end
 function CensoredDistributions.primary_censored(
         d::AbstractComposedDistribution, primary_event; kwargs...
     )
-    return _lower(
-        d, x -> primary_censored(x, primary_event; kwargs...), "primary_censored"
-    )
+    censor = x -> primary_censored(x, primary_event; kwargs...)
+    return _lower(d, censor, "primary_censored")
 end
 function CensoredDistributions.interval_censored(
         d::AbstractComposedDistribution, interval::Real

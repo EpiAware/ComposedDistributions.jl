@@ -146,10 +146,11 @@ struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
             )
             _is_spec_value(v) || throw(
                 ArgumentError(
-                    "the spec for $(repr(k)) must be a distribution-like leaf " *
-                        "(a distribution over the parameter), a `pool(...)` spec " *
-                        "(partial pooling across a group), or `no_prior()` (free, " *
-                        "no prior yet); got $(typeof(v))"
+                    "the spec for $(repr(k)) must be a distribution-like " *
+                        "leaf (a distribution over the parameter), a " *
+                        "`pool(...)` spec (partial pooling across a group), " *
+                        "or `no_prior()` (free, no prior yet); got " *
+                        "$(typeof(v))"
                 )
             )
         end
@@ -441,9 +442,9 @@ composed_to_table(everything).prior
 function uncertain(d::AbstractComposedDistribution, params::NamedTuple)
     _has_distribution_value(params) || throw(
         ArgumentError(
-            "uncertain(tree, params) needs at least one spec-valued parameter " *
-                "(a distribution or no_prior()); use update(tree, params) to set " *
-                "concrete values"
+            "uncertain(tree, params) needs at least one spec-valued " *
+                "parameter (a distribution or no_prior()); use update(tree, " *
+                "params) to set concrete values"
         )
     )
     return _update(d, params, params, Val(true))
@@ -622,10 +623,11 @@ function Base.rand(rng::AbstractRNG, d::Uncertain)
     isempty(unresolved) || throw(
         ArgumentError(
             "cannot draw from $(d): $(join(unresolved, ", ")) " *
-                (length(unresolved) == 1 ? "is" : "are") * " marked no_prior() " *
-                "(free, no prior chosen yet); attach a prior with uncertain(tree; " *
-                "param = prior, ...) or update(tree, table) before drawing, or " *
-                "collapse first with update(tree, params)"
+                (length(unresolved) == 1 ? "is" : "are") *
+                " marked no_prior() " *
+                "(free, no prior chosen yet); attach a prior with " *
+                "uncertain(tree; param = prior, ...) or update(tree, table) " *
+                "before drawing, or collapse first with update(tree, params)"
         )
     )
     return rand(

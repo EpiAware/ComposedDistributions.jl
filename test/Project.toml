@@ -63,7 +63,7 @@ TestItems = "1"
 [sources]
 CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "da7e1ae53ed7f2deb86748251431240c3aecdf32"}  # pragma: allowlist secret
 ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "eb99b68adf82a1eee370a84d20007af7c41b7a06"}  # pragma: allowlist secret
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "223e2f94032387fa35219faf8526b51ef768bafa"}  # pragma: allowlist secret
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "0b2a898c4f3048438a68d090e8fe9e75671ae1ec"}  # pragma: allowlist secret
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}  # pragma: allowlist secret
 ModifiedDistributions = {url = "https://github.com/EpiAware/ModifiedDistributions.jl", rev = "f2a56d697591fb78b454f79a964317b5231d3501"}  # pragma: allowlist secret
 ComposedDistributions = {path = ".."}

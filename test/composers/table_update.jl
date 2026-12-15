@@ -113,12 +113,13 @@ end
         )
     )
 
-    # Pinning fixed branch_probs that do NOT sum to one is rejected. The
-    # pin only runs the collapse path (via the merge-mode route a distribution
+    # Pinning fixed branch_probs that do NOT sum to one is rejected. The pin
+    # only runs the collapse path (via the merge-mode route a distribution
     # elsewhere flips on), and the inner Resolve constructor deliberately skips
     # the sum-to-one check (a prior-sampled weight set is legitimately
     # unnormalised) — so without this guard `(0.9, 0.9)` would build a node
-    # whose `logpdf` silently scored an unnormalised mixture through `_one_of_logmix`.
+    # whose `logpdf` silently scored an unnormalised mixture through
+    # `_one_of_logmix`.
     @test_throws ArgumentError update(
         tree,
         (

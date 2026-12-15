@@ -32,14 +32,18 @@ end
 @testitem "outcome_time: a Resolve outcome's delay" begin
     using ComposedDistributions, Distributions, ModifiedDistributions
 
-    node = resolve(:death => (Gamma(2.0, 1.0), 0.3), :disch => (LogNormal(0.5, 0.4), 0.7))
+    node = resolve(
+        :death => (Gamma(2.0, 1.0), 0.3), :disch => (LogNormal(0.5, 0.4), 0.7)
+    )
     d = outcome_time(node, :death)
     @test pdf(d, 1.5) ≈ pdf(Gamma(2.0, 1.0), 1.5)
     @test cdf(d, 1.5) ≈ cdf(Gamma(2.0, 1.0), 1.5)
     # A defective delay is conditioned on occurring.
     gated = gate(Gamma(2.0, 1.0), 0.0, 3.0)
     q = occurrence_probability(gated)
-    node2 = resolve(:death => (gated, 0.3), :disch => (LogNormal(0.5, 0.4), 0.7))
+    node2 = resolve(
+        :death => (gated, 0.3), :disch => (LogNormal(0.5, 0.4), 0.7)
+    )
     d2 = outcome_time(node2, :death)
     @test cdf(d2, 1.5) ≈ cdf(gated, 1.5) / q
     @test cdf(d2, Inf) ≈ 1

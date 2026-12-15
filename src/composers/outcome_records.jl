@@ -1,4 +1,5 @@
-# --- nested outcome records ----------------------------------------------------
+# --- nested outcome records
+# ----------------------------------------------------
 #
 # A one_of node (a `Resolve` or `Compete`) nested in a `Parallel` or
 # `Sequential` takes one value slot of the step-keyed record. A draw fills that
@@ -30,7 +31,9 @@ end
 function _slot_scorable(d, x::NamedTuple)
     return _has_outcome_record(typeof(x)) || _slot_walkable(d)
 end
-_slot_walkable(d::Union{Sequential, Parallel}) = all(_slot_walkable, d.components)
+function _slot_walkable(d::Union{Sequential, Parallel})
+    return all(_slot_walkable, d.components)
+end
 _slot_walkable(d::Varying) = _slot_walkable(d.reference)
 _slot_walkable(::AbstractOneOf) = true
 _slot_walkable(::AbstractComposedDistribution) = false
@@ -109,15 +112,16 @@ end
 @noinline function _throw_missing_value_slot(k, vnames)
     throw(
         ArgumentError(
-            "record is missing the value $(repr(k)); expected $(collect(vnames))"
+            "record is missing the value $(repr(k)); expected " *
+                "$(collect(vnames))"
         )
     )
 end
 @noinline function _throw_not_an_outcome_slot(k)
     throw(
         ArgumentError(
-            "record field $(repr(k)) holds a nested record, but only the slot " *
-                "of a nested resolve or compete node does"
+            "record field $(repr(k)) holds a nested record, but only the " *
+                "slot of a nested resolve or compete node does"
         )
     )
 end
@@ -130,10 +134,13 @@ end
     )
 end
 
-# --- drawing nested outcome records --------------------------------------------
+# --- drawing nested outcome records
+# --------------------------------------------
 
 # Whether a composer has a one_of slot, so its draw carries nested records.
-_has_one_of_slot(d::Union{Sequential, Parallel}) = any(_has_one_of_slot, d.components)
+function _has_one_of_slot(d::Union{Sequential, Parallel})
+    return any(_has_one_of_slot, d.components)
+end
 _has_one_of_slot(d::Varying) = _has_one_of_slot(d.reference)
 _has_one_of_slot(::AbstractOneOf) = true
 _has_one_of_slot(::Any) = false
@@ -160,7 +167,9 @@ function _outcome_rand!(vals, rng::AbstractRNG, d::Union{Sequential, Parallel})
     end
     return vals
 end
-_outcome_rand!(vals, rng::AbstractRNG, d::Varying) = _outcome_rand!(vals, rng, d.reference)
+function _outcome_rand!(vals, rng::AbstractRNG, d::Varying)
+    return _outcome_rand!(vals, rng, d.reference)
+end
 function _outcome_rand!(vals, rng::AbstractRNG, c::AbstractOneOf)
     _is_nonterminal(c) && _throw_nonterminal_nesting(c)
     push!(vals, Base.tail(rand(rng, c)))

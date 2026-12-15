@@ -23,7 +23,9 @@
         d -> interval_censored(d, 1.0); name = "IntervalCensored"
     )
     test_leaf_protocol_completeness(
-        d -> double_interval_censored(d, Uniform(0.0, 1.0); interval = 1.0, upper = 10.0);
+        d -> double_interval_censored(
+            d, Uniform(0.0, 1.0); interval = 1.0, upper = 10.0
+        );
         name = "DoubleIntervalCensored"
     )
 
@@ -91,7 +93,8 @@
     vleaf = ComposedDistributions.varying(
         t -> Gamma(2.0, 1.0 + 0.1t); covariate = :day
     )
-    vtree = compose((onset = double_interval_censored(vleaf, Uniform(0.0, 1.0); interval = 1),))
+    vcens = double_interval_censored(vleaf, Uniform(0.0, 1.0); interval = 1)
+    vtree = compose((onset = vcens,))
     @test has_varying(vtree)
     inst = instantiate(vtree, Context(day = 3.0))
     @test !has_varying(inst)
@@ -149,7 +152,9 @@ end
 
     # Censoring a tree with a single observed time censors that time.
     seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-    res = resolve(:death => (Gamma(4.0, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
+    res = resolve(
+        :death => (Gamma(4.0, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+    )
     cmp = compete(:death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5))
     for node in (seq, res, cmp)
         time = node isa Sequential ? observed_distribution(node) : node
@@ -165,7 +170,9 @@ end
     end
 
     # A tree with several endpoints refuses.
-    fork = compose(:onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0))
+    fork = compose(
+        :onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0)
+    )
     @test_throws "acts on a single observed time" primary_censored(
         fork, Uniform(0.0, 1.0)
     )

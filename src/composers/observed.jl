@@ -85,9 +85,9 @@ end
 # is that of the collapsed observed total (a single leaf, or the `Convolved`
 # sum `observed_distribution` builds). A one-step chain collapses to a bare
 # leaf and needs nothing further; a multi-step chain needs `Convolved`'s own
-# `quantile`, which only exists once `ConvolvedDistributionsOptimizationExt`
-# is loaded (Optimization.jl + OptimizationOptimJL.jl) -- absent that, this
-# throws the ordinary `MethodError` for the missing `Convolved` quantile.
+# `quantile`, which needs ConvolvedDistributions' Optimization extension
+# (load Optimization.jl and OptimizationOptimJL.jl); without it the call
+# errors.
 quantile(d::Sequential, p::Real) = quantile(observed_distribution(d), p)
 
 # Flatten a composer's components to the leaves whose sum is the chain's
@@ -119,8 +119,9 @@ end
 #
 # `occurrence_probability` is ConvolvedDistributions' shared generic, whose
 # fallback (1.0) is right for a plain delay but not for a tree holding a
-# no-event outcome. A chain's terminal event occurs only if every step's does, so it is
-# the product over the steps; a tree with several endpoints has no single one.
+# no-event outcome. A chain's terminal event occurs only if every step's does,
+# so it is the product over the steps; a tree with several endpoints has no
+# single one.
 occurrence_probability(::NoEvent) = 0.0
 function occurrence_probability(d::Sequential)
     return prod(occurrence_probability, d.components)
@@ -192,7 +193,8 @@ end
 # A chain's total time when a step may not occur. The law is the convolution of
 # the steps; wrapping it lets a truncated or censored draw handle the `missing`
 # a never-occurring step gives.
-struct _DefectiveTime{D <: UnivariateDistribution} <: UnivariateDistribution{Continuous}
+struct _DefectiveTime{D <: UnivariateDistribution} <:
+    UnivariateDistribution{Continuous}
     law::D
 end
 for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf, :quantile, :insupport)
@@ -253,10 +255,11 @@ end
     throw(
         ArgumentError(
             "$verb(...) acts on a single observed time, and a " *
-                "$(nameof(typeof(d))) has several endpoints or a data-selected " *
-                "one. Apply $verb to a leaf delay, to one branch " *
-                "(`event(tree, name)`), or score event-time records with " *
-                "`truncated(tree; on = event)` for a selection on one event"
+                "$(nameof(typeof(d))) has several endpoints or a " *
+                "data-selected one. Apply $verb to a leaf delay, to one " *
+                "branch (`event(tree, name)`), or score event-time records " *
+                "with `truncated(tree; on = event)` for a selection on one " *
+                "event"
         )
     )
 end
@@ -288,7 +291,9 @@ has_varying(d::_LoweredTime) = has_varying(d.tree)
 function instantiate(d::_LoweredTime, ctx::AbstractContext)
     return _lower(instantiate(d.tree, ctx), d.wrap, d.verb)
 end
-update(d::_LoweredTime, params::NamedTuple) = _lower(update(d.tree, params), d.wrap, d.verb)
+function update(d::_LoweredTime, params::NamedTuple)
+    return _lower(update(d.tree, params), d.wrap, d.verb)
+end
 function update(d::_LoweredTime, x::AbstractVector)
     return _lower(update(d.tree, x), d.wrap, d.verb)
 end
@@ -318,7 +323,8 @@ end
 # uncertain branch-probability simplex) is replaced by a concrete draw, and a
 # tied leaf is drawn once for every place it appears.
 function _draw_concrete(rng::AbstractRNG, d::AbstractComposedDistribution, memo)
-    return node_rebuild(d, map(c -> _draw_concrete(rng, c, memo), node_children(d)))
+    draw = c -> _draw_concrete(rng, c, memo)
+    return node_rebuild(d, map(draw, node_children(d)))
 end
 function _draw_concrete(rng::AbstractRNG, c::Resolve, memo)
     delays = map(x -> _draw_concrete(rng, x, memo), c.delays)

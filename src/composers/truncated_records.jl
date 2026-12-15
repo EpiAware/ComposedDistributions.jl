@@ -26,8 +26,9 @@ end
 function _truncated_tree(d, on::Symbol)
     on in event_names(d) || throw(
         ArgumentError(
-            "truncated(tree; on = $(repr(on))): $(repr(on)) is not an event of " *
-                "this tree; its events are $(collect(event_names(d)))"
+            "truncated(tree; on = $(repr(on))): $(repr(on)) is not an " *
+                "event of this tree; its events are " *
+                "$(collect(event_names(d)))"
         )
     )
     on === first(event_names(d)) && throw(
@@ -64,8 +65,9 @@ end
 @noinline function _throw_truncation_needs_obs_time(on)
     throw(
         ArgumentError(
-            "a record scored under truncated(tree; on = $(repr(on))) needs an " *
-                "obs_time: the selection is that $(repr(on)) happened by then"
+            "a record scored under truncated(tree; on = $(repr(on))) " *
+                "needs an obs_time: the selection is that $(repr(on)) " *
+                "happened by then"
         )
     )
 end
@@ -77,11 +79,15 @@ end
 function _record_loglik(d::Parallel, E::Val, row::NamedTuple)
     return _parallel_record_logpdf(d, E, Val(_value_names(d)), row)
 end
-_record_loglik(d::AbstractOneOf, E::Val, row::NamedTuple) = _one_of_event_logpdf(d, row)
+function _record_loglik(d::AbstractOneOf, E::Val, row::NamedTuple)
+    return _one_of_event_logpdf(d, row)
+end
 
 # The log-probability of the selection: event `on` in `[lo, D]`, from the
 # record's origin, where `lo` is `D - obs_window`, or the origin's start.
-function _selection_logprob(d, ::Val{E}, ::Val{on}, row::NamedTuple, D::Float64) where {E, on}
+function _selection_logprob(
+        d, ::Val{E}, ::Val{on}, row::NamedTuple, D::Float64
+    ) where {E, on}
     record_obs = _event_observations(Val(E), row)::Tuple
     origin = first(record_obs)
     origin isa _Unseen && _throw_truncation_needs_origin(on)
@@ -93,16 +99,18 @@ function _selection_logprob(d, ::Val{E}, ::Val{on}, row::NamedTuple, D::Float64)
 end
 
 # The record's observation of event `on`.
-@generated function _observation_of(::Val{E}, ::Val{on}, obs::Tuple) where {E, on}
+@generated function _observation_of(
+        ::Val{E}, ::Val{on}, obs::Tuple
+    ) where {E, on}
     return :(obs[$(findfirst(==(on), E))])
 end
 
 @noinline function _throw_unselected_record(on)
     throw(
         ArgumentError(
-            "a record scored under truncated(tree; on = $(repr(on))) must have " *
-                "observed $(repr(on)): only records whose $(repr(on)) was seen " *
-                "are selected"
+            "a record scored under truncated(tree; on = $(repr(on))) must " *
+                "have observed $(repr(on)): only records whose $(repr(on)) " *
+                "was seen are selected"
         )
     )
 end
@@ -110,8 +118,8 @@ end
 @noinline function _throw_truncation_needs_origin(on)
     throw(
         ArgumentError(
-            "a record scored under truncated(tree; on = $(repr(on))) needs its " *
-                "origin observed, exactly or by a window"
+            "a record scored under truncated(tree; on = $(repr(on))) " *
+                "needs its origin observed, exactly or by a window"
         )
     )
 end
@@ -120,13 +128,17 @@ function _selection_lower(row::NamedTuple{K}, origin, D::Float64) where {K}
     :obs_window in K || return _start(origin)
     δ = row.obs_window
     δ === missing && return _start(origin)
-    δ > 0 || throw(ArgumentError("the record's obs_window must be positive; got $δ"))
+    δ > 0 || throw(
+        ArgumentError("the record's obs_window must be positive; got $δ")
+    )
     return max(D - Float64(δ), _start(origin))
 end
 
 # The synthetic observations of the selection: the record's origin, the
 # selection window on event `on`, every other event unseen.
-@generated function _selection_observations(::Val{E}, ::Val{on}, origin, window) where {E, on}
+@generated function _selection_observations(
+        ::Val{E}, ::Val{on}, origin, window
+    ) where {E, on}
     exprs = map(enumerate(E)) do (i, e)
         i == 1 && return :origin
         e === on && return :window
@@ -147,6 +159,7 @@ end
 function _loglik_of_observations(c::AbstractOneOf, obs::Tuple)
     outcome_obs = Base.tail(obs)
     return _one_of_tail_logpdf(
-        (), c, (first(obs),), outcome_obs, nothing, _observed_outcome(outcome_obs)
+        (), c, (first(obs),), outcome_obs, nothing,
+        _observed_outcome(outcome_obs)
     )
 end

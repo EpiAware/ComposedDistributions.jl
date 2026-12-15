@@ -227,7 +227,9 @@ end
             @test cdf(d, 1.0e4) ≈ occurrence_probability(d)
             @test isfinite(quantile(d, 0.99 * occurrence_probability(d)))
         end
-        @test sum(d -> occurrence_probability(_HazardCauseDelay(node, d)), 1:2) ≈
+        @test sum(
+            d -> occurrence_probability(_HazardCauseDelay(node, d)), 1:2
+        ) ≈
             occurrence_probability(node) atol = 1.0e-3
     end
 end

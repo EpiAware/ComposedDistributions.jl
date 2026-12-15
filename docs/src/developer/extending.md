@@ -99,8 +99,8 @@ The two required methods:
 | [`inner_dist`](@ref) | peel one wrapper layer to the inner distribution |
 | [`rewrap_leaf`](@ref) | rebuild the wrapper around a new inner delay |
 
-Everything else is optional, and each default is correct for a wrapper that
-carries nothing of that kind. Override one only when the wrapper does.
+Everything else is optional, and each default is correct for a wrapper that carries nothing of that kind.
+Override one only when the wrapper does.
 
 | Optional method | Role | Default when unimplemented |
 |---|---|---|
@@ -139,11 +139,7 @@ leaf = Gamma(2.0, 1.0)
 ```
 
 A truncated leaf peels its fixed structure to the inner delay, so the parameter table lists only the inner free parameters, and `leaf_mean` reports the truncated moment (not the inner delay's), because `Truncated` overrides it.
-`truncated(Normal(0.0, 1.0); lower = 0.0)` has a Distributions.jl closed-form
-truncated mean, so the difference from the untruncated `Normal(0.0, 1.0)`
-mean (`0.0`) is visible below, unlike a family such as `Gamma` with no
-closed-form truncated moment, where `leaf_mean` falls back to the untruncated
-one and the two would look the same.
+`truncated(Normal(0.0, 1.0); lower = 0.0)` has a Distributions.jl closed-form truncated mean, so the difference from the untruncated `Normal(0.0, 1.0)` mean (`0.0`) is visible below, unlike a family such as `Gamma` with no closed-form truncated moment, where `leaf_mean` falls back to the untruncated one and the two would look the same.
 
 ```@example extending
 tr = truncated(Normal(0.0, 1.0); lower = 0.0)
@@ -155,8 +151,10 @@ rebuilt = ComposedDistributions.rewrap_leaf(tr, Normal(1.0, 2.0))
 
 ### Steps
 
-1. Implement `inner_dist` and `rewrap_leaf` so the wrapper peels one layer to its inner distribution and rebuilds around a new inner delay. A tie or an attached prior under the wrapper then reaches the table with no further method, since the read-through hooks follow the same peel.
-2. Add a `node_attributes` method when the wrapper carries fixed structure worth showing, as a truncation bound or a censoring window does. Each entry becomes one `:attribute` row of `composed_to_table`.
+1. Implement `inner_dist` and `rewrap_leaf` so the wrapper peels one layer to its inner distribution and rebuilds around a new inner delay.
+   A tie or an attached prior under the wrapper then reaches the table with no further method, since the read-through hooks follow the same peel.
+2. Add a `node_attributes` method when the wrapper carries fixed structure worth showing, as a truncation bound or a censoring window does.
+   Each entry becomes one `:attribute` row of `composed_to_table`.
 3. Override `leaf_mean` and `leaf_var` only when the wrapper's transform changes the moment, as an affine scale and shift does (or as `Truncated`/`Distributions.Censored` do — see the built-in overrides in `composed_moments.jl` for the fallback rule when the underlying family has no closed form).
 4. Implement `extra_leaf_params` and `set_extra_leaf_params` only when the wrapper owns a free parameter beyond the inner delay's native ones.
 5. Add a `leaf_detail_lines` method when the wrapper's raw struct dump would clutter an `inspect` tree.
@@ -359,8 +357,10 @@ A composed tree exposes its structure through name introspection.
 `component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the node contract above; `event_names`/`event_tree`/`event` are, for now, exercised only over the five built-in node kinds.
 
 - `component_names(node)` — the `Tuple` of immediate child names;
-- [`composed_to_table`](@ref) — the full node/attribute/parameter inventory (one row per composer node, leaf wrapper layer, fixed-structure attribute and free parameter); a composed distribution is itself a Tables.jl source over this table. Filter its `role` column to `:param` for the free-parameter-only rows;
-- [`node_attributes`](@ref) — a node or leaf layer's own fixed, non-parameter structure, one `:attribute` row each. This is the only method a downstream type defines to control its rows in that table: the `node` column holds the type itself, and a wrapped leaf's layers are peeled through `inner_dist`;
+- [`composed_to_table`](@ref) — the full node/attribute/parameter inventory (one row per composer node, leaf wrapper layer, fixed-structure attribute and free parameter); a composed distribution is itself a Tables.jl source over this table.
+  Filter its `role` column to `:param` for the free-parameter-only rows;
+- [`node_attributes`](@ref) — a node or leaf layer's own fixed, non-parameter structure, one `:attribute` row each.
+  This is the only method a downstream type defines to control its rows in that table: the `node` column holds the type itself, and a wrapped leaf's layers are peeled through `inner_dist`;
 - over the built-ins: [`event_names`](@ref) (the flat per-event name tuple, one entry per leaf edge plus the origin), [`event_tree`](@ref) (the same names nested) and [`event`](@ref) (fetch a child or descend a name path).
 
 ### Reading a table back
@@ -370,9 +370,16 @@ It works by dispatching on the table's `node` column, which holds the type itsel
 
 One generic, [`from_table`](@ref), says how a type rebuilds itself — three arities, one per role, and two of them defaulted so the extension cost does not move:
 
-- [`from_table`](@ref)`(::Type{T}, values)` rebuilds a leaf. The default is `T(values...)`, right for any Distributions.jl family whose `params` are its constructor arguments, so **a leaf still costs zero methods**. A leaf whose free parameters are not its constructor arguments (one overriding `param_names`/`rebuild_leaf`) needs a method; the default detects that case and throws rather than building a wrong leaf silently.
-- [`from_table`](@ref)`(::Type{T}, names, children, attrs)` rebuilds a composer node. The default is `T(children, names)` — the shape `Sequential`, `Parallel` and the `Both` example above already use — so **a node built that way still costs only the two methods of the node contract**. A node whose constructor takes something else needs a method; `Choose`, `Compete` and `Resolve` each have one.
-- [`from_table`](@ref)`(::Type{T}, inner, attrs)` re-applies a leaf-wrapper layer. This one has **no default**: a wrapper's fixed structure is its own, so a wrapper type needs a method here to round-trip. It receives back exactly what that layer's `node_attributes` reported. An `uncertain` layer needs none — its specs ride the `prior` column.
+- [`from_table`](@ref)`(::Type{T}, values)` rebuilds a leaf.
+  The default is `T(values...)`, right for any Distributions.jl family whose `params` are its constructor arguments, so **a leaf still costs zero methods**.
+  A leaf whose free parameters are not its constructor arguments (one overriding `param_names`/`rebuild_leaf`) needs a method; the default detects that case and throws rather than building a wrong leaf silently.
+- [`from_table`](@ref)`(::Type{T}, names, children, attrs)` rebuilds a composer node.
+  The default is `T(children, names)` — the shape `Sequential`, `Parallel` and the `Both` example above already use — so **a node built that way still costs only the two methods of the node contract**.
+  A node whose constructor takes something else needs a method; `Choose`, `Compete` and `Resolve` each have one.
+- [`from_table`](@ref)`(::Type{T}, inner, attrs)` re-applies a leaf-wrapper layer.
+  This one has **no default**: a wrapper's fixed structure is its own, so a wrapper type needs a method here to round-trip.
+  It receives back exactly what that layer's `node_attributes` reported.
+  An `uncertain` layer needs none — its specs ride the `prior` column.
 
 Anything without an applicable method throws, naming the type and the method to define, rather than losing structure quietly.
 
