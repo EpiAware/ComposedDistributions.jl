@@ -12,12 +12,21 @@
 # through its steps (chain accumulation), a `Parallel`'s branches each anchor on
 # their shared parent position (the origin), and a chain continuing past a
 # nested `Parallel` resumes from that parent, matching `_nested_terminal_name`.
-# A `Resolve`/`Compete`/`Choose` is a single value slot (the fired outcome), so
-# it is one increment from its parent like any leaf. Positions are unitless
-# distance from the origin; calendar mapping belongs to the model layer.
+# A `Choose` is a single value slot, one increment from its parent like any
+# leaf. A `Resolve`/`Compete` slot holds one value per outcome (`missing` for
+# those that did not occur), each from the node's parent. Positions are
+# unitless distance from the origin; calendar mapping belongs to the model
+# layer.
 
-# Promote the record's value types to one element type (AD `Dual`s flow too).
-_record_valtype(rec::NamedTuple) = promote_type(map(typeof, values(rec))...)
+# The record's time type: its numeric values promoted to one type (AD `Dual`s
+# flow too), reading through a one_of slot's outcomes and past `missing`.
+function _record_valtype(rec::NamedTuple)
+    return promote_type(Float64, map(_value_type, values(rec))...)
+end
+_value_type(x) = nonmissingtype(typeof(x))
+function _value_type(x::NamedTuple)
+    return promote_type(Float64, map(_value_type, values(x))...)
+end
 
 # Accumulate absolute positions. `_accum_time!` pushes each leaf's absolute
 # position into `vals` in `_value_names` (depth-first) order and returns the
@@ -37,6 +46,12 @@ function _accum_time!(vals, rec, base, path, child::Union{Sequential, Parallel})
         child isa Sequential && (running = pos)
     end
     return child isa Sequential ? running : base
+end
+# A one_of slot holds one time per outcome, each from the node's parent, and
+# the node's terminal is that parent.
+function _accum_time!(vals, rec, base, path, ::AbstractOneOf)
+    push!(vals, map(v -> base + v, rec[_join_value_path(path)]))
+    return base
 end
 function _accum_time!(vals, rec, base, path, ::Any)
     name = _join_value_path(path)
@@ -59,6 +74,10 @@ function _deaccum_time!(
         child isa Sequential && (running = pos)
     end
     return child isa Sequential ? running : base
+end
+function _deaccum_time!(vals, rec, base, path, ::AbstractOneOf)
+    push!(vals, map(t -> t - base, rec[_join_value_path(path)]))
+    return base
 end
 function _deaccum_time!(vals, rec, base, path, ::Any)
     name = _join_value_path(path)
@@ -106,7 +125,7 @@ event_times(tree, (path_step_a = 1.0, path_step_b = 2.0, side = 3.0))
 - [`event_names`](@ref): the flat event layout this reuses.
 """
 function event_times(d::Union{Sequential, Parallel}, rec::NamedTuple)
-    vals = _record_valtype(rec)[]
+    vals = Any[]
     _accum_time!(vals, rec, zero(_record_valtype(rec)), (), d)
     return NamedTuple{_value_names(d)}(Tuple(vals))
 end
@@ -146,7 +165,7 @@ event_increments(tree, (a = 1.0, b = 3.0))
 - [`event_times`](@ref): the forward transform.
 """
 function event_increments(d::Union{Sequential, Parallel}, rec::NamedTuple)
-    vals = _record_valtype(rec)[]
+    vals = Any[]
     _deaccum_time!(vals, rec, zero(_record_valtype(rec)), (), d)
     return NamedTuple{_value_names(d)}(Tuple(vals))
 end

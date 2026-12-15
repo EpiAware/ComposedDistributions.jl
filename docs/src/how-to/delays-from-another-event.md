@@ -32,11 +32,16 @@ The edge `infection_onset` ends at the event `onset`, so the race can read it.
 `rand` draws onset first, then times self-isolation from it, so the race is decided on one clock.
 
 ```@example from-event
-rand(Xoshiro(1), case)
+draw = rand(Xoshiro(1), case)
 ```
 
 Each value is a delay from the step's own origin, as for any tree.
 Here the isolation outcomes are delays from infection.
+[`event_times`](@ref) turns the draw into times from infection.
+
+```@example from-event
+event_times(case, draw)
+```
 
 ## Scoring
 
