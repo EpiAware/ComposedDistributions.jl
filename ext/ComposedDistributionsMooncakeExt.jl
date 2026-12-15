@@ -33,7 +33,7 @@ module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _check_parallel_branches, Sequential, Parallel, Compete,
-    _hazard_window, _hazard_panel_breaks,
+    _hazard_window, _hazard_panel_breaks, _row_event_vector_by_name,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch
@@ -65,6 +65,11 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_parallel_branches), Parallel, Symbol,
+}
+
+# A one_of record's event times are read as data (converted to `Float64`).
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_row_event_vector_by_name), Tuple, NamedTuple,
 }
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
