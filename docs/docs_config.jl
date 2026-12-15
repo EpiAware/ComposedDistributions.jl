@@ -107,6 +107,7 @@ const TUTORIALS = [
 
 const HOW_TO_GUIDES = [
     "Time- and covariate-varying distributions" => "varying-distributions.md",
+    "Censoring every event of a tree" => "censoring-every-event.md",
     "FAQ" => "faq.md",
 ]
 

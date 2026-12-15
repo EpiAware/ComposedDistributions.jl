@@ -20,6 +20,19 @@ end
     @test shifted == (onset = 4.0, admit = 6.5, death = 7.5)
 end
 
+@testitem "event records: event_record converts a chain ending in a race" setup = [
+    EventRecordFixture,
+] begin
+    race = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 1.0))
+    t = sequential(:onset_admit => g1, :admit_out => race)
+    draw = (onset_admit = 2.0, admit_out = (death = missing, recover = 1.5))
+    r = event_record(t, draw; origin = 1.0)
+    @test isequal(r, (onset = 1.0, admit = 3.0, death = missing, recover = 4.5))
+    @test logpdf(t, r) ≈ logpdf(t, draw)
+    nested = sequential(:x => choose(:a => g1, :b => g2), :y => g2)
+    @test_throws ArgumentError event_record(nested, (x = 1.0, y = 2.0))
+end
+
 @testitem "event records: exact times match the step record" setup = [
     EventRecordFixture,
 ] begin

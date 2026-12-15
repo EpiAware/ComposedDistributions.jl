@@ -118,3 +118,4 @@ These are design choices, stated so they can be reviewed.
 
 - [`reserved_record_fields`](@ref): every reserved record field and when it is read.
 - [`event_record`](@ref): converting a draw into an event-time record.
+- [Censoring every event of a tree](@ref censoring-every-event): a worked example scoring a line list.
