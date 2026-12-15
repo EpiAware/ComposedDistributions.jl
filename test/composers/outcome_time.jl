@@ -26,11 +26,12 @@ end
     draws = [rand(rng, d) for _ in 1:20_000]
     m = quadgk(u -> u * pdf(d, u), 0.0, Inf)[1]
     @test mean(draws) ≈ m rtol = 0.03
+    @test mean(d) ≈ m rtol = 1.0e-6
     @test occursin("outcome_time", sprint(show, d))
 end
 
 @testitem "outcome_time: a Resolve outcome's delay" begin
-    using ComposedDistributions, Distributions, ModifiedDistributions
+    using ComposedDistributions, Distributions, ModifiedDistributions, QuadGK
 
     node = resolve(
         :death => (Gamma(2.0, 1.0), 0.3), :disch => (LogNormal(0.5, 0.4), 0.7)
@@ -38,6 +39,7 @@ end
     d = outcome_time(node, :death)
     @test pdf(d, 1.5) ≈ pdf(Gamma(2.0, 1.0), 1.5)
     @test cdf(d, 1.5) ≈ cdf(Gamma(2.0, 1.0), 1.5)
+    @test mean(d) ≈ 2.0
     # A defective delay is conditioned on occurring.
     gated = gate(Gamma(2.0, 1.0), 0.0, 3.0)
     q = occurrence_probability(gated)
@@ -47,6 +49,7 @@ end
     d2 = outcome_time(node2, :death)
     @test cdf(d2, 1.5) ≈ cdf(gated, 1.5) / q
     @test cdf(d2, Inf) ≈ 1
+    @test mean(d2) ≈ quadgk(t -> t * pdf(d2, t), 0.0, 3.0)[1] rtol = 1.0e-6
     @test all(x -> 0 <= x <= 3, [rand(d2) for _ in 1:200])
 end
 
