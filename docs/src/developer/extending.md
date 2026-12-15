@@ -100,7 +100,7 @@ A leaf wrapper carries fixed structure (censoring bounds, a shared tie, an attac
 A wrapper costs exactly two methods.
 `inner_dist` peels one layer to the inner distribution and `rewrap_leaf` rebuilds the wrapper around a new one; everything below them is optional, with a default that is correct for a wrapper carrying *nothing extra* through.
 Defining `inner_dist` without `rewrap_leaf` is refused with an error naming the missing method, because rebuilding such a wrapper would otherwise drop the structure it carries and leave every later `logpdf` and `rand` wrong with no warning.
-A wrapper that does carry something through and does not override the matching hook loses it silently, which is the reason [`TestUtils.test_leaf_protocol_completeness`](@ref) below exists.
+A wrapper that does carry something through and does not override the matching hook loses it silently, which is the reason [`TestUtils.test_leaf_protocol_completeness`](@ref ComposedDistributions.TestUtils.test_leaf_protocol_completeness) below exists.
 
 The two required methods:
 
@@ -176,7 +176,7 @@ The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the m
 7. Add a `ComposableRecurrences.delay_masses(w, lags; width = 1)` method, in your package's ComposableRecurrences extension, when the wrapper's masses on a grid are not those of censoring its own `cdf` (a series scaling, say).
    A tree's kernels then use those masses in a chain or a `Resolve` outcome.
    A `Compete` rejects a cause whose own masses differ from its censored `cdf`, because the race reads only its causes' cdfs.
-8. Run [`TestUtils.test_leaf_protocol_completeness`](@ref) over a wrapper constructor built from steps 1-4: it names the specific step you skipped.
+8. Run [`TestUtils.test_leaf_protocol_completeness`](@ref ComposedDistributions.TestUtils.test_leaf_protocol_completeness) over a wrapper constructor built from steps 1-4: it names the specific step you skipped.
 
 Every method here dispatches on an instance, and the flat-vector codec (`flat_dimension`, `unflatten`, `flatten`, `reconstruct`) reads the same instance-level hooks at call time, so there is no separate type-level table to keep in step and no registration step.
 
@@ -259,7 +259,7 @@ A node subtyping `AbstractComposedDistribution` without that shape gets a clear,
 2. Implement `node_children` and `node_rebuild`.
 3. Override the three `child_*` methods only if the node's combination semantics are not a plain concatenation.
 4. Implement `node_attributes` if the node carries fixed structure that is not a free parameter.
-5. Verify against the suite ([`TestUtils.test_node_interface`](@ref) covers the node contract; run it, don't just read the list above).
+5. Verify against the suite ([`TestUtils.test_node_interface`](@ref ComposedDistributions.TestUtils.test_node_interface) covers the node contract; run it, don't just read the list above).
 
 ```@example extending
 using ComposedDistributions, Distributions

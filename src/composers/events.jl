@@ -18,7 +18,7 @@
 The supertype of the event-skeleton spec nodes.
 
 An [`EventSkeleton`](@ref) is a tree of these structural nodes: a named
-[`_Hole`](@ref) leaf, a `→`-chain, a `|`-one_of group, or a `&`-parallel group.
+`_Hole` leaf, a `→`-chain, a `|`-one_of group, or a `&`-parallel group.
 The nodes carry names and composition structure only, no distributions.
 
 # See also
@@ -108,7 +108,7 @@ independent of Distributions.jl families and of ModifiedDistributions: the fill
 value at each hole is any valid leaf.
 
 # Arguments
-- `spec`: the root structural spec node (a [`_Hole`](@ref), a `→`-chain, a
+- `spec`: the root structural spec node (a `_Hole`, a `→`-chain, a
   `|`-one_of group, or a `&`-parallel group).
 
 # Examples
