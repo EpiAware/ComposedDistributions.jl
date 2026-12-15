@@ -7,13 +7,14 @@
     r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
     t = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_outcome => r)
     draws = [rand(Xoshiro(i), t) for i in 1:4000]
-    frac = count(d -> d.admit_outcome === missing, draws) / length(draws)
+    unrealised = d -> all(ismissing, values(d.admit_outcome))
+    frac = count(unrealised, draws) / length(draws)
     @test frac ≈ 0.7 atol = 0.03
     @test all(d -> d.onset_admit isa Float64, draws)
-    # A step draw does not say which outcome happened, so it is scored as an
-    # event-time record instead; the step path refuses.
-    died = draws[findfirst(d -> d.admit_outcome !== missing, draws)]
-    @test_throws ArgumentError logpdf(t, died)
+    # A death draw records its outcome, so the step path scores it jointly.
+    died = draws[findfirst(!unrealised, draws)]
+    @test logpdf(t, died) ≈ logpdf(Gamma(2.0, 1.0), died.onset_admit) +
+        log(0.3) + logpdf(Gamma(2.0, 3.0), died.admit_outcome.death)
 end
 
 @testitem "rand: a defective step leaves the rest of the chain missing" begin

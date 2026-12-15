@@ -540,6 +540,7 @@ function _parallel_record_logpdf(d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple)
         return _parallel_event_logpdf(d, Val(E), x)
     end
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
+    _has_outcome_record(typeof(x)) && return _outcome_record_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -551,6 +552,7 @@ function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTu
         return _chain_event_logpdf(d, Val(E), x)
     end
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
+    _has_outcome_record(typeof(x)) && return _outcome_record_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
 end
 

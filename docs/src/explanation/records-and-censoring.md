@@ -10,6 +10,12 @@ A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_nam
 Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record.
 [`event_record`](@ref) converts a step draw from a chain into an event-time record.
 
+In a step-keyed record, a [`Resolve`](@ref) or [`Compete`](@ref) node nested as a step or branch takes one slot.
+A draw fills that slot with a nested record keyed by the node's outcomes: the outcome that occurred holds its time and the others are `missing`.
+For example, `(contact = (transmit = missing, isolate = 1.29), onset = 3.73)`.
+`logpdf` scores a nested record as the time and the outcome jointly.
+A plain time in the slot, such as `(contact = 1.29, onset = 3.73)`, is scored marginal over the outcome.
+
 ## What each event field can say
 
 Each event in an event-time record is one of three things.

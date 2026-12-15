@@ -1011,11 +1011,11 @@ end
     @test _one_of_marginal_rand(MersenneTwister(6), c) isa Real
 end
 
-@testitem "one_of nested in a chain stays a scalar value slot" begin
+@testitem "one_of nested in a chain records its outcome" begin
     using Distributions, Random
 
-    # A nested one_of child occupies one scalar value slot (its marginal), not
-    # the standalone event record, so the flat value path round-trips.
+    # A nested one_of child's draw records which outcome occurred, keyed by the
+    # outcomes without the node's origin.
     seq = sequential(
         :onset_admit => Gamma(2.0, 1.0),
         :admit_out => resolve(
@@ -1025,7 +1025,8 @@ end
     )
     draw = rand(MersenneTwister(1), seq)
     @test draw isa NamedTuple
-    @test draw.admit_out isa Real
+    @test keys(draw.admit_out) == (:death, :disch)
+    @test count(!ismissing, values(draw.admit_out)) == 1
     @test isfinite(logpdf(seq, draw))
 end
 

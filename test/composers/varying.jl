@@ -477,13 +477,16 @@ end
     @test ComposedDistributions.child_nleaves(seq_v) ==
         ComposedDistributions.child_nleaves(seq_bare)
 
-    # Sampling and scoring the flat value vector work identically (this used
-    # to throw: rand tried to write the one_of's full labelled record into a
-    # single numeric flat slot).
+    # Sampling, scoring a drawn record (with its outcome), and scoring the
+    # flat value vector (the outcome's time alone) work identically.
     rng = Xoshiro(1)
     rng_ref = Xoshiro(1)
-    @test rand(rng, seq_v) == rand(rng_ref, seq_bare)
-    draw = collect(values(rand(Xoshiro(2), seq_bare)))
+    @test isequal(rand(rng, seq_v), rand(rng_ref, seq_bare))
+    rec = rand(Xoshiro(2), seq_bare)
+    @test logpdf(seq_v, rec) == logpdf(seq_bare, rec)
+    draw = [
+        v isa NamedTuple ? coalesce(values(v)...) : v for v in values(rec)
+    ]
     @test logpdf(seq_v, draw) == logpdf(seq_bare, draw)
 
     # The flat event-NAME tree expands per outcome (:death/:disch), not a
