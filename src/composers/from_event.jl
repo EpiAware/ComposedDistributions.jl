@@ -294,6 +294,7 @@ end
 _offset(t0, v) = t0 + v
 _offset(t0, ::Missing) = missing
 _offset(::Missing, v) = missing
+_offset(::Missing, ::Missing) = missing
 
 function _next_event!(walk, t)
     times, E, k = walk
