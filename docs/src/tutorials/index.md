@@ -69,7 +69,7 @@ Its full structure reads as a flat table, keyed by edge and parameter name; `ons
 composed_to_table(admission)
 ```
 
-[`event`](@ref) fetches any node by its dotted path, so the death outcome's delay is reachable directly.
+[`event`](@ref ComposedDistributions.event) fetches any node by its dotted path, so the death outcome's delay is reachable directly.
 
 ```@example overview
 event(admission, :path, :admit_outcome, :death)
@@ -115,7 +115,7 @@ The same pairing holds for `parallel`, `resolve`, `compete` and `choose`.
 A literature-reported delay rarely comes with exact parameters.
 Write the uncertainty inline with [`@uncertain`](@ref) (as `onset_admit` does above): a distribution literal in a parameter slot reads as that parameter's prior, the natural spelling of the positional [`uncertain`](@ref) family form.
 The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call).
-Scoring refuses until concrete values are pinned with [`update`](@ref), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
+Scoring refuses until concrete values are pinned with [`update`](@ref ComposedDistributions.update), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
 
 An [`uncertain`](@ref) leaf is one of two *deferred leaves*, resolved to a concrete distribution later rather than fixed at build time.
 See [Concepts](@ref concepts) for how it relates to its sibling [`Varying`](@ref).

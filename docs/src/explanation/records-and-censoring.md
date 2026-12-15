@@ -87,7 +87,7 @@ For a [`Resolve`](@ref) or [`Compete`](@ref) it is the time the node resolves.
 The result is an ordinary censored or truncated distribution of that time, so the outcome label and the intermediate events are not kept.
 A tree that may end with no event gives a defective time, whose cdf tops out at the tree's occurrence probability.
 Truncation conditions on the event happening within its bounds, and censoring places a never-occurring event beyond the upper bound.
-A tree with an uncertain or varying leaf stays a tree until it is resolved with [`update`](@ref) or [`instantiate`](@ref).
+A tree with an uncertain or varying leaf stays a tree until it is resolved with [`update`](@ref ComposedDistributions.update) or [`instantiate`](@ref).
 Until then a draw resolves the uncertain leaves afresh each time, scoring an uncertain tree is an error, and a varying leaf scores at its reference.
 A tree with several endpoints, such as a [`Parallel`](@ref), has no single observed time, and these verbs refuse it.
 Censor its leaves instead, or score its records with `obs_time` and `truncated(tree; on = event)`.

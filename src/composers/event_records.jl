@@ -410,6 +410,7 @@ end
 # The first anchor's total: its time is exact, or uniform on its window.
 _first_total(o::_Exact, m) = _scalar(m)
 _first_total(o::_Window, ::_One) = true
+_first_total(o::_Window, m::Real) = m
 function _first_total(o::_Window, m::_NodeValues)
     _, ws = _window_nodes(o)
     return sum(ws[n] * m[n] for n in eachindex(ws)) / (o.hi - o.lo)
@@ -490,7 +491,8 @@ _all_unseen(::Tuple) = false
 
 function _chain_event_logpdf(d::Sequential, ::Val{E}, row::NamedTuple) where {E}
     obs = _event_observations(Val(E), row)::Tuple
-    return _chain_event_logpdf(d, d.components[end], obs, _follow_up(row))
+    c = _anchor_chain(d, obs, _record_clock(Val(E), obs))
+    return _chain_event_logpdf(c, c.components[end], obs, _follow_up(row))
 end
 function _chain_event_logpdf(d::Sequential, last, obs::Tuple, D)
     return log(_anchored_likelihood(Tuple(d.components), obs, D))
@@ -561,11 +563,11 @@ end
 # --- parallel trees
 # ------------------------------------------------------------
 #
-# A Parallel tree's branches all start at its shared origin: a leaf delay, or a
-# chain of leaf delays. Each branch passes its message back to the origin, and
-# the origin combines them; its own time is exact, or uniform on its window.
-# The origin must be observed (exactly or by window), because branches that
-# share an unseen origin are not independent.
+# A Parallel tree's branches all start at its shared origin: a leaf delay, a
+# chain of leaf delays, or a one_of node. Each branch passes its message back to
+# the origin, and the origin combines them; its own time is exact, or uniform on
+# its window. The origin must be observed (exactly or by window), because
+# branches that share an unseen origin are not independent.
 
 function _parallel_event_logpdf(
         d::Parallel, ::Val{E}, row::NamedTuple
@@ -574,7 +576,8 @@ function _parallel_event_logpdf(
     origin = first(obs)
     origin isa _Unseen && _throw_unseen_origin()
     D = _follow_up(row)
-    msg = _branch_messages(d.components, origin, Base.tail(obs), D)
+    branches = _anchor_parallel(d, obs, _record_clock(Val(E), obs))
+    msg = _branch_messages(branches, origin, Base.tail(obs), D)
     return log(_first_total(origin, msg))
 end
 
@@ -594,12 +597,30 @@ function _branch_messages(branches::Tuple, origin, rest::Tuple, D)
     n = _branch_nevents(b)
     block = ntuple(i -> rest[i], Val(n))
     others = ntuple(i -> rest[n + i], Val(length(rest) - n))
-    m = _message_to_first(_branch_steps(b), (origin, block...), D)
+    m = _branch_message(b, origin, block, D)
     return _mul(m, _branch_messages(Base.tail(branches), origin, others, D))
+end
+
+# One branch's message at the origin. A one_of branch is one step to the
+# observed outcome, or the node left at risk when no outcome is observed.
+function _branch_message(b, origin, block::Tuple, D)
+    return _message_to_first(_branch_steps(b), (origin, block...), D)
+end
+function _branch_message(b::AbstractOneOf, origin, block::Tuple, D)
+    return _one_of_message(b, origin, block, D, _observed_outcome(block))
+end
+function _one_of_message(b, origin, block, D, ::Val{0})
+    return _message_to_first((b,), (origin, _Unseen()), D)
+end
+function _one_of_message(b, origin, block, D, ::Val{i}) where {i}
+    b isa Resolve && b.delays[i] isa NoEvent && return b.branch_probs[i]
+    law = _outcome_sublaw(b, Val(i))
+    return _message_to_first((law,), (origin, block[i]), D)
 end
 
 _branch_nevents(b) = 1
 _branch_nevents(b::Sequential) = length(b.components)
+_branch_nevents(b::AbstractOneOf) = length(b.delays)
 _branch_steps(b) = (b,)
 _branch_steps(b::Sequential) = Tuple(b.components)
 
@@ -608,6 +629,8 @@ _mul(::_One, b) = b
 _mul(a, ::_One) = a
 _mul(a::Real, b::Real) = a * b
 _mul(a::_NodeValues, b::_NodeValues) = a .* b
+_mul(a::Real, b::_NodeValues) = a .* b
+_mul(a::_NodeValues, b::Real) = a .* b
 
 # Only branches starting at the shared origin are scored by event time here: a
 # leaf delay, or a chain of leaf delays. A leaf edge named for another event
@@ -619,6 +642,8 @@ function _check_parallel_branches(d::Parallel, origin::Symbol)
         if c isa Sequential
             any(x -> x isa AbstractComposedDistribution, c.components) &&
                 _throw_parallel_branch(names[k])
+        elseif c isa AbstractOneOf
+            _is_nonterminal(c) && _throw_parallel_branch(names[k])
         elseif c isa AbstractComposedDistribution
             _throw_parallel_branch(names[k])
         else
@@ -633,8 +658,8 @@ end
     throw(
         ArgumentError(
             "an event-time record is scored for a Parallel tree whose " *
-                "branches are leaf delays or chains of leaf delays; branch " *
-                "$(repr(name)) is another node"
+                "branches are leaf delays, chains of leaf delays or " *
+                "one_of nodes; branch $(repr(name)) is another node"
         )
     )
 end
@@ -656,9 +681,19 @@ function _parallel_record_logpdf(
         _check_parallel_branches(d, first(E))
         return _parallel_event_logpdf(d, Val(E), x)
     end
+    _has_anchor(d) && _throw_anchored_step_record()
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
     _slot_scorable(d, x) && return _slot_record_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
+end
+
+@noinline function _throw_anchored_step_record()
+    throw(
+        ArgumentError(
+            "a tree with a from_event leaf is scored from event times; key " *
+                "the record by event name (see `event_names`), not by step"
+        )
+    )
 end
 
 # A step-keyed or event-keyed chain record: the record's keys decide which.
@@ -670,6 +705,7 @@ function _sequential_record_logpdf(
         _check_flat_chain(d)
         return _chain_event_logpdf(d, Val(E), x)
     end
+    _has_anchor(d) && _throw_anchored_step_record()
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
     _slot_scorable(d, x) && return _slot_record_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))

@@ -169,3 +169,6 @@ public TruncatedTree
 # The common covariate-activation constructor: one subtree below a cutoff and
 # another above it, built on `varying`.
 public threshold
+
+# The anchored-leaf type behind `from_event`.
+public FromEvent

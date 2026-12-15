@@ -19,9 +19,9 @@
 #    nest.
 # 3. Score and simulate from one composed object.
 # 4. Read parameters and attach priors with [`composed_to_table`](@ref) and
-#    [`update`](@ref).
-# 5. Edit an assembled tree with [`update`](@ref), [`prune`](@ref) and
-#    [`splice`](@ref).
+#    [`update`](@ref ComposedDistributions.update).
+# 5. Edit an assembled tree with [`update`](@ref ComposedDistributions.update), [`prune`](@ref ComposedDistributions.prune) and
+#    [`splice`](@ref ComposedDistributions.splice).
 #
 # ### The operator map
 #
@@ -332,7 +332,7 @@ composed_to_table(priored).prior
 
 # ## Editing a composed tree
 #
-# [`update`](@ref) applies a set of parameter values back to a composed object,
+# [`update`](@ref ComposedDistributions.update) applies a set of parameter values back to a composed object,
 # returning a distribution of the same structure.
 
 updated = update(
@@ -344,10 +344,10 @@ updated = update(
 
 mean(updated)
 
-# [`update`](@ref) also replaces whole nodes, not just their values.
+# [`update`](@ref ComposedDistributions.update) also replaces whole nodes, not just their values.
 # Passing `path => new_node` swaps the node at an address for a new distribution,
 # keeping the tree shape.
-# The address is the same one [`event`](@ref) reads: a bare name, a dotted
+# The address is the same one [`event`](@ref ComposedDistributions.event) reads: a bare name, a dotted
 # `Symbol`, or a tuple of edge names.
 
 replaced = update(template, :admit_death => Gamma(3.0, 1.5));
@@ -355,8 +355,8 @@ replaced = update(template, :admit_death => Gamma(3.0, 1.5));
 event(replaced, :admit_death)
 
 # Two edits that change the tree shape are kept separate.
-# [`prune`](@ref) drops a branch from a node (renormalising a [`Resolve`](@ref)
-# arm's remaining probabilities), and [`splice`](@ref) inserts a step around a
+# [`prune`](@ref ComposedDistributions.prune) drops a branch from a node (renormalising a [`Resolve`](@ref)
+# arm's remaining probabilities), and [`splice`](@ref ComposedDistributions.splice) inserts a step around a
 # node.
 
 three_way = resolve(
@@ -383,7 +383,7 @@ spliced = splice(
 
 event_names(event(spliced, :admit_death))
 
-# [`tie`](@ref) links leaves at several paths into one free parameter group, so
+# [`tie`](@ref ComposedDistributions.tie) links leaves at several paths into one free parameter group, so
 # [`composed_to_table`](@ref) inventories the tied occurrences once under the
 # shared tag rather than as separate parameters.
 
@@ -450,9 +450,9 @@ unique(tied_tbl.edge[tied_tbl.role .== :param])
 #   [`observed_distribution`](@ref) collapses a chain to its convolved total.
 # - [`composed_to_table`](@ref) reads the full structural inventory, and
 #   [`uncertain`](@ref) attaches priors (or [`no_prior`](@ref)`()`) to it.
-# - [`update`](@ref) edits the tree: `path => new_node` replaces nodes keeping
-#   the shape, [`prune`](@ref) and [`splice`](@ref) are the two topology edits,
-#   and [`tie`](@ref) links leaves into one parameter group.
+# - [`update`](@ref ComposedDistributions.update) edits the tree: `path => new_node` replaces nodes keeping
+#   the shape, [`prune`](@ref ComposedDistributions.prune) and [`splice`](@ref ComposedDistributions.splice) are the two topology edits,
+#   and [`tie`](@ref ComposedDistributions.tie) links leaves into one parameter group.
 #
 # ## Where next
 #

@@ -11,7 +11,7 @@ The package has four layers, each building on the one before.
   A leaf can also resolve later: a [`Varying`](@ref) leaf maps an observed covariate to a distribution, and an [`Uncertain`](@ref) leaf carries distribution-valued parameters.
 - **Composers** wire named leaves into an event tree ([`compose`](@ref) and the five composers).
 - **Combination and lowering** join or collapse whole delays (`convolved`, `difference`, [`observed_distribution`](@ref)).
-- **Parameters and edits** read and reshape an assembled tree ([`composed_to_table`](@ref), [`update`](@ref), [`prune`](@ref), [`splice`](@ref)).
+- **Parameters and edits** read and reshape an assembled tree ([`composed_to_table`](@ref), [`update`](@ref ComposedDistributions.update), [`prune`](@ref ComposedDistributions.prune), [`splice`](@ref ComposedDistributions.splice)).
 
 ## The verb map
 

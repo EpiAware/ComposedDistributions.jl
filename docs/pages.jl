@@ -41,6 +41,7 @@ pages = [
     "How-to guides" => [
         "Time- and covariate-varying distributions" => "how-to/varying-distributions.md",
         "Censoring every event of a tree" => "how-to/censoring-every-event.md",
+        "Timing a delay from another event" => "how-to/delays-from-another-event.md",
         "FAQ" => "how-to/faq.md",
     ],
     "Explanation" => [
