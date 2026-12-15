@@ -288,3 +288,21 @@ end
         @test logpdf(d, (x = 1.0, y = 2.0)) ≈ logpdf(d, [1.0, 2.0])
     end
 end
+
+@testitem "event records: same-day windows have a finite gradient" begin
+    using ComposedDistributions, Distributions, ForwardDiff
+
+    # Admission on the onset day: both windows share their nodes, so a gap is
+    # exactly zero, where a Gamma density's derivative would be NaN.
+    rec = (onset = 0.0, admit = 0.0, death = 1.0, interval = 1.0)
+    score(a) = logpdf(
+        sequential(
+            :onset_admit => Gamma(a, 1.0), :admit_death => LogNormal(0.5, 0.4)
+        ),
+        rec
+    )
+    grad = ForwardDiff.derivative(score, 2.0)
+    h = 1.0e-6
+    @test isfinite(grad)
+    @test grad ≈ (score(2.0 + h) - score(2.0 - h)) / (2h) rtol = 1.0e-5
+end
