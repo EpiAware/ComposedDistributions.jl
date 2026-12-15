@@ -547,6 +547,7 @@ end
 # scored by event times here; any other nested node is not.
 function _check_flat_chain(d::Sequential)
     for (k, c) in enumerate(d.components)
+        _check_resolved_node(c)
         terminal = k == length(d.components) && c isa AbstractOneOf
         terminal && !_is_nonterminal(c) && continue
         c isa AbstractComposedDistribution && throw(
@@ -558,6 +559,20 @@ function _check_flat_chain(d::Sequential)
         )
     end
     return nothing
+end
+
+# A covariate-indexed node is a node only once it is instantiated at a record's
+# covariates; before that its outcomes and their probabilities are unknown.
+_check_resolved_node(c) = nothing
+function _check_resolved_node(c::Varying)
+    _has_one_of_slot(c) || return nothing
+    throw(
+        ArgumentError(
+            "this tree has a covariate-indexed outcome node; instantiate it " *
+                "at the record's covariates first, e.g. " *
+                "`logpdf(instantiate(tree, Context(age = a)), record)`"
+        )
+    )
 end
 
 # --- parallel trees
@@ -639,6 +654,7 @@ _mul(a::_NodeValues, b::Real) = a .* b
 function _check_parallel_branches(d::Parallel, origin::Symbol)
     names = component_names(d)
     for (k, c) in enumerate(d.components)
+        _check_resolved_node(c)
         if c isa Sequential
             any(x -> x isa AbstractComposedDistribution, c.components) &&
                 _throw_parallel_branch(names[k])

@@ -14,11 +14,12 @@
 # It uses three features of record scoring, described in
 # [Records, censoring and follow-up](@ref records-and-censoring):
 #
-# | Modelling concept | Composed primitive | |---|---| | death with probability
-# `cfr`, otherwise no event |
-# `resolve(:death => (delay, cfr), :recover => NoEvent())` | | onset and death
-# known to the day | the reserved record field `interval = 1` | | follow-up ends
-# at the cut-off date | the reserved record field `obs_time` |
+# | Modelling concept | Composed primitive |
+# |---|---|
+# | death with probability `cfr`, otherwise no event | `resolve(:death => (delay, cfr), :recover => NoEvent())` |
+# | onset and death known to the day | the reserved record field `interval = 1` |
+# | follow-up ends at the cut-off date | the reserved record field `obs_time` |
+# | a CFR that changes with age | `varying(age -> resolve(...); covariate = :age)` |
 
 using ComposedDistributions
 using Distributions
@@ -143,6 +144,79 @@ fig
 # The fitted estimate uses each unresolved case's chance of dying later, so it
 # is close to the truth from the first cut-off.
 
+# ## A CFR that changes with age
+#
+# The CFR often rises with age.
+# Here each case has an age, and the probability of death is logistic in age:
+# about 0.12 at age 40, 0.27 at age 60 and 0.5 at age 80.
+
+ages = 20 .+ 70 .* rand(rng, n_cases)
+cfr_at(age, α, β) = 1 / (1 + exp(-(α + β * (age - 60) / 20)))
+true_α, true_β = -1.0, 1.0
+dies_by_age = rand(rng, n_cases) .< cfr_at.(ages, true_α, true_β)
+death_by_age = [
+    d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies_by_age)
+]
+
+# [`varying`](@ref) makes the whole outcome node depend on a covariate.
+# Instantiating it at a record's `age` builds the node with that age's CFR.
+
+age_model_of(α, β, delay) = varying(
+    age -> model_of(cfr_at(age, α, β), delay); covariate = :age
+)
+node = age_model_of(true_α, true_β, true_delay)
+probs(instantiate(node, Context(age = 80.0)))
+
+# Each case is its own record, kept with its age.
+
+function age_records_at(T)
+    return [
+        (
+            (
+                event_1 = floor(o), death = dt < T ? floor(dt) : missing,
+                recover = missing, interval = 1.0, obs_time = Float64(T),
+            ),
+            a,
+        ) for (o, dt, a) in zip(onset, death_by_age, ages) if o < T
+    ]
+end
+
+# The likelihood instantiates the node at each record's age before scoring it.
+# The parameters are the logistic intercept and slope, and the delay's log
+# shape and log scale.
+
+function age_negloglik(θ, records)
+    node = age_model_of(θ[1], θ[2], Gamma(exp(θ[3]), exp(θ[4])))
+    score(r, a) = logpdf(instantiate(node, Context(age = a)), r)
+    return -sum(score(r, a) for (r, a) in records)
+end
+
+age_records = age_records_at(60)
+f = OptimizationFunction(age_negloglik, Optimization.AutoForwardDiff())
+problem = OptimizationProblem(f, [0.0, 0.0, log(2.0), log(5.0)], age_records)
+θ_age = solve(problem, LBFGS()).u
+(α = θ_age[1], β = θ_age[2], mean_delay = exp(θ_age[3] + θ_age[4]))
+
+# The fitted curve follows the true one across ages, from records cut off at
+# day 60.
+
+age_grid = 20:90
+fig_age = Figure(size = (700, 400))
+ax_age = Axis(
+    fig_age[1, 1]; xlabel = "Age", ylabel = "Case fatality ratio",
+    title = "CFR by age at cut-off day 60"
+)
+lines!(
+    ax_age, collect(age_grid), cfr_at.(age_grid, true_α, true_β);
+    color = :black, linestyle = :dash, label = "Truth"
+)
+lines!(
+    ax_age, collect(age_grid), cfr_at.(age_grid, θ_age[1], θ_age[2]);
+    label = "Fitted"
+)
+axislegend(ax_age; position = :lt)
+fig_age
+
 # ## Summary
 #
 # - `resolve(:death => (delay, cfr), :recover => NoEvent())` is a death that
@@ -150,3 +224,5 @@ fig
 # - `interval = 1` scores whole-day onset and death times.
 # - `obs_time` right-censors cases with no outcome by the cut-off, which removes
 #   the early downward bias of the naive CFR.
+# - `varying` around the outcome node gives a CFR that depends on a covariate
+#   such as age; `instantiate` builds each record's node before it is scored.
