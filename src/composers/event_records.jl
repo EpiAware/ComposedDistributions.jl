@@ -734,8 +734,13 @@ later event at its absolute time. It is the record shape that
 `logpdf(chain, record)` scores by event time, where an event may also be
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
+A chain ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws a nested
+record for that node; each of its outcomes becomes an event, at its time if it
+occurred and `missing` otherwise.
+
 # Arguments
-- `d`: the chain (`Sequential` of leaf delays) the draw came from.
+- `d`: the chain (`Sequential` of leaf delays, optionally ending in a
+  `Resolve` or `Compete`) the draw came from.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
 # Keyword arguments
@@ -757,15 +762,19 @@ event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
 - [`event_times`](@ref): absolute times keyed by step.
 "
 function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
-    any(c -> c isa AbstractComposedDistribution, d.components) && throw(
-        ArgumentError(
-            "event_record converts a draw from a chain of leaf delays; this " *
-                "chain has a nested node"
-        )
-    )
-    vals = named_value_vector(d, draw)
-    times = accumulate(+, vals; init = float(origin))
-    return NamedTuple{_flat_event_names(d)}((float(origin), times...))
+    _check_flat_chain(d)
+    steps = values(NamedTuple{component_names(d)}(draw))
+    t0 = float(origin)
+    return NamedTuple{_flat_event_names(d)}((t0, _step_event_times(t0, steps)...))
+end
+
+# Each step's end time from the time `t` it starts; a final nested outcome
+# record gives each outcome's time, `missing` for those that did not occur.
+_step_event_times(t, ::Tuple{}) = ()
+_step_event_times(t, steps::Tuple{NamedTuple}) = map(v -> t + v, values(only(steps)))
+function _step_event_times(t, steps::Tuple)
+    next = t + first(steps)
+    return (next, _step_event_times(next, Base.tail(steps))...)
 end
 
 # --- one_of records with windows ----------------------------------------------
