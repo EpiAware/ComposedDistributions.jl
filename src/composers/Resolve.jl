@@ -708,47 +708,6 @@ end
 # scoring. The probabilities keep their (possibly AD `Dual`) element type so a
 # covariate CFR `logistic(Xβ)` differentiates through the node.
 
-# Per-record branch probabilities must each lie in `[0, 1]` and sum to one.
-# Delegates to the same bounds and sum validators the stored `branch_probs` use
-# (`_validate_branch_prob_bounds` then `_validate_branch_probs_sum`) so the
-# per-record override and the node share one validation path; the tolerance and
-# AD-`Dual`-preserving, value-based comparisons live in those helpers.
-function _validate_record_probs(probs)
-    _validate_branch_prob_bounds(probs)
-    _validate_branch_probs_sum(probs)
-    return nothing
-end
-
-# Coerce a per-record branch-probability override to the node's outcome order. A
-# `NamedTuple` must name exactly the outcomes; a scalar is the first outcome's
-# probability of a two-outcome node (`(p, 1 - p)`). The element type is preserved
-# so a `logistic(Xβ)` `Dual` flows through.
-function _coerce_branch_probs(c::Resolve, bp::NamedTuple)
-    names = component_names(c)
-    Set(keys(bp)) == Set(names) || throw(
-        ArgumentError(
-            "per-record branch_probs must name exactly the outcomes " *
-                "$(collect(names)); got $(collect(keys(bp)))"
-        )
-    )
-    probs = map(n -> bp[n], names)
-    _validate_record_probs(probs)
-    return probs
-end
-
-function _coerce_branch_probs(c::Resolve, p::Real)
-    length(component_names(c)) == 2 || throw(
-        ArgumentError(
-            "a scalar per-record branch_probs is only defined for a two-outcome " *
-                "Resolve (the first outcome's probability); node has " *
-                "$(length(component_names(c))) outcomes, pass a NamedTuple instead"
-        )
-    )
-    probs = (p, one(p) - p)
-    _validate_record_probs(probs)
-    return probs
-end
-
 # Condition on the observed outcome `i`: `log(p[i]) + logpdf(delay[i], gap)`,
 # the observed branch's own (censored) logpdf at its gap from the node's anchor.
 # `delay` is optionally pre-censored/truncated by the caller (the same delay the

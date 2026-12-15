@@ -428,11 +428,3 @@ function _check_within_follow_up(t::Real, D::Real, name)
     )
 end
 
-# The multiplicity weight carried by a row: an explicit `kw_weight` wins,
-# otherwise a reserved `weight`/`count` field, otherwise `nothing` (unweighted).
-function _row_weight_field(row::NamedTuple, kw_weight)
-    kw_weight === nothing || return kw_weight
-    haskey(row, :weight) && return row.weight
-    haskey(row, :count) && return row.count
-    return nothing
-end
