@@ -70,7 +70,7 @@ loglik(scale) = sum(r -> logpdf(model(scale), r), records)
 loglik(1.5)
 ```
 
-Profiling the onset-to-admission scale recovers the value the records were drawn with.
+Profiling the onset-to-admission scale peaks close to 1.5, the value the records were drawn with.
 
 ```@example censoring
 scales = 1.0:0.1:2.0
