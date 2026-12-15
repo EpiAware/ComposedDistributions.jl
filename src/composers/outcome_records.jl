@@ -13,16 +13,28 @@ _has_outcome_record(::Type{<:NamedTuple{K, T}}) where {K, T} = any(
     t -> t <: NamedTuple, fieldtypes(T)
 )
 
-# Score a step-keyed record holding nested outcome records. The step-keyed
-# score is a sum of one term per value slot, so each slot is scored on its own:
-# a leaf by its density at the value, a one_of node by its marginal density at a
-# plain time or by its own event-record score for a nested record (the
-# outcome's time and which outcome occurred, from an origin at zero). A
-# `missing` slot adds nothing.
-function _outcome_record_logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
+# Score a step-keyed record slot by slot. The step-keyed score is a sum of one
+# term per value slot: a leaf by its density at the value, a one_of node by its
+# marginal density at a plain time or by its own event-record score for a
+# nested record (the outcome's time and which outcome occurred, from an origin
+# at zero). A `missing` slot adds nothing. Reading each slot on its own keeps
+# numbers and `missing` out of one shared value vector, which Enzyme and
+# Mooncake cannot differentiate through.
+function _slot_record_logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     _check_record_slots(d, x)
     return _slot_terms(d.components, component_names(d), (), x)
 end
+
+# Whether a record goes slot by slot: it holds a nested outcome record, or
+# every node of the tree is one the slot walk scores.
+function _slot_scorable(d, x::NamedTuple)
+    return _has_outcome_record(typeof(x)) || _slot_walkable(d)
+end
+_slot_walkable(d::Union{Sequential, Parallel}) = all(_slot_walkable, d.components)
+_slot_walkable(d::Varying) = _slot_walkable(d.reference)
+_slot_walkable(::AbstractOneOf) = true
+_slot_walkable(::AbstractComposedDistribution) = false
+_slot_walkable(::Any) = true
 
 _slot_terms(::Tuple{}, ::Tuple{}, ::Tuple, x) = false
 function _slot_terms(cs::Tuple, ns::Tuple, path::Tuple, x)

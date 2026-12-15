@@ -540,7 +540,7 @@ function _parallel_record_logpdf(d::Parallel, ::Val{E}, ::Val{V}, x::NamedTuple)
         return _parallel_event_logpdf(d, Val(E), x)
     end
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
-    _has_outcome_record(typeof(x)) && return _outcome_record_logpdf(d, x)
+    _slot_scorable(d, x) && return _slot_record_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -552,7 +552,7 @@ function _sequential_record_logpdf(d::Sequential, ::Val{E}, ::Val{V}, x::NamedTu
         return _chain_event_logpdf(d, Val(E), x)
     end
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
-    _has_outcome_record(typeof(x)) && return _outcome_record_logpdf(d, x)
+    _slot_scorable(d, x) && return _slot_record_logpdf(d, x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -566,20 +566,21 @@ end
 # happen) scores the probability that it never happens.
 
 function _step_follow_up_logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
-    D = x.obs_time
-    vals = named_value_vector(d, Base.structdiff(x, NamedTuple{(:obs_time,)}))
     _check_leaf_steps(d)
-    return _step_follow_up_terms(d, Tuple(d.components), vals, D)
+    rest = Base.structdiff(x, NamedTuple{(:obs_time,)})
+    _check_record_slots(d, rest)
+    vals = values(NamedTuple{component_names(d)}(rest))
+    return _step_follow_up_terms(d, Tuple(d.components), vals, x.obs_time)
 end
 
 # Parallel branches all start at the origin, so each is scored on its own.
-function _step_follow_up_terms(::Parallel, steps::Tuple, vals, D)
-    return _branch_terms(steps, vals, 1, D)
+function _step_follow_up_terms(::Parallel, steps::Tuple, vals::Tuple, D)
+    return _branch_terms(steps, vals, D)
 end
-_branch_terms(::Tuple{}, vals, i, D) = 0.0
-function _branch_terms(steps::Tuple, vals, i, D)
-    head = _branch_term(first(steps), vals[i], D)
-    return head + _branch_terms(Base.tail(steps), vals, i + 1, D)
+_branch_terms(::Tuple{}, ::Tuple{}, D) = false
+function _branch_terms(steps::Tuple, vals::Tuple, D)
+    return _branch_term(first(steps), first(vals), D) +
+        _branch_terms(Base.tail(steps), Base.tail(vals), D)
 end
 _branch_term(step, ::Missing, D) = logccdf_ad_safe(step, D)
 function _branch_term(step, v::Real, D)
@@ -590,24 +591,20 @@ end
 # A chain's steps run one after another: the steps before the first missing one
 # are observed, that step had not finished by `D` (less the time already
 # spent), and every later step is missing with it.
-function _step_follow_up_terms(::Sequential, steps::Tuple, vals, D)
-    k = findfirst(ismissing, vals)
-    if k === nothing
-        sum(vals) <= D || _throw_after_follow_up(sum(vals), D)
-        return _chain_terms(steps, vals, 1)
-    end
-    all(ismissing, vals[k:end]) || _throw_gap_in_steps()
-    spent = k == 1 ? 0.0 : sum(vals[1:(k - 1)])
-    spent <= D || _throw_after_follow_up(spent, D)
-    return _chain_terms(steps, vals, 1, k - 1) +
-        logccdf_ad_safe(steps[k], D - spent)
+function _step_follow_up_terms(::Sequential, steps::Tuple, vals::Tuple, D)
+    return _chain_terms(steps, vals, D, false)
 end
-_chain_terms(steps::Tuple, vals, i) = _chain_terms(steps, vals, i, length(vals))
-_chain_terms(::Tuple{}, vals, i, last) = 0.0
-function _chain_terms(steps::Tuple, vals, i, last)
-    i > last && return 0.0
-    head = logpdf(first(steps), vals[i])
-    return head + _chain_terms(Base.tail(steps), vals, i + 1, last)
+_chain_terms(::Tuple{}, ::Tuple{}, D, spent) = false
+function _chain_terms(steps::Tuple, vals::Tuple{Missing, Vararg}, D, spent)
+    all(ismissing, Base.tail(vals)) || _throw_gap_in_steps()
+    return logccdf_ad_safe(first(steps), D - spent)
+end
+function _chain_terms(steps::Tuple, vals::Tuple, D, spent)
+    v = first(vals)
+    spent += v
+    spent <= D || _throw_after_follow_up(spent, D)
+    return logpdf(first(steps), v) +
+        _chain_terms(Base.tail(steps), Base.tail(vals), D, spent)
 end
 
 # Follow-up on a step-keyed record needs each step to be a leaf delay.
