@@ -605,6 +605,14 @@ function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64)
     sort!(unique!(breaks))
     return breaks
 end
+# The same breaks with extra `kinks` inside `(lo, hi)` added as panel edges.
+function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64, kinks::Tuple)
+    breaks = _hazard_panel_breaks(c, lo, hi)
+    for k in kinks
+        lo < k < hi && push!(breaks, k)
+    end
+    return sort!(unique!(breaks))
+end
 
 # Per-panel rule: far fewer nodes than the single-window `_PRIMARY`, since
 # panelling already concentrates them where the mass is. `n = 16` mirrors

@@ -297,13 +297,11 @@ function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
     lo, hi = _hazard_window(c)
     left, right = max(a, lo), min(b, hi)
     right > left || return zero(float(right))
-    l, r = _break_value(left), _break_value(right)
-    breaks = _hazard_panel_breaks(c, l, r)
-    for k in kinks
-        l < k < r && push!(breaks, _break_value(k))
-    end
+    breaks = _hazard_panel_breaks(
+        c, _break_value(left), _break_value(right), map(_break_value, kinks)
+    )
     f = y -> exp(_hazard_cause_logpdf(c, j, y)) * g(y)
-    return _hazard_integrate_over_breaks(f, left, right, sort!(unique!(breaks)))
+    return _hazard_integrate_over_breaks(f, left, right, breaks)
 end
 
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the

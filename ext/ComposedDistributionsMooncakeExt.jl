@@ -48,6 +48,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_hazard_window), Comp
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_panel_breaks), Compete, Float64, Float64,
 }
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_hazard_panel_breaks), Compete, Float64, Float64, Tuple,
+}
 
 # A tree's event and value names are built from its edge names with string
 # work; they carry no derivative, and the record scorer reads them before it
