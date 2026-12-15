@@ -414,6 +414,14 @@ last, or more than one, is rejected. To omit every probability (a racing-hazard
 node where the winning probability is derived from the hazards) use
 [`compete`](@ref) instead.
 
+A branch probability may be a function of a covariate, such as
+`age -> 1 / (1 + exp(-(age - 60) / 10))`.
+The node then depends on the `covariate` keyword's value: [`instantiate`](@ref)
+evaluates the probabilities there and renormalises them to sum to one (a
+residual outcome takes `1 - sum(others)`), with an error if they cannot be.
+Until it is instantiated, `probs`, `mean` and `logpdf` throw an error, and
+`rand` draws at covariate `0.0`.
+
 # Arguments
 - `outcomes`: two or more `name => (delay, branch_prob)` pairs, each giving the
   outcome name (a `Symbol`), its delay distribution, and the probability that
@@ -421,6 +429,10 @@ node where the winning probability is derived from the hazards) use
   `name => delay`), taking the residual `1 - sum(of the others)`. A single named
   tuple `(name = (delay, branch_prob), …)` is the equivalent positional spelling
   for hand-written outcomes; use Pairs for data-driven or computed names.
+
+# Keyword Arguments
+- `covariate`: the covariate a callable branch probability reads (default
+  `:time`).
 
 # Examples
 ```jldoctest
@@ -471,13 +483,16 @@ mean(node)
 - [`compose`](@ref): the front-end that nests a `Resolve` as a branch
 - [`Sequential`](@ref), [`Parallel`](@ref): the sibling composers
 """
-function resolve(outcomes::Pair...)
+function resolve(outcomes::Pair...; covariate::Symbol = :time)
     length(outcomes) >= 2 ||
         throw(ArgumentError("resolve needs at least two outcomes"))
     # `map`, not `Tuple(gen)`, to keep the payload tuple type-stable and off the
     # `collect_to!` `Array` temporary Enzyme cannot type-analyse (see the
     # `Resolve` constructor).
     payloads = map(o -> o.second, outcomes)
+    # A callable branch probability makes the node depend on a covariate.
+    _has_callable_prob(payloads) &&
+        return _covariate_resolve(outcomes, covariate)
     # `resolve` builds the fixed-probability mixture `Resolve` (cause and timing
     # independent): every outcome carries a `(delay, branch_prob)` pair, or
     # every outcome but the last does and the last is a bare delay taking the
@@ -512,7 +527,9 @@ end
 
 # Positional NamedTuple spelling: `(a = v1, …)` lowers to `:a => v1, …` Pairs,
 # each value a `(delay, prob)` pair or a bare residual delay as for the Pairs.
-resolve(outcomes::NamedTuple) = resolve(_nt_pairs(outcomes)...)
+function resolve(outcomes::NamedTuple; kwargs...)
+    return resolve(_nt_pairs(outcomes)...; kwargs...)
+end
 
 @doc """
 

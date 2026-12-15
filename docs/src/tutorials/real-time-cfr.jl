@@ -19,7 +19,7 @@
 # | death with probability `cfr`, otherwise no event | `resolve(:death => (delay, cfr), :recover => NoEvent())` |
 # | onset and death known to the day | the reserved record field `interval = 1` |
 # | follow-up ends at the cut-off date | the reserved record field `obs_time` |
-# | a CFR that changes with age | `varying(age -> resolve(...); covariate = :age)` |
+# | a CFR that changes with age | `resolve(:death => (delay, age -> cfr(age)), …; covariate = :age)` |
 
 using ComposedDistributions
 using Distributions
@@ -158,12 +158,15 @@ death_by_age = [
     d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies_by_age)
 ]
 
-# [`varying`](@ref) makes the whole outcome node depend on a covariate.
-# Instantiating it at a record's `age` builds the node with that age's CFR.
+# A branch probability can be a function of a covariate.
+# Instantiating the node at a record's `age` evaluates it there.
 
-age_model_of(α, β, delay) = varying(
-    age -> model_of(cfr_at(age, α, β), delay); covariate = :age
-)
+function age_model_of(α, β, delay)
+    return resolve(
+        :death => (delay, age -> cfr_at(age, α, β)), :recover => NoEvent();
+        covariate = :age
+    )
+end
 node = age_model_of(true_α, true_β, true_delay)
 probs(instantiate(node, Context(age = 80.0)))
 
@@ -224,5 +227,6 @@ fig_age
 # - `interval = 1` scores whole-day onset and death times.
 # - `obs_time` right-censors cases with no outcome by the cut-off, which removes
 #   the early downward bias of the naive CFR.
-# - `varying` around the outcome node gives a CFR that depends on a covariate
-#   such as age; `instantiate` builds each record's node before it is scored.
+# - A branch probability written as a function of a covariate, such as age,
+#   gives a CFR that changes with it; `instantiate` evaluates it for each
+#   record before the record is scored.

@@ -230,6 +230,7 @@ include("composers/Pool.jl")
 # Shared against a context) and after introspection (it extends free_leaf/
 # rewrap_leaf/shared_tag for the Varying leaf).
 include("composers/varying.jl")
+include("composers/covariate_probs.jl")
 # `Censored` (Distributions.jl's `censored(...)` wrapper) leaf-protocol parity
 # with `Truncated`, plus the tree-level truncated/censored guard. After
 # introspection.jl (extends free_leaf/rewrap_leaf/uncertain_specs/
