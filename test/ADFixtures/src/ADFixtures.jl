@@ -572,6 +572,37 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.2, 2.0, 4.0], (Constant(anchored_records),)
     )
 
+    # A death probability logistic in age, instantiated at each record's age.
+    aged_records = [
+        (
+            (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
+            72.0,
+        ),
+        (
+            (
+                event_1 = 2.0, death = missing, recover = missing,
+                interval = 1.0, obs_time = 9.0,
+            ),
+            35.0,
+        ),
+    ]
+    _push!(
+        "Resolve with an age-dependent death probability",
+        (θ, data) -> begin
+            node = resolve(
+                :death => (
+                    Gamma(θ[1], 3.0),
+                    age -> 1 / (1 + exp(-(θ[2] + θ[3] * (age - 60) / 20))),
+                ),
+                :recover => NoEvent(); covariate = :age
+            )
+            sum(data) do (r, a)
+                logpdf(instantiate(node, Context(age = a)), r)
+            end
+        end,
+        [2.0, -1.0, 1.0], (Constant(aged_records),)
+    )
+
     # A death-or-no-event split scored by event time: a daily-windowed death,
     # and a case with no outcome by its follow-up time (the at-risk term).
     cfr_records = [
