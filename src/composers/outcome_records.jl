@@ -13,62 +13,67 @@ _has_outcome_record(::Type{<:NamedTuple{K, T}}) where {K, T} = any(
     t -> t <: NamedTuple, fieldtypes(T)
 )
 
-# The value names of the one_of slots of a composer, in value order.
-function _one_of_value_names(d::Union{Sequential, Parallel})
-    out = Symbol[]
-    _append_one_of_names!(out, (), d)
-    return out
+# The one_of slots of a composer, as `value name => node` pairs in value order.
+function _one_of_slots(d::Union{Sequential, Parallel})
+    return _append_one_of_slots!(Pair{Symbol, Any}[], (), d)
 end
-function _append_one_of_names!(out, path::Tuple, d::Union{Sequential, Parallel})
+function _append_one_of_slots!(out, path::Tuple, d::Union{Sequential, Parallel})
     names = component_names(d)
     for i in eachindex(d.components)
-        _append_one_of_names!(out, (path..., names[i]), d.components[i])
+        _append_one_of_slots!(out, (path..., names[i]), d.components[i])
     end
     return out
 end
-function _append_one_of_names!(out, path::Tuple, d::Varying)
-    return _append_one_of_names!(out, path, d.reference)
+function _append_one_of_slots!(out, path::Tuple, d::Varying)
+    return _append_one_of_slots!(out, path, d.reference)
 end
-function _append_one_of_names!(out, path::Tuple, ::AbstractOneOf)
-    push!(out, _join_value_path(path))
-    return out
+function _append_one_of_slots!(out, path::Tuple, c::AbstractOneOf)
+    return push!(out, _join_value_path(path) => c)
 end
-_append_one_of_names!(out, ::Tuple, ::Any) = out
+_append_one_of_slots!(out, ::Tuple, ::Any) = out
 
-@noinline function _throw_not_an_outcome_slot(k, onames)
+# Whether a one_of node has a scalar marginal density. A `Resolve` with a
+# no-event outcome does not: its observed-time mass is below one.
+_has_scalar_marginal(c::Resolve) = !any(_is_no_event, c.delays)
+_has_scalar_marginal(::AbstractOneOf) = true
+
+@noinline function _throw_not_an_outcome_slot(k, slots)
     throw(
         ArgumentError(
             "record field $(repr(k)) holds a nested record, but only the " *
                 "slot of a nested resolve or compete node does; those slots " *
-                "are $(collect(onames))"
+                "are $(first.(slots))"
         )
     )
 end
 
-function _check_outcome_slots(d, x::NamedTuple)
-    onames = _one_of_value_names(d)
+# The record with each nested outcome record replaced by its outcome's time, so
+# the step-keyed scorer reads the slot as the node's marginal time. The slot is
+# `missing` when no outcome is recorded, or when the node has no scalar
+# marginal; the step-keyed scorer then marginalises it.
+function _outcome_times(d, x::NamedTuple)
+    slots = _one_of_slots(d)
     for k in keys(x)
-        x[k] isa NamedTuple && !(k in onames) &&
-            _throw_not_an_outcome_slot(k, onames)
+        x[k] isa NamedTuple && !any(s -> s.first === k, slots) &&
+            _throw_not_an_outcome_slot(k, slots)
     end
-    return nothing
+    all(s -> _has_scalar_marginal(s.second), slots) && return map(_slot_time, x)
+    no_marginal = [s.first for s in slots if !_has_scalar_marginal(s.second)]
+    slot(k, v) = v isa NamedTuple && k in no_marginal ? missing : _slot_time(v)
+    return NamedTuple{keys(x)}(map(slot, keys(x), values(x)))
 end
+_slot_time(v) = v
+_slot_time(v::NamedTuple) = coalesce(values(v)...)
 
-# The record with every nested outcome record replaced by `missing`, so the
-# step-keyed scorer marginalises those slots.
-_without_outcome_records(x::NamedTuple) = map(_slot_or_missing, x)
-_slot_or_missing(v) = v
-_slot_or_missing(::NamedTuple) = missing
-
-# Score a step-keyed record holding nested outcome records. Each nested slot is
-# scored by its node's own event record (the outcome's time and which outcome
-# occurred, from an origin at zero) and left out of the step-keyed score. The
-# slots are independent of the rest of the record: a one_of node ends its
-# branch or chain.
+# Score a step-keyed record holding nested outcome records. The step-keyed
+# scorer reads each nested slot as the outcome's time, scoring the node's
+# marginal density there. Each such term is then swapped for the node's own
+# event-record score (the outcome's time and which outcome occurred, from an
+# origin at zero). A one_of node ends its branch or chain, so its slot enters
+# the step-keyed score as a term of its own.
 function _outcome_record_logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
-    _check_outcome_slots(d, x)
-    rest = logpdf(d, _without_outcome_records(x))
-    return rest + _outcome_terms(d.components, component_names(d), (), x)
+    marginal = logpdf(d, _outcome_times(d, x))
+    return marginal + _outcome_terms(d.components, component_names(d), (), x)
 end
 
 _outcome_terms(::Tuple{}, ::Tuple{}, ::Tuple, x) = false
@@ -87,9 +92,17 @@ function _outcome_term(c::AbstractOneOf, path::Tuple, x)
     return _nested_outcome_logpdf(c, x[k])
 end
 _nested_outcome_logpdf(::AbstractOneOf, ::Any) = false
+# The swap for one nested slot: the joint score of the time and the outcome
+# less the marginal density the step-keyed scorer gave the time. A slot with no
+# outcome recorded was marginalised there and needs no swap. A node with no
+# scalar marginal had its slot marginalised, so its joint score is added whole.
 function _nested_outcome_logpdf(c::AbstractOneOf, v::NamedTuple)
-    origin = NamedTuple{(first(_flat_event_names(c)),)}((false,))
-    return logpdf(c, merge(origin, v))
+    t = _slot_time(v)
+    t === missing && return false
+    origin = NamedTuple{(first(_flat_event_names(c)),)}((zero(t),))
+    joint = logpdf(c, merge(origin, v))
+    _has_scalar_marginal(c) || return joint
+    return joint - logpdf(c, t)
 end
 
 # --- drawing nested outcome records --------------------------------------------
