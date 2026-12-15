@@ -64,7 +64,7 @@ mean(law0)
 ```
 
 # See also
-- [`convolved`](@ref): the chain-step convolution this returns.
+- `ConvolvedDistributions.convolved`: the chain-step convolution this returns.
 - [`event_names`](@ref): the chain's event names, the valid selectors.
 - [`difference`](@ref): the difference of two INDEPENDENT observed totals.
 """
