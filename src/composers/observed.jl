@@ -47,8 +47,7 @@ function observed_distribution(d::Sequential)
                 "collapse each uncertain leaf to its concrete template first"
         )
     )
-    return length(leaves) == 1 ? only(leaves) :
-        convolved(leaves)
+    return length(leaves) == 1 ? only(leaves) : convolved(leaves)
 end
 
 # A `Parallel` has several independent observed endpoints and so no single
@@ -100,22 +99,14 @@ quantile(d::Sequential, p::Real) = quantile(observed_distribution(d), p)
 # element type on the way out: a chain of plain distributions must come back as
 # a distribution vector to reach `convolved`'s
 # `AbstractVector{<:UnivariateDistribution}` method.
-function _observed_leaves(components::Tuple)
-    leaves = Any[]
-    for c in components
-        _append_observed_leaves!(leaves, c)
-    end
-    return map(identity, leaves)
-end
-
-_append_observed_leaves!(leaves, c) = push!(leaves, c)
-function _append_observed_leaves!(leaves, c::Sequential)
-    for child in c.components
-        _append_observed_leaves!(leaves, child)
-    end
-    return leaves
-end
-function _append_observed_leaves!(::Any, ::Parallel)
+# The chain's leaves in order, as a tuple, so the collapsed total keeps its
+# concrete type.
+_observed_leaves(components::Tuple) = _flat_leaves(components...)
+_flat_leaves() = ()
+_flat_leaves(c, rest...) = (_leaf_parts(c)..., _flat_leaves(rest...)...)
+_leaf_parts(c) = (c,)
+_leaf_parts(c::Sequential) = _observed_leaves(c.components)
+function _leaf_parts(::Parallel)
     throw(
         ArgumentError(
             "cannot collapse a Sequential chain whose step is a Parallel to a " *
