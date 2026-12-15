@@ -499,6 +499,35 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 0.5], (Constant(splice_records),)
     )
 
+    # Records mixing exact, windowed and missing events on a chain ending in a
+    # race: a missing step between an exact onset and a windowed admission,
+    # and daily windows with the admission missing before the outcome, so the
+    # race outcome is integrated against the step before it.
+    mixed_records = [
+        (
+            onset = 0.0, report = missing, admit = missing, admit_lower = 1.0,
+            admit_upper = 3.0, death = 5.5, recover = missing,
+        ),
+        (
+            onset = 0.0, report = 1.0, admit = missing, death = missing,
+            recover = 4.0, interval = 1.0,
+        ),
+    ]
+    _push!(
+        "Chain event-time records, mixed exact, windowed and missing",
+        (θ, data) -> begin
+            chain = sequential(
+                :onset_report => Gamma(θ[1], 1.0),
+                :report_admit => LogNormal(θ[2], 0.4),
+                :admit_out => compete(
+                    :death => Gamma(2.0, 3.0), :recover => Gamma(θ[3], 1.0)
+                )
+            )
+            sum(r -> logpdf(chain, r), data)
+        end,
+        [2.0, 0.5, 3.0], (Constant(mixed_records),)
+    )
+
     # A death-or-no-event split scored by event time: a daily-windowed death,
     # and a case with no outcome by its follow-up time (the at-risk term).
     cfr_records = [

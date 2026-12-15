@@ -233,7 +233,8 @@ function pdf(d::_QuadratureConvolution, x::Real)
         ws[n] * pdf(d.first, us[n]) * pdf(d.second, x - us[n]) for n in eachindex(us)
     )
 end
-function cdf(d::_QuadratureConvolution, x::Real)
+cdf(d::_QuadratureConvolution, x::Real) = _quadrature_cdf(d, x)
+function _quadrature_cdf(d::_QuadratureConvolution, x::Real)
     x <= 0 && return zero(_quadrature_eltype(d, x))
     us, ws = _window_nodes(0.0, Float64(x))
     return sum(
@@ -241,11 +242,66 @@ function cdf(d::_QuadratureConvolution, x::Real)
     )
 end
 _quadrature_eltype(d::_QuadratureConvolution, x) = typeof(pdf(d.first, one(x)))
-function _uniform_window_mass(L::Union{_QuadratureConvolution, _HazardCauseDelay}, w::Real, hi::Real, lo::Real)
+function _uniform_window_mass(
+        L::Union{_QuadratureConvolution, _HazardCauseDelay}, w::Real, hi::Real, lo::Real
+    )
+    return _quadrature_window_mass(L, w, hi, lo)
+end
+# The same mass by Gauss-Legendre over the uniform start.
+function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     us, ws = _window_nodes(0.0, Float64(w))
     return sum(
-        ws[n] * (cdf_ad_safe(L, hi - us[n]) - cdf_ad_safe(L, lo - us[n])) for n in eachindex(us)
+        ws[n] * _window_mass(L, lo - us[n], hi - us[n]) for n in eachindex(us)
     ) / w
+end
+
+# The mass of `L` on `(a, b]`: a cdf difference.
+_window_mass(L, a, b) = cdf_ad_safe(L, b) - cdf_ad_safe(L, a)
+
+# A race outcome's cdf is itself an integral of its density, so laws built on
+# it integrate that density instead, once, over the window.
+_window_mass(Y::_HazardCauseDelay, a, b) = _against_cause(_ -> true, Y, a, b)
+function cdf(d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, x::Real)
+    return _against_cause(y -> cdf_ad_safe(d.first, x - y), d.second, -Inf, x)
+end
+function _window_mass(d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, a, b)
+    g = y -> _window_mass(d.first, a - y, b - y)
+    return _against_cause(g, d.second, -Inf, b, a)
+end
+function _uniform_window_mass(
+        L::_QuadratureConvolution{<:Any, <:_HazardCauseDelay},
+        w::Real, hi::Real, lo::Real
+    )
+    g = y -> _uniform_window_mass(L.first, w, hi - y, lo - y)
+    return _against_cause(g, L.second, -Inf, hi, lo - w, lo, hi - w)
+end
+
+# A convolved leading law has no cheap cdf, so it keeps the quadrature over its
+# own density.
+const _ConvolvedThenCause = _QuadratureConvolution{<:Convolved, <:_HazardCauseDelay}
+cdf(d::_ConvolvedThenCause, x::Real) = _quadrature_cdf(d, x)
+_window_mass(d::_ConvolvedThenCause, a, b) = cdf(d, b) - cdf(d, a)
+function _uniform_window_mass(L::_ConvolvedThenCause, w::Real, hi::Real, lo::Real)
+    return _quadrature_window_mass(L, w, hi, lo)
+end
+
+# `∫ g(y) dF_Y(y)` over `(a, b]` for a race outcome `Y`, panelled like its cdf
+# and split at the `kinks` where `g` is not smooth.
+function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
+    c, j = Y.node, Y.cause
+    point = _point_mass(c.delays[j])
+    if point !== nothing
+        mass = exp(_others_logsurvival(c, j, point)) * g(point)
+        return a < point <= b ? mass : zero(mass)
+    end
+    lo, hi = _hazard_window(c)
+    left, right = max(a, lo), min(b, hi)
+    right > left || return zero(float(right))
+    breaks = _hazard_panel_breaks(
+        c, _break_value(left), _break_value(right), map(_break_value, kinks)
+    )
+    f = y -> exp(_hazard_cause_logpdf(c, j, y)) * g(y)
+    return _hazard_integrate_over_breaks(f, left, right, breaks)
 end
 
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
@@ -283,7 +339,7 @@ function _anchor_message(L, o::_Window, nxt, m)
 end
 
 _message_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u) * _scalar(m)
-_message_at(L, u::Real, nxt::_Window, ::_One) = cdf_ad_safe(L, nxt.hi - u) - cdf_ad_safe(L, nxt.lo - u)
+_message_at(L, u::Real, nxt::_Window, ::_One) = _window_mass(L, nxt.lo - u, nxt.hi - u)
 function _message_at(L, u::Real, nxt::_Window, m::_NodeValues)
     vs, ws = _window_nodes(nxt)
     return sum(ws[n] * pdf(L, vs[n] - u) * m[n] for n in eachindex(vs))
@@ -314,7 +370,7 @@ end
 # later depends on the windowed times.
 _first_segment(L, o::_Exact, nxt, m) = _scalar(_anchor_message(L, o, nxt, m))
 function _first_segment(L, o::_Window, nxt::_Exact, m)
-    mass = cdf_ad_safe(L, nxt.t - o.lo) - cdf_ad_safe(L, nxt.t - o.hi)
+    mass = _window_mass(L, nxt.t - o.hi, nxt.t - o.lo)
     return mass / (o.hi - o.lo) * _scalar(m)
 end
 function _first_segment(L, o::_Window, nxt::_Window, ::_One)
