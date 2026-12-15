@@ -63,6 +63,25 @@ _value_logpdf(c, k, ::NamedTuple) = _throw_not_an_outcome_slot(k)
 function _value_logpdf(c::AbstractOneOf, k, v::NamedTuple)
     t = coalesce(values(v)...)
     t === missing && return false
+    names = component_names(c)
+    issetequal(keys(v), names) && count(!ismissing, values(v)) == 1 ||
+        return _event_record_logpdf(c, v)
+    j = findfirst(!ismissing, values(NamedTuple{names}(v)))
+    return _outcome_logpdf(c, j, t)
+end
+
+# The joint density of outcome `j` occurring at time `t`, as the node's own
+# record scorer computes it, without building the record's event vector.
+_outcome_logpdf(c::Compete, j, t) = _hazard_cause_logpdf(c, j, t, logpdf)
+function _outcome_logpdf(c::Resolve, j, t)
+    _is_no_event(c.delays[j]) && return log(c.branch_probs[j])
+    return _one_of_condition_logpdf(c.branch_probs, c.delays[j], t, j)
+end
+
+# A nested record the direct scorer does not take (other keys, or more than one
+# outcome observed) goes through the node's own record scorer, which checks it.
+function _event_record_logpdf(c::AbstractOneOf, v::NamedTuple)
+    t = coalesce(values(v)...)
     origin = NamedTuple{(first(_flat_event_names(c)),)}((zero(t),))
     return logpdf(c, merge(origin, v))
 end
