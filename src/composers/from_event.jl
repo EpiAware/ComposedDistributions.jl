@@ -100,6 +100,7 @@ function instantiate(d::FromEvent{name}, ctx::AbstractContext) where {name}
     return FromEvent{name}(instantiate(d.dist, ctx))
 end
 has_varying(d::FromEvent) = has_varying(d.dist)
+_estimated_varying(d::FromEvent) = _estimated_varying(d.dist)
 _walk_covariates!(acc, d::FromEvent, path) =
     _walk_covariates!(acc, d.dist, path)
 uncertain_specs(d::FromEvent) = uncertain_specs(d.dist)
