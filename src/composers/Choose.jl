@@ -198,7 +198,18 @@ _n_alternatives(d::Choose) = length(component_names(d))
 # runtime `Dict`/type lookup: no boxing, and a `kind` known at the call boundary
 # keeps the hot path inferable.
 @inline function _pick(d::Choose, kind::Symbol)
-    return _pick_recurse(component_names(d), d.alternatives, kind)
+    names = component_names(d)
+    kind in names || _throw_no_alternative(kind, names)
+    return _pick_recurse(names, d.alternatives, kind)
+end
+
+@noinline function _throw_no_alternative(kind, names)
+    throw(
+        ArgumentError(
+            "Choose has no alternative named $(repr(kind)); its " *
+                "alternatives are $(collect(names))"
+        )
+    )
 end
 
 @inline function _pick_recurse(
@@ -208,11 +219,9 @@ end
         _pick_recurse(Base.tail(names), Base.tail(alternatives), kind)
 end
 
-# Base case: the name was not found in any alternative.
-@inline _pick_recurse(
-    ::Tuple{}, ::Tuple{},
-    kind::Symbol
-) = throw(ArgumentError("Choose has no alternative named $(repr(kind))"))
+# Base case: unreachable once `_pick` has checked the name.
+@inline _pick_recurse(::Tuple{}, ::Tuple{}, kind::Symbol) =
+    _throw_no_alternative(kind, ())
 
 # The length of a realisation is the selected alternative's length. Without a
 # selection there is no single length; `length(d)` errors to flag that a

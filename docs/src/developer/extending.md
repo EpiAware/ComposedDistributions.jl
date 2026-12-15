@@ -40,6 +40,7 @@ It is the escape hatch for a type that cannot subtype, but it cannot be wrapped 
 
 ```@example extending
 using ComposedDistributions, Distributions
+using ComposedDistributions: event
 
 leaf = Gamma(2.0, 1.0)
 tree = compose((onset = leaf, admit = LogNormal(0.5, 0.4)))

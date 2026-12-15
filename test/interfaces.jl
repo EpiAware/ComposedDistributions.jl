@@ -489,6 +489,7 @@ end
 end
 
 @testitem "introspection contract: names, tree and composed_to_table agree" begin
+    using ComposedDistributions: event
     using ComposedDistributions, Distributions
     import ComposedDistributions: component_names
 

@@ -94,6 +94,7 @@ The pooling-group name (`Symbol`) of a [`Pool`](@ref) spec.
 # Examples
 ```jldoctest
 using ComposedDistributions
+using ComposedDistributions: pool
 
 spec = pool(:district)
 ComposedDistributions.pool_group(spec)
@@ -114,6 +115,7 @@ parameterisation.
 # Examples
 ```jldoctest
 using ComposedDistributions
+using ComposedDistributions: pool
 
 spec = pool(:district)
 ComposedDistributions.pool_noncentred(spec)
@@ -150,6 +152,7 @@ a shared `population` distribution.
 
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 uncertain(Gamma(2.0, 1.0);
     alpha = pool(:district,
@@ -199,6 +202,7 @@ members) comes from sampling the flat priors and rebuilding with
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 # Three districts' onset->death delays with a partially pooled alpha, drawn
 # from a shared estimated-LogNormal population.
@@ -757,6 +761,7 @@ root.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
@@ -800,6 +805,7 @@ population term.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
@@ -852,6 +858,7 @@ gate a tree before fitting.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
@@ -950,6 +957,7 @@ gate a tree before fitting.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),

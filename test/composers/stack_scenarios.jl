@@ -10,6 +10,7 @@
 # bug (a wrong distribution, an unnormalised weight, a dropped step) fails.
 
 @testitem "Scenario: onset→admission→death continuous chain" tags = [:scenarios] begin
+    using ComposedDistributions: event
     using ComposedDistributions: _param_rows
     using ComposedDistributions: update
     using Distributions, Random, Statistics
@@ -161,6 +162,7 @@ end
 end
 
 @testitem "Scenario: death-vs-discharge case-fatality Resolve" tags = [:scenarios] begin
+    using ComposedDistributions: event, prune
     using ComposedDistributions: update, _param_rows
     using Distributions, Random, Statistics
     using ForwardDiff
@@ -293,6 +295,7 @@ end
 end
 
 @testitem "Scenario: chain resolving to a death-or-discharge outcome" tags = [:scenarios] begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Random, Statistics
     using ForwardDiff
@@ -349,6 +352,7 @@ end
 end
 
 @testitem "Scenario: competing-risks arm beside a reporting arm" tags = [:scenarios] begin
+    using ComposedDistributions: event
     using Distributions, Random, Statistics
     using ForwardDiff
 
@@ -404,6 +408,7 @@ end
 end
 
 @testitem "Scenario: deep compose of chain, parallel and Resolve" tags = [:scenarios] begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Random, Statistics
     using ForwardDiff
@@ -454,6 +459,7 @@ end
 end
 
 @testitem "Scenario: shared incubation tied across two branches" tags = [:scenarios] begin
+    using ComposedDistributions: event, tie
     using ComposedDistributions: update, _param_rows
     using Distributions, Random
 

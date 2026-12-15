@@ -185,6 +185,7 @@ end
 end
 
 @testitem "update round-trips a Convolved leaf's component params" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
@@ -218,6 +219,7 @@ end
 end
 
 @testitem "update makes a Convolved component uncertain (partial merge)" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
@@ -243,6 +245,7 @@ end
 end
 
 @testitem "update round-trips a Difference leaf's (x, y) params" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
@@ -272,6 +275,7 @@ end
 end
 
 @testitem "deferred-leaf see-through: a Convolved with a varying component" begin
+    using ComposedDistributions: event
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
@@ -308,6 +312,7 @@ end
 end
 
 @testitem "codec: a spec'd Convolved component counts one estimated dim" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
@@ -339,6 +344,7 @@ end
 end
 
 @testitem "structural edits around a Convolved leaf: prune / splice" begin
+    using ComposedDistributions: event, prune, splice
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
@@ -368,6 +374,7 @@ end
 end
 
 @testitem "Convolved leaf under the codec: fixed components add no estimated dim" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
@@ -427,6 +434,7 @@ end
 end
 
 @testitem "Varying leaf mapping to Convolved distributions: instantiate then fixed" begin
+    using ComposedDistributions: event
     using ComposedDistributions: _param_rows
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,

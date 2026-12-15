@@ -17,6 +17,7 @@
 end
 
 @testitem "codec: property round-trip -- a censored leaf's estimated parameter" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
@@ -44,6 +45,7 @@ end
 end
 
 @testitem "codec: property round-trip -- shared tags at different depths" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
@@ -78,6 +80,7 @@ end
 end
 
 @testitem "codec: property round-trip -- non-centred and centred pools together" begin
+    using ComposedDistributions: event, pool
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
@@ -120,6 +123,7 @@ end
 end
 
 @testitem "codec: pooled parameter that is not the leaf's first native parameter" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: update, _param_rows
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
@@ -160,6 +164,7 @@ end
 end
 
 @testitem "codec: a leaf naming two different pool groups" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: update, _param_rows
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
@@ -196,6 +201,7 @@ end
 end
 
 @testitem "codec: pool population whose uncertain kwargs are out of native order" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: update, _param_rows
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
@@ -228,6 +234,7 @@ end
 end
 
 @testitem "codec: property round-trip -- Resolve stick-breaking nested in a tree" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
@@ -265,6 +272,7 @@ end
 end
 
 @testitem "codec: property round-trip -- Choose alternatives with a shared tag, and Compete" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct
@@ -320,6 +328,7 @@ end
 # change to this file has one place that fails loudly on any drift.
 @testitem "codec: layout parity -- unflatten matches the expected layout on \
     every codec_gen test tree" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: update, unflatten, flatten
     using Distributions
 
@@ -498,6 +507,7 @@ end
 # extension would), so it also checks the codec is load-order independent.
 @testitem "codec: runtime seam -- a leaf type whose params are not its own \
     fields 1:1 round-trips with only param_names/leaf_ctor defined" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: unflatten, flatten, flat_dimension, reconstruct

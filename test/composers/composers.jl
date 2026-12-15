@@ -166,6 +166,7 @@ end
 end
 
 @testitem "Choose: whole-tree mean/var/std are ill-defined" begin
+    using ComposedDistributions: event
     using Distributions
 
     ch = choose(:a => Gamma(1.5, 1.0), :b => Gamma(2.0, 1.0))
@@ -514,6 +515,7 @@ end
 end
 
 @testitem "compose: table compete/prob column builds a Resolve" begin
+    using ComposedDistributions: event
     using Distributions
 
     table = (
@@ -540,6 +542,7 @@ end
 end
 
 @testitem "Choose: data-selected disjunction" begin
+    using ComposedDistributions: event
     using Distributions
 
     d = choose(:short => Gamma(2.0, 1.0), :long => Gamma(5.0, 1.0))
@@ -667,6 +670,7 @@ end
 end
 
 @testitem "Introspection: composed_to_table, event_names, event_tree, event" begin
+    using ComposedDistributions: event
     using ComposedDistributions: _param_rows
     using Distributions
 
@@ -697,6 +701,7 @@ end
 end
 
 @testitem "event: descriptive ArgumentError for an unknown child name" begin
+    using ComposedDistributions: event
     using Distributions
 
     nested = compose(
@@ -761,6 +766,7 @@ end
 end
 
 @testitem "Composer show is compact; inspect gives detail" begin
+    using ComposedDistributions: inspect
     using Distributions
 
     tree = compose(
@@ -837,6 +843,7 @@ end
 end
 
 @testitem "update: replace parameters from a nested NamedTuple" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 
@@ -857,6 +864,7 @@ end
 end
 
 @testitem "structural edits: update node, prune, splice" begin
+    using ComposedDistributions: event, prune, splice
     using ComposedDistributions: update
     using Distributions
 
@@ -883,6 +891,7 @@ end
 end
 
 @testitem "structural edits: prune/splice boundary guards" begin
+    using ComposedDistributions: prune, splice
     using Distributions
 
     # A Sequential/Parallel can't be pruned down to zero children.
@@ -926,6 +935,7 @@ end
 end
 
 @testitem "structural edits through a nested Compete: update, prune, tie" begin
+    using ComposedDistributions: event, prune, tie
     using ComposedDistributions: update
     using Distributions
 
@@ -1042,6 +1052,7 @@ end
 end
 
 @testitem "nested non-terminal one_of: clear rand error, structural edits still work" begin
+    using ComposedDistributions: event
     using Distributions, Random
     using ComposedDistributions: update
     import ComposedDistributions: _is_nonterminal
@@ -1132,6 +1143,7 @@ end
 end
 
 @testitem "type-parameterised names: accessors and runtime-Vector names" begin
+    using ComposedDistributions: pool
     using Distributions
     import ComposedDistributions: component_names, shared_tag, pool_group,
         pool_noncentred, rewrap_leaf
@@ -1186,6 +1198,7 @@ end
 end
 
 @testitem "Shared / tie: one free parameter across branches" begin
+    using ComposedDistributions: tie
     using ComposedDistributions: _param_rows
     using Distributions
 
@@ -1275,6 +1288,7 @@ end
 end
 
 @testitem "leaf_ctor: a leaf whose params are not its native ctor args" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions
@@ -1421,6 +1435,7 @@ end
 end
 
 @testitem "rebuild_leaf: reconstruction split from tie identity" begin
+    using ComposedDistributions: event, tie
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions
@@ -1498,6 +1513,7 @@ end
 end
 
 @testitem "rebuild_leaf and leaf_signature peel wrapper layers" begin
+    using ComposedDistributions: event, tie
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions

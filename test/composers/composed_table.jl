@@ -3,6 +3,7 @@
 # tree, and role-aware `update`.
 
 @testitem "composed_to_table: golden projection parity (role == :param filter)" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: update, _param_rows
     using Distributions, ConvolvedDistributions
     using ConvolvedDistributions: convolved
@@ -261,6 +262,7 @@ end
 end
 
 @testitem "composed_to_table: structure is recoverable" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: _param_rows
     using Distributions
 
@@ -409,6 +411,7 @@ end
 end
 
 @testitem "update: role-aware filtering ignores non-param rows" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update, _param_rows
     using Distributions, Tables
 
@@ -485,6 +488,7 @@ end
 end
 
 @testitem "update(tree, composed_to_table(tree)) is an identity on every shape" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: update
     using Distributions, ConvolvedDistributions
     using ConvolvedDistributions: convolved, NumericSolver
@@ -570,6 +574,7 @@ end
 end
 
 @testitem "composed_to_table: node-level attribute rows carry what :param rows cannot" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: Pool, update
     using Distributions, ConvolvedDistributions
     using ConvolvedDistributions: convolved, Convolved, AnalyticalSolver,

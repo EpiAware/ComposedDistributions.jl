@@ -25,6 +25,7 @@
 # [Competing outcomes](@ref competing-outcomes).
 
 using ComposedDistributions
+using ComposedDistributions: event, prune, splice
 using ComposedDistributions: update
 using Distributions
 using Random
