@@ -22,7 +22,7 @@ Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 
 # Temporary pin, dropped once ConvolvedDistributions 0.5.0 registers.
 [sources]
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "000b5398f304e8ecb0154357d9371c6a7d40ab9b"}  # pragma: allowlist secret
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "223e2f94032387fa35219faf8526b51ef768bafa"}  # pragma: allowlist secret
 ComposedDistributions = {path = ".."}
 ADFixtures = {path = "../test/ADFixtures"}
 
