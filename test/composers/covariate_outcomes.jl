@@ -72,3 +72,17 @@ end
         :a => (death, x -> 1.5), :b => recover; covariate = :x
     )
 end
+
+@testitem "covariate outcomes: a saturated probability differentiates" begin
+    using ComposedDistributions, Distributions, ForwardDiff
+
+    rec = (event_1 = 0.0, death = 5.0, recover = missing)
+    function score(b)
+        node = resolve(
+            :death => (Gamma(2.0, 3.0), age -> 1 / (1 + exp(-b * age))),
+            :recover => NoEvent(); covariate = :age
+        )
+        return logpdf(instantiate(node, Context(age = 40.0)), rec)
+    end
+    @test isfinite(ForwardDiff.derivative(score, 1.0))
+end

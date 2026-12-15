@@ -27,16 +27,19 @@ _raw_prob(payload::Tuple{Any, Any}, x) = _prob_at(payload[2], x)
 _raw_prob(payload, x) = nothing
 
 # Fill a residual outcome (a bare delay) with `1 - sum(others)`, or else scale
-# the probabilities to sum to one.
+# the probabilities to sum to one. The checks carry the same small tolerance
+# as the branch-probability bounds, so a saturated probability under AD (a
+# `Dual` of value one) is accepted.
 function _to_simplex(raw::Tuple)
+    tol = 1.0e-6
     given = filter(!isnothing, raw)
-    all(p -> isfinite(p) && p >= 0, given) || _throw_not_simplex(raw)
+    all(p -> isfinite(p) && p >= -tol, given) || _throw_not_simplex(raw)
     total = sum(given)
     if length(given) < length(raw)
-        total <= 1 || _throw_not_simplex(raw)
+        total <= 1 + tol || _throw_not_simplex(raw)
         return map(p -> isnothing(p) ? 1 - total : p, raw)
     end
-    total > 0 || _throw_not_simplex(raw)
+    total > tol || _throw_not_simplex(raw)
     return map(p -> p / total, raw)
 end
 @noinline function _throw_not_simplex(raw)
