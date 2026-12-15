@@ -29,6 +29,8 @@ rand(Xoshiro(1), node; outcome = true),
 rand(Xoshiro(1), as_mixture(node))
 ```
 
+The first form keeps which outcome fired; the second keeps only the time.
+
 ## I'm migrating from CensoredDistributions' `compose`: what changed?
 
 CensoredDistributions' `compose` took varargs pairs, `compose(:a => d1, :b => d2)`.
