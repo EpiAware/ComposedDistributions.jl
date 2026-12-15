@@ -269,6 +269,8 @@ _window_nodes(o::_Window) = _window_nodes(o.lo, o.hi)
 # The message an anchor sends back: `_One` when nothing after it constrains it,
 # a number for an exact anchor, values on its window's nodes otherwise.
 struct _One end
+# Values on a window's nodes: a tuple or a vector, as the quadrature rule gives.
+const _NodeValues = Union{Tuple, AbstractVector}
 _scalar(::_One) = true
 _scalar(m::Real) = m
 
@@ -282,7 +284,7 @@ end
 
 _message_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u) * _scalar(m)
 _message_at(L, u::Real, nxt::_Window, ::_One) = cdf_ad_safe(L, nxt.hi - u) - cdf_ad_safe(L, nxt.lo - u)
-function _message_at(L, u::Real, nxt::_Window, m::AbstractVector)
+function _message_at(L, u::Real, nxt::_Window, m::_NodeValues)
     vs, ws = _window_nodes(nxt)
     return sum(ws[n] * pdf(L, vs[n] - u) * m[n] for n in eachindex(vs))
 end
@@ -303,7 +305,7 @@ end
 # The first anchor's total: its time is exact, or uniform on its window.
 _first_total(o::_Exact, m) = _scalar(m)
 _first_total(o::_Window, ::_One) = true
-function _first_total(o::_Window, m::AbstractVector)
+function _first_total(o::_Window, m::_NodeValues)
     _, ws = _window_nodes(o)
     return sum(ws[n] * m[n] for n in eachindex(ws)) / (o.hi - o.lo)
 end
@@ -318,7 +320,7 @@ end
 function _first_segment(L, o::_Window, nxt::_Window, ::_One)
     return _uniform_window_mass(L, o.hi - o.lo, nxt.hi - o.lo, nxt.lo - o.lo)
 end
-function _first_segment(L, o::_Window, nxt::_Window, m::AbstractVector)
+function _first_segment(L, o::_Window, nxt::_Window, m::_NodeValues)
     return _first_total(o, _anchor_message(L, o, nxt, m))
 end
 
@@ -493,7 +495,7 @@ _mul(::_One, ::_One) = _One()
 _mul(::_One, b) = b
 _mul(a, ::_One) = a
 _mul(a::Real, b::Real) = a * b
-_mul(a::AbstractVector, b::AbstractVector) = a .* b
+_mul(a::_NodeValues, b::_NodeValues) = a .* b
 
 # Only branches starting at the shared origin are scored by event time here: a
 # leaf delay, or a chain of leaf delays. A leaf edge named for another event
