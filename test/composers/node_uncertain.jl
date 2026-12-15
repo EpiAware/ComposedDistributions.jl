@@ -4,6 +4,7 @@
 # parameter on `Compete` / `Choose`.
 
 @testitem "branch_probs: update attaches a Dirichlet spec" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 
@@ -137,6 +138,7 @@ end
 end
 
 @testitem "branch_probs: bare uncertain(tree) marks simplex no_prior()" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update, _param_rows
     using Distributions
     using ComposedDistributions: flat_dimension
@@ -236,6 +238,7 @@ end
 end
 
 @testitem "branch_probs: promote across a mixed tree with a composite leaf" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update, _param_rows
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,

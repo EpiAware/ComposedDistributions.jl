@@ -3,6 +3,7 @@
 # DistributionsInference-shaped (dotted-`name`) row table.
 
 @testitem "update(tree, table): composed_to_table round-trips and edits" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Tables
 
@@ -65,6 +66,7 @@ end
 
 @testitem "update(tree, table): round-trips a fixed Resolve past an unrelated \
     uncertain leaf" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 
@@ -101,6 +103,7 @@ end
 end
 
 @testitem "update: a pinned branch_probs must sum to one; readback still passes" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update, flat_dimension
     using Distributions
 
@@ -153,6 +156,7 @@ end
 end
 
 @testitem "update(tree, table): dispatch safety against Real vectors and DI rows" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 

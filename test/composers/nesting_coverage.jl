@@ -89,6 +89,7 @@ end
 end
 
 @testitem "nesting: a matrix compose threads its names" begin
+    using ComposedDistributions: event
     using ComposedDistributions
     using ComposedDistributions: component_names
     using Distributions

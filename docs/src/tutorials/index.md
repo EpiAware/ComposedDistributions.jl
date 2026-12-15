@@ -34,6 +34,7 @@ Both are plain Distributions.jl wrappers, used here as ordinary leaves.
 using ComposedDistributions
 using ComposedDistributions: update
 using Distributions, Random
+using ComposedDistributions: event
 
 cfr = 0.12   # case-fatality ratio among admitted cases
 

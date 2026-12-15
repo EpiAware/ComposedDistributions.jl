@@ -241,6 +241,7 @@ end
 end
 
 @testitem "update collapses an uncertain leaf to its concrete template" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 
@@ -287,6 +288,7 @@ end
 end
 
 @testitem "update node-replace makes a leaf uncertain" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Random
 
@@ -382,6 +384,7 @@ end
 end
 
 @testitem "uncertain composes across the verb surface" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Random
 
@@ -476,6 +479,7 @@ end
 end
 
 @testitem "update introduces uncertainty on a plain leaf (targeted)" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: flat_dimension
@@ -503,6 +507,7 @@ end
 end
 
 @testitem "update merges, extends and collapses uncertain specs" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 
@@ -526,6 +531,7 @@ end
 end
 
 @testitem "promote: bare uncertain(tree) specs every parameter no_prior()" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update, _param_rows
     using Distributions
     using ComposedDistributions: flat_dimension
@@ -549,6 +555,7 @@ end
 end
 
 @testitem "promote keeps an existing spec and marks the rest no_prior()" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 
@@ -569,6 +576,7 @@ end
 end
 
 @testitem "promote through a shared tag ties the estimated parameter" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: flat_dimension, shared_tag

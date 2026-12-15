@@ -516,6 +516,7 @@ context.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: event
 
 chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     :admit_death => LogNormal(0.5, 0.4))

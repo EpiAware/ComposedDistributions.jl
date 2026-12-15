@@ -8,6 +8,7 @@
 # live in DistributionsInference.jl with the rest of the inference layer.
 
 @testitem "pool: constructor and validation" begin
+    using ComposedDistributions: pool
     using Distributions
 
     using ComposedDistributions: pool_group, pool_noncentred
@@ -53,6 +54,7 @@
 end
 
 @testitem "pool: rides an uncertain leaf and is seen as uncertain" begin
+    using ComposedDistributions: event, pool
     using ComposedDistributions: update
     using Distributions
 
@@ -74,6 +76,7 @@ end
 end
 
 @testitem "pool: the pooling spectrum (tie / independent / pool)" begin
+    using ComposedDistributions: pool
     using Distributions
     using ComposedDistributions: flat_dimension
 
@@ -117,6 +120,7 @@ end
 end
 
 @testitem "pool: parameter rows are the population hypers plus one latent per member" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: _param_rows
     using Distributions
     using ComposedDistributions: flat_dimension
@@ -147,6 +151,7 @@ end
 end
 
 @testitem "pool: non-centred codec round-trip and reconstruction" begin
+    using ComposedDistributions: event, pool
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: flatten, unflatten
@@ -223,6 +228,7 @@ end
 # only the flatten-direction walker.
 @testitem "pool: flatten stays inferred when a leaf's param names are not \
     compile-time constants" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: flatten, unflatten
     using Distributions
 
@@ -259,6 +265,7 @@ end
 end
 
 @testitem "pool: centred general population" begin
+    using ComposedDistributions: event, pool
     using ComposedDistributions: update, _param_rows
     using Distributions
     using ComposedDistributions: flatten, unflatten, flat_dimension
@@ -293,6 +300,7 @@ end
 end
 
 @testitem "pool: centred rows and their population prior term" begin
+    using ComposedDistributions: pool
     using Distributions
     using ComposedDistributions: centred_pool_rows, pool_centred_logprior,
         unflatten
@@ -367,6 +375,7 @@ end
 end
 
 @testitem "pool: rejects a hand-built update missing the population entry" begin
+    using ComposedDistributions: pool
     using ComposedDistributions: update
     using Distributions
 
@@ -387,6 +396,7 @@ end
 end
 
 @testitem "pool: rejects an inconsistent group" begin
+    using ComposedDistributions: pool
     using Distributions
     using ComposedDistributions: validate_pool_groups
 
@@ -434,6 +444,7 @@ end
 end
 
 @testitem "pool/shared: rejects a name shared across roles" begin
+    using ComposedDistributions: pool
     using Distributions
     using ComposedDistributions: validate_tree_names
 
@@ -468,6 +479,7 @@ end
 end
 
 @testitem "pool/shared: legitimate tying is not a false positive" begin
+    using ComposedDistributions: pool
     using Distributions
     using ComposedDistributions: validate_tree_names
 
@@ -513,6 +525,7 @@ end
 end
 
 @testitem "pool: rand draws a single-parameter marginal" begin
+    using ComposedDistributions: pool
     using Distributions, Random
 
     # A tight population concentrates the marginal near exp(0) = 1.
@@ -534,6 +547,7 @@ end
 end
 
 @testitem "pool: prior-predictive draws shrink toward the population" begin
+    using ComposedDistributions: event, pool
     using ComposedDistributions: update
     using Distributions, Random, Statistics
     using ComposedDistributions: unflatten
@@ -588,6 +602,7 @@ end
 end
 
 @testitem "pool: a boundary proposal rebuilds without throwing" begin
+    using ComposedDistributions: event, pool
     using ComposedDistributions: update, unflatten
     using Distributions
     using ForwardDiff
