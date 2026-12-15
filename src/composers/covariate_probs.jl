@@ -1,30 +1,55 @@
 # A branch probability given as a function of a covariate.
 #
 # `resolve(:death => (delay, age -> p(age)), :recover => delay; covariate =
-# :age)` builds a `Varying` whose map is a `_CovariateProbs`: the callable
-# probabilities sit beside the fixed ones, and `instantiate` evaluates them at
-# the context's covariate and renormalises them to the simplex. Before that the
-# probabilities are unknown, so `probs`, `mean` and `logpdf` throw; `rand`
-# draws through the reference node, built at covariate `0.0`.
+# :age)` builds a `_CovariateResolve`: a one_of node whose outcome delays are
+# ordinary children (so tables, updates and the codec see and fit them) and
+# whose branch probabilities are kept as given, callables beside numbers.
+# `instantiate` evaluates them at the context's covariate and renormalises them
+# to the simplex, giving a plain `Resolve`. Before that the probabilities are
+# unknown, so `probs`, `mean` and `logpdf` throw; `rand` draws at covariate
+# `0.0`.
 
-# The outcome payloads, some with callable probabilities.
-struct _CovariateProbs{O}
-    outcomes::O
+struct _CovariateResolve{names, D <: Tuple, P <: Tuple, covariate} <:
+    AbstractOneOf
+    "Tuple of the outcome delays."
+    delays::D
+    "Tuple of the branch probabilities: a function of the covariate, a
+    number, or `nothing` for a residual outcome."
+    probs::P
 end
 
-function (f::_CovariateProbs)(x)
-    names = map(first, f.outcomes)
-    delays = map(o -> _payload_delay(o.second), f.outcomes)
-    raw = map(o -> _raw_prob(o.second, x), f.outcomes)
-    return Resolve(names, delays, _to_simplex(raw))
+function _covariate_node(names::Tuple, covariate::Symbol, delays, probs)
+    D, P = typeof(delays), typeof(probs)
+    return _CovariateResolve{names, D, P, covariate}(delays, probs)
 end
+
+_covariate_name(::_CovariateResolve{n, D, P, cov}) where {n, D, P, cov} = cov
+
+_has_callable_prob(payloads::Tuple) = any(_is_callable_payload, payloads)
+_is_callable_payload(p::Tuple{Any, Function}) = true
+_is_callable_payload(p) = false
 
 _payload_delay(payload::Tuple{Any, Any}) = payload[1]
 _payload_delay(delay) = delay
+_payload_prob(payload::Tuple{Any, Any}) = payload[2]
+_payload_prob(delay) = nothing
+
+function _covariate_resolve(outcomes::Tuple, covariate::Symbol)
+    names = map(first, outcomes)
+    delays = map(o -> _payload_delay(o.second), outcomes)
+    probs = map(o -> _payload_prob(o.second), outcomes)
+    node = _covariate_node(names, covariate, delays, probs)
+    _resolve_at(node, 0.0)
+    return node
+end
+
+# The plain node at covariate value `x`.
+function _resolve_at(c::_CovariateResolve, x)
+    raw = map(p -> _prob_at(p, x), c.probs)
+    return Resolve(component_names(c), c.delays, _to_simplex(raw))
+end
 _prob_at(p::Function, x) = p(x)
 _prob_at(p, x) = p
-_raw_prob(payload::Tuple{Any, Any}, x) = _prob_at(payload[2], x)
-_raw_prob(payload, x) = nothing
 
 # Fill a residual outcome (a bare delay) with `1 - sum(others)`, or else scale
 # the probabilities to sum to one. The checks carry the same small tolerance
@@ -53,30 +78,106 @@ end
     )
 end
 
-_has_callable_prob(payloads::Tuple) = any(_is_callable_payload, payloads)
-_is_callable_payload(p::Tuple{Any, Function}) = true
-_is_callable_payload(p) = false
+# --- resolving against a context ---------------------------------------------
 
-function _covariate_resolve(outcomes::Tuple, covariate::Symbol)
-    f = _CovariateProbs(outcomes)
-    return Varying(f, covariate, f(0.0))
+has_varying(::_CovariateResolve) = true
+function instantiate(c::_CovariateResolve, ctx::AbstractContext)
+    delays = map(d -> instantiate(d, ctx), c.delays)
+    node = node_rebuild(c, delays)
+    return _resolve_at(node, _covariate(ctx, _covariate_name(c)))
+end
+function _walk_covariates!(acc, c::_CovariateResolve, path)
+    cov = _covariate_name(c)
+    push!(get!(acc, cov, Symbol[]), _join_path((path..., :branch_probs)))
+    for (name, delay) in zip(component_names(c), c.delays)
+        _is_no_event(delay) && continue
+        _walk_covariates!(acc, delay, (path..., name))
+    end
+    return nothing
 end
 
-# Until it is instantiated the node has no probabilities to report or score.
-const _CovariateNode = Varying{<:_CovariateProbs}
-probs(d::_CovariateNode) = _throw_unresolved_probs(d)
-mean(d::_CovariateNode) = _throw_unresolved_probs(d)
-var(d::_CovariateNode) = _throw_unresolved_probs(d)
-std(d::_CovariateNode) = _throw_unresolved_probs(d)
-logpdf(d::_CovariateNode, ::Real) = _throw_unresolved_probs(d)
-logpdf(d::_CovariateNode, ::NamedTuple) = _throw_unresolved_probs(d)
+# Until it is instantiated the node has no probabilities to report or score;
+# a draw takes the probabilities at covariate `0.0`.
+probs(c::_CovariateResolve) = _throw_unresolved_probs(c)
+mean(c::_CovariateResolve) = _throw_unresolved_probs(c)
+var(c::_CovariateResolve) = _throw_unresolved_probs(c)
+std(c::_CovariateResolve) = _throw_unresolved_probs(c)
+logpdf(c::_CovariateResolve, ::Real) = _throw_unresolved_probs(c)
+logpdf(c::_CovariateResolve, ::NamedTuple) = _throw_unresolved_probs(c)
+function Base.rand(rng::AbstractRNG, c::_CovariateResolve; kwargs...)
+    return rand(rng, _resolve_at(c, 0.0); kwargs...)
+end
+_check_resolved_node(c::_CovariateResolve) = _throw_unresolved_probs(c)
 
-@noinline function _throw_unresolved_probs(d)
+@noinline function _throw_unresolved_probs(c)
+    cov = _covariate_name(c)
     throw(
         ArgumentError(
             "this one_of node's branch probabilities depend on the " *
-                "covariate $(repr(d.covariate)); instantiate it first, e.g. " *
-                "`instantiate(tree, Context($(d.covariate) = value))`"
+                "covariate $(repr(cov)); instantiate it first, e.g. " *
+                "`instantiate(tree, Context($(cov) = value))`"
         )
     )
+end
+
+# --- the node protocol -------------------------------------------------------
+
+function node_rebuild(c::_CovariateResolve, delays::Tuple)
+    return _covariate_node(
+        component_names(c), _covariate_name(c), delays, c.probs
+    )
+end
+function node_attributes(c::_CovariateResolve)
+    return (; covariate = _covariate_name(c), branch_probs = c.probs)
+end
+function from_table(
+        ::Type{<:_CovariateResolve}, names::Tuple, children::Tuple,
+        attrs::NamedTuple
+    )
+    return _covariate_node(names, attrs.covariate, children, attrs.branch_probs)
+end
+function _walk_rows!(sink, seen, c::_CovariateResolve, path)
+    edge = _join_path(path)
+    kind = _node_kind(c)
+    _push_node!(sink, edge, kind)
+    _push_attr_rows!(sink, edge, kind, node_attributes(c))
+    for (name, delay) in zip(component_names(c), c.delays)
+        child_path = (path..., name)
+        if _is_no_event(delay)
+            _push_node!(sink, _join_path(child_path), _node_kind(delay))
+            continue
+        end
+        _walk_rows!(sink, seen, delay, child_path)
+    end
+    return nothing
+end
+function _update(c::_CovariateResolve, params::NamedTuple, shared, merge::Val)
+    names = component_names(c)
+    _check_child_keys(params, names, :Resolve, shared)
+    delays = ntuple(length(names)) do i
+        _is_no_event(c.delays[i]) && return c.delays[i]
+        _update(c.delays[i], _child_params(params, names[i]), shared, merge)
+    end
+    return node_rebuild(c, delays)
+end
+_node_names(::Type{<:_CovariateResolve{n}}) where {n} = n
+_node_header(c::_CovariateResolve) =
+    "Resolve ($(_n_branches(c)) outcomes, by $(repr(_covariate_name(c))))"
+function _named_children(c::_CovariateResolve)
+    names = component_names(c)
+    return ntuple(length(names)) do i
+        (names[i], c.delays[i], "p($(_covariate_name(c)))")
+    end
+end
+_child_params(c::_CovariateResolve) =
+    NamedTuple{component_names(c)}(map(params, c.delays))
+
+function Base.show(io::IO, c::_CovariateResolve)
+    names = component_names(c)
+    parts = ["$(names[k])~$(c.delays[k])" for k in eachindex(names)]
+    print(
+        io, "Resolve(", join(parts, " | "), "; covariate = ",
+        repr(_covariate_name(c)), ")"
+    )
+    return nothing
 end
