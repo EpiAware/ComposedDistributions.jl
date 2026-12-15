@@ -65,22 +65,24 @@ Parallel (3 branches)
 
 ```
 
-The same object simulates a structured record and scores one straight back.
+The same object simulates a structured record. Scoring needs every uncertain parameter resolved, so `onset_admit` is pinned to a concrete delay before the record is scored.
 
 ```julia
 record = rand(Xoshiro(1), admission)
 ```
 
 ```ansi
-(path_onset_admit = 1.219540408861313, path_admit_outcome = 3.054755933253062, onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
+(path_onset_admit = 1.219540408861313, path_admit_outcome = (death = missing, discharge = 3.054755933253062), onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
 ```
 
 ```julia
-logpdf(admission, record)
+using ComposedDistributions: update
+resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
+logpdf(resolved, record)
 ```
 
 ```ansi
--3.786590242826544
+-3.855699061098239
 ```
 
 The [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/) carries this same tree further: reading its parameter table, editing a node, collapsing a chain to its observed total, and fitting it.
@@ -105,7 +107,9 @@ Standard Distributions.jl wrappers slot in as leaves inside a tree: both `trunca
 
 - [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) adds primary-event, interval and double-interval censoring wrappers for delay distributions, for observation processes with imperfect timing data.
 
-- [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/dev/) builds convolutions, differences and products of independent delays; ComposedDistributions re-exports it directly, so a chain collapses to its convolved total with `observed_distribution`.
+- [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/dev/) builds convolutions, differences and products of independent delays; ComposedDistributions depends on it, so a chain collapses to its convolved total with `observed_distribution` (load it with `using ConvolvedDistributions` to use its own verbs).
+
+- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/) builds renewal and convolution operators for timeseries; its extension here turns a tree into one delay kernel per output event with `event_convolutions`.
 
 - [DistributionsInference.jl](https://github.com/EpiAware/DistributionsInference.jl) is the fit-protocol and PPL-integration layer (Turing.jl, DynamicPPL, Bijectors); its extension here reads a composed tree's generated codec directly, so an uncertain leaf (including pooled and shared parameters) is fittable with no extra glue.
 
@@ -122,25 +126,17 @@ Standard Distributions.jl wrappers slot in as leaves inside a tree: both `trunca
 
 For usage questions, ask on the [Julia Discourse](https://discourse.julialang.org) (the SciML or usage categories) or the [epinowcast community forum](https://community.epinowcast.org), our home for epidemiological modelling questions. Please use [GitHub issues](https://github.com/EpiAware/ComposedDistributions.jl/issues) for bug reports and feature requests only.
 
+## Part of the EpiAware ecosystem
+
+ComposedDistributions is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling. See the [other packages](https://github.com/EpiAware) in the ecosystem.
+
 ## Contributing
 
-We welcome contributions and new contributors! This package follows [ColPrac](https://github.com/SciML/ColPrac) and the [SciML style](https://github.com/SciML/SciMLStyle).
+We welcome contributions and new contributors! Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ComposedDistributions.jl). This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
-## Supporting and citing
+## How to cite
 
-If you would like to support ComposedDistributions, please star the repository — such metrics help secure future funding.
-
-If you use ComposedDistributions in your work, please cite it:
-
-```bibtex
-@software{ComposedDistributions_jl,
-  author       = {Sam Abbott and EpiAware contributors},
-  title        = {ComposedDistributions.jl},
-  year         = {2026},
-  doi          = {10.5281/zenodo.XXXXXXX}, # replace once released
-  url          = {https://github.com/EpiAware/ComposedDistributions.jl}
-}
-```
+If you use ComposedDistributions in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/ComposedDistributions.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
 
 ## Code of conduct
 

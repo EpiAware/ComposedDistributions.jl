@@ -164,4 +164,4 @@ mean.(kernels)                             # the kernel mean drifts with time
 - `ComposedDistributions` answers _"what is the kernel at time `t`?"_; the renewal layer answers _"apply it across the time axis."_
 
 ## Learning more
-- The full interface: [`Varying`](/lib/public#ComposedDistributions.Varying), [`varying`](/lib/public#ComposedDistributions.varying), [`Context`](/lib/public#ComposedDistributions.Context), [`with_covariates`](/lib/public#ComposedDistributions.with_covariates), [`instantiate`](/lib/public#ComposedDistributions.instantiate) in the [Public API](/lib/public#public-api).
+- The full interface: [`Varying`](/lib/public#ComposedDistributions.Varying), [`varying`](/lib/public#ComposedDistributions.varying), [`Context`](/lib/public#ComposedDistributions.Context), [`with_covariates`](/lib/public#ComposedDistributions.with_covariates), [`rebind_covariates`](/lib/public#ComposedDistributions.rebind_covariates), [`instantiate`](/lib/public#ComposedDistributions.instantiate) in the [Public API](/lib/public#public-api).

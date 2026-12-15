@@ -88,7 +88,7 @@ logpdf(pathogen_a, record)
 ```
 
 ```ansi
--4.505429199602361
+-4.528734899513228
 ```
 
 [`event`](/lib/public#ComposedDistributions.event) reaches the resolve node by its auto-name to read the outcome split directly.

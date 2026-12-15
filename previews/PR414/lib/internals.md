@@ -9,8 +9,8 @@ Documentation for `ComposedDistributions`'s internal interface.
     - [Internal API](internals#Internal-API)
 
 ## Index
-- [`ComposedDistributions.AbstractEventSpec`](#ComposedDistributions.AbstractEventSpec)
-- [`ComposedDistributions.ComposedTable`](#ComposedDistributions.ComposedTable)
+- [`ComposedDistributions._AbstractEventSpec`](#ComposedDistributions._AbstractEventSpec)
+- [`ComposedDistributions._ComposedTable`](#ComposedDistributions._ComposedTable)
 - [`Base.rand`](#Base.rand)
 - [`Base.show`](#Base.show)
 - [`ComposedDistributions._composed_params`](#ComposedDistributions._composed_params)
@@ -18,17 +18,16 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`ComposedDistributions._edit_at`](#ComposedDistributions._edit_at)
 - [`ComposedDistributions._flat_event_names`](#ComposedDistributions._flat_event_names)
 - [`ComposedDistributions._hazard_panelled_integrate`](#ComposedDistributions._hazard_panelled_integrate)
-- [`ComposedDistributions.threshold`](#ComposedDistributions.threshold)
 - [`ConvolvedDistributions.difference`](#ConvolvedDistributions.difference-Tuple{Sequential,%20Any})
 - [`Distributions.ccdf`](#Distributions.ccdf-Tuple{Compete,%20Real})
 - [`Distributions.cdf`](#Distributions.cdf-Tuple{Resolve,%20Real})
 - [`Distributions.logpdf`](#Distributions.logpdf)
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{Resolve,%20Real})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{Sequential,%20AbstractVector})
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{Parallel,%20AbstractVector})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{Choose,%20Real})
-- [`Distributions.probs`](#Distributions.probs-Tuple{Resolve})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{Resolve,%20Real})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{Parallel,%20AbstractVector})
 - [`Distributions.probs`](#Distributions.probs-Tuple{Compete})
+- [`Distributions.probs`](#Distributions.probs-Tuple{Resolve})
 - [`Statistics.mean`](#Statistics.mean-Tuple{Sequential})
 - [`Statistics.mean`](#Statistics.mean-Tuple{Resolve})
 - [`Statistics.quantile`](#Statistics.quantile-Tuple{ComposedDistributions.AbstractOneOf,%20Real})
@@ -39,15 +38,15 @@ Documentation for `ComposedDistributions`'s internal interface.
 
 ## Internal API
 
-ComposedDistributions.AbstractEventSpec
+ComposedDistributions._AbstractEventSpec
 
 ```julia
-abstract type AbstractEventSpec
+abstract type _AbstractEventSpec
 ```
 
 The supertype of the event-skeleton spec nodes.
 
-An [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton) is a tree of these structural nodes: a named [`Hole`](@ref) leaf, a `→`-chain, a `|`-one_of group, or a `&`-parallel group. The nodes carry names and composition structure only, no distributions.
+An [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton) is a tree of these structural nodes: a named [`_Hole`](@ref) leaf, a `→`-chain, a `|`-one_of group, or a `&`-parallel group. The nodes carry names and composition structure only, no distributions.
 
 **See also**
 - [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton): the skeleton wrapper the nodes sit under.
@@ -58,10 +57,10 @@ An [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton) is a tree 
 
 **Fields**
 
-ComposedDistributions.ComposedTable
+ComposedDistributions._ComposedTable
 
 ```julia
-struct ComposedTable{C<:NamedTuple}
+struct _ComposedTable{C<:NamedTuple}
 ```
 
 A Tables.jl column table of a composed distribution's structure.
@@ -298,6 +297,15 @@ Compute the log probability density function.
 See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{Sequential,%20AbstractVector}), [`logcdf`](@ref)
 
 ```julia
+logpdf(d::ConvolvedDistributions.Compound, z::Real) -> Any
+
+```
+
+Compute the log probability density (or mass) function.
+
+See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{Sequential,%20AbstractVector}), [`logcdf`](@ref)
+
+```julia
 logpdf(d::Sequential, x::AbstractVector) -> Any
 
 ```
@@ -351,7 +359,9 @@ logpdf(c::Resolve, x::NamedTuple) -> Any
 
 Score a standalone [`Resolve`](/lib/public#ComposedDistributions.Resolve) outcome record (the shape a bare `rand(c)` returns): `log p_i + logpdf(delay_i, t)` for the fired outcome `i` at time `t`, so `logpdf(c, rand(c))` round-trips. A column table (a `NamedTuple` of vectors) is a multi-record source, summed per row.
 
-See also: [`rand`](/lib/internals#Base.rand), [`event_names`](/lib/public#ComposedDistributions.event_names)
+A record with no outcome scores `0` unless it carries a follow-up time `obs_time = D`: it is then right censored at `D` and scores `log(1 - Σ_k p_k F_k(D - o))`, the probability that no outcome has occurred by `D` (a `NoEvent` outcome's mass stays in it). An outcome observed after `D` is an error.
+
+See also: [`rand`](/lib/internals#Base.rand), [`event_names`](/lib/public#ComposedDistributions.event_names), [`reserved_record_fields`](/lib/public#ComposedDistributions.reserved_record_fields)
 
 ```julia
 logpdf(c::Compete, t::Real) -> Any
@@ -371,7 +381,9 @@ logpdf(c::Compete, x::NamedTuple) -> Any
 
 Score a standalone [`Compete`](/lib/public#ComposedDistributions.Compete) cause record (the shape a bare `rand(c)` returns): the cause-resolved sub-density `f_j(t) ∏_{k≠j} S_k(t)` of the winning cause `j` at time `t` (the winning probability is derived from the hazards, so there is no branch-probability term), so `logpdf(c, rand(c))` round-trips. A column table (a `NamedTuple` of vectors) is a multi-record source, summed per row.
 
-See also: [`rand`](/lib/internals#Base.rand), [`event_names`](/lib/public#ComposedDistributions.event_names)
+A record with no cause scores `0` unless it carries a follow-up time `obs_time = D`: it is then right censored at `D` and scores `Σ_k log S_k(D - o)`, the probability that no cause has fired by `D` (a defective cause's never-firing mass stays in it). A cause observed after `D` is an error.
+
+See also: [`rand`](/lib/internals#Base.rand), [`event_names`](/lib/public#ComposedDistributions.event_names), [`reserved_record_fields`](/lib/public#ComposedDistributions.reserved_record_fields)
 
 ```julia
 logpdf(d::Choose, x::NamedTuple; kind) -> Any
@@ -1022,48 +1034,6 @@ Overall standard deviation of a composed distribution.
 
 **See also**
 - [`mean`](/lib/internals#Statistics.mean-Tuple{Resolve}), [`var`](/lib/internals#Statistics.var-Tuple{Sequential}), [`event`](/lib/public#ComposedDistributions.event)
-
-ComposedDistributions.threshold
-
-```julia
-threshold(
-    covariate::Symbol,
-    cutoff::Real;
-    below,
-    above,
-    reference
-)
-
-```
-
-Build a covariate-threshold [`Varying`](/lib/public#ComposedDistributions.Varying) node: one subtree below a covariate value, another at or above it.
-
-`threshold(covariate, cutoff; below, above)` is the common activation shape (a regime that switches at a given index value) as one call rather than a hand-written `varying` map. Right-continuous at `cutoff`, matching the rest of the ecosystem's step-function convention: `below` applies for a covariate strictly less than `cutoff`, `above` for a covariate at or past it. `below` and `above` may themselves be composite nodes (a `Resolve`/ `Compete`), since `threshold` builds on [`varying`](/lib/public#ComposedDistributions.varying).
-
-**Arguments**
-- `covariate`: the [`Context`](/lib/public#ComposedDistributions.Context) field name to read.
-
-- `cutoff`: the switching value; `above` applies at or past it.
-
-**Keyword Arguments**
-- `below`: the subtree used for a covariate strictly less than `cutoff`.
-
-- `above`: the subtree used for a covariate at or past `cutoff`.
-
-- `reference`: the distribution used without a context (default `below`, the pre-threshold regime).
-
-**Examples**
-
-```julia
-using ComposedDistributions, Distributions
-
-sw = threshold(:x, 10.0; below = Gamma(2.0, 1.0), above = Gamma(2.0, 3.0))
-instantiate(sw, Context(x = 5.0))    # the `below` subtree
-instantiate(sw, Context(x = 15.0))   # the `above` subtree
-```
-
-**See also**
-- [`varying`](/lib/public#ComposedDistributions.varying): the general covariate-indexed map this specialises.
 
 Statistics.var
 

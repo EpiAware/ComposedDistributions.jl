@@ -179,14 +179,14 @@ event_names(history)
 (:onset, :admit, :death, :recover)
 ```
 
-A draw fills the origin, the admission, and the resolution.
+A draw gives each step's delay. The resolution's slot records which outcome occurred and when, with `missing` for the outcome that did not.
 
 ```julia
 rand(Xoshiro(1), history)
 ```
 
 ```ansi
-(path_onset_admit = 4.356925919792406, path_admit_resolve = 1.2404385279078642)
+(path_onset_admit = 4.356925919792406, path_admit_resolve = (death = missing, recover = 1.2404385279078642))
 ```
 
 ## Summary

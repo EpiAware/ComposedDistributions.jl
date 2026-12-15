@@ -53,22 +53,23 @@ Parallel (3 branches)
 
 `admission` prints as the tree it is: three branches off the onset, the admission branch itself a two-step chain ending in the death/discharge split, and the reporting and referral branches keeping their `truncated()` and `censored()` wrappers visible in the printed tree.
 
-The same object simulates a structured record and scores one straight back.
+The same object simulates a structured record. Scoring needs every uncertain parameter resolved, so `onset_admit` is pinned to a concrete delay before the record is scored.
 
 ```julia
 record = rand(Xoshiro(1), admission)
 ```
 
 ```ansi
-(path_onset_admit = 1.219540408861313, path_admit_outcome = 3.054755933253062, onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
+(path_onset_admit = 1.219540408861313, path_admit_outcome = (death = missing, discharge = 3.054755933253062), onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
 ```
 
 ```julia
-logpdf(admission, record)
+resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
+logpdf(resolved, record)
 ```
 
 ```ansi
--3.786590242826544
+-3.855699061098239
 ```
 
 Its full structure reads as a flat table, keyed by edge and parameter name; `onset_admit`'s `mu` carries the uncertainty prior attached above (its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre), and the death/discharge split shows up as its own `branch_probs` rows.
@@ -169,7 +170,7 @@ Use the equals form for hand-written, fixed names, and the arrow form for data-d
 
 ## Uncertain distributions
 
-A literature-reported delay rarely comes with exact parameters. Write the uncertainty inline with [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) (as `onset_admit` does above): a distribution literal in a parameter slot reads as that parameter's prior, the natural spelling of the positional [`uncertain`](/lib/public#ComposedDistributions.uncertain) family form. The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call); the rest of the surface reports a fixed placeholder for each uncertain parameter until concrete values are pinned with [`update`](@ref) (guard against a forgotten collapse with `has_uncertain`).
+A literature-reported delay rarely comes with exact parameters. Write the uncertainty inline with [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) (as `onset_admit` does above): a distribution literal in a parameter slot reads as that parameter's prior, the natural spelling of the positional [`uncertain`](/lib/public#ComposedDistributions.uncertain) family form. The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call). Scoring refuses until concrete values are pinned with [`update`](@ref), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
 
 An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf is one of two _deferred leaves_, resolved to a concrete distribution later rather than fixed at build time. See [Concepts](/explanation/concepts#concepts) for how it relates to its sibling [`Varying`](/lib/public#ComposedDistributions.Varying).
 

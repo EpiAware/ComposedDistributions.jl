@@ -188,7 +188,7 @@ mixture) overrides `child_nleaves`/`child_logpdf`/`child_rand!` directly, as
 needs the node's own child names and children's types as its first two type
 parameters — see [`node_children`](@ref)'s docstring for why.
 
-Not yet part of the generic contract (open, tracked in follow-up issues): a
+Not yet part of the generic contract: a
 downstream node's `event_names`/`event_tree` (flat/nested event naming),
 top-level `rand`/`logpdf` when the node is used as a standalone root
 distribution, and `Base.show`.
@@ -362,10 +362,11 @@ already scaled by `p`, so `cdf(D, ∞) = p`, and its `rand` returns `missing`
 with probability `1 - p`. The race uses each cause's own survival
 `1 - cdf(D, t)` and density as they are. The race is then defective too:
 with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability`
-of the node is one minus that. A series scaling whose `cdf` still reaches
-one (such as ModifiedDistributions' `thin`) is not a race cause: it reports
-occurrence probability one, so the race would ignore its factor. A custom
-cause type also defines `EpiAwareADTools.primal_distribution` when its
+of the node is one minus that. ModifiedDistributions' `thin` and `gate` are
+defective laws of this kind, so either is a race cause. A point-mass cause
+such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause
+is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes.
+A custom cause type also defines `EpiAwareADTools.primal_distribution` when its
 `params` do not match its constructor, because censoring the race on a grid
 rebuilds each cause from AD-stripped parameters (see the extending guide).
 
@@ -387,6 +388,7 @@ leaf races without a package-specific interface.
 - [`compete`](@ref): the constructor (bare delays; no branch probabilities).
 - [`Resolve`](@ref): the fixed-probability mixture sibling.
 - `Distributions.probs`: the derived per-cause winning probabilities.
+- [`outcome_time`](@ref): the winning time given the cause.
 - `convolved`: the sum dual (events in series).
 
 
@@ -465,7 +467,7 @@ independent of Distributions.jl families and of ModifiedDistributions: the fill
 value at each hole is any valid leaf.
 
 # Arguments
-- `spec`: the root structural spec node (a [`Hole`](@ref), a `→`-chain, a
+- `spec`: the root structural spec node (a [`_Hole`](@ref), a `→`-chain, a
   `|`-one_of group, or a `&`-parallel group).
 
 # Examples
@@ -807,6 +809,20 @@ inventoried, sampled and reconstructed.
 - [`shared`](@ref): constructor over a name and a distribution.
 - [`composed_to_table`](@ref), [`update`](@ref): dedup occurrences by tag.
 
+## `TruncatedTree`
+
+
+A composed tree whose records are truncated on one event.
+
+Built by `truncated(tree; on = event)`. Scoring a record divides the tree's
+record likelihood by the probability that event `on` had happened by the
+record's `obs_time`, given the record's origin, so a data set holding only
+cases whose `on` event was seen by the cut-off is scored without bias. With
+the reserved field `obs_window = δ`, the selection is instead that `on`
+happened in `[obs_time - δ, obs_time]`. Every record needs an `obs_time`.
+
+See also: [`reserved_record_fields`](@ref)
+
 ## `Uncertain`
 
 
@@ -827,18 +843,18 @@ The generative model is hierarchical:
 ```
 
 with fixed parameters taken from the template. `rand` draws the marginal
-(parameters drawn internally). The rest of the univariate surface (scalar
-`logpdf`/`pdf`/`cdf`/`quantile`, the moments) delegates to the template, so it
-reports the leaf at the template's central parameter values, *not* the marginal.
-Collapse an uncertain leaf to a concrete distribution by pinning its parameters
-with [`update`](@ref)`(tree, params)`.
+(parameters drawn internally). The density and distribution functions
+(`logpdf`, `pdf`, `cdf`, `logcdf`, `ccdf`, `logccdf`) refuse with an error: at
+the template's values they would not be the marginal, so a score would be
+silently wrong. `quantile` and the moments report the template's central
+values. Collapse an uncertain leaf to a concrete distribution by pinning its
+parameters with [`update`](@ref)`(tree, params)`.
 
 !!! warning "Only `rand` is marginal"
-    Every other method — `logpdf`/`cdf`/`quantile`/... and the moments
-    `mean`/`var`/`std` — silently reports the template's central values, not
-    the marginal. Scoring or summarising a raw `Uncertain` leaf therefore
-    answers "as if" its parameters were fixed at the template. Guard a
-    scoring/fitting loop with [`has_uncertain`](@ref), and collapse to
+    Scoring a raw `Uncertain` leaf is an error. `quantile` and the moments
+    `mean`/`var`/`std` report the template's central values, not the
+    marginal, so a summary answers "as if" its parameters were fixed at the
+    template. Check a tree with [`has_uncertain`](@ref), and collapse to
     concrete values first with [`update`](@ref)`(tree, params)`.
 
 # Fields
@@ -972,8 +988,7 @@ parameter-only walk [`composed_to_table`](@ref) widens, run directly rather
 than through the full table, so a tree with only non-centred (or no) pooling
 adds no per-evaluation cost. Reached by qualified name from outside this
 package — DistributionsInference.jl's fit-protocol extension calls this
-directly to find the rows [`pool_centred_logprior`](@ref) needs to score
-(#212).
+directly to find the rows [`pool_centred_logprior`](@ref) needs to score.
 
 A bare pooled leaf (no enclosing composer) has no name path, so its row's
 `path` is the single empty-`Symbol` component `(Symbol(""),)` — the same
@@ -1360,7 +1375,7 @@ true
 Flatten a composed distribution's full structure into one node/attribute/
 parameter table.
 
-`composed_to_table(d)` returns a Tables.jl column table (a [`ComposedTable`](@ref)
+`composed_to_table(d)` returns a Tables.jl column table (a [`_ComposedTable`](@ref)
 wrapping a `NamedTuple` of equal-length column vectors) with one row per
 composer node, per leaf (wrapper) layer, per fixed-structure attribute, and
 per scalar free parameter. Columns:
@@ -1675,6 +1690,38 @@ event_names(tree)
 - [`event`](@ref): fetch a child or subtree by name path
 - [`composed_to_table`](@ref): the flat structural table
 
+## `event_record`
+
+
+Convert a drawn record of per-step values into an event-time record.
+
+The result is keyed by [`event_names`](@ref): the origin at `origin` and each
+later event at its absolute time. It is the record shape that
+`logpdf(chain, record)` scores by event time, where an event may also be
+`missing` or given as a window `<event>_lower`/`<event>_upper`.
+
+# Arguments
+- `d`: the chain (`Sequential` of leaf delays) the draw came from.
+- `draw`: a drawn record of per-step values, as `rand(d)` returns.
+
+# Keyword arguments
+- `origin`: the time of the chain's first event (default `0.0`).
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+chain = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_death => Gamma(1.0, 1.0))
+event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
+
+# output
+
+(onset = 0.0, admit = 2.5, death = 3.5)
+```
+
+# See also
+- [`event_times`](@ref): absolute times keyed by step.
+
 ## `event_times`
 
 
@@ -1723,7 +1770,7 @@ The *nested* tree of event names of a composed distribution.
 
 `event_tree(d)` returns the event-name structure as data: a nested `NamedTuple`
 keyed by child name down to the leaves, mirroring the tree. Its first level is
-the top-level child names (the old top-level `event_names` result); a
+the top-level child names; a
 [`Sequential`](@ref)/[`Parallel`](@ref)/[`Choose`](@ref) child recurses to its
 own nested NamedTuple, a [`Resolve`](@ref) child to its outcome names, and a
 leaf to its own name. Pair with [`event_names`](@ref) for the *flat* per-event
@@ -1998,11 +2045,10 @@ Sequential (2 steps)
 
 Whether a composed distribution still contains an [`Uncertain`](@ref) leaf.
 
-An `Uncertain` leaf delegates every `Distributions` method except `rand` to its
-template until it is collapsed with [`update`](@ref)`(tree, params)`, so scoring
-or summarising a raw tree that still holds an `Uncertain` leaf silently uses the
-template's central values instead of the marginal — a silent wrong answer, not
-an error. Guard a scoring/fitting loop with this predicate:
+An `Uncertain` leaf refuses to be scored until it is collapsed with
+[`update`](@ref)`(tree, params)`, while `quantile` and the moments report the
+template's central values rather than the marginal. Check a tree with this
+predicate before summarising it or handing it to a fit:
 
 ```julia
 collapsed = update(tree, fitted_params)
@@ -2198,15 +2244,14 @@ using ComposedDistributions, Distributions
 chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     :admit_death => LogNormal(0.5, 0.4))
 at_day5 = instantiate(chain, Context(time = 5.0))  # concrete, stationary chain
-observed_distribution(at_day5)                     # the convolution kernel at t = 5
+event(at_day5, :onset_admit)                       # the step's law at t = 5
 
 # output
 
-Convolved distribution
+Gamma distribution
 Parameters:
-  components   = (Gamma(2.0, 1.5), LogNormal(0.5, 0.4))
-  method       = ConvolvedDistributions.AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
-  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
+  α = 2.0
+  θ = 1.5
 ```
 
 # See also
@@ -2358,9 +2403,9 @@ first if that matters). A wrapper whose fixed structure changes the moment
 (`Truncated`, `Distributions.Censored`, or a modifier's `Affine` scale/shift)
 overrides this to report its own analytic moment instead of the untransformed
 inner one when Distributions.jl provides one — peeling past a moment-changing
-layer to its `free_leaf` silently reports the wrong number (measured:
-`leaf_mean` on `truncated(Normal(0, 1); lower = 0.0)` gave `0.0`, the
-untruncated `Normal` mean, against a true truncated mean of `0.7979`).
+layer to its `free_leaf` silently reports the wrong number (peeling
+`truncated(Normal(0, 1); lower = 0.0)` gives `0.0`, the untruncated `Normal`
+mean, against a true truncated mean of `0.7979`).
 
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution whose mean is read.
@@ -2735,8 +2780,25 @@ nameof(typeof(od)), length(od.components)
 
 
 
-The probability that any (non-no-event) outcome occurs for a fixed-probability
-[`Resolve`](@ref) node: one minus the no-event branch mass.
+The probability that an outcome occurs for a fixed-probability
+[`Resolve`](@ref) node.
+
+Each branch is taken with its probability, and its outcome then occurs with
+its delay's own occurrence probability: zero for a [`NoEvent`](@ref), below
+one for a defective delay (such as a gated one), and one otherwise. The node's
+occurrence probability is the sum of those products.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => NoEvent())
+occurrence_probability(node)
+
+# output
+
+0.3
+```
 
 See also: `Distributions.probs`
 
@@ -2768,6 +2830,47 @@ occurrence_probability(node)
 
 # See also
 - `Distributions.probs`: the per-outcome winning split.
+
+## `outcome_time`
+
+
+
+The law of a one-of node's outcome time, given that a named outcome happens.
+
+For a [`Compete`](@ref) race this is the law of the winning time given that
+cause `name` wins: the cause's sub-density `f_name(t) ∏_{k ≠ name} S_k(t)`
+divided by its winning probability `probs(node)[name]`. In a transmission
+model racing transmission against isolation, it is the realised generation
+time: the transmission times that happen before isolation.
+
+For a [`Resolve`](@ref) node it is the outcome's own delay, given that the
+outcome happens: a defective delay (one that may not occur) is divided by its
+occurrence probability.
+
+The result is a `UnivariateDistribution` with `pdf`, `logpdf`, `cdf`, `ccdf`,
+`quantile` and `rand`. A draw from a race resolves the race until `name` wins.
+A [`NoEvent`](@ref) outcome has no time, so asking for it is an error.
+
+# Arguments
+- `node`: a [`Compete`](@ref) or [`Resolve`](@ref) node.
+- `name`: the outcome's name.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+race = compete(:transmit => Gamma(2.5, 2.0), :isolate => Gamma(3.0, 1.0))
+gt = outcome_time(race, :transmit)
+round(cdf(gt, Inf); digits = 6)
+
+# output
+
+1.0
+```
+
+# See also
+- `Distributions.probs`: the probability of each outcome.
+- [`event`](@ref): an outcome's latent delay, before the race.
 
 ## `parallel`
 
@@ -3057,6 +3160,40 @@ event_names(event(tree2, :resolution))
 - [`splice`](@ref): insert a before/after step at a node (the other topology edit)
 - [`update`](@ref): replace a node or its values (keeps the shape)
 
+## `rebind_covariates`
+
+
+
+Change covariates a [`Context`](@ref) already carries, returning a new context.
+
+This is the explicit update for a shared covariate that is meant to be
+re-bound, such as a sampler writing a new latent value into a covariate it
+added earlier. Every name must already be in the context: a name it does not
+carry is an error, which catches a misspelled covariate. Add new covariates
+with [`with_covariates`](@ref).
+
+# Arguments
+- `ctx`: the [`Context`](@ref) to update.
+
+# Keyword Arguments
+- `covariates...`: covariate `name = value` pairs, each already in `ctx`.
+
+# Examples
+```jldoctest
+using ComposedDistributions
+
+ctx = Context(time = 4.0, inc_shape = 2.3)
+rebind_covariates(ctx; inc_shape = 2.5).covariates
+
+# output
+
+(time = 4.0, inc_shape = 2.5)
+```
+
+# See also
+- [`with_covariates`](@ref): add new covariates.
+- [`Context`](@ref), [`Varying`](@ref).
+
 ## `rebuild_leaf`
 
 
@@ -3246,19 +3383,29 @@ owner, type, default and when it is read:
 
 - `weight` / `count` (the scorer; `Real`; default `1`, unweighted): read when a
   row carries a multiplicity.
-- `obs_time` (the censored scorer; `Real`; default none, uncensored): read when
-  a per-record right-truncation horizon `D` is given.
-- `obs_window` (the censored scorer; `Real`; default none): read when a
-  δ-bounded window `[obs_time - δ, obs_time]` is given.
+- `obs_time` (the record scorer; `Real`; default none): the record's follow-up
+  time `D`. An event observed after it is an error, and a node with no outcome
+  by `D` is right censored there: it scores the probability that no outcome has
+  occurred by `D`. It does not condition the observed events on being seen by
+  `D`; that selection is truncation. On a step-keyed `parallel` or
+  `sequential` record, a missing step is right censored at `D` in the same way.
+- `obs_window` (a [`TruncatedTree`](@ref); `Real`; default none): under
+  `truncated(tree; on = event)`, narrows the selection to the event happening
+  in `[obs_time - δ, obs_time]`.
+- `interval` (the event-time scorer; `Real`; default none): the width of each
+  exact event time's window, so a time `t` means the window `[t, t + interval)`
+  (daily data has `interval = 1`).
 - `branch_probs` / `branch_prob` (a nested `Resolve`; probabilities; default the
   node's own): read when a row overrides a Resolve's branch split.
 
 The covariate context read by a [`Varying`](@ref) leaf is a separate namespace:
 a single flat bag keyed by bare covariate name (`Context(time = 4.0)`), shared
-across every leaf and merged last-writer-wins by `with_covariates`, so an
-observed covariate and a sampler-threaded latent parameter share one channel.
-Covariate names are open (any `Symbol`), so they are not validated against a
-fixed registry the way these reserved row fields are.
+across every leaf, so an observed covariate and a sampler-threaded latent
+parameter share one channel. Covariate names are open (any `Symbol`), so they
+are not validated against a fixed registry the way these reserved row fields
+are. Instead `with_covariates` refuses a name the context already carries, and
+`rebind_covariates` changes only names it carries, so a collision or a
+misspelling is an error rather than a silent overwrite.
 
 # Examples
 ```jldoctest
@@ -3268,7 +3415,7 @@ reserved_record_fields()
 
 # output
 
-(:weight, :count, :obs_time, :obs_window, :branch_probs, :branch_prob)
+(:weight, :count, :obs_time, :obs_window, :interval, :branch_probs, :branch_prob)
 ```
 
 # See also
@@ -3588,6 +3735,43 @@ event_names(event(tree2, :admit_death))
 - [`prune`](@ref): drop a branch (the other topology edit)
 - [`update`](@ref): replace a node or its values (keeps the shape)
 
+## `threshold`
+
+
+
+Build a covariate-threshold [`Varying`](@ref) node: one subtree below a
+covariate value, another at or above it.
+
+`threshold(covariate, cutoff; below, above)` is the common activation shape
+(a regime that switches at a given index value) as one call rather than a
+hand-written `varying` map. Right-continuous at `cutoff`, matching the rest
+of the ecosystem's step-function convention: `below` applies for a
+covariate strictly less than `cutoff`, `above` for a covariate at or past
+it. `below` and `above` may themselves be composite nodes (a `Resolve`/
+`Compete`), since `threshold` builds on [`varying`](@ref).
+
+# Arguments
+- `covariate`: the [`Context`](@ref) field name to read.
+- `cutoff`: the switching value; `above` applies at or past it.
+
+# Keyword Arguments
+- `below`: the subtree used for a covariate strictly less than `cutoff`.
+- `above`: the subtree used for a covariate at or past `cutoff`.
+- `reference`: the distribution used without a context (default `below`,
+  the pre-threshold regime).
+
+# Examples
+```julia
+using ComposedDistributions, Distributions
+
+sw = threshold(:x, 10.0; below = Gamma(2.0, 1.0), above = Gamma(2.0, 3.0))
+instantiate(sw, Context(x = 5.0))    # the `below` subtree
+instantiate(sw, Context(x = 15.0))   # the `above` subtree
+```
+
+# See also
+- [`varying`](@ref): the general covariate-indexed map this specialises.
+
 ## `tie`
 
 
@@ -3688,10 +3872,10 @@ its concrete template. In [`composed_to_table`](@ref) an uncertain parameter's
 spec rides the row's `prior` column.
 
 !!! warning "Only `rand` is marginal"
-    Every other query on the result — `logpdf`/`cdf`/`quantile`/... and the
-    moments `mean`/`var`/`std` — silently reports the template's central
-    values, not the marginal. Guard a scoring/fitting loop with
-    [`has_uncertain`](@ref) before assuming a tree is fully concrete.
+    Scoring the result is an error until it is resolved. `quantile` and the
+    moments `mean`/`var`/`std` report the template's central values, not the
+    marginal. Check a tree with [`has_uncertain`](@ref) before assuming it is
+    fully concrete.
 
 A `template` whose parameters are themselves composite (e.g. a `Convolved`/
 `Difference` node from the ConvolvedDistributions interop, whose parameters
@@ -4243,7 +4427,7 @@ Called once at [`composed_to_table`](@ref) construction time (typically at
 `distribution_to_logdensity` construction), not per gradient evaluation.
 Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
-gate a tree before fitting (#212).
+gate a tree before fitting.
 
 # Arguments
 - `d`: the composed tree whose pool groups are checked.
@@ -4320,7 +4504,7 @@ roles is an error. Called once at [`composed_to_table`](@ref) construction
 time (typically at `distribution_to_logdensity` construction), not per
 gradient evaluation. Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
-gate a tree before fitting (#212).
+gate a tree before fitting.
 
 # Arguments
 - `d`: the composed tree whose pool/shared/root names are checked.
@@ -4436,14 +4620,18 @@ an *observed* covariate uses: starting from a per-record observed context (calen
 (`with_covariates(ctx; inc_shape = θ)`), and a [`Varying`](@ref) leaf keyed on
 that name resolves against them exactly as a time-varying leaf resolves against
 `time`. Observed and latent indices are the same covariate channel; the only
-difference is who fills the slot — the data, or the sampler. Later keys win over
-earlier ones.
+difference is who fills the slot — the data, or the sampler.
+
+The context is one shared bag keyed by bare name, so two components that pick
+the same name would collide. `with_covariates` therefore only adds names: a name
+the context already carries is an error. Re-bind an existing covariate with
+[`rebind_covariates`](@ref).
 
 # Arguments
 - `ctx`: the [`Context`](@ref) to extend.
 
 # Keyword Arguments
-- `covariates...`: covariate `name = value` pairs to add or override.
+- `covariates...`: new covariate `name = value` pairs to add.
 
 # Examples
 ```jldoctest
@@ -4459,4 +4647,5 @@ drawn = with_covariates(base; inc_shape = 2.3)   # sampler adds a latent param
 ```
 
 # See also
+- [`rebind_covariates`](@ref): change covariates the context already carries.
 - [`Context`](@ref), [`instantiate`](@ref), [`Varying`](@ref).
