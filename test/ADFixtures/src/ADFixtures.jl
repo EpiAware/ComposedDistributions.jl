@@ -260,7 +260,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             rec
         ),
         [2.5, 1.0],
-        (Constant((contact = (transmit = missing, isolate = 1.29), onset = 3.73)),)
+        (
+            Constant(
+                (contact = (transmit = missing, isolate = 1.29), onset = 3.73)
+            ),
+        )
     )
     _push!(
         "Sequential nested Resolve outcome record logpdf",
@@ -275,7 +279,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             rec
         ),
         [2.0, 3.0],
-        (Constant((onset_admit = 1.0, admit_resolve = (death = 2.0, recover = missing))),)
+        (
+            Constant(
+                (
+                    onset_admit = 1.0,
+                    admit_resolve = (death = 2.0, recover = missing),
+                )
+            ),
+        )
     )
 
     # Step-keyed records with a follow-up time: a missing step is right
@@ -413,12 +424,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # Shared-tag codec: the same uncertain template occurs twice under one
     # `shared(:g, ...)` tag, so `composed_to_table`/`unflatten` dedup it to one
-    # flat parameter and `update` places the drawn value in both occurrences. The
-    # reverse-mode gradient of that one parameter must accumulate from both
-    # occurrences' likelihoods, the AD-critical path for tag dedup.
-    # Driven through `unflatten`/`update` with a hand-written likelihood rather
-    # than the DistributionsInference-owned
-    # `distribution_to_logdensity`/`logdensity` layer.
+    # flat parameter and `update` places the drawn value in both occurrences.
+    # The reverse-mode gradient of that one parameter must accumulate from both
+    # occurrences' likelihoods, the AD-critical path for tag dedup. Driven
+    # through `unflatten`/`update` with a hand-written likelihood rather than
+    # the DistributionsInference-owned `distribution_to_logdensity`/`logdensity`
+    # layer.
     shared_u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     shared_tree = compose((a = shared(:g, shared_u), b = shared(:g, shared_u)))
     records = [[0.5, 2.0], [1.0, 3.0]]
@@ -470,7 +481,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # onset by a closed-form uniform-window convolution.
     daily_records = [
         (onset = 0.0, admit = 2.0, death = 3.0, interval = 1.0),
-        (onset = 1.0, admit = 4.0, death = missing, interval = 1.0, obs_time = 8.0),
+        (
+            onset = 1.0, admit = 4.0, death = missing, interval = 1.0,
+            obs_time = 8.0,
+        ),
     ]
     _push!(
         "Chain event-time record, daily windows",
@@ -532,12 +546,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # and a case with no outcome by its follow-up time (the at-risk term).
     cfr_records = [
         (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
-        (event_1 = 2.0, death = missing, recover = missing, interval = 1.0, obs_time = 9.0),
+        (
+            event_1 = 2.0, death = missing, recover = missing, interval = 1.0,
+            obs_time = 9.0,
+        ),
     ]
     _push!(
         "Resolve event-time record with follow-up",
         (θ, data) -> begin
-            node = resolve(:death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent())
+            node = resolve(
+                :death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()
+            )
             sum(r -> logpdf(node, r), data)
         end,
         [2.0, 0.3], (Constant(cfr_records),)
@@ -568,7 +587,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # probability its admission happened by its obs_time, from a windowed
     # onset.
     truncated_records = [
-        (onset = 1.0, admit = 3.0, death = missing, interval = 1.0, obs_time = 5.0),
+        (
+            onset = 1.0, admit = 3.0, death = missing, interval = 1.0,
+            obs_time = 5.0,
+        ),
     ]
     _push!(
         "Chain event-time record truncated on admission",
@@ -591,7 +613,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, x) -> logpdf(
             convolved(
                 Uniform(0.0, 1.0),
-                resolve(:death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent())
+                resolve(
+                    :death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()
+                )
             ),
             x
         ),

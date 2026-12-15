@@ -17,7 +17,9 @@
         ContinuousUnivariateDistribution
         dist::D
     end
-    ComposedDistributions.free_leaf(d::ToyWrap) = ComposedDistributions.free_leaf(d.dist)
+    function ComposedDistributions.free_leaf(d::ToyWrap)
+        return ComposedDistributions.free_leaf(d.dist)
+    end
     function ComposedDistributions.rewrap_leaf(d::ToyWrap, inner)
         return ToyWrap(ComposedDistributions.rewrap_leaf(d.dist, inner))
     end
@@ -49,8 +51,12 @@
     )
     centred_pool = compose(
         (
-            north = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, Beta(2.0, 3.0))),
-            south = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, Beta(2.0, 3.0))),
+            north = uncertain(
+                Gamma(2.0, 1.0); alpha = pool(:g, Beta(2.0, 3.0))
+            ),
+            south = uncertain(
+                Gamma(2.0, 1.0); alpha = pool(:g, Beta(2.0, 3.0))
+            ),
         )
     )
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
@@ -70,7 +76,9 @@
             :index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4)
         ),
         "nested Sequential-of-Parallel" => sequential(
-            :step1 => parallel(:x => Gamma(2.0, 1.0), :y => LogNormal(0.5, 0.4)),
+            :step1 => parallel(
+                :x => Gamma(2.0, 1.0), :y => LogNormal(0.5, 0.4)
+            ),
             :step2 => Gamma(1.0, 1.0)
         ),
         "shared(:g, ...) tied across two branches" => shared_tree,
@@ -355,7 +363,9 @@ end
         ContinuousUnivariateDistribution
         dist::D
     end
-    ComposedDistributions.free_leaf(d::OpaqueWrap) = ComposedDistributions.free_leaf(d.dist)
+    function ComposedDistributions.free_leaf(d::OpaqueWrap)
+        return ComposedDistributions.free_leaf(d.dist)
+    end
     otree = compose((a = OpaqueWrap(Gamma(2.0, 1.0)),))
     ofull = composed_to_table(otree)
     node_rows = [
@@ -674,16 +684,28 @@ end
     u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     tree = compose((a = shared(:g, u), b = shared(:g, u)))
     p = unflatten(tree, [2.0])
-    @test isconcretetype(Base.infer_return_type(update, (typeof(tree), typeof(p))))
+    @test isconcretetype(
+        Base.infer_return_type(update, (typeof(tree), typeof(p)))
+    )
     @test update(tree, p) isa Parallel{(:a, :b), <:Tuple{Shared, Shared}}
 
-    chain = compose((onset = truncated(u; upper = 10.0), admit = Gamma(2.0, 1.0)))
+    chain = compose(
+        (onset = truncated(u; upper = 10.0), admit = Gamma(2.0, 1.0))
+    )
     q = unflatten(chain, [2.0])
-    @test isconcretetype(Base.infer_return_type(update, (typeof(chain), typeof(q))))
+    @test isconcretetype(
+        Base.infer_return_type(update, (typeof(chain), typeof(q)))
+    )
 
     # A value whose field type does not fix the mode is decided from the value.
     abstract_field = NamedTuple{(:a,), Tuple{Any}}
-    @test ComposedDistributions._merge_mode(abstract_field((Normal(),))) == Val(true)
-    @test ComposedDistributions._merge_mode(abstract_field((1.0,))) == Val(false)
-    @test ComposedDistributions._merge_mode((a = 1.0, b = (c = 2.0,))) == Val(false)
+    @test ComposedDistributions._merge_mode(abstract_field((Normal(),))) == Val(
+        true
+    )
+    @test ComposedDistributions._merge_mode(abstract_field((1.0,))) == Val(
+        false
+    )
+    @test ComposedDistributions._merge_mode((a = 1.0, b = (c = 2.0,))) == Val(
+        false
+    )
 end

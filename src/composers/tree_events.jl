@@ -46,13 +46,13 @@ end
 """
     _flat_event_names(d)
 
-The internal worker behind the public [`event_names`](@ref) (flat) accessor:
-the tuple of event names matching the scored event vector
-`[E_0, E_1, ..., E_k]`, the root origin event followed by one target event per
-edge in depth-first order. Built by appending into a `Symbol[]` and freezing
-to a tuple, mirroring the `composed_to_table` pre-order walk; edge names are read
-from the parent composer's `names` field (a leaf edge does not store its own
-name), so each child is visited paired with its edge name.
+The internal worker behind the public [`event_names`](@ref) (flat) accessor: the
+tuple of event names matching the scored event vector `[E_0, E_1, ..., E_k]`,
+the root origin event followed by one target event per edge in depth-first
+order. Built by appending into a `Symbol[]` and freezing to a tuple, mirroring
+the `composed_to_table` pre-order walk; edge names are read from the parent
+composer's `names` field (a leaf edge does not store its own name), so each
+child is visited paired with its edge name.
 
 Event names are derived from the composer's edge names (an edge
 `:onset_admit` gives origin `:onset` and target `:admit`); an edge with a
@@ -255,10 +255,8 @@ end
 # --- pure row -> event-vector / reserved-field parsing ----------------------
 #
 # These map a `NamedTuple` table row to the flat event vector and read the
-# reserved (non-event) fields. They are pure and Turing-free (data only), so they
-# live in the core and are shared by both the per-record `composed_distribution_
-# model` (the DynamicPPL extension) and the vectorised `record_distributions`,
-# keeping a single source of truth for the by-name row matching.
+# reserved (non-event) fields, so every record scorer matches rows by name the
+# same way.
 
 # Reserved row fields that are not events: a multiplicity weight (`weight` /
 # `count`), a per-record observation horizon (`obs_time`, the hanta
@@ -427,4 +425,3 @@ function _check_within_follow_up(t::Real, D::Real, name)
         )
     )
 end
-

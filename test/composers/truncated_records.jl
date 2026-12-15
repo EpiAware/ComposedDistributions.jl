@@ -18,16 +18,24 @@ end
 @testitem "truncated(tree; on): an obs_window selects a window" setup = [
     TruncatedFixture,
 ] begin
-    rec = (onset = 1.0, admit = 3.0, death = missing, obs_time = 5.0, obs_window = 2.0)
+    rec = (
+        onset = 1.0, admit = 3.0, death = missing, obs_time = 5.0,
+        obs_window = 2.0,
+    )
     plain = (onset = 1.0, admit = 3.0, death = missing, obs_time = 5.0)
     selection = cdf(g1, 4.0) - cdf(g1, 2.0)
     @test logpdf(by_admit, rec) ≈ logpdf(chain, plain) - log(selection)
 end
 
 @testitem "truncated(tree; on): a windowed origin" setup = [TruncatedFixture] begin
-    rec = (onset = 1.0, admit = 3.0, death = missing, interval = 1.0, obs_time = 5.0)
+    rec = (
+        onset = 1.0, admit = 3.0, death = missing, interval = 1.0,
+        obs_time = 5.0,
+    )
     selection = quadgk(s -> cdf(g1, 5.0 - s), 1.0, 2.0)[1]
-    @test logpdf(by_admit, rec) ≈ logpdf(chain, rec) - log(selection) rtol = 1.0e-8
+    @test logpdf(by_admit, rec) ≈ logpdf(chain, rec) - log(
+        selection
+    ) rtol = 1.0e-8
 end
 
 @testitem "truncated(tree; on): a Resolve outcome" setup = [TruncatedFixture] begin

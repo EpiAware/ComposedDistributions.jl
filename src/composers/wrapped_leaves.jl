@@ -44,7 +44,9 @@ has_varying(d::Distributions.Censored) = has_varying(d.uncensored)
 
 # `Censored`'s bounds are fixed structure (an `:attribute` row, mirroring
 # `Truncated`).
-node_attributes(d::Distributions.Censored) = (; lower = d.lower, upper = d.upper)
+function node_attributes(d::Distributions.Censored)
+    return (; lower = d.lower, upper = d.upper)
+end
 
 function from_table(
         ::Type{<:Distributions.Censored}, inner,

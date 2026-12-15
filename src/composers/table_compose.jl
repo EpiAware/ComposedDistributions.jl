@@ -150,8 +150,8 @@ function _from_table_construct(::Type{T}, values::NamedTuple) where {T}
         err isa MethodError || rethrow()
         throw(
             ArgumentError(
-                "compose(table): cannot rebuild a $(T) leaf by calling it with " *
-                    "its parameter values $(values). Define " *
+                "compose(table): cannot rebuild a $(T) leaf by calling " *
+                    "it with its parameter values $(values). Define " *
                     "`ComposedDistributions.from_table(::Type{<:$(T)}, values)` " *
                     "for a leaf whose free parameters are not its " *
                     "constructor arguments"
@@ -171,9 +171,10 @@ function _check_leaf_coordinates(::Type{T}, leaf, values::NamedTuple) where {T}
         Tuple(values) && return nothing
     throw(
         ArgumentError(
-            "compose(table): rebuilding a $(T) leaf from $(values) gave a leaf " *
-                "reporting $(got) = $(params(free_leaf(leaf))) instead, so its free " *
-                "parameters are not its constructor arguments in that order. Define " *
+            "compose(table): rebuilding a $(T) leaf from $(values) gave a " *
+                "leaf reporting $(got) = $(params(free_leaf(leaf))) instead, " *
+                "so its free parameters are not its constructor arguments in " *
+                "that order. Define " *
                 "`ComposedDistributions.from_table(::Type{<:$(T)}, values)`"
         )
     )
@@ -185,10 +186,11 @@ end
 function from_table(::Type{T}, inner, attrs::NamedTuple) where {T}
     throw(
         ArgumentError(
-            "compose(table): $(T) is a leaf-wrapper layer with no way to rebuild " *
-                "it. Define `ComposedDistributions.from_table(::Type{<:$(T)}, " *
-                "inner, attrs)`, taking the layer's node_attributes back " *
-                "($(keys(attrs)) here) and re-applying the layer around `inner`"
+            "compose(table): $(T) is a leaf-wrapper layer with no way to " *
+                "rebuild it. Define " *
+                "`ComposedDistributions.from_table(::Type{<:$(T)}, inner, attrs)`, " *
+                "taking the layer's node_attributes back ($(keys(attrs)) " *
+                "here) and re-applying the layer around `inner`"
         )
     )
 end
@@ -206,10 +208,9 @@ function from_table(
         err isa MethodError || rethrow()
         throw(
             ArgumentError(
-                "compose(table): cannot rebuild a $(T) node by calling it with " *
-                    "its children and names. Define " *
-                    "`ComposedDistributions.from_table(::Type{<:$(T)}, names, " *
-                    "children, attrs)`"
+                "compose(table): cannot rebuild a $(T) node by calling " *
+                    "it with its children and names. Define " *
+                    "`ComposedDistributions.from_table(::Type{<:$(T)}, names, children, attrs)`"
             )
         )
     end
@@ -348,10 +349,11 @@ function _build_leaf_from_table(ix::_TableIndex, edge::Symbol, layers, attrs)
     values = _leaf_values(ix, tag === nothing ? edge : tag)
     isempty(attrs[end]) || throw(
         ArgumentError(
-            "compose(table): $(layers[end]) is the innermost layer at `$(edge)` " *
-                "but carries attribute rows $(keys(attrs[end])); a leaf with fixed " *
-                "structure of its own is a wrapper layer -- define `inner_dist` for " *
-                "it so the structure is a layer over the free leaf"
+            "compose(table): $(layers[end]) is the innermost layer at " *
+                "`$(edge)` but carries attribute rows $(keys(attrs[end])); a " *
+                "leaf with fixed structure of its own is a wrapper layer -- " *
+                "define `inner_dist` for it so the structure is a layer over " *
+                "the free leaf"
         )
     )
     leaf, extras = _leaf_and_extras(layers[end], values)
@@ -451,11 +453,13 @@ function _compose_round_trip_table(table)
     )
     isempty(missing_cols) || throw(
         ArgumentError(
-            "compose(table): a round-trip table needs $(missing_cols) as well as " *
-                "$(intersect((:edge, :param, :node, :role, :value), colnames)); got " *
-                "columns $(collect(colnames)). The parameter-only projection " *
-                "(`role == :param` rows) cannot be composed — it carries no `:node` " *
-                "or `:attribute` rows, so it does not describe the tree's structure"
+            "compose(table): a round-trip table needs $(missing_cols) as " *
+                "well as " *
+                "$(intersect((:edge, :param, :node, :role, :value), colnames)); " *
+                "got columns $(collect(colnames)). The parameter-only " *
+                "projection (`role == :param` rows) cannot be composed — it " *
+                "carries no `:node` or `:attribute` rows, so it does not " *
+                "describe the tree's structure"
         )
     )
     edges = Tables.getcolumn(cols, :edge)
@@ -464,9 +468,9 @@ function _compose_round_trip_table(table)
     root = Symbol("")
     root in ix.real || throw(
         ArgumentError(
-            "compose(table): the table has no root `:node` row (an empty `edge`), " *
-                "so it is not a whole tree. `composed_to_table` writes one; a " *
-                "filtered or partial table cannot be composed"
+            "compose(table): the table has no root `:node` row (an empty " *
+                "`edge`), so it is not a whole tree. `composed_to_table` " *
+                "writes one; a filtered or partial table cannot be composed"
         )
     )
     _check_table_namespace(ix)
@@ -491,9 +495,9 @@ function _check_table_namespace(ix::_TableIndex)
             params_col[i] === :tag || continue
         values[i] in ix.real && throw(
             ArgumentError(
-                "compose(table): $(repr(values[i])) is used as both a shared tag " *
-                    "and a tree edge name, so the two carry rows under one edge and " *
-                    "cannot be told apart; rename one"
+                "compose(table): $(repr(values[i])) is used as both a " *
+                    "shared tag and a tree edge name, so the two carry rows " *
+                    "under one edge and cannot be told apart; rename one"
             )
         )
     end

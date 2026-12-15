@@ -44,7 +44,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
 
 # A race's quadrature window and panel breaks are points on the time axis
 # chosen from its causes' quantiles and supports; they carry no derivative.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_hazard_window), Compete}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_hazard_window), Compete,
+}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_panel_breaks), Compete, Float64, Float64,
 }

@@ -246,9 +246,9 @@ function from_table(
     prior = get(attrs, :branch_prob_prior, nothing)
     haskey(attrs, :branch_probs) || throw(
         ArgumentError(
-            "compose(table): a Resolve node has neither `branch_probs` rows nor " *
-                "a `branch_probs` attribute; composed_to_table writes one or the " *
-                "other for every Resolve"
+            "compose(table): a Resolve node has neither `branch_probs` " *
+                "rows nor a `branch_probs` attribute; composed_to_table " *
+                "writes one or the other for every Resolve"
         )
     )
     block = attrs.branch_probs
@@ -258,7 +258,8 @@ end
 
 # A `Resolve` with no attached prior is fixed structure; this three-argument
 # form keeps every existing construction path (the `Pair...` constructor,
-# `node_rebuild`, `prune`, equality round-trips) building a fixed node unchanged.
+# `node_rebuild`, `prune`, equality round-trips) building a fixed node
+# unchanged.
 function Resolve(names::Tuple, delays::Tuple, branch_probs::Tuple)
     return Resolve(names, delays, branch_probs, nothing)
 end
@@ -274,8 +275,9 @@ _validate_branch_prob_prior(::NoPrior, ::Int) = nothing
 function _validate_branch_prob_prior(prior, k::Int)
     prior isa Distributions.Dirichlet || throw(
         ArgumentError(
-            "the branch-probability prior must be a `Dirichlet` over the $k " *
-                "outcomes, or no_prior() (free, no prior yet); got a $(typeof(prior))"
+            "the branch-probability prior must be a `Dirichlet` over the " *
+                "$k outcomes, or no_prior() (free, no prior yet); got a " *
+                "$(typeof(prior))"
         )
     )
     length(prior) == k || throw(
@@ -642,9 +644,9 @@ _is_bare_payload(x) = is_composable(x)
 function _one_of_delay(payload::Tuple{Any, <:Real})
     is_composable(payload[1]) || throw(
         ArgumentError(
-            "each one_of outcome payload must be a `(delay, branch_prob)` tuple " *
-                "whose delay is a distribution-like leaf or a composer subtree; got " *
-                "$(typeof(payload[1]))"
+            "each one_of outcome payload must be a `(delay, branch_prob)` " *
+                "tuple whose delay is a distribution-like leaf or a composer " *
+                "subtree; got $(typeof(payload[1]))"
         )
     )
     return payload[1]
@@ -695,18 +697,13 @@ function _validate_branch_probs_sum(branch_probs::Tuple)
 end
 
 # ---------------------------------------------------------------------------
-# Shared self-dispatch scoring
+# Outcome scoring
 # ---------------------------------------------------------------------------
 #
-# The Turing-free arithmetic of the `Resolve` self-dispatch (decision 2),
-# factored here so both the top-level `composed_distribution_model(d::Resolve,
-# row)` (the DynamicPPL extension) and the nested tree scorer use one
-# implementation rather than two parallel copies. Each helper consumes already-
-# resolved inputs (the observed-outcome index or `nothing`, the gap from the
-# node's anchor, and the per-record branch probabilities) and returns a plain
-# log density, so the extension supplies the row plumbing and these supply the
-# scoring. The probabilities keep their (possibly AD `Dual`) element type so a
-# covariate CFR `logistic(Xβ)` differentiates through the node.
+# Each helper takes resolved inputs (the observed outcome or `nothing`, the gap
+# from the node's anchor, and the branch probabilities) and returns a log
+# density. The probabilities keep their element type, so an AD `Dual` from a
+# covariate CFR such as `logistic(Xβ)` differentiates through the node.
 
 # Condition on the observed outcome `i`: `log(p[i]) + logpdf(delay[i], gap)`,
 # the observed branch's own (censored) logpdf at its gap from the node's anchor.

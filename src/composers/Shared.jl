@@ -9,13 +9,13 @@ A name-tagged leaf tied across the branches of a composed distribution.
 
 `Shared` wraps a leaf distribution with a `tag` (a `Symbol`) marking it as a
 shared parameter group. Two `Shared` leaves carrying the same tag are treated as
-the same free parameter by the prior/params interface: [`composed_to_table`](@ref)
-lists the group's parameters once (deduped by tag), a downstream
-`composed_parameters_model` samples the group once and places the sampled
-values in every occurrence, and [`update`](@ref) updates all occurrences from one
-entry. The wrapper is transparent to scoring and sampling (every distribution
-method delegates to the wrapped leaf), so it only changes how parameters are
-inventoried, sampled and reconstructed.
+the same free parameter by the prior/params interface:
+[`composed_to_table`](@ref) lists the group's parameters once (deduped by tag),
+a downstream `composed_parameters_model` samples the group once and places the
+sampled values in every occurrence, and [`update`](@ref) updates all occurrences
+from one entry. The wrapper is transparent to scoring and sampling (every
+distribution method delegates to the wrapped leaf), so it only changes how
+parameters are inventoried, sampled and reconstructed.
 
 # Fields
 - the shared-parameter group name (`Symbol`) lives in the `tag` type parameter
@@ -272,10 +272,10 @@ tied leaves as a single free parameter.
 
 Each `path` takes the same forms [`event`](@ref) and [`update`](@ref) accept: a
 bare `Symbol` direct child, a dotted-path `Symbol` (`:\"sourced.inc\"`, as in
-[`composed_to_table`](@ref)'s `edge` column), or a tuple of edge names from the root.
-Every path must resolve to a leaf (not a composer subtree), and the tied leaves
-must be parameter-compatible (same inner family and parameter structure), since
-they become one group.
+[`composed_to_table`](@ref)'s `edge` column), or a tuple of edge names from the
+root. Every path must resolve to a leaf (not a composer subtree), and the tied
+leaves must be parameter-compatible (same inner family and parameter structure),
+since they become one group.
 
 # Arguments
 - `d`: the composed distribution to tie leaves in.

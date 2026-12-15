@@ -221,7 +221,9 @@ record = rand(Xoshiro(7), tree)
 resolved_at = coalesce(values(record.path_admit_resolve)...)
 (
     with_outcome = logpdf(tree, record),
-    time_only = logpdf(tree, merge(record, (path_admit_resolve = resolved_at,))),
+    time_only = logpdf(
+        tree, merge(record, (path_admit_resolve = resolved_at,))
+    ),
 )
 
 # A `Resolve` node scores and samples its marginal time to resolution directly.
@@ -396,28 +398,31 @@ unique(tied_tbl.edge[tied_tbl.role .== :param])
 # Every public composition form on one object, with whether it preserves the
 # tree shape.
 #
-# | Syntax | What it does | Shape |
-# |---|---|---|
-# | `compose((a = d1, b = d2))` | NamedTuple front-end; a `Vector` value is a chain | builds |
-# | `compose(table)` | Tables.jl `name`/`dist` source; a `chain` column folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve` | builds |
-# | `sequential(:a => d1, :b => d2)` | a [`Sequential`](@ref) chain (steps add up) | builds |
-# | `parallel(:a => d1, :b => d2)` | a [`Parallel`](@ref) branch set (shared origin) | builds |
-# | `resolve(:a => (d1, p1), :b => (d2, p2))` | a [`Resolve`](@ref) node; the last prob may be omitted as the residual | builds |
-# | `compete(:a => d1, :b => d2)` | a [`Compete`](@ref) racing-hazard node (the winning probability derived from the hazards) | builds |
-# | `choose(:a => d1, :b => d2)` | a [`Choose`](@ref) disjunction (data picks the branch) | builds |
-# | `convolved(d1, d2)` | a `Convolved` sum `X + Y` | builds |
-# | `difference(d1, d2)` | a `Difference` `X - Y` | builds |
-# | `shared(:tag, d)` | tag a leaf as a tied parameter group | leaf wrap |
-# | `tie(d, paths...; name)` | tie leaves at `paths` into one group | yes |
-# | `update(d, (a = (alpha = 3,),))` | replace free parameter values | yes |
-# | `update(d, path => new_node)` | replace a whole node | yes |
-# | `prune(d, path...)` | drop a branch (renormalise a `Resolve` arm) | no (topology) |
-# | `splice(d, path; before, after)` | insert a step at a node | no (topology) |
-# | `event(d, path...)` | fetch a child or descend a name path | read |
-# | `event_tree(d)` | the nested tree of event names | read |
-# | `event_names(d)` | the per-record key names | read |
-# | `observed_distribution(d)` | collapse a chain to its convolved total | read |
-# | `composed_to_table(d)` | the full node/attribute/parameter inventory; filter `role == :param` for parameters only | read |
+# | Syntax | What it does | Shape | |---|---|---| | `compose((a = d1, b = d2))`
+# | NamedTuple front-end; a `Vector` value is a chain | builds | |
+# `compose(table)` | Tables.jl `name`/`dist` source; a `chain` column folds rows
+# into a `Sequential`, a `compete`/`prob` pair into a `Resolve` | builds | |
+# `sequential(:a => d1, :b => d2)` | a [`Sequential`](@ref) chain (steps add up)
+# | builds | | `parallel(:a => d1, :b => d2)` | a [`Parallel`](@ref) branch set
+# (shared origin) | builds | | `resolve(:a => (d1, p1), :b => (d2, p2))` | a
+# [`Resolve`](@ref) node; the last prob may be omitted as the residual | builds
+# | | `compete(:a => d1, :b => d2)` | a [`Compete`](@ref) racing-hazard node
+# (the winning probability derived from the hazards) | builds | |
+# `choose(:a => d1, :b => d2)` | a [`Choose`](@ref) disjunction (data picks the
+# branch) | builds | | `convolved(d1, d2)` | a `Convolved` sum `X + Y` | builds
+# | | `difference(d1, d2)` | a `Difference` `X - Y` | builds | |
+# `shared(:tag, d)` | tag a leaf as a tied parameter group | leaf wrap | |
+# `tie(d, paths...; name)` | tie leaves at `paths` into one group | yes | |
+# `update(d, (a = (alpha = 3,),))` | replace free parameter values | yes | |
+# `update(d, path => new_node)` | replace a whole node | yes | |
+# `prune(d, path...)` | drop a branch (renormalise a `Resolve` arm) | no
+# (topology) | | `splice(d, path; before, after)` | insert a step at a node | no
+# (topology) | | `event(d, path...)` | fetch a child or descend a name path |
+# read | | `event_tree(d)` | the nested tree of event names | read | |
+# `event_names(d)` | the per-record key names | read | |
+# `observed_distribution(d)` | collapse a chain to its convolved total | read |
+# | `composed_to_table(d)` | the full node/attribute/parameter inventory; filter
+# `role == :param` for parameters only | read |
 #
 # The address `path` in `event` / `update` / `prune` / `splice` / `tie` is the
 # same in all: a bare `Symbol`, a dotted `Symbol` (`:a.b`), or a tuple of edge

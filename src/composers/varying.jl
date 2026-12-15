@@ -228,10 +228,10 @@ convolve the concrete result.
     [`has_varying`](@ref).
 
 The varying map `f` is fixed structure (like a truncation bound or a censoring
-window), so the introspection interface ([`composed_to_table`](@ref), [`update`](@ref))
-treats the `reference`'s parameters as the free parameters and peels/rewraps
-through the wrapper; the coefficients of `f` are not (yet) inventoried (see the
-design note's open questions).
+window), so the introspection interface ([`composed_to_table`](@ref),
+[`update`](@ref)) treats the `reference`'s parameters as the free parameters and
+peels/rewraps through the wrapper; the coefficients of `f` are not (yet)
+inventoried (see the design note's open questions).
 
 # Fields
 - `f`: map from a covariate value to a `UnivariateDistribution`.
@@ -549,11 +549,11 @@ end
 
 # A composer resolves every child against the context and rebuilds itself
 # unchanged, so the tree shape and names are preserved and only the leaves
-# change. This reuses the `node_children` / `node_rebuild` reconstruction machinery
-# that `update`'s value walk and `structural_edits.jl`'s path edits already
-# share, so
-# resolution is not a third hand-rolled tree walk. `Resolve` / `Compete` are
-# `UnivariateDistribution`s, so these node methods win over the leaf identity.
+# change. This reuses the `node_children` / `node_rebuild` reconstruction
+# machinery that `update`'s value walk and `structural_edits.jl`'s path edits
+# already share, so resolution is not a third hand-rolled tree walk. `Resolve` /
+# `Compete` are `UnivariateDistribution`s, so these node methods win over the
+# leaf identity.
 function instantiate(
         d::Union{Sequential, Parallel, Resolve, Compete},
         ctx::AbstractContext
