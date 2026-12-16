@@ -18,7 +18,7 @@ rand(Xoshiro(1), node)
 ```
 
 ```ansi
-(event_1 = 0.0, death = 1.8400307468613506, recover = missing)
+@NamedTuple{event_1::Union{Missing, Float64}, death::Union{Missing, Float64}, recover::Union{Missing, Float64}}((0.0, 1.8400307468613506, missing))
 ```
 
 For the compact `(outcome, time)` pair pass [`rand`](/lib/internals#Base.rand)`(node; outcome = true)`; for the marginal time to resolution alone (discarding which outcome fired) sample [`as_mixture`](/lib/public#ComposedDistributions.as_mixture)`(node)`.
@@ -31,6 +31,8 @@ rand(Xoshiro(1), as_mixture(node))
 ```ansi
 ((:death, 1.8400307468613506), 1.8400307468613506)
 ```
+
+The first form keeps which outcome fired; the second keeps only the time.
 
 ## I'm migrating from CensoredDistributions' `compose`: what changed?
 
@@ -60,7 +62,7 @@ onsets = fill(10.0, 40)
 expected = map(op -> op(onsets), ops)   # admit, death and discharge series
 ```
 
-Each link of a chain is censored on the grid and the links are convolved, so loading CensoredDistributions supplies the default double interval censoring. A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay. A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly. Resolve uncertain or varying leaves first with [`update`](@ref) or [`instantiate`](/lib/public#ComposedDistributions.instantiate).
+Each link of a chain is censored on the grid and the links are convolved, so loading CensoredDistributions supplies the default double interval censoring. A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay. A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly. Resolve uncertain or varying leaves first with [`update`](/lib/public#ComposedDistributions.update) or [`instantiate`](/lib/public#ComposedDistributions.instantiate).
 
 ## How do I fix a parameter across branches?
 

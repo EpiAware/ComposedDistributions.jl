@@ -13,9 +13,9 @@ Each section is a small runnable example rather than a full analysis. We:
 
 3. Score and simulate from one composed object.
 
-4. Read parameters and attach priors with [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) and [`update`](@ref).
+4. Read parameters and attach priors with [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) and [`update`](/lib/public#ComposedDistributions.update).
 
-5. Edit an assembled tree with [`update`](@ref), [`prune`](/lib/public#ComposedDistributions.prune) and [`splice`](/lib/public#ComposedDistributions.splice).
+5. Edit an assembled tree with [`update`](/lib/public#ComposedDistributions.update), [`prune`](/lib/public#ComposedDistributions.prune) and [`splice`](/lib/public#ComposedDistributions.splice).
 
 ### The operator map
 
@@ -27,6 +27,7 @@ We use Distributions for the delay distributions and Random for reproducibility.
 
 ```julia
 using ComposedDistributions
+using ComposedDistributions: event, prune, splice, tie
 using ComposedDistributions: update
 using ConvolvedDistributions
 using Distributions
@@ -242,7 +243,7 @@ record = rand(Xoshiro(7), tree)
 ```
 
 ```ansi
-(path_onset_admit = 3.7632484408708633, path_admit_resolve = (death = missing, discharge = 0.477544094272877), onset_notif = 0.8838923479842206)
+(path_onset_admit = 3.7632484408708633, path_admit_resolve = @NamedTuple{death::Union{Missing, Float64}, discharge::Union{Missing, Float64}}((missing, 0.477544094272877)), onset_notif = 0.8838923479842206)
 ```
 
 The resolution's slot is a nested record: the outcome that occurred holds its time and the other outcome is `missing`. The labelled draw round-trips through `logpdf`, which scores the time and the outcome jointly. Giving the slot its time alone scores the time, marginal over the outcome.
@@ -251,7 +252,9 @@ The resolution's slot is a nested record: the outcome that occurred holds its ti
 resolved_at = coalesce(values(record.path_admit_resolve)...)
 (
     with_outcome = logpdf(tree, record),
-    time_only = logpdf(tree, merge(record, (path_admit_resolve = resolved_at,))),
+    time_only = logpdf(
+        tree, merge(record, (path_admit_resolve = resolved_at,))
+    ),
 )
 ```
 
@@ -428,7 +431,7 @@ composed_to_table(priored).prior
 
 ## Editing a composed tree
 
-[`update`](@ref) applies a set of parameter values back to a composed object, returning a distribution of the same structure.
+[`update`](/lib/public#ComposedDistributions.update) applies a set of parameter values back to a composed object, returning a distribution of the same structure.
 
 ```julia
 updated = update(
@@ -445,7 +448,7 @@ mean(updated)
 (onset_admit = 4.5, admit_death = 2.2818807653293036)
 ```
 
-[`update`](@ref) also replaces whole nodes, not just their values. Passing `path => new_node` swaps the node at an address for a new distribution, keeping the tree shape. The address is the same one [`event`](/lib/public#ComposedDistributions.event) reads: a bare name, a dotted `Symbol`, or a tuple of edge names.
+[`update`](/lib/public#ComposedDistributions.update) also replaces whole nodes, not just their values. Passing `path => new_node` swaps the node at an address for a new distribution, keeping the tree shape. The address is the same one [`event`](/lib/public#ComposedDistributions.event) reads: a bare name, a dotted `Symbol`, or a tuple of edge names.
 
 ```julia
 replaced = update(template, :admit_death => Gamma(3.0, 1.5));
@@ -519,28 +522,7 @@ unique(tied_tbl.edge[tied_tbl.role .== :param])
 
 Every public composition form on one object, with whether it preserves the tree shape.
 
-|                                    Syntax |                                                                                                                   What it does |         Shape |
-| -----------------------------------------:| ------------------------------------------------------------------------------------------------------------------------------:| -------------:|
-|               `compose((a = d1, b = d2))` |                                                                              NamedTuple front-end; a `Vector` value is a chain |        builds |
-|                          `compose(table)` |      Tables.jl `name`/`dist` source; a `chain` column folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve` |        builds |
-|          `sequential(:a => d1, :b => d2)` |                                            a [`Sequential`](/lib/public#ComposedDistributions.Sequential) chain (steps add up) |        builds |
-|            `parallel(:a => d1, :b => d2)` |                                          a [`Parallel`](/lib/public#ComposedDistributions.Parallel) branch set (shared origin) |        builds |
-| `resolve(:a => (d1, p1), :b => (d2, p2))` |                    a [`Resolve`](/lib/public#ComposedDistributions.Resolve) node; the last prob may be omitted as the residual |        builds |
-|             `compete(:a => d1, :b => d2)` | a [`Compete`](/lib/public#ComposedDistributions.Compete) racing-hazard node (the winning probability derived from the hazards) |        builds |
-|              `choose(:a => d1, :b => d2)` |                                     a [`Choose`](/lib/public#ComposedDistributions.Choose) disjunction (data picks the branch) |        builds |
-|                       `convolved(d1, d2)` |                                                                                                      a `Convolved` sum `X + Y` |        builds |
-|                      `difference(d1, d2)` |                                                                                                         a `Difference` `X - Y` |        builds |
-|                         `shared(:tag, d)` |                                                                                           tag a leaf as a tied parameter group |     leaf wrap |
-|                  `tie(d, paths...; name)` |                                                                                           tie leaves at `paths` into one group |           yes |
-|          `update(d, (a = (alpha = 3,),))` |                                                                                                  replace free parameter values |           yes |
-|             `update(d, path => new_node)` |                                                                                                           replace a whole node |           yes |
-|                       `prune(d, path...)` |                                                                                    drop a branch (renormalise a `Resolve` arm) | no (topology) |
-|          `splice(d, path; before, after)` |                                                                                                        insert a step at a node | no (topology) |
-|                       `event(d, path...)` |                                                                                           fetch a child or descend a name path |          read |
-|                           `event_tree(d)` |                                                                                                 the nested tree of event names |          read |
-|                          `event_names(d)` |                                                                                                       the per-record key names |          read |
-|                `observed_distribution(d)` |                                                                                        collapse a chain to its convolved total |          read |
-|                    `composed_to_table(d)` |                                       the full node/attribute/parameter inventory; filter `role == :param` for parameters only |          read |
+| Syntax | What it does | Shape | |—|—|—| | `compose((a = d1, b = d2))` | NamedTuple front-end; a `Vector` value is a chain | builds | | `compose(table)` | Tables.jl `name`/`dist` source; a `chain` column folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve` | builds | | `sequential(:a => d1, :b => d2)` | a [`Sequential`](/lib/public#ComposedDistributions.Sequential) chain (steps add up) | builds | | `parallel(:a => d1, :b => d2)` | a [`Parallel`](/lib/public#ComposedDistributions.Parallel) branch set (shared origin) | builds | | `resolve(:a => (d1, p1), :b => (d2, p2))` | a [`Resolve`](/lib/public#ComposedDistributions.Resolve) node; the last prob may be omitted as the residual | builds | | `compete(:a => d1, :b => d2)` | a [`Compete`](/lib/public#ComposedDistributions.Compete) racing-hazard node (the winning probability derived from the hazards) | builds | | `choose(:a => d1, :b => d2)` | a [`Choose`](/lib/public#ComposedDistributions.Choose) disjunction (data picks the branch) | builds | | `convolved(d1, d2)` | a `Convolved` sum `X + Y` | builds | | `difference(d1, d2)` | a `Difference` `X - Y` | builds | | `shared(:tag, d)` | tag a leaf as a tied parameter group | leaf wrap | | `tie(d, paths...; name)` | tie leaves at `paths` into one group | yes | | `update(d, (a = (alpha = 3,),))` | replace free parameter values | yes | | `update(d, path => new_node)` | replace a whole node | yes | | `prune(d, path...)` | drop a branch (renormalise a `Resolve` arm) | no (topology) | | `splice(d, path; before, after)` | insert a step at a node | no (topology) | | `event(d, path...)` | fetch a child or descend a name path | read | | `event_tree(d)` | the nested tree of event names | read | | `event_names(d)` | the per-record key names | read | | `observed_distribution(d)` | collapse a chain to its convolved total | read | | `composed_to_table(d)` | the full node/attribute/parameter inventory; filter `role == :param` for parameters only | read |
 
 The address `path` in `event` / `update` / `prune` / `splice` / `tie` is the same in all: a bare `Symbol`, a dotted `Symbol` (`:a.b`), or a tuple of edge names. `shared(:tag, d)` and `tie(d, paths...; name = :tag)` are two spellings of the same tie: `shared` tags a leaf where it is built, `tie` walks the tree to the named leaves and wraps each in the same tie. Both make the tagged occurrences one free parameter.
 
@@ -559,7 +541,7 @@ The address `path` in `event` / `update` / `prune` / `splice` / `tie` is the sam
 
 - [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) reads the full structural inventory, and [`uncertain`](/lib/public#ComposedDistributions.uncertain) attaches priors (or [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()`) to it.
 
-- [`update`](@ref) edits the tree: `path => new_node` replaces nodes keeping the shape, [`prune`](/lib/public#ComposedDistributions.prune) and [`splice`](/lib/public#ComposedDistributions.splice) are the two topology edits, and [`tie`](/lib/public#ComposedDistributions.tie) links leaves into one parameter group.
+- [`update`](/lib/public#ComposedDistributions.update) edits the tree: `path => new_node` replaces nodes keeping the shape, [`prune`](/lib/public#ComposedDistributions.prune) and [`splice`](/lib/public#ComposedDistributions.splice) are the two topology edits, and [`tie`](/lib/public#ComposedDistributions.tie) links leaves into one parameter group.
 
 ## Where next
 - The [Public API](/lib/public#public-api) lists every composer, combinator and introspection verb with its full docstring.

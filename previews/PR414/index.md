@@ -72,7 +72,7 @@ record = rand(Xoshiro(1), admission)
 ```
 
 ```ansi
-(path_onset_admit = 1.219540408861313, path_admit_outcome = (death = missing, discharge = 3.054755933253062), onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
+(path_onset_admit = 1.219540408861313, path_admit_outcome = @NamedTuple{death::Union{Missing, Float64}, discharge::Union{Missing, Float64}}((missing, 3.054755933253062)), onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
 ```
 
 ```julia

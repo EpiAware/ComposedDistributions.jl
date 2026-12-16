@@ -6,11 +6,12 @@ During an outbreak, the case fatality ratio (CFR) is often estimated as deaths d
 
 It uses three features of record scoring, described in [Records, censoring and follow-up](/explanation/records-and-censoring#records-and-censoring):
 
-|                                Modelling concept |                                       Composed primitive |
-| ------------------------------------------------:| --------------------------------------------------------:|
-| death with probability `cfr`, otherwise no event | `resolve(:death => (delay, cfr), :recover => NoEvent())` |
-|                 onset and death known to the day |                 the reserved record field `interval = 1` |
-|               follow-up ends at the cut-off date |                     the reserved record field `obs_time` |
+|                                Modelling concept |                                                 Composed primitive |
+| ------------------------------------------------:| ------------------------------------------------------------------:|
+| death with probability `cfr`, otherwise no event |           `resolve(:death => (delay, cfr), :recover => NoEvent())` |
+|                 onset and death known to the day |                           the reserved record field `interval = 1` |
+|               follow-up ends at the cut-off date |                               the reserved record field `obs_time` |
+|                      a CFR that changes with age | `resolve(:death => (delay, age -> cfr(age)), …; covariate = :age)` |
 
 ```julia
 using ComposedDistributions
@@ -139,7 +140,7 @@ fit_at(30)
 ```
 
 ```ansi
-(T = 30, naive = 0.1278538812785388, fitted = 0.26992676958560835, mean_delay = 9.752501782677447)
+(T = 30, naive = 0.1278538812785388, fitted = 0.26992676958560846, mean_delay = 9.752501782677443)
 ```
 
 At day 30 the naive estimate is well below the true 0.3, while the fitted CFR is close to it, and the fitted mean delay is near the true 12 days.
@@ -158,15 +159,134 @@ ax = Axis(
     title = "Naive and censoring-aware CFR estimates"
 )
 lines!(ax, collect(cutoffs), [f.naive for f in fits]; label = "Deaths / cases")
-lines!(ax, collect(cutoffs), [f.fitted for f in fits]; label = "Fitted, right censored")
+fitted = [f.fitted for f in fits]
+lines!(ax, collect(cutoffs), fitted; label = "Fitted, right censored")
 hlines!(ax, [true_cfr]; color = :black, linestyle = :dash, label = "Truth")
 axislegend(ax; position = :rb)
 fig
 ```
 
-![](zersoco.png){width=700px height=400px}
+![](yvbsgqf.png){width=700px height=400px}
 
 The naive estimate is biased low early, when many recent cases are still within the delay to death. The fitted estimate uses each unresolved case's chance of dying later, so it is close to the truth from the first cut-off.
+
+## A CFR that changes with age
+
+The CFR often rises with age. Here each case has an age, and the probability of death is logistic in age: about 0.12 at age 40, 0.27 at age 60 and 0.5 at age 80.
+
+```julia
+ages = 20 .+ 70 .* rand(rng, n_cases)
+cfr_at(age, α, β) = 1 / (1 + exp(-(α + β * (age - 60) / 20)))
+true_α, true_β = -1.0, 1.0
+dies_by_age = rand(rng, n_cases) .< cfr_at.(ages, true_α, true_β)
+death_by_age = [
+    d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies_by_age)
+]
+```
+
+```ansi
+800-element Vector{Float64}:
+ Inf
+ Inf
+ Inf
+ Inf
+ Inf
+ Inf
+ Inf
+ Inf
+ 15.997865778535473
+ Inf
+  ⋮
+ Inf
+ Inf
+ Inf
+ Inf
+ Inf
+ 77.9194285004576
+ Inf
+ Inf
+ Inf
+```
+
+A branch probability can be a function of a covariate. Instantiating the node at a record's `age` evaluates it there.
+
+```julia
+function age_model_of(α, β, delay)
+    return resolve(
+        :death => (delay, age -> cfr_at(age, α, β)), :recover => NoEvent();
+        covariate = :age
+    )
+end
+node = age_model_of(true_α, true_β, true_delay)
+probs(instantiate(node, Context(age = 80.0)))
+```
+
+```ansi
+(death = 0.5, recover = 0.5)
+```
+
+Each case is its own record, kept with its age.
+
+```julia
+function age_records_at(T)
+    return [
+        (
+            (
+                event_1 = floor(o), death = dt < T ? floor(dt) : missing,
+                recover = missing, interval = 1.0, obs_time = Float64(T),
+            ),
+            a,
+        ) for (o, dt, a) in zip(onset, death_by_age, ages) if o < T
+    ]
+end
+```
+
+```ansi
+age_records_at (generic function with 1 method)
+```
+
+The likelihood instantiates the node at each record's age before scoring it. The parameters are the logistic intercept and slope, and the delay's log shape and log scale.
+
+```julia
+function age_negloglik(θ, records)
+    node = age_model_of(θ[1], θ[2], Gamma(exp(θ[3]), exp(θ[4])))
+    score(r, a) = logpdf(instantiate(node, Context(age = a)), r)
+    return -sum(score(r, a) for (r, a) in records)
+end
+
+age_records = age_records_at(60)
+f = OptimizationFunction(age_negloglik, Optimization.AutoForwardDiff())
+problem = OptimizationProblem(f, [0.0, 0.0, log(2.0), log(5.0)], age_records)
+θ_age = solve(problem, LBFGS()).u
+(α = θ_age[1], β = θ_age[2], mean_delay = exp(θ_age[3] + θ_age[4]))
+```
+
+```ansi
+(α = -0.8490692033429794, β = 1.17649904732702, mean_delay = 12.109807713984937)
+```
+
+The fitted curve follows the true one across ages, from records cut off at day 60.
+
+```julia
+age_grid = 20:90
+fig_age = Figure(size = (700, 400))
+ax_age = Axis(
+    fig_age[1, 1]; xlabel = "Age", ylabel = "Case fatality ratio",
+    title = "CFR by age at cut-off day 60"
+)
+lines!(
+    ax_age, collect(age_grid), cfr_at.(age_grid, true_α, true_β);
+    color = :black, linestyle = :dash, label = "Truth"
+)
+lines!(
+    ax_age, collect(age_grid), cfr_at.(age_grid, θ_age[1], θ_age[2]);
+    label = "Fitted"
+)
+axislegend(ax_age; position = :lt)
+fig_age
+```
+
+![](kcgelqj.png){width=700px height=400px}
 
 ## Summary
 - `resolve(:death => (delay, cfr), :recover => NoEvent())` is a death that happens with probability `cfr` after a delay.
@@ -174,3 +294,5 @@ The naive estimate is biased low early, when many recent cases are still within 
 - `interval = 1` scores whole-day onset and death times.
 
 - `obs_time` right-censors cases with no outcome by the cut-off, which removes the early downward bias of the naive CFR.
+
+- A branch probability written as a function of a covariate, such as age, gives a CFR that changes with it; `instantiate` evaluates it for each record before the record is scored.

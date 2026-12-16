@@ -22,14 +22,14 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`Distributions.ccdf`](#Distributions.ccdf-Tuple{Compete,%20Real})
 - [`Distributions.cdf`](#Distributions.cdf-Tuple{Resolve,%20Real})
 - [`Distributions.logpdf`](#Distributions.logpdf)
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{Sequential,%20AbstractVector})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{Parallel,%20AbstractVector})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{Choose,%20Real})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{Resolve,%20Real})
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{Parallel,%20AbstractVector})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{Sequential,%20AbstractVector})
 - [`Distributions.probs`](#Distributions.probs-Tuple{Compete})
 - [`Distributions.probs`](#Distributions.probs-Tuple{Resolve})
-- [`Statistics.mean`](#Statistics.mean-Tuple{Sequential})
 - [`Statistics.mean`](#Statistics.mean-Tuple{Resolve})
+- [`Statistics.mean`](#Statistics.mean-Tuple{Sequential})
 - [`Statistics.quantile`](#Statistics.quantile-Tuple{ComposedDistributions.AbstractOneOf,%20Real})
 - [`Statistics.std`](#Statistics.std-Tuple{Sequential})
 - [`Statistics.var`](#Statistics.var-Tuple{Sequential})
@@ -46,7 +46,7 @@ abstract type _AbstractEventSpec
 
 The supertype of the event-skeleton spec nodes.
 
-An [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton) is a tree of these structural nodes: a named [`_Hole`](@ref) leaf, a `→`-chain, a `|`-one_of group, or a `&`-parallel group. The nodes carry names and composition structure only, no distributions.
+An [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton) is a tree of these structural nodes: a named `_Hole` leaf, a `→`-chain, a `|`-one_of group, or a `&`-parallel group. The nodes carry names and composition structure only, no distributions.
 
 **See also**
 - [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton): the skeleton wrapper the nodes sit under.
@@ -772,7 +772,7 @@ rand(
     rng::Random.AbstractRNG,
     c::ComposedDistributions.AbstractOneOf;
     outcome
-) -> Union{Tuple{Any, Any}, NamedTuple}
+) -> Union{Tuple{Any, Any}, NamedTuple{_A, NTuple{_A1, T}} where {_A, _A1, T}}
 
 ```
 

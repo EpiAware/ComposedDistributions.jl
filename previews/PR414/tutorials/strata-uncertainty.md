@@ -8,6 +8,7 @@ This tutorial builds a natural-history tree that varies by region and calendar t
 
 ```julia
 using ComposedDistributions
+using ComposedDistributions: event, pool
 using ComposedDistributions: update
 using Distributions
 using Random
@@ -205,7 +206,7 @@ rand(Xoshiro(1), resolved)
 (onset_admit = 1.7349142774838144, admit_death = 3.7487635604187353)
 ```
 
-Every other query — `logpdf`, `mean`, and the rest — silently uses the template value while a leaf is still uncertain, so guard a scoring or fitting loop with [`has_uncertain`](/lib/public#ComposedDistributions.has_uncertain). [`update`](@ref) collapses the uncertain leaf to a concrete one, and the guard then passes.
+Every other query — `logpdf`, `mean`, and the rest — silently uses the template value while a leaf is still uncertain, so guard a scoring or fitting loop with [`has_uncertain`](/lib/public#ComposedDistributions.has_uncertain). [`update`](/lib/public#ComposedDistributions.update) collapses the uncertain leaf to a concrete one, and the guard then passes.
 
 ```julia
 fitted = update(
@@ -234,7 +235,7 @@ logpdf(fitted, rand(Xoshiro(2), fitted))
 
 ## Uncertain-first estimation
 
-The `uncertain` surface is the direct way to say "this parameter is estimated, with this prior": the spec is the prior and the declaration in one, and every parameter without a spec stays fixed. The estimation layer keys off exactly these specs. [`flatten`](@ref) / [`unflatten`](@ref) / `flat_dimension` and `distribution_to_logdensity` target the spec'd parameters only, so a tree with no uncertain leaves estimates nothing (a pure likelihood at the fixed tree), and the flat table is a derived view.
+The `uncertain` surface is the direct way to say "this parameter is estimated, with this prior": the spec is the prior and the declaration in one, and every parameter without a spec stays fixed. The estimation layer keys off exactly these specs. [`flatten`](/lib/public#ComposedDistributions.flatten) / [`unflatten`](/lib/public#ComposedDistributions.unflatten) / `flat_dimension` and `distribution_to_logdensity` target the spec'd parameters only, so a tree with no uncertain leaves estimates nothing (a pure likelihood at the fixed tree), and the flat table is a derived view.
 
 ```julia
 flat = ComposedDistributions.flat_dimension(resolved)
@@ -351,7 +352,7 @@ One edit to the `alpha` spec moves along the whole pooling spectrum: a [`shared`
 
 - [`pool`](/lib/public#ComposedDistributions.pool) partially pools a parameter across the leaves of a group: each stratum's parameter is drawn from one shared, estimated population distribution, the middle of the pooling spectrum.
 
-- An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf carries a parameter's prior; [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) rides it on the `prior` column, `rand` draws the marginal, and [`update`](@ref) collapses it to a concrete leaf, guarded by [`has_uncertain`](/lib/public#ComposedDistributions.has_uncertain).
+- An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf carries a parameter's prior; [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) rides it on the `prior` column, `rand` draws the marginal, and [`update`](/lib/public#ComposedDistributions.update) collapses it to a concrete leaf, guarded by [`has_uncertain`](/lib/public#ComposedDistributions.has_uncertain).
 
 ## Where next
 - The [time-, strata-, and covariate-varying reference](/how-to/varying-distributions#varying-distributions) covers node-level variation and the renewal-kernel use.

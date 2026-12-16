@@ -56,7 +56,7 @@ rand(Xoshiro(1), outcome)
 ```
 
 ```ansi
-(event_1 = 0.0, death = 1.8400307468613506, recover = missing)
+@NamedTuple{event_1::Union{Missing, Float64}, death::Union{Missing, Float64}, recover::Union{Missing, Float64}}((0.0, 1.8400307468613506, missing))
 ```
 
 [`rand`](/lib/internals#Base.rand)`(node; outcome = true)` is the compact `(outcome, time)` pair view of the same draw, so a standalone draw tells you which outcome won.
@@ -186,7 +186,7 @@ rand(Xoshiro(1), history)
 ```
 
 ```ansi
-(path_onset_admit = 4.356925919792406, path_admit_resolve = (death = missing, recover = 1.2404385279078642))
+(path_onset_admit = 4.356925919792406, path_admit_resolve = @NamedTuple{death::Union{Missing, Float64}, recover::Union{Missing, Float64}}((missing, 1.2404385279078642)))
 ```
 
 ## Summary

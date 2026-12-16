@@ -15,18 +15,21 @@ Load the package:
 using ComposedDistributions
 ```
 
+This brings the composers and the record tools into scope.
+
 ## What ComposedDistributions does
 
 A composed distribution is a multi-state event process: named events linked by delays, wired into a tree. The same object scores an observed record with `logpdf` and simulates a new one with `rand`, so a model is built once and used in both directions. See [Why ComposedDistributions?](../index.md) on the home page for the full motivation, and [Concepts](/explanation/concepts#concepts) for the four layers and the verb that builds each one.
 
 ## A first example
 
-A hospital pathway: an admission delay with literature uncertainty on its typical duration, then a death-versus-discharge split where the death probability is the case-fatality ratio, alongside a reporting delay truncated at a 21-day cutoff (reports arriving later are excluded) and a referral delay censored at 14 days (a referral still pending at day 14 is recorded as arriving then) — both plain Distributions.jl wrappers used here as ordinary leaves.
+A hospital pathway: an admission delay with literature uncertainty on its typical duration, then a death-versus-discharge split where the death probability is the case-fatality ratio, alongside a reporting delay truncated at a 21-day cutoff (reports arriving later are excluded) and a referral delay censored at 14 days (a referral still pending at day 14 is recorded as arriving then). Both are plain Distributions.jl wrappers, used here as ordinary leaves.
 
 ```julia
 using ComposedDistributions
 using ComposedDistributions: update
 using Distributions, Random
+using ComposedDistributions: event
 
 cfr = 0.12   # case-fatality ratio among admitted cases
 
@@ -60,8 +63,10 @@ record = rand(Xoshiro(1), admission)
 ```
 
 ```ansi
-(path_onset_admit = 1.219540408861313, path_admit_outcome = (death = missing, discharge = 3.054755933253062), onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
+(path_onset_admit = 1.219540408861313, path_admit_outcome = @NamedTuple{death::Union{Missing, Float64}, discharge::Union{Missing, Float64}}((missing, 3.054755933253062)), onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
 ```
+
+The draw is a named record with one field per step and branch, and the outcome slot names which outcome occurred.
 
 ```julia
 resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
@@ -146,7 +151,7 @@ mean(total)
 7.674955811237434
 ```
 
-Fitting `admission` itself — estimating the uncertain leaf from data rather than pinning it by hand — is DistributionsInference.jl's job; see its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for the full walkthrough.
+Fitting `admission` itself, by estimating the uncertain leaf from data rather than pinning it by hand, is DistributionsInference.jl's job. See its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for the full walkthrough.
 
 ## Two spellings for named children
 
@@ -170,7 +175,7 @@ Use the equals form for hand-written, fixed names, and the arrow form for data-d
 
 ## Uncertain distributions
 
-A literature-reported delay rarely comes with exact parameters. Write the uncertainty inline with [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) (as `onset_admit` does above): a distribution literal in a parameter slot reads as that parameter's prior, the natural spelling of the positional [`uncertain`](/lib/public#ComposedDistributions.uncertain) family form. The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call). Scoring refuses until concrete values are pinned with [`update`](@ref), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
+A literature-reported delay rarely comes with exact parameters. Write the uncertainty inline with [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) (as `onset_admit` does above): a distribution literal in a parameter slot reads as that parameter's prior, the natural spelling of the positional [`uncertain`](/lib/public#ComposedDistributions.uncertain) family form. The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call). Scoring refuses until concrete values are pinned with [`update`](/lib/public#ComposedDistributions.update), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
 
 An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf is one of two _deferred leaves_, resolved to a concrete distribution later rather than fixed at build time. See [Concepts](/explanation/concepts#concepts) for how it relates to its sibling [`Varying`](/lib/public#ComposedDistributions.Varying).
 
