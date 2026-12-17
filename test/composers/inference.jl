@@ -35,5 +35,10 @@
     @inferred rand(Xoshiro(1), chain)
     @inferred rand(Xoshiro(1), par)
     @inferred rand(Xoshiro(1), race)
+    @test only(
+        Base.return_types(
+            (r, d) -> rand(r, d; outcome = true), (Xoshiro, typeof(race))
+        )
+    ) == Tuple{Symbol, Union{Missing, Float64}}
     @test event_names(chain) == (:onset, :admit, :death)
 end
