@@ -108,6 +108,7 @@ function Base.rand(rng::AbstractRNG, c::_CovariateResolve; kwargs...)
     return rand(rng, _resolve_at(c, 0.0); kwargs...)
 end
 _check_resolved_node(c::_CovariateResolve) = _throw_unresolved_probs(c)
+_outcome_time(c::_CovariateResolve, ::Int) = _throw_unresolved_probs(c)
 
 @noinline function _throw_unresolved_probs(c)
     cov = _covariate_name(c)

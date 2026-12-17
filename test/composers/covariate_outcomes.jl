@@ -61,6 +61,7 @@ end
     @test_throws ArgumentError probs(node)
     @test_throws ArgumentError mean(node)
     @test_throws ArgumentError logpdf(node, 3.0)
+    @test_throws ArgumentError outcome_time(node, :death)
     @test haskey(rand(Xoshiro(1), node), :death)
 
     # Probabilities that do not sum to one are renormalised.
