@@ -2,7 +2,7 @@
 # positions measured from the tree's origin; `event_increments` is the inverse
 # back to the per-step representation the scorer consumes. Chain steps
 # accumulate, parallel branches anchor on their shared parent (the origin), and
-# a resolved/racing node stamps only the outcome that fired. See #269.
+# a resolved/racing node stamps only the outcome that fired.
 
 @testitem "event_times: pure chain accumulates" begin
     using ComposedDistributions: event_times, event_increments,
@@ -117,6 +117,36 @@ end
     @test event_times(tree, rec) ==
         (step1 = 1.0, mid_x = 3.0, mid_y = 4.0, step2 = 5.0)
     @test event_increments(tree, event_times(tree, rec)) == rec
+end
+
+@testitem "event_times: one_of slots time each outcome from the parent" begin
+    using ComposedDistributions: event_times, event_increments
+    using ComposedDistributions, Distributions, Random
+
+    tree = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_out => compete(
+            :death => Gamma(2.0, 3.0), :recover => Gamma(4.0, 2.0)
+        ),
+    )
+    draw = (onset_admit = 2.0, admit_out = (death = missing, recover = 3.5))
+    times = event_times(tree, draw)
+    @test times.onset_admit == 2.0
+    @test ismissing(times.admit_out.death)
+    @test times.admit_out.recover == 5.5
+    @test isequal(event_increments(tree, times), draw)
+
+    side = compose(
+        (
+            infection_onset = LogNormal(1.5, 0.5),
+            isolation = compete(
+                :self => Exponential(2.0), :traced => Gamma(4.0, 2.0)
+            ),
+        )
+    )
+    r = rand(Xoshiro(1), side)
+    @test isequal(event_increments(side, event_times(side, r)), r)
+    @test isequal(event_times(side, r).isolation, r.isolation)
 end
 
 @testitem "event_times: a bare leaf or one_of errors clearly" begin

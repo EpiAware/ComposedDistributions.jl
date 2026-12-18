@@ -18,10 +18,10 @@
 #    [`Resolve`](@ref), [`Compete`](@ref), [`Choose`](@ref)) and see how they
 #    nest.
 # 3. Score and simulate from one composed object.
-# 4. Attach parameters and priors with [`params_table`](@ref) and
-#    [`build_priors`](@ref).
-# 5. Edit an assembled tree with [`update`](@ref), [`prune`](@ref) and
-#    [`splice`](@ref).
+# 4. Read parameters and attach priors with [`composed_to_table`](@ref) and
+#    [`update`](@ref ComposedDistributions.update).
+# 5. Edit an assembled tree with [`update`](@ref ComposedDistributions.update), [`prune`](@ref ComposedDistributions.prune) and
+#    [`splice`](@ref ComposedDistributions.splice).
 #
 # ### The operator map
 #
@@ -36,6 +36,7 @@
 # We use Distributions for the delay distributions and Random for reproducibility.
 
 using ComposedDistributions
+using ComposedDistributions: event, prune, splice, tie
 using ComposedDistributions: update
 using ConvolvedDistributions
 using Distributions
@@ -212,12 +213,18 @@ event_names(tree)
 
 record = rand(Xoshiro(7), tree)
 
-# The labelled draw round-trips through `logpdf`, either as the record or as its
-# flat vector of values.
+# The resolution's slot is a nested record: the outcome that occurred holds its
+# time and the other outcome is `missing`.
+# The labelled draw round-trips through `logpdf`, which scores the time and the
+# outcome jointly.
+# Giving the slot its time alone scores the time, marginal over the outcome.
 
+resolved_at = coalesce(values(record.path_admit_resolve)...)
 (
-    from_record = logpdf(tree, record),
-    from_vector = logpdf(tree, collect(values(record))),
+    with_outcome = logpdf(tree, record),
+    time_only = logpdf(
+        tree, merge(record, (path_admit_resolve = resolved_at,))
+    ),
 )
 
 # A `Resolve` node scores and samples its marginal time to resolution directly.
@@ -270,11 +277,12 @@ collapsed = observed_distribution(chain_moments);
 
 # ## Parameters and priors
 #
-# A composed distribution carries a flat inventory of its free parameters.
-# [`params_table`](@ref) lists one row per scalar parameter, keyed by the edge
-# path and the parameter name, with the support a prior must respect.
-# It prints as a table and is a Tables.jl source, so `tbl.edge` / `tbl.param`
-# read its columns.
+# A composed distribution carries a flat inventory of its full structure.
+# [`composed_to_table`](@ref) lists one row per composer node, leaf layer,
+# fixed-structure attribute and scalar parameter, keyed by the edge path and
+# the parameter name, with the support a prior must respect. It prints as a
+# table and is a Tables.jl source, so `tbl.edge` / `tbl.param` read its
+# columns; `tbl.role` distinguishes `:node`, `:attribute` and `:param` rows.
 
 template = compose(
     (
@@ -283,42 +291,63 @@ template = compose(
     )
 );
 
-tbl = params_table(template)
+tbl = composed_to_table(template)
 
 # Its columns are accessed by name.
 
 tbl.edge, tbl.param
 
-# [`build_priors`](@ref) takes that table (any Tables.jl source with `edge`,
-# `param`, `value`, `support` columns) and derives a default prior per row from
-# that leaf's support: a positive scale parameter gets a positive-truncated
-# prior, a location parameter an unbounded one, a `[0, 1]` probability a
-# `Uniform(0, 1)`.
-# So `build_priors(tbl)` alone yields a complete set, defined against the table
-# rather than by hand-matching the tree.
+# The free-parameter-only view is a filter on `role`, a plain Julia one-liner
+# over the columns (no extra dependency needed).
 
-priors = build_priors(tbl);
+param_idx = tbl.role .== :param;
+tbl.edge[param_idx], tbl.param[param_idx]
 
-priors.onset_admit.shape
+# ComposedDistributions does not guess a prior from a parameter's name or
+# support — an `InverseGaussian`'s `mu` is positive, a `GEV`'s `shape` is
+# signed, so no single per-name rule is right for every family.
+# Bare [`uncertain`](@ref)`(tree)` marks every free parameter
+# [`no_prior`](@ref)`()` instead: free, with no prior chosen.
+
+everything = uncertain(template)
+
+composed_to_table(everything).prior
+
+# Attach real priors with [`uncertain`](@ref)`(tree; ...)`, naming one per
+# parameter against the table's own edge/param names.
+
+priored = uncertain(
+    template;
+    onset_admit = (
+        alpha = truncated(Normal(2.0, 0.5); lower = 0),
+        theta = truncated(Normal(1.0, 1.0); lower = 0),
+    ),
+    admit_death = (
+        mu = Normal(0.5, 1.0),
+        sigma = truncated(Normal(0.4, 1.0); lower = 0),
+    )
+);
+
+composed_to_table(priored).prior
 
 # ## Editing a composed tree
 #
-# [`update`](@ref) applies a set of parameter values back to a composed object,
+# [`update`](@ref ComposedDistributions.update) applies a set of parameter values back to a composed object,
 # returning a distribution of the same structure.
 
 updated = update(
     template, (
-        onset_admit = (shape = 3.0, scale = 1.5),
+        onset_admit = (alpha = 3.0, theta = 1.5),
         admit_death = (mu = 0.7, sigma = 0.5),
     )
 );
 
 mean(updated)
 
-# [`update`](@ref) also replaces whole nodes, not just their values.
+# [`update`](@ref ComposedDistributions.update) also replaces whole nodes, not just their values.
 # Passing `path => new_node` swaps the node at an address for a new distribution,
 # keeping the tree shape.
-# The address is the same one [`event`](@ref) reads: a bare name, a dotted
+# The address is the same one [`event`](@ref ComposedDistributions.event) reads: a bare name, a dotted
 # `Symbol`, or a tuple of edge names.
 
 replaced = update(template, :admit_death => Gamma(3.0, 1.5));
@@ -326,8 +355,8 @@ replaced = update(template, :admit_death => Gamma(3.0, 1.5));
 event(replaced, :admit_death)
 
 # Two edits that change the tree shape are kept separate.
-# [`prune`](@ref) drops a branch from a node (renormalising a [`Resolve`](@ref)
-# arm's remaining probabilities), and [`splice`](@ref) inserts a step around a
+# [`prune`](@ref ComposedDistributions.prune) drops a branch from a node (renormalising a [`Resolve`](@ref)
+# arm's remaining probabilities), and [`splice`](@ref ComposedDistributions.splice) inserts a step around a
 # node.
 
 three_way = resolve(
@@ -354,43 +383,47 @@ spliced = splice(
 
 event_names(event(spliced, :admit_death))
 
-# [`tie`](@ref) links leaves at several paths into one free parameter group, so
-# [`params_table`](@ref) inventories the tied occurrences once under the shared
-# tag rather than as separate parameters.
+# [`tie`](@ref ComposedDistributions.tie) links leaves at several paths into one free parameter group, so
+# [`composed_to_table`](@ref) inventories the tied occurrences once under the
+# shared tag rather than as separate parameters.
 
 shared_rate = compose((a = Gamma(2.0, 1.0), b = Gamma(2.0, 1.0)));
 
 tied = tie(shared_rate, :a, :b; name = :rate);
 
-unique(params_table(tied).edge)
+tied_tbl = composed_to_table(tied);
+unique(tied_tbl.edge[tied_tbl.role .== :param])
 
 # ## Syntax reference
 #
 # Every public composition form on one object, with whether it preserves the
 # tree shape.
 #
-# | Syntax | What it does | Shape |
-# |---|---|---|
-# | `compose((a = d1, b = d2))` | NamedTuple front-end; a `Vector` value is a chain | builds |
-# | `compose(table)` | Tables.jl `name`/`dist` source; a `chain` column folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve` | builds |
-# | `sequential(:a => d1, :b => d2)` | a [`Sequential`](@ref) chain (steps add up) | builds |
-# | `parallel(:a => d1, :b => d2)` | a [`Parallel`](@ref) branch set (shared origin) | builds |
-# | `resolve(:a => (d1, p1), :b => (d2, p2))` | a [`Resolve`](@ref) node; the last prob may be omitted as the residual | builds |
-# | `compete(:a => d1, :b => d2)` | a [`Compete`](@ref) racing-hazard node (the winning probability derived from the hazards) | builds |
-# | `choose(:a => d1, :b => d2)` | a [`Choose`](@ref) disjunction (data picks the branch) | builds |
-# | `convolved(d1, d2)` | a `Convolved` sum `X + Y` | builds |
-# | `difference(d1, d2)` | a `Difference` `X - Y` | builds |
-# | `shared(:tag, d)` | tag a leaf as a tied parameter group | leaf wrap |
-# | `tie(d, paths...; name)` | tie leaves at `paths` into one group | yes |
-# | `update(d, (a = (shape = 3,),))` | replace free parameter values | yes |
-# | `update(d, path => new_node)` | replace a whole node | yes |
-# | `prune(d, path...)` | drop a branch (renormalise a `Resolve` arm) | no (topology) |
-# | `splice(d, path; before, after)` | insert a step at a node | no (topology) |
-# | `event(d, path...)` | fetch a child or descend a name path | read |
-# | `event_tree(d)` | the nested tree of event names | read |
-# | `event_names(d)` | the per-record key names | read |
-# | `observed_distribution(d)` | collapse a chain to its convolved total | read |
-# | `params_table(d)` | the flat free-parameter inventory | read |
+# | Syntax | What it does | Shape | |---|---|---| | `compose((a = d1, b = d2))`
+# | NamedTuple front-end; a `Vector` value is a chain | builds | |
+# `compose(table)` | Tables.jl `name`/`dist` source; a `chain` column folds rows
+# into a `Sequential`, a `compete`/`prob` pair into a `Resolve` | builds | |
+# `sequential(:a => d1, :b => d2)` | a [`Sequential`](@ref) chain (steps add up)
+# | builds | | `parallel(:a => d1, :b => d2)` | a [`Parallel`](@ref) branch set
+# (shared origin) | builds | | `resolve(:a => (d1, p1), :b => (d2, p2))` | a
+# [`Resolve`](@ref) node; the last prob may be omitted as the residual | builds
+# | | `compete(:a => d1, :b => d2)` | a [`Compete`](@ref) racing-hazard node
+# (the winning probability derived from the hazards) | builds | |
+# `choose(:a => d1, :b => d2)` | a [`Choose`](@ref) disjunction (data picks the
+# branch) | builds | | `convolved(d1, d2)` | a `Convolved` sum `X + Y` | builds
+# | | `difference(d1, d2)` | a `Difference` `X - Y` | builds | |
+# `shared(:tag, d)` | tag a leaf as a tied parameter group | leaf wrap | |
+# `tie(d, paths...; name)` | tie leaves at `paths` into one group | yes | |
+# `update(d, (a = (alpha = 3,),))` | replace free parameter values | yes | |
+# `update(d, path => new_node)` | replace a whole node | yes | |
+# `prune(d, path...)` | drop a branch (renormalise a `Resolve` arm) | no
+# (topology) | | `splice(d, path; before, after)` | insert a step at a node | no
+# (topology) | | `event(d, path...)` | fetch a child or descend a name path |
+# read | | `event_tree(d)` | the nested tree of event names | read | |
+# `event_names(d)` | the per-record key names | read | |
+# `observed_distribution(d)` | collapse a chain to its convolved total | read |
+# | `composed_to_table(d)` | the full node/attribute/parameter inventory; filter
+# `role == :param` for parameters only | read |
 #
 # The address `path` in `event` / `update` / `prune` / `splice` / `tie` is the
 # same in all: a bare `Symbol`, a dotted `Symbol` (`:a.b`), or a tuple of edge
@@ -415,11 +448,11 @@ unique(params_table(tied).edge)
 #   delays algebraically.
 # - `mean` and `var` read the composed marginal moments, and
 #   [`observed_distribution`](@ref) collapses a chain to its convolved total.
-# - [`params_table`](@ref) and [`build_priors`](@ref) attach parameters and
-#   support-derived priors to the same object.
-# - [`update`](@ref) edits the tree: `path => new_node` replaces nodes keeping
-#   the shape, [`prune`](@ref) and [`splice`](@ref) are the two topology edits,
-#   and [`tie`](@ref) links leaves into one parameter group.
+# - [`composed_to_table`](@ref) reads the full structural inventory, and
+#   [`uncertain`](@ref) attaches priors (or [`no_prior`](@ref)`()`) to it.
+# - [`update`](@ref ComposedDistributions.update) edits the tree: `path => new_node` replaces nodes keeping
+#   the shape, [`prune`](@ref ComposedDistributions.prune) and [`splice`](@ref ComposedDistributions.splice) are the two topology edits,
+#   and [`tie`](@ref ComposedDistributions.tie) links leaves into one parameter group.
 #
 # ## Where next
 #

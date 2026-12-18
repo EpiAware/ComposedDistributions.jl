@@ -1,0 +1,331 @@
+# A race of defective causes. Following the ecosystem convention (owned by
+# ConvolvedDistributions), a defective law's `cdf` and `pdf` are already
+# scaled by its occurrence probability `p`, so `cdf(d, ∞) = p`. The race uses
+# each cause's survival `1 - cdf` and density as they are, and fails to fire
+# with probability `∏ (1 - p_k)`.
+
+# A stand-in for a defective law: it fires with probability `p`, after the
+# inner delay when it does, and draws `missing` when it does not.
+@testsnippet DefectiveCause begin
+    using ComposedDistributions
+    using Distributions
+    using Random
+    import Distributions: cdf, logpdf, maximum, minimum, params, pdf, quantile
+
+    struct MaybeFires{D} <: ContinuousUnivariateDistribution
+        dist::D
+        p::Float64
+    end
+    cdf(d::MaybeFires, x::Real) = d.p * cdf(d.dist, x)
+    pdf(d::MaybeFires, x::Real) = d.p * pdf(d.dist, x)
+    logpdf(d::MaybeFires, x::Real) = log(d.p) + logpdf(d.dist, x)
+    # Defined only up to the mass the law holds.
+    function quantile(d::MaybeFires, q::Real)
+        q <= d.p || throw(DomainError(q, "above the occurrence probability"))
+        return quantile(d.dist, q / d.p)
+    end
+    minimum(d::MaybeFires) = minimum(d.dist)
+    maximum(d::MaybeFires) = maximum(d.dist)
+    params(d::MaybeFires) = params(d.dist)
+    ComposedDistributions.occurrence_probability(d::MaybeFires) = d.p
+    function Base.rand(rng::AbstractRNG, d::MaybeFires)
+        return rand(rng) < d.p ? rand(rng, d.dist) : missing
+    end
+end
+
+@testitem "Compete: defective causes, analytic density and mass" setup = [
+    DefectiveCause,
+] begin
+    λ1, λ2, p1 = 0.5, 0.2, 0.3
+    node = compete(
+        :death => MaybeFires(Exponential(1 / λ1), p1),
+        :recover => Exponential(1 / λ2)
+    )
+    # Cause-resolved and marginal densities against the closed form.
+    S1(t) = 1 - p1 * (1 - exp(-λ1 * t))
+    S2(t) = exp(-λ2 * t)
+    for t in (0.1, 1.0, 4.0)
+        f1 = p1 * λ1 * exp(-λ1 * t) * S2(t)
+        f2 = λ2 * exp(-λ2 * t) * S1(t)
+        @test pdf(node, t) ≈ f1 + f2
+        @test logpdf(node, (event_1 = 0.0, death = t, recover = missing)) ≈
+            log(f1)
+        @test ccdf(node, t) ≈ S1(t) * S2(t)
+    end
+    # A proper second cause always fires, so the race always does.
+    @test occurrence_probability(node) == 1.0
+    # `probs` integrates numerically; `occurrence_probability` is exact.
+    @test sum(values(probs(node))) ≈ 1.0 atol = 1.0e-3
+
+    # Every cause defective: the race fails with probability ∏ (1 - p_k).
+    both = compete(
+        :death => MaybeFires(Exponential(2.0), 0.3),
+        :recover => MaybeFires(Gamma(2.0, 1.5), 0.6)
+    )
+    expected = 1 - (1 - 0.3) * (1 - 0.6)
+    @test occurrence_probability(both) ≈ expected
+    @test cdf(both, 1.0e4) ≈ expected
+    @test sum(values(probs(both))) ≈ expected atol = 1.0e-3
+    @test_throws ArgumentError mean(both)
+    @test_throws ArgumentError var(both)
+
+    # With every cause proper the race is unchanged.
+    proper = compete(:death => Exponential(2.0), :recover => Gamma(2.0, 1.5))
+    same = compete(
+        :death => MaybeFires(Exponential(2.0), 1.0),
+        :recover => Gamma(2.0, 1.5)
+    )
+    @test logpdf(same, 1.3) ≈ logpdf(proper, 1.3)
+    @test all(values(probs(same)) .≈ values(probs(proper)))
+end
+
+@testitem "Compete: defective causes, sampling frequencies" setup = [
+    DefectiveCause,
+] begin
+    both = compete(
+        :death => MaybeFires(Exponential(2.0), 0.3),
+        :recover => MaybeFires(Gamma(2.0, 1.5), 0.6)
+    )
+    rng = MersenneTwister(20261213)
+    n = 40_000
+    draws = [rand(rng, both) for _ in 1:n]
+    none = count(r -> r.death === missing && r.recover === missing, draws)
+    deaths = count(r -> r.death !== missing, draws)
+    @test none / n ≈ (1 - 0.3) * (1 - 0.6) atol = 0.01
+    @test deaths / n ≈ probs(both).death atol = 0.01
+    # A draw with no event is a latent non-occurrence: it contributes no
+    # likelihood term, as for a no-event Resolve outcome.
+    rec = first(
+        filter(r -> r.death === missing && r.recover === missing, draws)
+    )
+    @test logpdf(both, rec) == 0.0
+end
+
+@testitem "Compete: defective causes differentiate" setup = [
+    DefectiveCause,
+] begin
+    using ForwardDiff
+
+    # The occurrence probability enters through the scaled cdf and density,
+    # so differentiate through the race built from θ.
+    struct DualFires{D, P} <: ContinuousUnivariateDistribution
+        dist::D
+        p::P
+    end
+    Distributions.logpdf(d::DualFires, x::Real) =
+        log(d.p) + Distributions.logpdf(d.dist, x)
+    Distributions.pdf(d::DualFires, x::Real) = exp(Distributions.logpdf(d, x))
+    Distributions.cdf(d::DualFires, x::Real) =
+        d.p * Distributions.cdf(d.dist, x)
+    Distributions.quantile(d::DualFires, q::Real) =
+        Distributions.quantile(d.dist, q / d.p)
+    Distributions.minimum(d::DualFires) = minimum(d.dist)
+    Distributions.maximum(d::DualFires) = maximum(d.dist)
+    Distributions.params(d::DualFires) = params(d.dist)
+    ComposedDistributions.occurrence_probability(d::DualFires) = d.p
+    # The AD-safe survival of the scaled law, `log(1 - p F)`, as a defective
+    # wrapper provides it.
+    function ComposedDistributions.EpiAwareADTools.logccdf_ad_safe(
+            d::DualFires, x::Real
+        )
+        tools = ComposedDistributions.EpiAwareADTools
+        return log1p(-d.p * exp(tools.logcdf_ad_safe(d.dist, x)))
+    end
+
+    function f(θ)
+        node = compete(
+            :death => DualFires(Gamma(θ[1], 1.0), θ[2]),
+            :recover => Exponential(3.0)
+        )
+        return logpdf(node, 1.7) +
+            logpdf(node, (event_1 = 0.0, death = 0.9, recover = missing))
+    end
+    θ = [2.0, 0.4]
+    g = ForwardDiff.gradient(f, θ)
+    h = 1.0e-6
+    fd = map(eachindex(θ)) do i
+        e = zeros(length(θ))
+        e[i] = h
+        (f(θ .+ e) - f(θ .- e)) / (2h)
+    end
+    @test g ≈ fd rtol = 1.0e-5
+end
+
+@testitem "Compete: a ModifiedDistributions defective cause" begin
+    using ComposedDistributions
+    using Distributions
+    using ModifiedDistributions
+    using Random
+
+    # `gate` switches the hazard off outside a window, so the event never
+    # occurs with probability 1 - occurrence_probability: a defective law
+    # whose cdf is scaled by its occurrence probability.
+    death = gate(Exponential(2.0), 0.5, 3.0)
+    recover = gate(Gamma(2.0, 1.5), 0.0, 4.0)
+    p1 = occurrence_probability(death)
+    p2 = occurrence_probability(recover)
+    @test p1 < 1 && p2 < 1
+    @test cdf(death, 1.0e3) ≈ p1
+    node = compete(:death => death, :recover => recover)
+    @test occurrence_probability(node) ≈ 1 - (1 - p1) * (1 - p2)
+    @test cdf(node, 1.0e3) ≈ occurrence_probability(node)
+    split = probs(node)
+    @test sum(values(split)) ≈ occurrence_probability(node) atol = 1.0e-3
+
+    # Against Monte Carlo draws of the race.
+    rng = MersenneTwister(20261213)
+    n = 40_000
+    draws = [rand(rng, node) for _ in 1:n]
+    time(r) = r.death === missing ? r.recover : r.death
+    none = count(r -> time(r) === missing, draws)
+    @test none / n ≈ (1 - p1) * (1 - p2) atol = 0.01
+    @test count(r -> r.death !== missing, draws) / n ≈ split.death atol = 0.01
+    survived = count(r -> time(r) === missing || time(r) > 2.0, draws)
+    @test survived / n ≈ ccdf(node, 2.0) atol = 0.01
+end
+
+@testitem "Compete: probs differentiates with unbounded causes" begin
+    using ComposedDistributions
+    using Distributions
+    using ForwardDiff
+
+    # The quadrature window's upper end carries the parameters' duals; the
+    # panel breaks are placed at its primal value.
+    f(θ) = probs(
+        compete(:death => Exponential(θ[1]), :recover => Gamma(2.0, θ[2]))
+    ).death
+    θ = [2.0, 1.5]
+    g = ForwardDiff.gradient(f, θ)
+    h = 1.0e-6
+    fd = map(eachindex(θ)) do i
+        e = zeros(length(θ))
+        e[i] = h
+        (f(θ .+ e) - f(θ .- e)) / (2h)
+    end
+    @test g ≈ fd rtol = 1.0e-4
+end
+
+@testitem "Compete: a cause-resolved delay holds its winning probability" setup = [
+    DefectiveCause,
+] begin
+    using ComposedDistributions: _HazardCauseDelay
+
+    # Each cause's delay is defective, with mass its winning probability, for
+    # a proper race and for one of defective causes alike.
+    for node in (
+            compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0)),
+            compete(
+                :death => MaybeFires(Exponential(2.0), 0.3),
+                :recover => MaybeFires(Gamma(2.0, 1.5), 0.6)
+            ),
+        )
+        split = probs(node)
+        for (j, name) in enumerate(keys(split))
+            d = _HazardCauseDelay(node, j)
+            @test occurrence_probability(d) == split[name]
+            @test cdf(d, Inf) ≈ occurrence_probability(d)
+            @test cdf(d, 1.0e4) ≈ occurrence_probability(d)
+            @test isfinite(quantile(d, 0.99 * occurrence_probability(d)))
+        end
+        @test sum(
+            d -> occurrence_probability(_HazardCauseDelay(node, d)), 1:2
+        ) ≈
+            occurrence_probability(node) atol = 1.0e-3
+    end
+end
+
+@testitem "Compete: a point-mass cause is a deterministic cut-off" begin
+    using ComposedDistributions, Distributions, Random
+
+    transmit = Gamma(2.5, 2.0)
+    race = compete(:transmit => transmit, :isolate => Dirac(3.0))
+    p = probs(race)
+    # The point mass wins when the other cause is still waiting at its point.
+    @test p.isolate ≈ ccdf(transmit, 3.0)
+    @test p.transmit ≈ cdf(transmit, 3.0) rtol = 1.0e-6
+    @test sum(p) ≈ 1 rtol = 1.0e-6
+    # Draws agree with the shares.
+    rng = Xoshiro(1)
+    draws = [rand(rng, race) for _ in 1:20_000]
+    seen = count(x -> !ismissing(x.isolate), draws) / length(draws)
+    @test seen ≈ p.isolate atol = 0.015
+    # A record of the cut-off scores its mass; one before it scores the density.
+    rec = (event_1 = 0.0, transmit = missing, isolate = 3.0)
+    @test logpdf(race, rec) ≈ logccdf(transmit, 3.0)
+    early = (event_1 = 0.0, transmit = 1.5, isolate = missing)
+    @test logpdf(race, early) ≈ logpdf(transmit, 1.5)
+    # The cut-off's cause-resolved delay is a step at the point.
+    cut = ComposedDistributions._HazardCauseDelay(race, 2)
+    @test cdf(cut, 2.9) == 0
+    @test cdf(cut, 3.0) ≈ p.isolate
+    # Of two cut-offs, the earlier one always wins.
+    leaky = compete(:transmit => Dirac(5.0), :isolate => Dirac(3.0))
+    @test probs(leaky).isolate ≈ 1
+    @test probs(leaky).transmit ≈ 0
+end
+
+@testitem "Compete: panel_breaks splits quadrature at cause discontinuities" begin
+    using ComposedDistributions, Distributions, QuadGK, Test
+
+    # A gated exponential hazard active only on [a, b], so its density jumps
+    # from zero at `a` and back to zero at `b`.
+    struct GatedExp{T <: Real} <: ContinuousUnivariateDistribution
+        scale::T
+        a::Float64
+        b::Float64
+    end
+    Distributions.params(d::GatedExp) = (d.scale,)
+    Base.minimum(::GatedExp) = 0.0
+    Base.maximum(::GatedExp) = Inf
+    Distributions.insupport(::GatedExp, x::Real) = x >= 0
+    function ComposedDistributions.occurrence_probability(d::GatedExp)
+        return 1 - exp(-(d.b - d.a) / d.scale)
+    end
+    function Distributions.pdf(d::GatedExp, x::Real)
+        (d.a <= x <= d.b) || return 0.0
+        return exp(-(x - d.a) / d.scale) / d.scale
+    end
+    function Distributions.logpdf(d::GatedExp, x::Real)
+        (d.a <= x <= d.b) || return -Inf
+        return -(x - d.a) / d.scale - log(d.scale)
+    end
+    function Distributions.cdf(d::GatedExp, x::Real)
+        x <= d.a && return 0.0
+        x >= d.b && return ComposedDistributions.occurrence_probability(d)
+        return 1 - exp(-(x - d.a) / d.scale)
+    end
+    function Distributions.ccdf(d::GatedExp, x::Real)
+        return 1 - cdf(d, x)
+    end
+    ComposedDistributions.panel_breaks(d::GatedExp) = (d.a, d.b)
+
+    g = GatedExp(2.0, 0.5, 3.0)
+    other = Gamma(3.0, 2.0)
+    node = compete(:gated => g, :other => other)
+
+    # Panel breaks forward through wrappers.
+    @test ComposedDistributions.panel_breaks(Gamma(2.0, 1.0)) == ()
+    @test ComposedDistributions.panel_breaks(shared(:s, g)) == (0.5, 3.0)
+    @test ComposedDistributions.panel_breaks(
+        uncertain(g; scale = LogNormal(0.0, 0.2))
+    ) == (0.5, 3.0)
+    @test ComposedDistributions.panel_breaks(truncated(g, 0.2, 4.0)) ==
+        (0.5, 3.0)
+
+    # With panel breaks at 0.5 and 3.0, race probs match exact split QuadGK
+    # over the race's quadrature window to ~1e-10.
+    lo, hi = ComposedDistributions._hazard_window(node)
+    p_gated_ref, _ = quadgk(
+        t -> pdf(g, t) * ccdf(other, t), 0.5, 3.0; rtol = 1.0e-12
+    )
+    p_other_ref, _ = quadgk(
+        t -> pdf(other, t) * ccdf(g, t), lo, 0.5, 3.0, hi; rtol = 1.0e-12
+    )
+    p = probs(node)
+    @test p.gated ≈ p_gated_ref atol = 1.0e-10
+    @test p.other ≈ p_other_ref atol = 1.0e-10
+
+    gt = outcome_time(node, :gated)
+    sub_2, _ = quadgk(t -> pdf(g, t) * ccdf(other, t), 0.5, 2.0; rtol = 1.0e-12)
+    @test cdf(gt, 2.0) ≈ sub_2 / p_gated_ref atol = 1.0e-10
+end

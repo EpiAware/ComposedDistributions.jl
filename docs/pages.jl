@@ -36,23 +36,27 @@ pages = [
         "Delay chains, additive moments, and collapsing" => "tutorials/linear-chain.md",
         "Multi-strata trees and parameter uncertainty" => "tutorials/strata-uncertainty.md",
         "Event skeletons: reusable topologies with @events" => "tutorials/event-skeletons.md",
+        "Estimating a case fatality ratio in real time" => "tutorials/real-time-cfr.md",
     ],
     "How-to guides" => [
         "Time- and covariate-varying distributions" => "how-to/varying-distributions.md",
+        "Censoring every event of a tree" => "how-to/censoring-every-event.md",
+        "Timing a delay from another event" => "how-to/delays-from-another-event.md",
         "FAQ" => "how-to/faq.md",
     ],
     "Explanation" => [
         "Concepts" => "explanation/concepts.md",
+        "Records, censoring and follow-up" => "explanation/records-and-censoring.md",
     ],
     "Reference" => [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
         "Extensions" => [
+            "CensoredDistributions" => "extensions/censored-distributions.md",
+            "ComposableRecurrences" => "extensions/composable-recurrences.md",
+            "EnzymeCore" => "extensions/enzyme-core.md",
             "Mooncake" => "extensions/mooncake.md",
-            "Optimization + OptimizationOptimJL" => "extensions/optimization.md",
         ],
-        "Interface contracts" => "reference/interface-contracts.md",
-        "Leaf protocol" => "reference/leaf-protocol.md",
     ],
     "Benchmarks" => [
         "Performance over time" => "benchmarks/over-time.md",
@@ -61,6 +65,7 @@ pages = [
     "Development" => [
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",
+        "Extending" => "developer/extending.md",
         "Release process" => "developer/release-process.md",
         "Developer FAQ" => "developer/faq.md",
     ],

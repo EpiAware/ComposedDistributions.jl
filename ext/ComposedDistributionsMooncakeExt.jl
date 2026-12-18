@@ -1,14 +1,7 @@
-"""
+@doc raw"""
     ComposedDistributionsMooncakeExt
 
-Shields `_ctor_has_check_args` with a Mooncake `@zero_adjoint`. Its
-`hasmethod` reflection lowers to a `jl_gf_invoke_lookup` foreigncall that
-Mooncake reverse has no rule for; the result is a `Bool` constant with
-respect to the differentiated parameters, so a zero-adjoint primitive is
-sound and keeps any reconstruction built on top of it (e.g. a future
-DynamicPPL leaf rebuild) AD-safe under Mooncake reverse.
-
-Also shields `_split_edge` (the flat-vector codec's `Symbol` path-splitter,
+Shields `_split_edge` (the flat-vector codec's `Symbol` path-splitter,
 `unflatten`/`flatten`'s unconditional hot-path call) and the codec's
 `DimensionMismatch`-throwing helpers (`_throw_unflatten_dimmismatch`,
 `_throw_as_named_dimmismatch`, `_throw_logpdf_dimmismatch`) with
@@ -26,32 +19,58 @@ carries a tangent (`Symbol` inputs and outputs), and the message helpers
 always throw (a constant `Union{}` result), so a zero-derivative primitive
 is sound for each.
 
-The `LogExpFunctions.xlogy`/`xlog1py` Mooncake primitives that used to live
-here (#99, extended to forward mode in #214) now come from EpiAwareADTools'
-`EpiAwareADToolsLogExpFunctionsMooncakeExt`; this package's hard dependencies
-on EpiAwareADTools and LogExpFunctions trigger it as soon as Mooncake loads.
-They were hoisted to avoid the duplicate registration clash with
-DistributionsInference (DistributionsInference#73), and are deleted once
-Mooncake ships its own rule (chalk-lab/Mooncake.jl#1241). The trigger this
+The `LogExpFunctions.xlogy`/`xlog1py` Mooncake primitives (forward and reverse)
+come from EpiAwareADTools' `EpiAwareADToolsLogExpFunctionsMooncakeExt`, not
+this extension; this package's hard dependencies on EpiAwareADTools and
+LogExpFunctions trigger it as soon as Mooncake loads. Hosting them there
+avoids a duplicate registration clash with DistributionsInference, and they
+are needed until Mooncake ships its own rule. The trigger this
 package supplies is the non-centred `pool`, whose reconstruction can land a
 stratum's shape on exactly `1.0`, where Mooncake's derived rule returns the
 wrong gradient.
 """
 module ComposedDistributionsMooncakeExt
 
-using ComposedDistributions: _ctor_has_check_args, _split_edge,
+using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
+    _check_parallel_branches, Sequential, Parallel, Compete,
+    _hazard_window, _hazard_panel_breaks, _row_event_vector_by_name,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch
 using Mooncake: Mooncake
 
-# Ahead of the DynamicPPL leaf rebuild that will call it (#9).
-Mooncake.@zero_adjoint Mooncake.DefaultCtx Tuple{
-    typeof(_ctor_has_check_args), Any, Tuple,
+# The codec's string-machinery shields (see the module docstring).
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
+
+# A race's quadrature window and panel breaks are points on the time axis
+# chosen from its causes' quantiles and supports; they carry no derivative.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_hazard_window), Compete,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_hazard_panel_breaks), Compete, Float64, Float64,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_hazard_panel_breaks), Compete, Float64, Float64, Tuple,
 }
 
-# The codec's string-machinery shields, fixing #146.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
+# A tree's event and value names are built from its edge names with string
+# work; they carry no derivative, and the record scorer reads them before it
+# moves them into the type domain.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_flat_event_names), Union{Sequential, Parallel},
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_value_names), Union{Sequential, Parallel},
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_parallel_branches), Parallel, Symbol,
+}
+
+# A one_of record's event times are read as data (converted to `Float64`).
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_row_event_vector_by_name), Tuple, NamedTuple,
+}
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_throw_unflatten_dimmismatch), Any, Any, Any,

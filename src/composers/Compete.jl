@@ -1,4 +1,4 @@
-@doc "
+@doc """
 
 Resolve risks by racing hazards: the dual of `convolved`
 under minimum instead of sum.
@@ -15,11 +15,27 @@ difference from the fixed-probability mixture [`Resolve`](@ref).
 Build it with the [`compete`](@ref) constructor by giving bare delays
 (no branch probabilities): `compete(:death => D1, :recover => D2)`.
 
-Three views must agree: [`rand`](@ref) draws a latent time per cause and
-returns the winning cause's named event record; [`logpdf`](@ref) is the
-one_of-risks likelihood (marginal or cause-resolved); and the forward
-[`convolve_series`](@ref) stream is
-the per-outcome sub-density, sub-stochastic (not renormalised). `Compete`
+A cause may be a defective law: one that occurs only with probability
+`p = occurrence_probability(D)` below one. Following the ecosystem convention
+(owned by ConvolvedDistributions), a defective law's `cdf` and `pdf` are
+already scaled by `p`, so `cdf(D, ∞) = p`, and its `rand` returns `missing`
+with probability `1 - p`. The race uses each cause's own survival
+`1 - cdf(D, t)` and density as they are. The race is then defective too:
+with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability`
+of the node is one minus that. ModifiedDistributions' `thin` and `gate` are
+defective laws of this kind, so either is a race cause. A point-mass cause
+such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause
+is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes.
+A custom cause type also defines `EpiAwareADTools.primal_distribution` when its
+`params` do not match its constructor, because censoring the race on a grid
+rebuilds each cause from AD-stripped parameters (see the extending guide).
+
+Three views must agree: [`rand`](@ref) draws a latent time per cause (a
+`missing` draw is a cause that does not fire) and returns the winning cause's
+named event record, with every time `missing` when no cause fires;
+[`logpdf`](@ref) is the one_of-risks likelihood (marginal or cause-resolved);
+and each outcome's cause-resolved sub-density is sub-stochastic (not
+renormalised). `Compete`
 ships against plain `Distributions.ccdf`/`logccdf`, so any stock univariate
 leaf races without a package-specific interface.
 
@@ -32,8 +48,9 @@ leaf races without a package-specific interface.
 - [`compete`](@ref): the constructor (bare delays; no branch probabilities).
 - [`Resolve`](@ref): the fixed-probability mixture sibling.
 - `Distributions.probs`: the derived per-cause winning probabilities.
+- [`outcome_time`](@ref): the winning time given the cause.
 - `convolved`: the sum dual (events in series).
-"
+"""
 struct Compete{names, D <: Tuple} <: AbstractOneOf
     "Tuple of the cause-specific delay distributions."
     delays::D
@@ -54,8 +71,9 @@ struct Compete{names, D <: Tuple} <: AbstractOneOf
         any(_is_no_event, delays) && throw(
             ArgumentError(
                 "a racing-hazard one_of node has no no-event branch: the " *
-                    "no-event probability is derived as the survival ∏ S_k(horizon). " *
-                    "Use the fixed-probability `Resolve` for an explicit no-event mass"
+                    "no-event probability is derived as the survival ∏ " *
+                    "S_k(horizon). Use the fixed-probability `Resolve` for " *
+                    "an explicit no-event mass"
             )
         )
         return new{names, D}(delays)
@@ -69,9 +87,17 @@ function Compete(names::C, delays::D) where {C <: Tuple, D <: Tuple}
     return Compete{names}(delays)
 end
 
-component_names(::Compete{names}) where {names} = names
+# The reverse of the table walk: a racing-hazard node takes its names first,
+# not the `(children, names)` the default `from_table` calls, and has no
+# branch probabilities to restore (the winning probability is derived).
+function from_table(
+        ::Type{<:Compete}, names::Tuple, children::Tuple,
+        ::NamedTuple
+    )
+    return Compete(names, children)
+end
 
-@doc "
+@doc """
 
 Build a racing-hazard [`Compete`](@ref) node from `name => delay`
 outcomes (bare delays, no branch probabilities).
@@ -96,7 +122,7 @@ probs(node)
 # See also
 - [`compete`](@ref): the racing-hazard constructor.
 - [`Resolve`](@ref): the fixed-probability mixture sibling.
-"
+"""
 function Compete(outcomes::Pair...)
     length(outcomes) >= 2 ||
         throw(ArgumentError("Compete needs at least two outcomes"))
@@ -107,11 +133,11 @@ function Compete(outcomes::Pair...)
     # `Resolve`).
     names = map(o -> o.first, outcomes)
     delays = map(o -> o.second, outcomes)
-    all(_is_one_of_branch, delays) || throw(
+    all(is_composable, delays) || throw(
         ArgumentError(
-            "each racing-hazard outcome payload must be a bare delay distribution " *
-                "or composer subtree (no branch probability); got a `(delay, prob)` " *
-                "tuple? use `Resolve`"
+            "each racing-hazard outcome payload must be a bare delay " *
+                "distribution or composer subtree (no branch probability); " *
+                "got a `(delay, prob)` tuple? use `Resolve`"
         )
     )
     return Compete(names, delays)
@@ -119,13 +145,14 @@ end
 
 params(c::Compete) = map(params, c.delays)
 
-# The marginal any-event distribution `T = min_k D_k` is univariate: its survival
-# is `∏_k S_k(t)` and its support runs from the union floor (the soonest any
-# cause can fire, i.e. the earliest cause lower bound) up to the largest cause
-# maximum. With staggered onsets the floor must be the earliest cause, not the
-# latest: a min over racing causes can fire as soon as the first one's support
-# opens, and integrating the cause-resolved split from the latest floor would
-# drop the mass where an early cause wins before a later cause's clock starts.
+# The marginal any-event distribution `T = min_k D_k` is univariate: its
+# survival is `∏_k S_k(t)` and its support runs from the union floor (the
+# soonest any cause can fire, i.e. the earliest cause lower bound) up to the
+# largest cause maximum. With staggered onsets the floor must be the earliest
+# cause, not the latest: a min over racing causes can fire as soon as the first
+# one's support opens, and integrating the cause-resolved split from the latest
+# floor would drop the mass where an early cause wins before a later cause's
+# clock starts.
 Base.minimum(c::Compete) = minimum(map(minimum, c.delays))
 Base.maximum(c::Compete) = maximum(map(maximum, c.delays))
 function insupport(c::Compete, x::Real)
@@ -135,29 +162,40 @@ end
 # Survival of the marginal any-event time: `log ∏_k S_k(t) = Σ_k logccdf_k(t)`,
 # summed directly so a `Dual`/tracked leaf param propagates (no `float` strip).
 # Each term goes through `logccdf_ad_safe` so a `Gamma` survival differentiates
-# w.r.t. its shape/scale (the stock `logccdf(::Gamma)` has no `Dual`-shape rule).
+# w.r.t. its shape/scale (the stock `logccdf(::Gamma)` has no `Dual`-shape
+# rule).
 function _hazard_logsurvival(c::Compete, t::Real)
-    return sum(ntuple(k -> logccdf_ad_safe(c.delays[k], t), _n_branches(c)))
+    return sum(ntuple(k -> _cause_logsurvival(c.delays[k], t), _n_branches(c)))
 end
 
+# A defective cause's `cdf`/`pdf` are already scaled by its occurrence
+# probability, so its own survival and density are used as they are. The model
+# quantities read the density through `branch_logdensity`, so a likelihood
+# weight on a cause does not distort the race.
+_cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
+
 # Cause-resolved log sub-density `log f_j(t) ∏_{k≠j} S_k(t) = log f_j(t) +
-# Σ_{k≠j} logccdf_k(t)`, the likelihood term for an observed `(cause j, time t)`.
-# Equivalently `logpdf_j(t) - logccdf_j(t) + Σ_k logccdf_k(t)` (the hazard form),
-# but written as the explicit `≠ j` sum to avoid an `Inf - Inf` when a cause's
-# survival underflows. AD-safe (`logccdf_ad_safe` per term; the leaf params flow
-# through).
-function _hazard_cause_logpdf(c::Compete, j::Int, t::Real)
+# Σ_{k≠j} logccdf_k(t)`, the likelihood term for an observed `(cause j, time
+# t)`. Equivalently `logpdf_j(t) - logccdf_j(t) + Σ_k logccdf_k(t)` (the hazard
+# form), but written as the explicit `≠ j` sum to avoid an `Inf - Inf` when a
+# cause's survival underflows. AD-safe (`logccdf_ad_safe` per term; the leaf
+# params flow through). `density` is `branch_logdensity` for the model
+# quantities and the cause's own `logpdf` for the record likelihood of an
+# observed `(cause j, time t)`.
+function _hazard_cause_logpdf(
+        c::Compete, j::Int, t::Real, density::F = branch_logdensity
+    ) where {F}
     n = _n_branches(c)
-    return logpdf(c.delays[j], t) +
+    return density(c.delays[j], t) +
         sum(
         ntuple(
-            k -> k == j ? zero(logccdf_ad_safe(c.delays[k], t)) :
-                logccdf_ad_safe(c.delays[k], t), n
+            k -> k == j ? zero(_cause_logsurvival(c.delays[k], t)) :
+                _cause_logsurvival(c.delays[k], t), n
         )
     )
 end
 
-@doc "
+@doc """
 
 Log density of the racing-hazard marginal any-event time `T = min_k D_k`.
 
@@ -166,7 +204,7 @@ log-sum-exp of the cause-resolved sub-densities, AD-safe (the leaf params
 propagate, no `float` stripping).
 
 See also: [`Compete`](@ref), `Distributions.probs`
-"
+"""
 function logpdf(c::Compete, t::Real)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     n = _n_branches(c)
@@ -200,12 +238,26 @@ end
 # convolution path; these smooth density-weighted integrals over one window
 # converge at far fewer nodes, so a fixed 64-node solver threads through them
 # for speed with no loss of accuracy -- PROVIDED the window is narrow enough
-# that the density's mass isn't starved of nodes (see `_hazard_panelled_integrate`
-# below for the wide-window case, #294).
+# that the density's mass isn't starved of nodes (see
+# `_hazard_panelled_integrate` below for the wide-window case).
 const _PRIMARY = GaussLegendre(; n = 64)
+
+# A defective race has no finite mean: with probability `∏_k (1 - p_k)` no
+# cause ever fires.
+function _check_proper_race(c::Compete, what)
+    occurrence_probability(c) < 1 && throw(
+        ArgumentError(
+            "the $(what) of a Compete with defective causes is undefined: " *
+                "no cause fires with probability " *
+                "$(1 - occurrence_probability(c))"
+        )
+    )
+    return nothing
+end
 
 function mean(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("mean")
+    _check_proper_race(c, "mean")
     hi = _hazard_marginal_window(c)
     lo = zero(hi)
     return _hazard_panelled_integrate(
@@ -215,6 +267,7 @@ end
 
 function var(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("var")
+    _check_proper_race(c, "variance")
     hi = _hazard_marginal_window(c)
     lo = zero(hi)
     m = mean(c)
@@ -227,21 +280,23 @@ function var(c::Compete)
     return max(zero(diff), diff)
 end
 
-@doc "
+@doc """
 
 Survival of the racing-hazard marginal any-event time at `t`: `∏_k S_k(t)`.
 
 See also: [`Compete`](@ref)
-"
+"""
 ccdf(c::Compete, t::Real) = exp(_hazard_logsurvival(c, t))
 logccdf(c::Compete, t::Real) = _hazard_logsurvival(c, t)
 
-# A racing-hazard node is a univariate leaf for the survival surface (#465 / the
+# A racing-hazard node is a univariate leaf for the survival surface (the
 # forward path): its AD-safe survival is just `_hazard_logsurvival`, so an outer
 # `logccdf_ad_safe`/`ccdf_ad_safe` query (e.g. a parent racing node) recurses
 # through the already-AD-safe terms rather than the stock `logccdf`.
 EpiAwareADTools.logccdf_ad_safe(c::Compete, t::Real) = _hazard_logsurvival(c, t)
-EpiAwareADTools.ccdf_ad_safe(c::Compete, t::Real) = exp(_hazard_logsurvival(c, t))
+EpiAwareADTools.ccdf_ad_safe(c::Compete, t::Real) = exp(
+    _hazard_logsurvival(c, t)
+)
 cdf(c::Compete, t::Real) = -expm1(_hazard_logsurvival(c, t))
 function logcdf(c::Compete, t::Real)
     return log1mexp(_hazard_logsurvival(c, t))
@@ -259,7 +314,10 @@ end
 # marginal time alone is wanted.
 _one_of_marginal_rand(rng::AbstractRNG, c::Compete) = _rand_outcome(rng, c)[2]
 
-@doc "
+# Every cause still at risk: the product of the causes' survivals.
+_one_of_logsurvival(c::Compete, t::Real) = _hazard_logsurvival(c, t)
+
+@doc """
 
 Score a standalone [`Compete`](@ref) cause record (the shape a bare `rand(c)`
 returns): the cause-resolved sub-density `f_j(t) ∏_{k≠j} S_k(t)` of the winning
@@ -268,21 +326,33 @@ there is no branch-probability term), so `logpdf(c, rand(c))` round-trips. A
 column table (a `NamedTuple` of vectors) is a multi-record source, summed per
 row.
 
-See also: [`rand`](@ref), [`event_names`](@ref)
-"
+A record with no cause scores `0` unless it carries a follow-up time
+`obs_time = D`: it is then right censored at `D` and scores
+`Σ_k log S_k(D - o)`, the probability that no cause has fired by `D` (a
+defective cause's never-firing mass stays in it). A cause observed after `D` is
+an error.
+
+See also: [`rand`](@ref), [`event_names`](@ref),
+[`reserved_record_fields`](@ref)
+"""
 function logpdf(c::Compete, x::NamedTuple)
     Tables.istable(x) && return _one_of_table_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
+    _uses_event_windows(Val(_flat_event_names(c)), typeof(x)) &&
+        return _one_of_event_logpdf(c, x)
     events = _row_event_vector_by_name(_flat_event_names(c), x)
     obs_i = _observed_one_of_outcome(c, events)
-    obs_i == 0 && return 0.0
+    D = _row_obs_time(x)
+    obs_i == 0 && return _one_of_at_risk_logpdf(c, events[1], D)
     y = events[obs_i + 1]
     o = events[1]
+    D === nothing || y === missing ||
+        _check_within_follow_up(y, D, component_names(c)[obs_i])
     # `obs_i > 0` guarantees the winning slot and the origin are observed; the
     # guard narrows the `Union{Missing, Float64}` cells to `Float64` for the
     # scorer (the branch is unreachable for a `rand`-shaped record).
     (y === missing || o === missing) && return 0.0
-    return _hazard_cause_logpdf(c, obs_i, y - o)
+    return _hazard_cause_logpdf(c, obs_i, y - o, logpdf)
 end
 
 # Racing-hazard form of `_rand_outcome`; documented on the internal umbrella
@@ -290,23 +360,24 @@ end
 # per cause and returns the `argmin` cause name with its `min` time.
 function _rand_outcome(rng::AbstractRNG, c::Compete)
     n = _n_branches(c)
-    best_i = 1
-    best_t = rand(rng, c.delays[1])
-    @inbounds for k in 2:n
+    best_i = 0
+    best_t = missing
+    @inbounds for k in 1:n
         t = rand(rng, c.delays[k])
-        if t < best_t
+        # A defective cause draws `missing` when it does not fire.
+        t === missing && continue
+        if best_i == 0 || t < best_t
             best_t = t
             best_i = k
         end
     end
+    # No cause fired: the race records no event time.
+    best_i == 0 && return component_names(c)[1], missing
     return component_names(c)[best_i], best_t
 end
 _rand_outcome(c::Compete) = _rand_outcome(default_rng(), c)
 
-# The panelled quadrature window (`_hazard_panelled_integrate`) that keeps a
-# wide shared window from starving the region where the mass actually sits
-# was introduced in issue #294.
-@doc "
+@doc """
 
 The derived per-cause winning probabilities of a racing-hazard
 [`Compete`](@ref) node: `P(cause = j) = ∫ f_j(t) ∏_{k≠j} S_k(t) dt`,
@@ -341,26 +412,17 @@ probs(node)
 ```
 
 See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
-"
+"""
 function probs(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("probs")
-    lo = _hazard_support_floor(c)
-    hi_raw = _hazard_support_ceiling(c)
-    # Bind `hi` unconditionally (a ternary, not `isfinite(hi) || (hi = ...)`): the
-    # short-circuit-assignment form leaves `hi` only conditionally assigned, and the
-    # `ntuple` closure below that captures it then trips JET's `local variable hi is
-    # not defined` (the closure cannot prove the assignment branch ran). An
-    # unbounded cause support falls back to a finite high-quantile quad window.
-    hi = isfinite(hi_raw) ? hi_raw : lo + _hazard_quad_window(c)
+    lo, hi = _hazard_window(c)
     n = _n_branches(c)
     # Computed once and shared across every cause's integral below: the
     # breaks depend only on `c`'s causes and the window, not on which cause
-    # is winning (#294).
-    breaks = _hazard_panel_breaks(c, float(lo), float(hi))
+    # is winning.
+    breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
     winning = ntuple(n) do j
-        _hazard_integrate_over_breaks(
-            t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks
-        )
+        _cause_winning_mass(c, j, lo, hi, breaks)
     end
     # The winning split is mathematically sub-stochastic: it sums to
     # `1 - ∏ S_k(∞) ≤ 1`, the deficit being a defective cause's never-resolved
@@ -370,6 +432,45 @@ function probs(c::Compete)
     total = sum(winning)
     winning = total > one(total) ? winning ./ total : winning
     return NamedTuple{component_names(c)}(winning)
+end
+
+# The probability that cause `j` wins. A cause with a density wins with the
+# integral of its sub-density over the window. A point-mass cause at `c` (a
+# deterministic cut-off such as a fixed isolation time) has no density to
+# integrate: it wins when every other cause is still waiting at `c`, with
+# probability `∏_{k≠j} S_k(c)`.
+function _cause_winning_mass(c::Compete, j::Int, lo, hi, breaks)
+    point = _point_mass(c.delays[j])
+    point === nothing || return exp(_others_logsurvival(c, j, point))
+    return _hazard_integrate_over_breaks(
+        t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks
+    )
+end
+
+# The location of a point-mass cause, or `nothing` for a cause with a density.
+_point_mass(d::Distributions.Dirac) = d.value
+_point_mass(d) = nothing
+
+# The log probability that every cause other than `j` is still waiting at `t`.
+function _others_logsurvival(c::Compete, j::Int, t::Real)
+    n = _n_branches(c)
+    return sum(
+        ntuple(
+            k -> k == j ? zero(_cause_logsurvival(c.delays[k], t)) :
+                _cause_logsurvival(c.delays[k], t), n
+        )
+    )
+end
+
+# The race's quadrature domain: its support floor to its ceiling, or, for an
+# unbounded cause support, to a finite high-quantile window. Bound
+# unconditionally (a ternary, not `isfinite(hi) || (hi = ...)`), so a closure
+# capturing `hi` passes JET's `local variable hi is not defined` check.
+function _hazard_window(c::Compete)
+    lo = _hazard_support_floor(c)
+    hi_raw = _hazard_support_ceiling(c)
+    hi = isfinite(hi_raw) ? hi_raw : lo + _hazard_quad_window(c)
+    return lo, hi
 end
 
 # Evaluate `f()`, returning `default` instead of propagating an exception. Used
@@ -400,11 +501,11 @@ end
 # quantile of the soonest-firing marginal, so the tail beyond it carries
 # negligible mass for the winning-probability integral. Falls back to a
 # moment-based window (`mean + 10*std`) when a cause has no `quantile` method
-# (e.g. a composite/convolved cause) or its `0.9999` quantile is itself
-# non-finite; a cause with neither a usable `quantile` nor usable moments
-# (e.g. a defective node, whose true upper quantile is infinite) is ignored
-# rather than letting it poison the shared window. Errors only if no cause
-# has any usable bound.
+# (e.g. a composite/convolved cause) or the quantile at `0.9999` of the mass
+# it holds (`0.9999 p` for a defective cause) is itself non-finite; a cause
+# with neither a usable `quantile` nor usable moments is ignored rather than
+# letting it poison the shared window. Errors only if no cause has any usable
+# bound.
 #
 # This only chooses the window's SIZE. Making the quadrature accurate over
 # that window (however wide) is `_hazard_panelled_integrate`'s job, below.
@@ -412,26 +513,26 @@ function _hazard_quad_window(c::Compete)
     windows = filter(isfinite, map(_component_quad_window, c.delays))
     isempty(windows) && throw(
         ArgumentError(
-            "no cause of this Compete node has a usable quadrature window " *
-                "(a finite `quantile(cause, 0.9999)` and a finite `mean`/`std` are " *
-                "both unavailable for every cause); provide at least one cause " *
-                "with one of these"
+            "no cause of this Compete node has a usable quadrature " *
+                "window (a finite `quantile(cause, 0.9999 * p)` and a finite " *
+                "`mean`/`std` are both unavailable for every cause); provide " *
+                "at least one cause with one of these"
         )
     )
     return maximum(windows)
 end
 
-# The quadrature window bound for one cause: its own `0.9999` quantile when
-# finite, else a moment-based `mean + 10*std` window, else `Inf` (no usable
-# bound; the caller ignores this cause).
+# The quadrature window bound for one cause: its own quantile at `0.9999` of its
+# mass when finite, else a moment-based `mean + 10*std` window, else `Inf` (no
+# usable bound; the caller ignores this cause).
 function _component_quad_window(d)
-    q = _try_or(() -> float(quantile(d, 0.9999)), Inf)
+    q = _try_or(() -> float(quantile(d, _mass_level(d, 0.9999))), Inf)
     isfinite(q) && return q
     return _try_or(() -> float(mean(d) + 10 * std(d)), Inf)
 end
 
 # ----------------------------------------------------------------------------
-# Quantile-panelled quadrature for a wide shared window (#294)
+# Quantile-panelled quadrature for a wide shared window
 # ----------------------------------------------------------------------------
 #
 # A fixed 64-node Gauss-Legendre rule over the FULL shared window (`_PRIMARY`)
@@ -445,7 +546,7 @@ end
 #
 # ConvolvedDistributions solves the identical problem for its own convolution
 # quadrature by splitting the window at the integration component's quantile
-# breaks (`_panel_integrate`/`_panel_breaks`, its issue #49): node density
+# breaks (`_panel_integrate`/`_panel_breaks`): node density
 # then follows the mass rather than the raw window width. Those helpers are
 # ConvolvedDistributions internals (not part of its public surface), so this
 # mirrors the same idea directly against the public `GaussLegendre`/
@@ -461,27 +562,72 @@ end
 # graduated resolution around its own scale). A cause's own finite support
 # boundary is a break in its own right (a discontinuity, e.g. `Pareto`'s
 # density jumps from zero at its lower bound), not just a quantile.
-const _HAZARD_PANEL_PROBS = (0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999)
+const _HAZARD_PANEL_PROBS = (
+    0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999,
+)
+
+# A break is where a panel starts, not part of the integrand: the integral does
+# not depend on it, so it is taken at its primal value (a dual-number cause
+# parameter would not fit the `Float64` breaks otherwise).
+_break_value(x) = Float64(primal(x))
+
+# A defective cause's `cdf` tops out at its occurrence probability, so a window
+# or break at probability level `q` is taken at `q` of the mass it holds.
+_mass_level(d, q) = q * Float64(primal(occurrence_probability(d)))
+
+@doc """
+    panel_breaks(d)
+
+Interior points where cause `d`'s density or hazard is discontinuous, so
+[`Compete`](@ref) quadrature places panel edges at them instead of integrating
+across a jump.
+
+Defaults to `()`; wrapper types such as `Shared`, `Uncertain` and `Truncated`
+forward to their underlying distribution.
+
+# Arguments
+- `d`: a cause distribution in a [`Compete`](@ref) node.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.panel_breaks(Gamma(2.0, 1.0))
+
+# output
+
+()
+```
+
+# See also
+- [`Compete`](@ref), [`outcome_time`](@ref)
+"""
+panel_breaks(::Any) = ()
+panel_breaks(d::Truncated) = panel_breaks(d.untruncated)
 
 function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     breaks = Float64[]
     for bound in (
-            _try_or(() -> float(minimum(d)), NaN),
-            _try_or(() -> float(maximum(d)), NaN),
+            _try_or(() -> _break_value(minimum(d)), NaN),
+            _try_or(() -> _break_value(maximum(d)), NaN),
         )
         isfinite(bound) && lo < bound < hi && push!(breaks, bound)
     end
+    for b in panel_breaks(d)
+        v = _try_or(() -> _break_value(b), NaN)
+        isfinite(v) && lo < v < hi && push!(breaks, v)
+    end
     got_quantile = false
     for p in _HAZARD_PANEL_PROBS
-        q = _try_or(() -> float(quantile(d, p)), NaN)
+        q = _try_or(() -> _break_value(quantile(d, _mass_level(d, p))), NaN)
         if isfinite(q)
             got_quantile = true
             lo < q < hi && push!(breaks, q)
         end
     end
     got_quantile && return breaks
-    m = _try_or(() -> float(mean(d)), NaN)
-    s = _try_or(() -> float(std(d)), NaN)
+    m = _try_or(() -> _break_value(mean(d)), NaN)
+    s = _try_or(() -> _break_value(std(d)), NaN)
     (isfinite(m) && isfinite(s) && s > 0) || return breaks
     for k in (0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0)
         b = m + k * s
@@ -499,6 +645,16 @@ function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64)
     end
     sort!(unique!(breaks))
     return breaks
+end
+# The same breaks with extra `kinks` inside `(lo, hi)` added as panel edges.
+function _hazard_panel_breaks(
+        c::Compete, lo::Float64, hi::Float64, kinks::Tuple
+    )
+    breaks = _hazard_panel_breaks(c, lo, hi)
+    for k in kinks
+        lo < k < hi && push!(breaks, k)
+    end
+    return sort!(unique!(breaks))
 end
 
 # Per-panel rule: far fewer nodes than the single-window `_PRIMARY`, since
@@ -522,8 +678,7 @@ function _hazard_integrate_over_breaks(f::F, lo, hi, breaks) where {F}
     return acc
 end
 
-# This panelling design was introduced in issue #294.
-@doc "
+@doc """
 
 Integrate `f` over `[lo, hi]`, splitting at each of `c`'s causes' own
 quantile (or moment) markers so a wide shared window doesn't starve the
@@ -532,21 +687,22 @@ region where the mass actually sits. Falls back to the single-window
 narrow, or every cause lacking a usable quantile/moment marker).
 
 See also: [`probs`](@ref), [`mean`](@ref), [`var`](@ref)
-"
+"""
 function _hazard_panelled_integrate(f::F, lo, hi, c::Compete) where {F}
-    breaks = _hazard_panel_breaks(c, float(lo), float(hi))
+    breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
     return _hazard_integrate_over_breaks(f, lo, hi, breaks)
 end
 
-@doc "
+@doc """
 
 The probability that any (non-no-event) outcome occurs for a one_of node.
 
-For a racing-hazard [`Compete`](@ref) node `occurrence_probability` is the
-sum of the derived per-cause split `Distributions.probs` returns (one for
-proper, eventually-certain causes; the resolved mass for a defective node).
-For a fixed-probability [`Resolve`](@ref) node it is one minus the no-event
-branch mass.
+For a racing-hazard [`Compete`](@ref) node it is `1 - ∏_k (1 - p_k)`, where
+`p_k` is each cause's own `occurrence_probability`: one when every cause is
+proper, below one when every cause can fail to fire. It equals the sum of the
+per-cause split `Distributions.probs` returns, computed exactly rather than by
+quadrature. For a fixed-probability [`Resolve`](@ref) node it is one minus the
+no-event branch mass.
 
 # Arguments
 - `c`: the [`Compete`](@ref) node whose any-event probability to read.
@@ -560,34 +716,63 @@ occurrence_probability(node)
 
 # output
 
-0.9999999996178214
+1.0
 ```
 
 # See also
-- `Distributions.probs`: the per-outcome winning split this sums.
-"
+- `Distributions.probs`: the per-outcome winning split.
+"""
 function occurrence_probability(c::Compete)
-    return sum(values(probs(c)))
+    # Each cause eventually fires with its own occurrence probability, so the
+    # race fires unless every cause fails to.
+    return 1 - prod(d -> 1 - occurrence_probability(d), c.delays)
 end
 
 # ----------------------------------------------------------------------------
-# Cause-resolved sub-density leaf (for the forward convolve stream)
+# Cause-resolved sub-density leaf (per-outcome delay)
 # ----------------------------------------------------------------------------
 #
-# The forward `convolve_series(stack, series)` per-outcome stream of a
-# racing-hazard node is `series ⊛ pmf(f_j ∏_{k≠j} S_k)`, sub-stochastic: each
-# outcome's mass equals its derived winning probability, the deficit being the
-# one_of fraction. `_HazardCauseDelay` is the cause-resolved sub-density of one
+# The per-outcome sub-density stream of a racing-hazard node is
+# sub-stochastic: each outcome's mass equals its derived winning probability,
+# the deficit being the one_of fraction. `_HazardCauseDelay` is the
+# cause-resolved sub-density of one
 # cause `j` of a [`Compete`](@ref) node as a (defective) univariate
 # distribution: its `pdf` is `f_j(t) ∏_{k≠j} S_k(t)` and its `cdf` is that
 # sub-density integrated from the support floor to `t` (the cause-`j` winning
-# probability accumulated by time `t`). The convolve layer discretises it through
-# `interval_censored`, so the resulting masses are exactly the sub-stochastic
-# per-outcome stream (no renormalise). AD-safe: the leaf params flow through the
-# log-sum / quadrature.
+# probability accumulated by time `t`). Discretised by interval censoring, its
+# masses are exactly the sub-stochastic per-outcome stream (no renormalise);
+# the ComposableRecurrences extension is its intended consumer. AD-safe: the
+# leaf params flow through the log-sum / quadrature.
 struct _HazardCauseDelay{H <: Compete} <: UnivariateDistribution{Continuous}
     node::H
     cause::Int
+end
+
+# Quadrature elsewhere (ConvolvedDistributions' window, used by
+# CensoredDistributions' primary censoring) evaluates its window on a copy with
+# AD-stripped parameters. The cause-resolved delay does not round-trip through
+# `params`, so it is rebuilt around its node's own primal copy
+# (`primal_copies.jl`).
+function EpiAwareADTools.primal_distribution(d::_HazardCauseDelay)
+    return _HazardCauseDelay(
+        EpiAwareADTools.primal_distribution(d.node), d.cause
+    )
+end
+
+# The cause-resolved delay is defective: its mass is the cause's winning
+# probability, so `cdf(d, Inf) == occurrence_probability(d)`.
+function occurrence_probability(d::_HazardCauseDelay)
+    return probs(d.node)[d.cause]
+end
+
+# A window for quadrature over the cause-resolved delay (ConvolvedDistributions
+# asks for one at a level `p` of the mass it holds), not a true quantile:
+# `cdf(d, quantile(d, p)) != p`. The delay lives on the race's time axis, so use
+# the race time's quantile at the same fraction of the race's own mass, which
+# stays finite when causes are defective.
+function quantile(d::_HazardCauseDelay, p::Real)
+    q = min(p / Float64(primal(occurrence_probability(d))), 1.0)
+    return quantile(d.node, _mass_level(d.node, q))
 end
 
 Base.minimum(d::_HazardCauseDelay) = minimum(d.node)
@@ -600,27 +785,35 @@ function logpdf(d::_HazardCauseDelay, t::Real)
 end
 pdf(d::_HazardCauseDelay, t::Real) = exp(logpdf(d, t))
 
-# The cause-`j` winning probability accumulated by `t`: `∫_lo^t f_j ∏_{k≠j} S_k`.
-# Quantile-panelled Gauss-Legendre over the support floor to `t` (AD-safe; the
-# leaf params flow through the integrand), same as `probs` (#294): `t` can be
-# arbitrarily far out for a heavy-tailed node, so a single fixed-node rule over
-# `[lo, t]` is exactly the wide-window failure mode `_hazard_panelled_integrate`
-# guards against. A `t` at or below the floor has zero mass.
+# The cause-`j` winning probability accumulated by `t`:
+# `∫_lo^t f_j ∏_{k≠j} S_k`. Quantile-panelled Gauss-Legendre over the support
+# floor to `t` (AD-safe; the leaf params flow through the integrand), same as
+# `probs`: `t` can be arbitrarily far out for a heavy-tailed node, so a single
+# fixed-node rule over `[lo, t]` is exactly the wide-window failure mode
+# `_hazard_panelled_integrate` guards against. A `t` at or below the floor has
+# zero mass. Integrated over the same window as `probs`, so beyond it (and at
+# `Inf`) the cdf is the cause's winning probability rather than a wider, less
+# accurate integral.
 function cdf(d::_HazardCauseDelay, t::Real)
-    lo = float(minimum(d.node))
+    point = _point_mass(d.node.delays[d.cause])
+    if point !== nothing
+        mass = exp(_others_logsurvival(d.node, d.cause, point))
+        return t < point ? zero(mass) : mass
+    end
+    lo, hi = _hazard_window(d.node)
     t <= lo && return zero(float(t))
     return _hazard_panelled_integrate(
         u -> exp(_hazard_cause_logpdf(d.node, d.cause, u)),
-        lo, float(t), d.node
+        lo, float(min(t, hi)), d.node
     )
 end
 
-@doc "
+@doc """
 
 Print a [`Compete`](@ref) node as a recursive indented tree.
 
 See also: [`Compete`](@ref)
-"
+"""
 function Base.show(io::IO, ::MIME"text/plain", c::Compete)
     _show_composer_tree(io, c)
     return nothing

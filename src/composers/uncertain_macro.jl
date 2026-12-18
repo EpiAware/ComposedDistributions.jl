@@ -48,7 +48,7 @@ function _rewrite_uncertain(ex)
     return _maybe_uncertain(Expr(ex.head, new_args...))
 end
 
-@doc "
+@doc """
 
 Read distribution-valued constructor arguments as parameter priors.
 
@@ -81,10 +81,10 @@ unrewritten; reach those through the explicit [`uncertain`](@ref) constructor.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-# `shape` uncertain, `scale` fixed at 1.0.
+# `alpha` uncertain, `theta` fixed at 1.0.
 @uncertain Gamma(Normal(0.7, 0.2), 1.0)
 
-# A whole tree: only the Gamma leaf's shape is made uncertain.
+# A whole tree: only the Gamma leaf's alpha is made uncertain.
 @uncertain compose((
     onset = Gamma(LogNormal(log(2.0), 0.2), 1.0),
     admit = LogNormal(0.5, 0.4)))
@@ -92,14 +92,14 @@ using ComposedDistributions, Distributions
 # output
 
 Parallel (2 branches)
-├─ onset: uncertain(Gamma(1.0, 1.0); shape = LogNormal(0.6931471805599453, 0.2))
+├─ onset: uncertain(Gamma(1.0, 1.0); alpha = LogNormal(0.6931471805599453, 0.2))
 └─ admit: LogNormal(0.5, 0.4)
 ```
 
 # See also
 - [`uncertain`](@ref): the constructor this expands to.
 - [`Uncertain`](@ref): the leaf type it builds.
-"
+"""
 macro uncertain(ex)
     return esc(_rewrite_uncertain(ex))
 end

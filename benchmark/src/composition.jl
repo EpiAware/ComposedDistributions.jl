@@ -37,7 +37,9 @@ end
 # --- Resolve: fixed-probability mixture marginal ---
 
 let
-    r = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
+    r = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+    )
     SUITE["Composition"]["Resolve"] = BenchmarkGroup()
     SUITE["Composition"]["Resolve"]["construct"] = @benchmarkable resolve(
         :death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)

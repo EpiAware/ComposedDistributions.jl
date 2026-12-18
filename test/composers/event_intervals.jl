@@ -1,9 +1,10 @@
 # `elapsed_between`: the distribution-level elapsed distance between two named
 # events of a chain, the counterpart to the sample-level difference of two event
-# positions (#274). Components are continuous throughout; discrete-component
-# behaviour follows whatever Convolved#85 rules for `convolved`'s value support.
+# positions. Components are continuous throughout; discrete-component
+# behaviour follows whatever ConvolvedDistributions rules for `convolved`'s
+# value support.
 
-@testitem "elapsed_between: elapsed-distance law between two named events (#274)" begin
+@testitem "elapsed_between: elapsed-distance law between two named events" begin
     using ComposedDistributions: update
     using Distributions
 
@@ -33,7 +34,7 @@
     @test mean(span) ≈ mean(LogNormal(0.5, 0.4)) + mean(Gamma(1.5, 1.0))
 end
 
-@testitem "elapsed_between: rejects reversed, unknown, uncertain and non-chain (#274)" begin
+@testitem "elapsed_between: rejects reversed, unknown, uncertain and non-chain" begin
     using ComposedDistributions: update
     using Distributions
 

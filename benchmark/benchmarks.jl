@@ -13,4 +13,5 @@ const SUITE = BenchmarkGroup()
 
 # Include benchmark definitions
 include("src/composition.jl")
+include("src/event_records.jl")
 include("src/ad_gradients.jl")

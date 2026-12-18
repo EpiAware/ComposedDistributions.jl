@@ -1,6 +1,6 @@
 # --- generic realisation ----------------------------------------------------
 
-"""
+@doc raw"""
     _composer_rand(rng, d)
 
 The vector-valued realisation of a composer: the generic per-leaf-value draw
@@ -12,7 +12,9 @@ labelled outputs below (`_named_composer_rand`, `mean`/`var`/`std` of a
 `Parallel`) wrap it by name for users.
 """
 function _composer_rand(rng::AbstractRNG, d::Union{Sequential, Parallel})
-    return _composite_rand(rng, d.components, float(eltype(d)))
+    return _composite_rand(
+        rng, d.components, float(eltype(d)); chain = d isa Sequential
+    )
 end
 
 # Sample an outcome index from the branch probabilities by inverse-CDF (a single
@@ -50,46 +52,51 @@ end
 # derivation). A result that is already a `NamedTuple` passes through unchanged.
 function _as_named(names::Tuple, v::AbstractVector)
     length(names) == length(v) || _throw_as_named_dimmismatch(names, v)
-    return NamedTuple{names}(Tuple(v))
+    return NamedTuple{names}(ntuple(i -> v[i], Val(length(names))))
 end
 _as_named(::Tuple, v::NamedTuple) = v
 
 # Label a top-level composer realisation: the flat per-value vector wrapped by
 # the composer's per-value leaf names.
 function _named_composer_rand(rng::AbstractRNG, d)
+    d isa Union{Sequential, Parallel} && _has_anchor(d) &&
+        return _anchored_record_rand(rng, d)
+    d isa Union{Sequential, Parallel} && _has_one_of_slot(d) &&
+        return _outcome_record_rand(rng, d)
     return _as_named(_output_names(d), _composer_rand(rng, d))
 end
 
-# The output names matching the per-value vector of `rand(d)`: the per-value leaf
-# names (one name per leaf value, no latent origin).
+# The output names matching the per-value vector of `rand(d)`: the per-value
+# leaf names (one name per leaf value, no latent origin).
 _output_names(d::Union{Sequential, Parallel}) = _value_names(d)
 
 # Per-value leaf names of a composer, in the same depth-first layout as the
-# generic `_composite_rand`: one name per leaf value, a nested composer recursing
-# into its children, a leaf / `Resolve` named by its component name. Names from
-# nested levels are joined into a single dotted-underscore path (`:r1_step_1`) so
-# a positional default repeated across nesting levels still yields unique
-# NamedTuple keys (a leaf at the top level keeps its bare name).
-function _value_names(d::Union{Sequential, Parallel})
+# generic `_composite_rand`: one name per leaf value, a nested composer
+# recursing into its children, a leaf / `Resolve` named by its component name.
+# Names from nested levels are joined into a single dotted-underscore path
+# (`:r1_step_1`) so a positional default repeated across nesting levels still
+# yields unique NamedTuple keys (a leaf at the top level keeps its bare name).
+_value_names(d::Union{Sequential, Parallel}) = _value_names_of(typeof(d))
+
+# Read from the tree's type only, so a concrete tree's names fold to a
+# constant (see `_event_names_of`).
+Base.@assume_effects :foldable function _value_names_of(::Type{T}) where {T}
     out = Symbol[]
-    names = component_names(d)
-    for i in eachindex(d.components)
-        _append_value_names!(out, (names[i],), d.components[i])
+    for (name, C) in zip(_node_names(T), _child_types(T))
+        _append_value_names!(out, (name,), C)
     end
     return Tuple(out)
 end
 
 function _append_value_names!(
-        out, path::Tuple,
-        child::Union{Sequential, Parallel}
-    )
-    cnames = component_names(child)
-    for i in eachindex(child.components)
-        _append_value_names!(out, (path..., cnames[i]), child.components[i])
+        out, path::Tuple, ::Type{C}
+    ) where {C <: Union{Sequential, Parallel}}
+    for (name, D) in zip(_node_names(C), _child_types(C))
+        _append_value_names!(out, (path..., name), D)
     end
     return out
 end
-function _append_value_names!(out, path::Tuple, ::Any)
+function _append_value_names!(out, path::Tuple, ::Type)
     push!(out, _join_value_path(path))
     return out
 end
@@ -155,20 +162,49 @@ function logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     # labelled draw (scalar fields) scores below. Mirrors `Choose`'s table path.
     Tables.istable(x) &&
         return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
-    return logpdf(d, _named_value_vector(d, x))
+    E = Val(_flat_event_names(d))
+    V = Val(_value_names(d))
+    d isa Sequential && return _sequential_record_logpdf(d, E, V, x)
+    return _parallel_record_logpdf(d, E, V, x)
 end
 
-# The per-value vector of a composer from a labelled draw, matched to the
-# `_value_names(d)` layout by name. `Missing`-admitting: a `missing` field value
-# passes through unchanged, scored by the composer's `Missing`-admitting
-# `logpdf`.
-function _named_value_vector(d::Union{Sequential, Parallel}, x::NamedTuple)
+@doc raw"""
+
+The positional value vector of a `Sequential` or `Parallel` composer from a
+labelled draw.
+
+Matches the fields of `x` to the composer's value layout by name, so the
+fields may come in any order, and returns a `Vector{Union{Missing, Float64}}`
+in the order the composer's positional `logpdf` expects. A `missing` field
+passes through unchanged. A field that is not a value of the composer, or a
+value with no field, is an `ArgumentError`.
+
+# Arguments
+- `d`: the `Sequential` or `Parallel` composer.
+- `x`: a labelled draw, as `rand(d)` returns.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+chain = sequential(:a_b => Gamma(2.0, 1.0), :b_c => Gamma(1.0, 1.0))
+ComposedDistributions.named_value_vector(chain, (b_c = 1.0, a_b = 2.5))
+
+# output
+
+2-element Vector{Union{Missing, Float64}}:
+ 2.5
+ 1.0
+```
+"""
+function named_value_vector(d::Union{Sequential, Parallel}, x::NamedTuple)
     vnames = _value_names(d)
     for k in keys(x)
         k in vnames || throw(
             ArgumentError(
-                "draw field $(repr(k)) is not a value of this composer; expected " *
-                    "$(collect(vnames)) (reordering is allowed; names are not)"
+                "draw field $(repr(k)) is not a value of this composer; " *
+                    "expected $(collect(vnames)) (reordering is allowed; " *
+                    "names are not)"
             )
         )
     end

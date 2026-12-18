@@ -1,5 +1,5 @@
 # --- AbstractOneOf: the shared supertype for the one_of-outcome composers ---
-@doc raw"
+@doc raw"""
 
 Shared supertype of the one_of-outcome composers.
 
@@ -29,7 +29,7 @@ true
 
 # See also
 - [`Resolve`](@ref), [`Compete`](@ref): the concrete one_of nodes.
-"
+"""
 abstract type AbstractOneOf <:
 AbstractComposedDistribution{Univariate, Continuous} end
 
@@ -38,7 +38,7 @@ AbstractComposedDistribution{Univariate, Continuous} end
 # `Compete.jl`).
 _n_branches(c::AbstractOneOf) = length(component_names(c))
 
-@doc "
+@doc """
 
 Marker distribution for a no-event (absorbing) outcome of a [`resolve`](@ref)
 node: the outcome where *nothing happens* and no event time is written.
@@ -57,18 +57,20 @@ absorbing branch so the one_of node carries its mass `q`.
 # See also
 - [`resolve`](@ref): the fixed-probability constructor.
 - [`Resolve`](@ref): the mixture one_of node.
-"
+"""
 struct NoEvent <: UnivariateDistribution{Continuous} end
 
-# `NoEvent` is a marker, not a sampleable density: every density / draw / support
-# query errors with a clear message so a stray use surfaces immediately rather
-# than silently scoring a degenerate term. The one_of scorers special-case the
-# no-event branch (its mass is a survival term, never `logpdf(NoEvent(), .)`).
+# `NoEvent` is a marker, not a sampleable density: every density / draw /
+# support query errors with a clear message so a stray use surfaces immediately
+# rather than silently scoring a degenerate term. The one_of scorers
+# special-case the no-event branch (its mass is a survival term, never
+# `logpdf(NoEvent(), .)`).
 function _no_event_error()
     throw(
         ArgumentError(
-            "NoEvent is a marker for a one_of no-event branch and has no density or " *
-                "support; its mass is scored as a survival term by the one_of node"
+            "NoEvent is a marker for a one_of no-event branch and has no " *
+                "density or support; its mass is scored as a survival term " *
+                "by the one_of node"
         )
     )
 end
@@ -89,17 +91,17 @@ _is_no_event(::NoEvent) = true
 _is_no_event(::Any) = false
 
 # Whether a one_of node carries a no-event branch (one of its delays is the
-# marker). Such a node is a defective marginal (the observed-time mass is `< 1`),
-# so its scalar `logpdf` / `mean` / `as_mixture` error: it is multivariate /
-# sub-stochastic, scored only through the event-vector path.
+# marker). Such a node is a defective marginal (the observed-time mass is
+# `< 1`), so its scalar `logpdf` / `mean` / `as_mixture` error: it is
+# multivariate / sub-stochastic, scored only through the event-vector path.
 _has_no_event(c::AbstractOneOf) = any(_is_no_event, c.delays)
 
-# `_is_composer_outcome` / `_is_nonterminal` (the non-terminal one_of predicate,
-# #466 Feature 3) reference `Sequential` / `Parallel` / `Choose`, which are loaded
+# `_is_composer_outcome` / `_is_nonterminal` (the non-terminal one_of
+# predicates) reference `Sequential` / `Parallel` / `Choose`, which are loaded
 # after this file, so they are defined in `nesting.jl` (loaded once all composer
 # types exist) rather than here.
 
-@doc "
+@doc """
 
 Resolve outcomes composed from any univariate distributions: exactly one of
 several outcomes occurs, governed by branch probabilities summing to one.
@@ -116,7 +118,8 @@ Being univariate, a `Resolve` nests as a child of [`Sequential`](@ref) or
 selection and censoring are not part of this type.
 
 The branch probabilities are ordinarily fixed structure. To estimate them,
-attach a simplex-valued `Distributions.Dirichlet` prior with
+attach a simplex-valued `Distributions.Dirichlet` prior (or the
+[`no_prior`](@ref)`()` marker, free with no prior chosen yet) with
 [`update`](@ref)`(node, (branch_probs = Dirichlet(α),))`: the `Dirichlet` is
 what you write, but the codec estimates the node through the `Dirichlet`'s K-1
 stick-breaking coordinates (`:stick_1 … :stick_{K-1}`, each a `Beta`, so every
@@ -129,24 +132,27 @@ probabilities are recovered from any draw (via [`update`](@ref) /
   (read with [`component_names`](@ref)).
 - `delays`: tuple of the one_of outcome delay distributions.
 - `branch_probs`: tuple of the branch probabilities, summing to one.
-- `branch_prob_prior`: the attached `Dirichlet` prior when the branch
-  probabilities are uncertain, else `nothing` (fixed structure).
+- `branch_prob_prior`: the attached `Dirichlet` prior (or [`no_prior`](@ref)
+  marker) when the branch probabilities are uncertain, else `nothing` (fixed
+  structure).
 
 # See also
 - [`as_mixture`](@ref): the `MixtureModel` lowering
-- [`update`](@ref): attach a `Dirichlet` to estimate the branch probabilities
+- [`update`](@ref): attach a `Dirichlet`/`no_prior()` to estimate the branch
+  probabilities
 - [`Sequential`](@ref): a chain of additive steps
 - [`Parallel`](@ref): independent branches
-"
+"""
 struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
     "Tuple of the one_of outcome delay distributions."
     delays::D
     "Tuple of the branch probabilities, summing to one."
     branch_probs::P
     "The attached simplex-valued prior over the branch probabilities (a
-    `Distributions.Dirichlet`), or `nothing` when the probabilities are fixed
-    structure. When present the branch probabilities are estimated through the
-    stick-breaking codec: the user writes the `Dirichlet`, K-1 stick
+    `Distributions.Dirichlet`, or the `no_prior()` marker), or `nothing` when
+    the probabilities are fixed structure. When present the branch
+    probabilities are estimated through the stick-breaking codec: the user
+    writes the `Dirichlet` (or marks it `no_prior()`), K-1 stick
     coordinates are what the sampler estimates, and the probabilities are
     recovered from any draw (see [`update`](@ref))."
     branch_prob_prior::S
@@ -199,30 +205,87 @@ function Resolve(
     return Resolve{names}(delays, branch_probs, branch_prob_prior)
 end
 
-component_names(::Resolve{names}) where {names} = names
+# The attached `branch_prob_prior` (an uncertain node's `Dirichlet`) is fixed
+# structure at the node itself, not a per-outcome free parameter (its K-1
+# stick coordinates ride the node's own `:param` rows separately). A fixed
+# node (no attached prior) reports no attributes.
+#
+# An UNCERTAIN node also reports its probabilities here, because its `:param`
+# rows are the K-1 stick coordinates rather than the simplex: recovering the
+# probabilities from those is a stick-breaking round trip that agrees only to
+# floating-point rounding (a `(0.7, 0.3)` node comes back `(0.7,
+# 0.30000000000000004)`), so the node's own point rides an `:attribute` row
+# instead. Exactly the reason a pooled parameter's `:attribute` row carries its
+# `template` value (`Pool.jl`): wherever the `:param` rows are a reparameterised
+# latent, the node's own value is fixed structure alongside them. A FIXED node
+# needs none — its `:param` rows ARE its probabilities, one per outcome.
+function node_attributes(c::Resolve)
+    return c.branch_prob_prior === nothing ? (;) :
+        (;
+            branch_prob_prior = c.branch_prob_prior,
+            branch_probs = c.branch_probs,
+        )
+end
+
+# The reverse. Names come first, and the branch probabilities are node-level
+# rather than children, so they reach `attrs` by one of two routes depending on
+# whether the node is uncertain -- and the `branch_prob_prior` entry is what
+# says which:
+#
+#   - FIXED (no prior): the probabilities are `:param` rows, one per outcome,
+#     under the node's `<edge>.branch_probs` edge, and arrive as that block.
+#   - UNCERTAIN: the `:param` rows there are stick coordinates, so the node's
+#     own probabilities ride its `:attribute` row instead (see
+#     `node_attributes` above) and win the merge.
+#
+# `update(d, table)` writes the prior back over this afterwards; the
+# probabilities it leaves alone (merge mode keeps the node's own), which is
+# why they have to be right here rather than approximately right.
+function from_table(
+        ::Type{<:Resolve}, names::Tuple, children::Tuple,
+        attrs::NamedTuple
+    )
+    prior = get(attrs, :branch_prob_prior, nothing)
+    haskey(attrs, :branch_probs) || throw(
+        ArgumentError(
+            "compose(table): a Resolve node has neither `branch_probs` " *
+                "rows nor a `branch_probs` attribute; composed_to_table " *
+                "writes one or the other for every Resolve"
+        )
+    )
+    block = attrs.branch_probs
+    probs = prior === nothing ? Tuple(block[n] for n in names) : Tuple(block)
+    return Resolve(names, children, probs, prior)
+end
 
 # A `Resolve` with no attached prior is fixed structure; this three-argument
 # form keeps every existing construction path (the `Pair...` constructor,
-# `_rebuild`, `prune`, equality round-trips) building a fixed node unchanged.
+# `node_rebuild`, `prune`, equality round-trips) building a fixed node
+# unchanged.
 function Resolve(names::Tuple, delays::Tuple, branch_probs::Tuple)
     return Resolve(names, delays, branch_probs, nothing)
 end
 
 # A fixed node has no branch-probability prior. An attached prior must be a
 # `Distributions.Dirichlet` over the `k` outcomes (one weight per outcome); it
-# is decomposed into K-1 stick-breaking `Beta`s by the codec.
+# is decomposed into K-1 stick-breaking `Beta`s by the codec. `NoPrior`
+# (`no_prior.jl`) marks the simplex estimated with no prior chosen yet — the
+# marker carries no outcome count of its own, so it skips the length check a
+# `Dirichlet` needs.
 _validate_branch_prob_prior(::Nothing, ::Int) = nothing
+_validate_branch_prob_prior(::NoPrior, ::Int) = nothing
 function _validate_branch_prob_prior(prior, k::Int)
     prior isa Distributions.Dirichlet || throw(
         ArgumentError(
-            "the branch-probability prior must be a `Dirichlet` over the $k " *
-                "outcomes; got a $(typeof(prior))"
+            "the branch-probability prior must be a `Dirichlet` over the " *
+                "$k outcomes, or no_prior() (free, no prior yet); got a " *
+                "$(typeof(prior))"
         )
     )
     length(prior) == k || throw(
         ArgumentError(
-            "the branch-probability `Dirichlet` prior must have one weight per " *
-                "outcome (length $k); got length $(length(prior))"
+            "the branch-probability `Dirichlet` prior must have one " *
+                "weight per outcome (length $k); got length $(length(prior))"
         )
     )
     return nothing
@@ -241,7 +304,8 @@ end
 # backend) and needs only K-1 free dimensions (the simplex dimension).
 
 # The stick-coordinate parameter name for coordinate `k` (`:stick_k`), the label
-# a fitted chain and `params_table` carry for the estimated branch-prob simplex.
+# a fitted chain and `composed_to_table` carry for the estimated branch-prob
+# simplex.
 _stick_name(k::Int) = Symbol(:stick_, k)
 
 # The K-1 stick-coordinate names for a `k`-outcome node.
@@ -256,8 +320,8 @@ function _dirichlet_stick_betas(prior::Distributions.Dirichlet)
     end
 end
 
-# Stick-breaking map: K-1 coordinates `v` in (0, 1) -> a K-simplex, returned as a
-# tuple. Preserves the element type (an AD `Dual` flows through), so the
+# Stick-breaking map: K-1 coordinates `v` in (0, 1) -> a K-simplex, returned as
+# a tuple. Preserves the element type (an AD `Dual` flows through), so the
 # reconstructed probabilities differentiate w.r.t. the estimated coordinates.
 function _stick_to_simplex(v)
     M = length(v)                      # K - 1
@@ -284,7 +348,7 @@ function _simplex_to_stick(p)
     return v
 end
 
-@doc "
+@doc """
 
 Build a [`Resolve`](@ref) node from `name => (delay, branch_prob)` outcomes.
 
@@ -310,17 +374,17 @@ mean(node)
 # See also
 - [`Resolve`](@ref): the composer type
 - [`as_mixture`](@ref): the `MixtureModel` lowering
-"
+"""
 function Resolve(outcomes::Pair...)
     length(outcomes) >= 2 ||
         throw(ArgumentError("Resolve needs at least two outcomes"))
     # `map` over the outcome tuple, not `Tuple(gen)`: a generator-collect lowers
     # to `collect_to!` building an intermediate `Vector` whose element type is
     # the (possibly heterogeneous, e.g. `Tuple{Sequential, Float64}` vs
-    # `Tuple{Gamma, Float64}`) payload union. Enzyme's type analysis rejects that
-    # non-concrete `Array` allocation inside a differentiated `Resolve` build
-    # (`IllegalTypeAnalysisException` on `collect_to!`). `map` over a tuple stays
-    # type-stable and returns a `Tuple` with no `Array` temporary.
+    # `Tuple{Gamma, Float64}`) payload union. Enzyme's type analysis rejects
+    # that non-concrete `Array` allocation inside a differentiated `Resolve`
+    # build (`IllegalTypeAnalysisException` on `collect_to!`). `map` over a
+    # tuple stays type-stable and returns a `Tuple` with no `Array` temporary.
     names = map(o -> o.first, outcomes)
     payloads = map(o -> o.second, outcomes)
     all(n -> n isa Symbol, names) ||
@@ -333,7 +397,7 @@ function Resolve(outcomes::Pair...)
     return Resolve(names, delays, branch_probs)
 end
 
-@doc "
+@doc """
 
 Build a fixed-probability [`Resolve`](@ref) node from
 `name => (delay, branch_prob)` outcomes: exactly one outcome resolves, with cause
@@ -350,6 +414,14 @@ last, or more than one, is rejected. To omit every probability (a racing-hazard
 node where the winning probability is derived from the hazards) use
 [`compete`](@ref) instead.
 
+A branch probability may be a function of a covariate, such as
+`age -> 1 / (1 + exp(-(age - 60) / 10))`.
+The node then depends on the `covariate` keyword's value: [`instantiate`](@ref)
+evaluates the probabilities there and renormalises them to sum to one (a
+residual outcome takes `1 - sum(others)`), with an error if they cannot be.
+Until it is instantiated, `probs`, `mean` and `logpdf` throw an error, and
+`rand` draws at covariate `0.0`.
+
 # Arguments
 - `outcomes`: two or more `name => (delay, branch_prob)` pairs, each giving the
   outcome name (a `Symbol`), its delay distribution, and the probability that
@@ -357,6 +429,10 @@ node where the winning probability is derived from the hazards) use
   `name => delay`), taking the residual `1 - sum(of the others)`. A single named
   tuple `(name = (delay, branch_prob), …)` is the equivalent positional spelling
   for hand-written outcomes; use Pairs for data-driven or computed names.
+
+# Keyword Arguments
+- `covariate`: the covariate a callable branch probability reads (default
+  `:time`).
 
 # Examples
 ```jldoctest
@@ -406,19 +482,23 @@ mean(node)
 - [`as_mixture`](@ref): the `MixtureModel` lowering
 - [`compose`](@ref): the front-end that nests a `Resolve` as a branch
 - [`Sequential`](@ref), [`Parallel`](@ref): the sibling composers
-"
-function resolve(outcomes::Pair...)
+"""
+function resolve(outcomes::Pair...; covariate::Symbol = :time)
     length(outcomes) >= 2 ||
         throw(ArgumentError("resolve needs at least two outcomes"))
     # `map`, not `Tuple(gen)`, to keep the payload tuple type-stable and off the
     # `collect_to!` `Array` temporary Enzyme cannot type-analyse (see the
     # `Resolve` constructor).
     payloads = map(o -> o.second, outcomes)
+    # A callable branch probability makes the node depend on a covariate.
+    _has_callable_prob(payloads) &&
+        return _covariate_resolve(outcomes, covariate)
     # `resolve` builds the fixed-probability mixture `Resolve` (cause and timing
-    # independent): every outcome carries a `(delay, branch_prob)` pair, or every
-    # outcome but the last does and the last is a bare delay taking the residual
-    # `1 - sum(of the others)`. all-bare delays are the racing-hazard form and
-    # belong to `compete`; a misplaced omission is rejected as an unclear mix.
+    # independent): every outcome carries a `(delay, branch_prob)` pair, or
+    # every outcome but the last does and the last is a bare delay taking the
+    # residual `1 - sum(of the others)`. all-bare delays are the racing-hazard
+    # form and belong to `compete`; a misplaced omission is rejected as an
+    # unclear mix.
     if all(_is_prob_payload, payloads)
         return Resolve(outcomes...)
     elseif _is_residual_shape(payloads)
@@ -426,29 +506,32 @@ function resolve(outcomes::Pair...)
     elseif all(_is_bare_payload, payloads)
         throw(
             ArgumentError(
-                "`resolve` builds the fixed-probability split and needs a branch " *
-                    "probability on each outcome (`name => (delay, prob)`); every " *
-                    "outcome here is a bare delay. For the racing-hazard node (winning " *
-                    "probability derived from the hazards) use `compete` instead"
+                "`resolve` builds the fixed-probability split and needs " *
+                    "a branch probability on each outcome " *
+                    "(`name => (delay, prob)`); every outcome here is a bare " *
+                    "delay. For the racing-hazard node (winning probability " *
+                    "derived from the hazards) use `compete` instead"
             )
         )
     end
     throw(
         ArgumentError(
             "`resolve` outcomes must all carry a branch probability " *
-                "(`name => (delay, prob)`), or carry one on every outcome but the " *
-                "last (`name => delay`), which then takes the residual " *
-                "`1 - sum(others)`; the given mix is unclear. For an all-bare-delay " *
-                "racing-hazard node use `compete`"
+                "(`name => (delay, prob)`), or carry one on every outcome " *
+                "but the last (`name => delay`), which then takes the " *
+                "residual `1 - sum(others)`; the given mix is unclear. For " *
+                "an all-bare-delay racing-hazard node use `compete`"
         )
     )
 end
 
 # Positional NamedTuple spelling: `(a = v1, …)` lowers to `:a => v1, …` Pairs,
 # each value a `(delay, prob)` pair or a bare residual delay as for the Pairs.
-resolve(outcomes::NamedTuple) = resolve(_nt_pairs(outcomes)...)
+function resolve(outcomes::NamedTuple; kwargs...)
+    return resolve(_nt_pairs(outcomes)...; kwargs...)
+end
 
-@doc "
+@doc """
 
 Build a racing-hazard [`Compete`](@ref) node from bare `name => delay`
 outcomes: the cause-specific delays race, the first wins, and the winning
@@ -494,7 +577,7 @@ probs(node)
 - [`resolve`](@ref): the fixed-probability sibling constructor (`(delay, prob)`)
 - `Distributions.probs`: the derived per-cause winning probabilities
 - [`compose`](@ref): the front-end that nests the node as a branch
-"
+"""
 function compete(outcomes::Pair...)
     length(outcomes) >= 2 ||
         throw(ArgumentError("compete needs at least two outcomes"))
@@ -510,10 +593,11 @@ function compete(outcomes::Pair...)
     end
     throw(
         ArgumentError(
-            "`compete` builds the racing-hazard node and needs a bare delay per " *
-                "outcome (`name => delay`, no branch probability); a `(delay, prob)` " *
-                "pair was given. For the fixed-probability split (an explicit per-" *
-                "outcome probability) use `resolve` instead"
+            "`compete` builds the racing-hazard node and needs a bare " *
+                "delay per outcome (`name => delay`, no branch probability); " *
+                "a `(delay, prob)` pair was given. For the fixed-probability " *
+                "split (an explicit per-outcome probability) use `resolve` " *
+                "instead"
         )
     )
 end
@@ -553,8 +637,9 @@ function _fill_residual_outcome(outcomes::Tuple)
     (total <= 1 + 1.0e-6) || throw(
         ArgumentError(
             "the leading one_of branch probabilities sum to $total, " *
-                "exceeding one, so the residual last-outcome probability `1 - sum` " *
-                "is negative; the probabilities must leave non-negative residual mass"
+                "exceeding one, so the residual last-outcome probability " *
+                "`1 - sum` is negative; the probabilities must leave " *
+                "non-negative residual mass"
         )
     )
     residual = one(total) - total
@@ -563,24 +648,28 @@ function _fill_residual_outcome(outcomes::Tuple)
 end
 
 # A `(delay, branch_prob)` mixture payload vs a bare-delay hazard payload. A
-# one_of outcome delay may be a plain univariate leaf or a composer subtree
+# one_of outcome delay may be a plain leaf or a composer subtree
 # (`Sequential` / `Parallel` / `Choose` / nested `Resolve`, the non-terminal
-# branch of #466 Feature 3); `_is_one_of_branch` (defined in `nesting.jl`, once
-# those types exist) is the runtime admit-check, so the predicates stay value-based
-# rather than referencing the later-loaded composer types in their signatures. A
-# `NoEvent` marker is admitted only in the mixture (it carries the no-event mass
-# `q`); a bare `NoEvent` in a hazard node has no hazard and is rejected by the
-# `Compete` constructor.
-_is_prob_payload(p::Tuple{Any, <:Real}) = _is_one_of_branch(p[1])
+# branch); `is_composable` (defined in `nesting.jl`, once
+# those types exist) is the runtime admit-check, so the predicates stay
+# value-based rather than referencing the later-loaded composer types in their
+# signatures. It doubles as the payload-shape discriminator here, so a
+# duck-typed leaf reads as the delay it is rather than falling through to a
+# misleading "the given mix is unclear" error, which is what a whitelist that
+# did not know the leaf produced.
+# A `NoEvent` marker is admitted only in the mixture (it carries
+# the no-event mass `q`); a bare `NoEvent` in a hazard node has no hazard and is
+# rejected by the `Compete` constructor.
+_is_prob_payload(p::Tuple{Any, <:Real}) = is_composable(p[1])
 _is_prob_payload(::Any) = false
-_is_bare_payload(x) = _is_one_of_branch(x)
+_is_bare_payload(x) = is_composable(x)
 
 function _one_of_delay(payload::Tuple{Any, <:Real})
-    _is_one_of_branch(payload[1]) || throw(
+    is_composable(payload[1]) || throw(
         ArgumentError(
-            "each one_of outcome payload must be a `(delay, branch_prob)` tuple " *
-                "whose delay is a univariate distribution or a composer subtree; got " *
-                "$(typeof(payload[1]))"
+            "each one_of outcome payload must be a `(delay, branch_prob)` " *
+                "tuple whose delay is a distribution-like leaf or a composer " *
+                "subtree; got $(typeof(payload[1]))"
         )
     )
     return payload[1]
@@ -599,8 +688,8 @@ _one_of_prob(payload::Tuple{Any, <:Real}) = payload[2]
 # Each branch probability must lie in `[0, 1]`. The bounds carry a small
 # tolerance so a saturating covariate prob (`logistic(Xβ)` evaluating to a hair
 # past 0 or 1 under AD/sampling) is accepted rather than spuriously rejected.
-# Comparisons are value-based, so an AD `Dual`/tracked `branch_probs` is compared
-# on its value without being stripped of its derivative information.
+# Comparisons are value-based, so an AD `Dual`/tracked `branch_probs` is
+# compared on its value without being stripped of its derivative information.
 function _validate_branch_prob_bounds(branch_probs::Tuple)
     tol = 1.0e-6
     for p in branch_probs
@@ -631,59 +720,13 @@ function _validate_branch_probs_sum(branch_probs::Tuple)
 end
 
 # ---------------------------------------------------------------------------
-# Shared self-dispatch scoring
+# Outcome scoring
 # ---------------------------------------------------------------------------
 #
-# The Turing-free arithmetic of the `Resolve` self-dispatch (decision 2),
-# factored here so both the top-level `composed_distribution_model(d::Resolve,
-# row)` (the DynamicPPL extension) and the nested tree scorer use one
-# implementation rather than two parallel copies. Each helper consumes already-
-# resolved inputs (the observed-outcome index or `nothing`, the gap from the
-# node's anchor, and the per-record branch probabilities) and returns a plain
-# log density, so the extension supplies the row plumbing and these supply the
-# scoring. The probabilities keep their (possibly AD `Dual`) element type so a
-# covariate CFR `logistic(Xβ)` differentiates through the node.
-
-# Per-record branch probabilities must each lie in `[0, 1]` and sum to one.
-# Delegates to the same bounds and sum validators the stored `branch_probs` use
-# (`_validate_branch_prob_bounds` then `_validate_branch_probs_sum`) so the
-# per-record override and the node share one validation path; the tolerance and
-# AD-`Dual`-preserving, value-based comparisons live in those helpers.
-function _validate_record_probs(probs)
-    _validate_branch_prob_bounds(probs)
-    _validate_branch_probs_sum(probs)
-    return nothing
-end
-
-# Coerce a per-record branch-probability override to the node's outcome order. A
-# `NamedTuple` must name exactly the outcomes; a scalar is the first outcome's
-# probability of a two-outcome node (`(p, 1 - p)`). The element type is preserved
-# so a `logistic(Xβ)` `Dual` flows through.
-function _coerce_branch_probs(c::Resolve, bp::NamedTuple)
-    names = component_names(c)
-    Set(keys(bp)) == Set(names) || throw(
-        ArgumentError(
-            "per-record branch_probs must name exactly the outcomes " *
-                "$(collect(names)); got $(collect(keys(bp)))"
-        )
-    )
-    probs = map(n -> bp[n], names)
-    _validate_record_probs(probs)
-    return probs
-end
-
-function _coerce_branch_probs(c::Resolve, p::Real)
-    length(component_names(c)) == 2 || throw(
-        ArgumentError(
-            "a scalar per-record branch_probs is only defined for a two-outcome " *
-                "Resolve (the first outcome's probability); node has " *
-                "$(length(component_names(c))) outcomes, pass a NamedTuple instead"
-        )
-    )
-    probs = (p, one(p) - p)
-    _validate_record_probs(probs)
-    return probs
-end
+# Each helper takes resolved inputs (the observed outcome or `nothing`, the gap
+# from the node's anchor, and the branch probabilities) and returns a log
+# density. The probabilities keep their element type, so an AD `Dual` from a
+# covariate CFR such as `logistic(Xβ)` differentiates through the node.
 
 # Condition on the observed outcome `i`: `log(p[i]) + logpdf(delay[i], gap)`,
 # the observed branch's own (censored) logpdf at its gap from the node's anchor.
@@ -695,25 +738,26 @@ end
 
 # Marginalise an unknown outcome at a resolution time `t`: the branch-prob-
 # weighted mixture log-density `log Σ_i p_i f_i(t)` via the log-sum-exp of
-# `log p_i + logpdf(delay_i, t)`. `delays` may be pre-censored/truncated by the
-# caller (matching the conditioned path's per-record horizon), else the node's
-# delays.
+# `log p_i + branch_logdensity(delay_i, t)` (the branch's model density, so a
+# likelihood weight on a branch does not distort the mixture). `delays` may be
+# pre-censored/truncated by the caller (matching the conditioned path's
+# per-record horizon), else the node's delays.
 #
 # Computed directly, not via `MixtureModel(delays, float.(probs))`: `float.`
 # strips an AD `Dual`/tracked type from the probabilities, breaking the gradient
-# through a sampled / `logistic(Xβ)` branch probability on the marginalised path.
-# The explicit reduction keeps the probabilities' element type, so a `Dual`
-# propagates exactly as it does on the conditioned path. A zero probability
-# contributes no term (its `log` is `-Inf`); an all-zero set returns `-Inf`. A
-# no-event branch carries no density at a finite observed time `t` (its mass is
-# the survival, not a density term), so it contributes `-Inf` and is skipped
-# here, leaving the marginal as the sum over the real outcomes.
+# through a sampled / `logistic(Xβ)` branch probability on the marginalised
+# path. The explicit reduction keeps the probabilities' element type, so a
+# `Dual` propagates exactly as it does on the conditioned path. A zero
+# probability contributes no term (its `log` is `-Inf`); an all-zero set returns
+# `-Inf`. A no-event branch carries no density at a finite observed time `t`
+# (its mass is the survival, not a density term), so it contributes `-Inf` and
+# is skipped here, leaving the marginal as the sum over the real outcomes.
 function _one_of_logmix(probs, delays, t)
     n = length(probs)
     terms = ntuple(
         i -> _is_no_event(delays[i]) ?
             oftype(log(probs[i]), -Inf) :
-            log(probs[i]) + logpdf(delays[i], t), n
+            log(probs[i]) + branch_logdensity(delays[i], t), n
     )
     m = maximum(terms)
     isfinite(m) || return m
@@ -724,7 +768,7 @@ function _one_of_logmix(probs, delays, t)
     return m + log(s)
 end
 
-@doc "
+@doc """
 
 Lower a [`Resolve`](@ref) node to a `Distributions.MixtureModel`.
 
@@ -752,15 +796,15 @@ Prior:
 
 # See also
 - [`Resolve`](@ref): the composer type
-"
+"""
 function as_mixture(c::Resolve)
     # A non-terminal node (a composer-valued outcome) is multivariate: no single
     # marginal time-to-resolution exists, so the scalar lowering is rejected.
     _is_nonterminal(c) && _nonterminal_marginal_error("as_mixture")
-    # A no-event branch makes the observed-time mass `< 1` (a defective marginal),
-    # so there is no proper `MixtureModel` over the observed delays: the node is
-    # multivariate / sub-stochastic and is scored only through the event-vector
-    # path. Reject the scalar lowering with a clear message.
+    # A no-event branch makes the observed-time mass `< 1` (a defective
+    # marginal), so there is no proper `MixtureModel` over the observed delays:
+    # the node is multivariate / sub-stochastic and is scored only through the
+    # event-vector path. Reject the scalar lowering with a clear message.
     _has_no_event(c) && _no_event_marginal_error("as_mixture")
     # The `Categorical` inside the `MixtureModel` needs a normalised weight set,
     # so reject an unnormalised `Resolve` (e.g. one built directly with
@@ -780,28 +824,30 @@ end
 function _no_event_marginal_error(what::AbstractString)
     throw(
         ArgumentError(
-            "a Resolve node with a no-event branch is a defective marginal " *
-                "(its observed-time mass is < 1) and has no scalar `$(what)`; score it " *
-                "through the event-vector path (its observed-outcome / no-event record)"
+            "a Resolve node with a no-event branch is a defective " *
+                "marginal (its observed-time mass is < 1) and has no scalar " *
+                "`$(what)`; score it through the event-vector path (its " *
+                "observed-outcome / no-event record)"
         )
     )
 end
 
 # A non-terminal (composer-outcome) one_of node is multivariate: an outcome's
 # subtree spans several event slots, so there is no single marginal
-# time-to-resolution and no scalar `logpdf` / `mean` / `as_mixture`. It is scored
-# only through the event-vector path (its outcome subtree's slice), so the scalar
-# methods error with a clear message pointing at the event-vector / NamedTuple
-# path. (#466 Feature 3.) Defined after `as_mixture` so the `@doc` block above
-# `as_mixture` attaches to it (an intervening function definition would steal the
-# docstring and leave `as_mixture` undocumented, an Aqua failure).
+# time-to-resolution and no scalar `logpdf` / `mean` / `as_mixture`. It is
+# scored only through the event-vector path (its outcome subtree's slice), so
+# the scalar methods error with a clear message pointing at the event-vector /
+# NamedTuple path. Defined after `as_mixture` so the `@doc` block above
+# `as_mixture` attaches to it (an intervening function definition would steal
+# the docstring and leave `as_mixture` undocumented, an Aqua failure).
 function _nonterminal_marginal_error(what::AbstractString)
     throw(
         ArgumentError(
-            "a non-terminal Resolve node (an outcome whose payload is a composer " *
-                "subtree) is multivariate and has no scalar `$(what)`; score it through " *
-                "the event-vector path (nest it in a `compose(...)` tree and pass the " *
-                "outcome subtree's event slots, or use `event_names` / NamedTuple I/O)"
+            "a non-terminal Resolve node (an outcome whose payload is a " *
+                "composer subtree) is multivariate and has no scalar " *
+                "`$(what)`; score it through the event-vector path (nest it " *
+                "in a `compose(...)` tree and pass the outcome subtree's " *
+                "event slots, or use `event_names` / NamedTuple I/O)"
         )
     )
 end
@@ -814,7 +860,7 @@ Base.minimum(c::Resolve) = minimum(as_mixture(c))
 Base.maximum(c::Resolve) = maximum(as_mixture(c))
 insupport(c::Resolve, x::Real) = insupport(as_mixture(c), x)
 
-@doc "
+@doc """
 
 Mean of the one_of-outcome marginal.
 
@@ -825,16 +871,16 @@ occurrence mean instead: the branch-prob-weighted average of the observed
 branches' means, renormalised by [`occurrence_probability`](@ref).
 
 See also: [`as_mixture`](@ref), [`occurrence_probability`](@ref)
-"
+"""
 function mean(c::Resolve)
     _is_nonterminal(c) && _nonterminal_marginal_error("mean")
     _has_no_event(c) || return mean(as_mixture(c))
     occ = occurrence_probability(c)
     iszero(occ) && throw(
         ArgumentError(
-            "a Resolve node with occurrence_probability == 0 (every branch is " *
-                "no-event) has no conditional-on-occurrence mean: there is no " *
-                "occurring branch to average over"
+            "a Resolve node with occurrence_probability == 0 (every " *
+                "branch is no-event) has no conditional-on-occurrence mean: " *
+                "there is no occurring branch to average over"
         )
     )
     total = zero(float(eltype(c.branch_probs)))
@@ -847,7 +893,7 @@ end
 
 var(c::Resolve) = var(as_mixture(c))
 
-@doc "
+@doc """
 
 Log probability density of the one_of-outcome marginal at `x`.
 
@@ -860,14 +906,14 @@ The explicit log-sum-exp keeps the probabilities' element type, so a `Dual`
 propagates exactly as on the censored-tree scorer.
 
 See also: [`as_mixture`](@ref)
-"
+"""
 function logpdf(c::Resolve, x::Real)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     _has_no_event(c) && _no_event_marginal_error("logpdf")
     return _one_of_logmix(c.branch_probs, c.delays, x)
 end
 
-@doc "
+@doc """
 
 Probability density of the one_of-outcome marginal at `x`.
 
@@ -875,10 +921,10 @@ Probability density of the one_of-outcome marginal at `x`.
 `logpdf` note on why `as_mixture` is avoided on a differentiated path).
 
 See also: [`logpdf`](@ref)
-"
+"""
 pdf(c::Resolve, x::Real) = exp(logpdf(c, x))
 
-@doc "
+@doc """
 
 Cumulative distribution function of the one_of-outcome marginal at `x`.
 
@@ -896,18 +942,21 @@ along for free: the defective survival that flattens at the no-event
 probability instead of decaying to zero.
 
 See also: [`as_mixture`](@ref), [`occurrence_probability`](@ref)
-"
+"""
 function cdf(c::Resolve, x::Real)
     _is_nonterminal(c) && _nonterminal_marginal_error("cdf")
     total = zero(float(eltype(c.branch_probs)))
     @inbounds for i in 1:_n_branches(c)
         _is_no_event(c.delays[i]) && continue
-        total += c.branch_probs[i] * cdf(c.delays[i], x)
+        total += c.branch_probs[i] * cdf_ad_safe(c.delays[i], x)
     end
     return total
 end
+# A parent that asks for the AD-safe cdf (a convolution's closed form, a
+# racing node) gets the same mixture, whose terms are already AD-safe.
+EpiAwareADTools.cdf_ad_safe(c::Resolve, x::Real) = cdf(c, x)
 
-@doc "
+@doc """
 
 Sample a one_of node ([`Resolve`](@ref) / [`Compete`](@ref)).
 
@@ -930,6 +979,12 @@ is the pair's second element). A no-event win yields a `missing` time.
 To recover the marginal time-to-resolution alone (the mixture over outcomes,
 discarding which fired) sample [`as_mixture`](@ref)`(c)` instead.
 
+A [`Resolve`](@ref) whose `branch_prob_prior` still carries an unresolved
+[`no_prior`](@ref)`()` marker has nothing to draw the branch probabilities
+from, so `rand` refuses eagerly, naming the node, rather than silently
+drawing from the node's current fixed `branch_probs` (matching
+[`Uncertain`](@ref)'s leaf-level guard).
+
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions, Random
@@ -945,19 +1000,47 @@ rand(MersenneTwister(1), node; outcome = true)      # the (name, time) pair
 ```
 
 See also: [`event_names`](@ref), [`as_mixture`](@ref)
-"
-function Base.rand(rng::AbstractRNG, c::AbstractOneOf; outcome::Bool = false)
+"""
+Base.@constprop :aggressive function Base.rand(
+        rng::AbstractRNG, c::AbstractOneOf; outcome::Bool = false
+    )
     return outcome ? _rand_outcome(rng, c) : _one_of_event_record(rng, c)
 end
-function Base.rand(c::AbstractOneOf; outcome::Bool = false)
+Base.@constprop :aggressive function Base.rand(
+        c::AbstractOneOf; outcome::Bool = false
+    )
     return rand(default_rng(), c; outcome)
+end
+
+# `branch_probs` refuses to draw when its attached prior is still `no_prior()`
+# (estimated, no prior chosen yet), naming the node, exactly like `Uncertain`'s
+# leaf-level guard (`Uncertain.jl`) refuses an unresolved parameter spec — the
+# same silent-draw failure the guard prevents there. A fixed node
+# (`branch_prob_prior === nothing`) or one carrying a resolved `Dirichlet`
+# draws from `branch_probs`; only the unresolved marker
+# refuses.
+function _check_branch_probs_resolved(c::Resolve)
+    c.branch_prob_prior isa NoPrior || return nothing
+    throw(
+        ArgumentError(
+            "cannot draw from $(c): branch_probs is marked no_prior() (free, " *
+                "no prior chosen yet); attach a prior with uncertain(tree; " *
+                "branch_probs = prior, ...) or update(tree, table) before " *
+                "drawing, or collapse first with update(tree, params)"
+        )
+    )
 end
 
 # The scalar marginal draw of a terminal Resolve (its branch-prob-weighted
 # mixture time-to-resolution, discarding which outcome fired). Used by the plain
 # flat value path (`child_rand!`), where a Resolve child is one value slot, and
 # wherever the marginal time alone is wanted.
-_one_of_marginal_rand(rng::AbstractRNG, c::Resolve) = rand(rng, as_mixture(c))
+function _one_of_marginal_rand(rng::AbstractRNG, c::Resolve)
+    _check_branch_probs_resolved(c)
+    # A no-event outcome has no time, so the draw is `missing` when it wins.
+    any(_is_no_event, c.delays) && return _rand_outcome(rng, c)[2]
+    return rand(rng, as_mixture(c))
+end
 
 # Internal: sample a one_of outcome and its time, returning `(name, time)`. This
 # is the compact pair view backing `rand(c; outcome = true)`; it retains which
@@ -969,7 +1052,7 @@ _one_of_marginal_rand(rng::AbstractRNG, c::Resolve) = rand(rng, as_mixture(c))
 # - a `Compete` node (in `Compete.jl`): draws a racing-hazard outcome, a
 #   latent time per cause with the `argmin` cause and its `min` time returned.
 #   That is the generative dual of the `Compete` `logpdf` (`f_j ∏_{k≠j} S_k`)
-#   and of the forward `convolve_series` stream, so the Monte Carlo
+#   and of the cause-resolved sub-density stream, so the Monte Carlo
 #   winning-cause frequencies match the derived `Distributions.probs` split.
 #
 # The no-`rng` method uses the global default. Both are private (the user entry
@@ -977,6 +1060,7 @@ _one_of_marginal_rand(rng::AbstractRNG, c::Resolve) = rand(rng, as_mixture(c))
 function _rand_outcome end
 
 function _rand_outcome(rng::AbstractRNG, c::Resolve)
+    _check_branch_probs_resolved(c)
     i = _sample_branch(rng, c.branch_probs)
     names = component_names(c)
     # A no-event win yields `missing` (no event time recorded); a real outcome
@@ -989,14 +1073,15 @@ _rand_outcome(c::Resolve) = _rand_outcome(default_rng(), c)
 
 # ----------------------------------------------------------------------------
 # Standalone one_of event records: the shape a bare `rand(::Resolve)` /
-# `rand(::Compete)` returns, and its round-trip scorer (#639)
+# `rand(::Compete)` returns, and its round-trip scorer
 # ----------------------------------------------------------------------------
 #
 # A standalone one_of node (sampled on its own, not nested in a `compose(...)`
 # tree) draws the full named event record of the outcome that fired: a
-# `NamedTuple` keyed by `_flat_event_names(c) = (:event_1, component_names(c)...)`, a
-# positional origin slot (anchored at zero) then one slot per outcome, with the
-# fired outcome's time present and the others `missing`. This is the same
+# `NamedTuple` keyed by
+# `_flat_event_names(c) = (:event_1, component_names(c)...)`, a positional
+# origin slot (anchored at zero) then one slot per outcome, with the fired
+# outcome's time present and the others `missing`. This is the same
 # self-describing record the in-tree path produces, so a standalone draw
 # identifies which outcome won and round-trips through `logpdf(c, rand(c))`. A
 # non-terminal node (a composer-valued outcome) has no standalone record layout
@@ -1014,7 +1099,11 @@ function _one_of_event_record(rng::AbstractRNG, c::AbstractOneOf)
         i = something(findfirst(==(name), component_names(c)))
         out[i + 1] = convert(T, time)
     end
-    return NamedTuple{_flat_event_names(c)}(Tuple(out))
+    names = _flat_event_names(c)
+    N = length(names)
+    return NamedTuple{names, NTuple{N, Union{Missing, T}}}(
+        ntuple(i -> out[i], Val(N))
+    )
 end
 
 # The promoted float element type of a terminal one_of node's sampled event
@@ -1043,8 +1132,8 @@ function _observed_one_of_outcome(c::AbstractOneOf, events)
         events[i + 1] === missing && continue
         obs_i == 0 || throw(
             ArgumentError(
-                "a standalone one_of record may observe at most one outcome; got " *
-                    "outcomes $(names[obs_i]) and $(names[i])"
+                "a standalone one_of record may observe at most one " *
+                    "outcome; got outcomes $(names[obs_i]) and $(names[i])"
             )
         )
         obs_i = i
@@ -1063,25 +1152,53 @@ function _one_of_table_logpdf(c::AbstractOneOf, table)
     return sum(logpdf(c, r) for r in Tables.namedtupleiterator(table))
 end
 
-@doc "
+# A record with no outcome by its follow-up time `obs_time = D` is still at
+# risk: it scores the probability that no outcome has occurred by `D - o`,
+# `log(1 - cdf(c, D - o))`, which keeps any no-event or defective mass. With no
+# follow-up time, or no origin, the record carries no information (`0`).
+function _one_of_at_risk_logpdf(c::AbstractOneOf, o, D)
+    (D === nothing || o === missing) && return 0.0
+    D < o && throw(
+        ArgumentError(
+            "the record's obs_time $D is before its origin event at $o"
+        )
+    )
+    return _one_of_logsurvival(c, D - o)
+end
+
+_one_of_logsurvival(c::Resolve, t::Real) = log1p(-cdf(c, t))
+
+@doc """
 
 Score a standalone [`Resolve`](@ref) outcome record (the shape a bare `rand(c)`
 returns): `log p_i + logpdf(delay_i, t)` for the fired outcome `i` at time `t`,
 so `logpdf(c, rand(c))` round-trips. A column table (a `NamedTuple` of vectors)
 is a multi-record source, summed per row.
 
-See also: [`rand`](@ref), [`event_names`](@ref)
-"
+A record with no outcome scores `0` unless it carries a follow-up time
+`obs_time = D`: it is then right censored at `D` and scores
+`log(1 - Σ_k p_k F_k(D - o))`, the probability that no outcome has occurred by
+`D` (a `NoEvent` outcome's mass stays in it). An outcome observed after `D` is
+an error.
+
+See also: [`rand`](@ref), [`event_names`](@ref),
+[`reserved_record_fields`](@ref)
+"""
 function logpdf(c::Resolve, x::NamedTuple)
     Tables.istable(x) && return _one_of_table_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
+    _uses_event_windows(Val(_flat_event_names(c)), typeof(x)) &&
+        return _one_of_event_logpdf(c, x)
     events = _row_event_vector_by_name(_flat_event_names(c), x)
     obs_i = _observed_one_of_outcome(c, events)
-    obs_i == 0 && return 0.0
+    D = _row_obs_time(x)
+    obs_i == 0 && return _one_of_at_risk_logpdf(c, events[1], D)
     # An observed non-occurrence scores the no-event mass `log q` alone.
     _is_no_event(c.delays[obs_i]) && return log(c.branch_probs[obs_i])
     y = events[obs_i + 1]
     o = events[1]
+    D === nothing || y === missing ||
+        _check_within_follow_up(y, D, component_names(c)[obs_i])
     # `obs_i > 0` guarantees the outcome slot and the origin are observed; the
     # guard narrows the `Union{Missing, Float64}` cells to `Float64` for the
     # scorer (the branch is unreachable for a `rand`-shaped record).
@@ -1090,14 +1207,14 @@ function logpdf(c::Resolve, x::NamedTuple)
     return _one_of_condition_logpdf(c.branch_probs, c.delays[obs_i], gap, obs_i)
 end
 
-@doc "
+@doc """
 
 Print a [`Resolve`](@ref) node as a recursive indented tree, labelling each
 outcome with its name and branch probability and descending into any nested
 composer outcome so the whole structure is shown at once.
 
 See also: [`Resolve`](@ref)
-"
+"""
 function Base.show(io::IO, ::MIME"text/plain", c::Resolve)
     _show_composer_tree(io, c)
     return nothing
@@ -1115,7 +1232,7 @@ end
 # Compete.jl)
 # ----------------------------------------------------------------------------
 
-@doc "
+@doc """
 
 The per-outcome probabilities of a fixed-probability [`Resolve`](@ref) node:
 its declared branch probabilities (the no-event branch's mass is the
@@ -1145,23 +1262,39 @@ probs(node)
 ```
 
 See also: [`occurrence_probability`](@ref)
-"
+"""
 function probs(c::Resolve)
     return NamedTuple{component_names(c)}(c.branch_probs)
 end
 
-@doc "
+@doc """
 
-The probability that any (non-no-event) outcome occurs for a fixed-probability
-[`Resolve`](@ref) node: one minus the no-event branch mass.
+The probability that an outcome occurs for a fixed-probability
+[`Resolve`](@ref) node.
+
+Each branch is taken with its probability, and its outcome then occurs with
+its delay's own occurrence probability: zero for a [`NoEvent`](@ref), below
+one for a defective delay (such as a gated one), and one otherwise. The node's
+occurrence probability is the sum of those products.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => NoEvent())
+occurrence_probability(node)
+
+# output
+
+0.3
+```
 
 See also: `Distributions.probs`
-"
+"""
 function occurrence_probability(c::Resolve)
     total = zero(float(eltype(c.branch_probs)))
     @inbounds for k in 1:_n_branches(c)
-        _is_no_event(c.delays[k]) && continue
-        total += c.branch_probs[k]
+        total += c.branch_probs[k] * occurrence_probability(c.delays[k])
     end
     return total
 end

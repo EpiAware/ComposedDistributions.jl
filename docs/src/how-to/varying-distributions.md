@@ -1,7 +1,7 @@
 # [Time-, strata-, and covariate-varying distributions](@id varying-distributions)
 
 A composed tree is *stationary* by default: every leaf is a fixed `Distributions.jl` distribution.
-Real delays are often **non-stationary** — an onset→admission delay shortens over a wave, a case-fatality ratio drifts, a delay differs by region.
+Real delays are often **non-stationary**: an onset→admission delay shortens over a wave, a case-fatality ratio drifts, a delay differs by region.
 `ComposedDistributions` models this by generalising the **leaf**, not by adding a new composer verb: a leaf becomes a map from a *context* to a distribution, and [`instantiate`](@ref) resolves a whole tree against a context.
 
 !!! note "Two cases of one concept"
@@ -17,7 +17,8 @@ Real delays are often **non-stationary** — an onset→admission delay shortens
 
 !!! warning "Always `instantiate` before scoring or sampling"
     A [`Varying`](@ref) leaf behaves as its `reference` distribution (e.g. the `t = 0` delay) until you call [`instantiate`](@ref).
-    Scoring or sampling a raw tree that still holds a `Varying` leaf — `logpdf(tree, x)`, `rand(tree)` — does **not** error; it silently uses the reference, which is a wrong answer against real per-record times.
+    Scoring or sampling a raw tree that still holds a `Varying` leaf, with `logpdf(tree, x)` or `rand(tree)`, does **not** error.
+    It silently uses the reference, which is a wrong answer against real per-record times.
     Always resolve first (`resolved = instantiate(tree, Context(time = t))`) and score the resolved tree.
     In a fitting loop, guard the call with [`has_varying`](@ref): `@assert !has_varying(resolved)`.
 
@@ -32,9 +33,13 @@ d = varying(t -> Gamma(2.0, 1.0 + 0.02t))
 mean(d)                                    # the reference (t = 0)
 ```
 
+Without a context the leaf behaves as its reference, the delay at `t = 0`.
+
 ```@example varying
 mean(instantiate(d, Context(time = 10.0))) # the delay at t = 10
 ```
+
+Resolving at `t = 10` gives a longer mean delay, because the scale grows with time.
 
 A `Varying` leaf drops into any composer as an ordinary leaf, because it *is* a `UnivariateDistribution`:
 
@@ -44,6 +49,8 @@ chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.02t)),
 
 instantiate(chain, Context(time = 10.0))   # a concrete, stationary chain
 ```
+
+Every varying step is now a fixed `Gamma`, so the chain scores and samples as usual.
 
 ## Strata (a categorical covariate)
 
@@ -57,9 +64,12 @@ by_region = varying(r -> r === :north ? Gamma(2.0, 1.0) : Gamma(3.0, 1.5);
 instantiate(by_region, Context(region = :south))
 ```
 
+The context's region picks the southern delay.
+
 ## Node-level variation (a time-varying CFR)
 
-Because a [`Resolve`](@ref) is itself univariate, a whole node can vary — e.g. a case-fatality ratio that rises over time — with no new machinery:
+Because a [`Resolve`](@ref) is itself univariate, a whole node can vary with no new machinery.
+Here the case-fatality ratio rises over time:
 
 ```@example varying
 cfr(t) = 0.2 + 0.02t
@@ -68,6 +78,8 @@ node = varying(t -> resolve(:death => (Gamma(1.5, 1.0), cfr(t)),
 
 instantiate(node, Context(time = 10.0))    # a concrete Resolve, CFR = 0.4
 ```
+
+The resolved node is an ordinary `Resolve` with the CFR at `t = 10`.
 
 ## `Choose` resolves the same way
 
@@ -80,9 +92,12 @@ disj = choose(:index => Gamma(2.0, 1.0), :sourced => Gamma(4.0, 1.5))
 instantiate(disj, Context(kind = :index))
 ```
 
+The `kind` covariate selects the `:index` alternative.
+
 ## Latent parameters (the uncertain-distributions bridge)
 
-An *observed* covariate (time, region) and a *latent* parameter (one a sampler draws) are the same covariate channel — only who fills the slot differs.
+An *observed* covariate (time, region) and a *latent* parameter (one a sampler draws) use the same covariate channel.
+Only who fills the slot differs.
 [`with_covariates`](@ref) threads a latent value into the context alongside the observed covariates, so a leaf keyed on a parameter name resolves the same way:
 
 ```@example varying
@@ -96,12 +111,13 @@ instantiate(latent, ctx)
 This is the same generalisation as [`uncertain`](@ref), along a different index:
 
 - A `Varying` leaf keyed on a sampled parameter is the bare bridge, resolved once the sampler fills the slot.
-- [`Uncertain`](@ref) is the richer latent leaf: it also carries each parameter's **prior** (so [`params_table`](@ref) rides it on the `prior` column), draws the marginal with `rand`, and collapses via [`update`](@ref).
+- [`Uncertain`](@ref) is the richer latent leaf: it also carries each parameter's **prior** (so [`composed_to_table`](@ref) rides it on the `prior` column), draws the marginal with `rand`, and collapses via [`update`](@ref ComposedDistributions.update).
 - Both are deferred leaves resolved by one machinery, so a leaf keyed on an observed covariate whose per-level parameter is itself `uncertain` is both cases at once.
 
 ## Feeding a recurrent / renewal operator
 
-A recurrent (renewal) operator sweeps a delay **kernel** across a time series, one step per index — its "time" is the length of that vector.
+A recurrent (renewal) operator sweeps a delay **kernel** across a time series, one step per index.
+Its "time" is the length of that vector.
 That operator is a *consumer* of the composed stack, not a composer itself, and it is not part of this package; it lives in the renewal/time-series layer and calls `kernel_at` (below) once per step.
 `instantiate` gives it exactly what it needs, a **kernel per time step**:
 
@@ -114,9 +130,9 @@ mean.(kernels)                             # the kernel mean drifts with time
 ```
 
 - Each `kernel_at(t)` is an ordinary, stationary `Convolved` distribution: non-stationarity is resolved *before* convolution.
-- A `ConvolvedDistributions`-based renewal step convolves it exactly as it would a fixed kernel.
+- A ComposableRecurrences renewal or convolution step uses it exactly as it would a fixed kernel.
 - `ComposedDistributions` answers *"what is the kernel at time `t`?"*; the renewal layer answers *"apply it across the time axis."*
 
 ## Learning more
 
-- The full interface: [`Varying`](@ref), [`varying`](@ref), [`Context`](@ref), [`with_covariates`](@ref), [`instantiate`](@ref) in the [Public API](@ref public-api).
+- The full interface: [`Varying`](@ref), [`varying`](@ref), [`Context`](@ref), [`with_covariates`](@ref), [`rebind_covariates`](@ref), [`instantiate`](@ref) in the [Public API](@ref public-api).

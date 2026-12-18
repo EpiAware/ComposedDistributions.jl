@@ -14,7 +14,7 @@
 #
 # [`@events`](@ref) separates the two: write the topology once as a readable
 # operator diagram, an [`EventSkeleton`](@ref) with named holes and no
-# distributions, then fill the holes with [`update`](@ref) as many times as
+# distributions, then fill the holes with [`update`](@ref ComposedDistributions.update) as many times as
 # there are settings.
 # This tutorial builds a hospital pathway skeleton and fills it several ways:
 # two pathogens, a racing-hazard outcome, a parallel branch, a nested outcome
@@ -25,6 +25,7 @@
 # [Competing outcomes](@ref competing-outcomes).
 
 using ComposedDistributions
+using ComposedDistributions: event, prune, splice
 using ComposedDistributions: update
 using Distributions
 using Random
@@ -48,7 +49,7 @@ skeleton
 
 # ## Filling the skeleton
 #
-# [`update`](@ref)`(skeleton; name = fill, ...)` substitutes every hole and
+# [`update`](@ref ComposedDistributions.update)`(skeleton; name = fill, ...)` substitutes every hole and
 # builds the concrete tree through the ordinary composer verbs: the `→` chain
 # becomes a [`Sequential`](@ref) and the `|` group a [`Resolve`](@ref) or
 # [`Compete`](@ref), decided by the fill value type (see
@@ -81,7 +82,7 @@ record = rand(Xoshiro(1), pathogen_a)
 
 logpdf(pathogen_a, record)
 
-# [`event`](@ref) reaches the resolve node by its auto-name to read the outcome
+# [`event`](@ref ComposedDistributions.event) reaches the resolve node by its auto-name to read the outcome
 # split directly.
 
 outcome = event(pathogen_a, :death_or_discharge)
@@ -188,8 +189,8 @@ event(nested_tree, :death_or_discharge, :death)
 # When two branches share one delay parameter, fill both holes with a
 # [`shared`](@ref) leaf carrying the same tag.
 # The two occurrences are then treated as one free parameter:
-# [`params_table`](@ref) lists the `delay` group once rather than once per
-# branch.
+# [`composed_to_table`](@ref)'s `:param` rows list the `delay` group once
+# rather than once per branch.
 
 tied = update(
     parallel_skeleton;
@@ -198,7 +199,7 @@ tied = update(
     notification = shared(:delay, Gamma(1.0, 1.0))
 )
 
-params_table(tied)
+composed_to_table(tied)
 
 # ## An uncertain fill
 #
@@ -217,11 +218,11 @@ uncertain_tree = update(
 
 has_uncertain(uncertain_tree)
 
-# [`params_table`](@ref) carries the attached prior on its `prior` column, same
-# as any other uncertain leaf; nothing about `@events` changes how the
-# estimation surface reads it.
+# [`composed_to_table`](@ref) carries the attached prior on its `prior`
+# column, same as any other uncertain leaf; nothing about `@events` changes
+# how the estimation surface reads it.
 
-params_table(uncertain_tree)
+composed_to_table(uncertain_tree)
 
 # ## A region-varying fill
 #
@@ -256,7 +257,7 @@ event(south, :onset)
 # A filled skeleton is an ordinary composed tree, so the topology edits apply to
 # it directly: reuse a skeleton for the common case, then adjust the one tree
 # that differs rather than writing a new diagram.
-# [`splice`](@ref) inserts a step around a node, here a reporting delay after
+# [`splice`](@ref ComposedDistributions.splice) inserts a step around a node, here a reporting delay after
 # admission.
 
 with_report = splice(
@@ -266,14 +267,14 @@ with_report = splice(
 
 event(with_report, :admission, :admission_report)
 
-# [`update`](@ref)`(tree, path => node)` replaces a node in place, keeping the
+# [`update`](@ref ComposedDistributions.update)`(tree, path => node)` replaces a node in place, keeping the
 # shape; here it retunes the admission delay.
 
 retuned = update(pathogen_a, :admission => LogNormal(0.7, 0.3))
 
 event(retuned, :admission)
 
-# [`prune`](@ref) drops an outcome and renormalises the remaining branch
+# [`prune`](@ref ComposedDistributions.prune) drops an outcome and renormalises the remaining branch
 # probabilities.
 # A `Resolve` keeps at least two outcomes, so pruning needs a three-way split to
 # drop from.
@@ -297,20 +298,26 @@ probs(event(dropped, :death_or_discharge_or_transfer))
 
 # ## Bulk edits through the parameter table
 #
-# [`params_table`](@ref) is a Tables.jl table, and
-# [`update`](@ref)`(tree, table)` folds one back in, so the table is a
-# round-trip edit surface: read it, change a `value` (or a whole column, in a
-# `DataFrame` or a spreadsheet), and apply it in one call.
+# [`composed_to_table`](@ref) is a Tables.jl table, and
+# [`update`](@ref ComposedDistributions.update)`(tree, table)` folds one back in (its `:node`/`:attribute`
+# rows are filtered out first), so the table is a round-trip edit surface:
+# read it, change a `value` (or a whole column, in a `DataFrame` or a
+# spreadsheet), and apply it in one call.
 # Re-applying the unchanged table is a no-op.
 
-tbl = params_table(pathogen_a)
+tbl = composed_to_table(pathogen_a)
 
 update(pathogen_a, tbl) == pathogen_a
 
 # Editing the `value` column and folding the table back sets the matching
-# parameters, here bumping the onset shape to `3.0`.
+# parameters, here bumping the onset alpha to `3.0`.
 
-tbl.value[1] = 3.0
+onset_alpha = findfirst(
+    i -> tbl.role[i] == :param && tbl.edge[i] == :onset &&
+        tbl.param[i] == :alpha,
+    eachindex(tbl.edge)
+)
+tbl.value[onset_alpha] = 3.0
 
 bumped = update(pathogen_a, tbl)
 
@@ -319,22 +326,21 @@ event(bumped, :onset)
 # ## Summary
 #
 # - [`@events`](@ref) lowers a `→`/`|`/`&` operator diagram to an
-#   [`EventSkeleton`](@ref): names and structure, no distributions.
-# - [`update`](@ref)`(skeleton; name = fill, ...)` fills every hole and builds
-#   the concrete tree through the ordinary composer verbs, validating that every
-#   hole is filled and every fill key names a hole.
-# - The `|` group becomes a [`Resolve`](@ref) or a [`Compete`](@ref) depending
-#   on whether the fill values carry probabilities; a branch that is itself a
-#   nested chain has no probability to carry, so it forces a `Compete`.
-# - A fill value is any valid leaf — a plain distribution, a [`shared`](@ref)
-#   leaf, an [`@uncertain`](@ref) leaf, a [`varying`](@ref) leaf, or a pre-built
-#   subtree — so one skeleton reuses across pathogens, regions or scenarios by
-#   filling it differently each time.
-# - A filled skeleton is an ordinary composed tree, so [`splice`](@ref),
-#   [`prune`](@ref) and [`update`](@ref) edit it, and [`params_table`](@ref)
-#   with `update(tree, table)` is a round-trip bulk-edit surface.
-# - A group's auto-name (`_or_` for one_of, `_and_` for parallel) is
-#   structural; a fill names only the branch holes, never the group.
+# [`EventSkeleton`](@ref): names and structure, no distributions. -
+# [`update`](@ref ComposedDistributions.update)`(skeleton; name = fill, ...)` fills every hole and builds the
+# concrete tree through the ordinary composer verbs, validating that every hole
+# is filled and every fill key names a hole. - The `|` group becomes a
+# [`Resolve`](@ref) or a [`Compete`](@ref) depending on whether the fill values
+# carry probabilities; a branch that is itself a nested chain has no probability
+# to carry, so it forces a `Compete`. - A fill value is any valid leaf — a plain
+# distribution, a [`shared`](@ref) leaf, an [`@uncertain`](@ref) leaf, a
+# [`varying`](@ref) leaf, or a pre-built subtree — so one skeleton reuses across
+# pathogens, regions or scenarios by filling it differently each time. - A
+# filled skeleton is an ordinary composed tree, so [`splice`](@ref ComposedDistributions.splice),
+# [`prune`](@ref ComposedDistributions.prune) and [`update`](@ref ComposedDistributions.update) edit it, and [`composed_to_table`](@ref)
+# with `update(tree, table)` is a round-trip bulk-edit surface. - A group's
+# auto-name (`_or_` for one_of, `_and_` for parallel) is structural; a fill
+# names only the branch holes, never the group.
 #
 # ## Where next
 #

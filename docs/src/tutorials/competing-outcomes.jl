@@ -121,7 +121,9 @@ history = compose(
 
 event_names(history)
 
-# A draw fills the origin, the admission, and the resolution.
+# A draw gives each step's delay.
+# The resolution's slot records which outcome occurred and when, with `missing`
+# for the outcome that did not.
 
 rand(Xoshiro(1), history)
 

@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ADFixtures
 
 Shared AD gradient scenarios and backend metadata for ComposedDistributions.
@@ -11,19 +11,16 @@ product), a `Resolve` whose branch-probability simplex is uncertain
 (differentiating through the stick-breaking reconstruction), a partially pooled
 parameter (differentiating through the non-centred `exp(mu + tau*z)`
 reconstruction), a `Choose` scored at a selected alternative (differentiating
-through the picked branch's own `logpdf`), a `Censored` leaf (`#215`,
-differentiating through Distributions.jl's censored `logpdf`/`logcdf`), and two
+through the picked branch's own `logpdf`), a `Censored` leaf
+(differentiating through Distributions.jl's censored `logpdf`/`logcdf`), and two
 `unflatten`/`update` codec scenarios scored with a hand-written likelihood (a
 `shared` tag's gradient accumulation, and a `Truncated`-wrapped uncertain
 leaf's wrapper registry).
 
-The scenarios that differentiated the
-`distribution_to_logdensity`/`logdensity` layer itself moved to
-DistributionsInference.jl with the rest of the inference layer (#185, #317;
-rehoming tracked at EpiAware/DistributionsInference.jl#70), and the `:latent`
-category went with them. The two codec scenarios stayed: they test this
-package's own `unflatten`/`update`, which `distribution_to_logdensity` only
-drove as a convenience.
+Scenarios that differentiate the `distribution_to_logdensity`/`logdensity`
+layer itself, including the `:latent` category, live in
+DistributionsInference.jl with the rest of the inference layer. The two codec
+scenarios live here: they test this package's own `unflatten`/`update`.
 
 All scenarios run across the ForwardDiff / ReverseDiff / Enzyme / Mooncake
 backend matrix. The reference is computed with `ForwardDiff` and matched by the
@@ -37,7 +34,9 @@ __precompile__(false)
 
 using ComposedDistributions
 using ComposedDistributions: unflatten, update
-using Distributions: Gamma, LogNormal, Normal, logpdf, truncated, censored
+using Distributions: Dirac, Exponential, Gamma, LogNormal, Normal, Uniform,
+    logpdf, probs, truncated, censored
+using ConvolvedDistributions: convolved
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -53,7 +52,7 @@ function _reference(f, θ, contexts)
     )
 end
 
-"""
+@doc raw"""
     backends()
 
 AD backends tested, as `(; name, backend)` named tuples. The `name` is what
@@ -65,6 +64,10 @@ function backends()
         (
             name = "ReverseDiff (tape)",
             backend = AutoReverseDiff(compile = false),
+        ),
+        (
+            name = "ReverseDiff (compiled)",
+            backend = AutoReverseDiff(compile = true),
         ),
         (
             name = "Mooncake reverse",
@@ -91,18 +94,15 @@ broken_scenario_names() = String[]
 
 # The partial-pooling reconstruction differentiates `logpdf(Gamma(shape), x)`
 # w.r.t. a shape that is `exp(mu + tau*z)` with `mu`, `tau` SHARED across the
-# strata. This used to be marked broken on Mooncake: at this fixture's eval
-# point the second stratum's shape lands exactly on `1.0`, which routes a
-# nonzero cotangent into `LogExpFunctions.xlogy`'s `iszero(x)` branch inside
-# `Distributions.gammalogpdf`, and Mooncake had no rule for the two-argument
-# `xlogy`/`xlog1py` (it derives one from the primal branch, giving `0` instead
-# of `log(y)` at `x == 0`; see #99 and upstream
-# https://github.com/chalk-lab/Mooncake.jl/issues/1241, withdrawn as bot-filed
-# rather than fixed and awaiting a re-file).
-# `EpiAwareADToolsLogExpFunctionsMooncakeExt` now imports the ChainRulesCore
-# rules for `xlogy`/`xlog1py` (already shipped by
-# `LogExpFunctionsChainRulesCoreExt`) as Mooncake primitives, so this scenario
-# is no longer broken on Mooncake.
+# strata. At this fixture's eval point the second stratum's shape lands
+# exactly on `1.0`, which routes a nonzero cotangent into
+# `LogExpFunctions.xlogy`'s `iszero(x)` branch inside
+# `Distributions.gammalogpdf`. Mooncake has no native rule for the
+# two-argument `xlogy`/`xlog1py` (deriving one from the primal branch gives `0`
+# instead of `log(y)` at `x == 0`), so
+# `EpiAwareADToolsLogExpFunctionsMooncakeExt` imports the ChainRulesCore rules
+# for `xlogy`/`xlog1py` (shipped by `LogExpFunctionsChainRulesCoreExt`) as
+# Mooncake primitives, and this scenario runs on Mooncake.
 
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
 function backend_broken_scenarios()
@@ -112,7 +112,7 @@ end
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
-"""
+@doc raw"""
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
 The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
@@ -124,9 +124,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     if category !== :marginal
         throw(
             ArgumentError(
-                "unknown scenario category $(repr(category)); `:marginal` is the " *
-                    "only category (the `:latent` group moved to " *
-                    "DistributionsInference.jl, #185/#317)"
+                "unknown scenario category $(repr(category)); " *
+                    "`:marginal` is the only category (the `:latent` group " *
+                    "lives in DistributionsInference.jl)"
             )
         )
     end
@@ -210,10 +210,132 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0], (Constant(obs),)
     )
 
+    # The winning time of a race given its cause: the cause's sub-density over
+    # its winning probability, so the gradient flows through both the density
+    # and the quadrature behind the probability.
+    _push!(
+        "Compete winning time given the cause logpdf",
+        (
+            θ,
+            obs
+        ) -> sum(
+            x -> logpdf(
+                outcome_time(
+                    compete(
+                        :death => Gamma(θ[1], θ[2]),
+                        :recover => Gamma(3.0, 2.0)
+                    ), :death
+                ), x
+            ), obs
+        ),
+        [2.0, 3.0], (Constant(obs),)
+    )
+
+    # A step-keyed record: each value scores its own step, and a missing value
+    # is not observed, so it is marginalised.
+    _push!(
+        "Parallel step-keyed record logpdf",
+        (θ, rec) -> logpdf(
+            parallel(:onset => Gamma(θ[1], 1.5), :death => Gamma(3.0, θ[2])),
+            rec
+        ),
+        [2.0, 2.0], (Constant((onset = 2.0, death = missing)),)
+    )
+
+    # A one_of node nested in a step-keyed composer: a nested outcome record
+    # scores the winning time and the cause jointly, a plain time scores the
+    # time marginal over the cause.
+    _push!(
+        "Parallel nested Compete outcome record logpdf",
+        (θ, rec) -> logpdf(
+            compose(
+                (
+                    contact = compete(
+                        :transmit => Gamma(θ[1], 2.0),
+                        :isolate => Gamma(3.0, θ[2])
+                    ),
+                    onset = LogNormal(1.5, 0.5),
+                )
+            ),
+            rec
+        ),
+        [2.5, 1.0],
+        (
+            Constant(
+                (contact = (transmit = missing, isolate = 1.29), onset = 3.73)
+            ),
+        )
+    )
+    _push!(
+        "Sequential nested Resolve outcome record logpdf",
+        (θ, rec) -> logpdf(
+            sequential(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :admit_resolve => resolve(
+                    :death => (Gamma(2.0, θ[2]), 0.3),
+                    :recover => (Gamma(2.0, 1.0), 0.7)
+                )
+            ),
+            rec
+        ),
+        [2.0, 3.0],
+        (
+            Constant(
+                (
+                    onset_admit = 1.0,
+                    admit_resolve = (death = 2.0, recover = missing),
+                )
+            ),
+        )
+    )
+
+    # Step-keyed records with a follow-up time: a missing step is right
+    # censored at `obs_time`, so the gradient flows through the survival of
+    # the censored step as well as the density of the observed one.
+    _push!(
+        "Parallel step-keyed record with follow-up logpdf",
+        (θ, rec) -> logpdf(
+            parallel(:onset => Gamma(θ[1], 1.5), :death => Gamma(3.0, θ[2])),
+            rec
+        ),
+        [2.0, 2.0], (Constant((onset = 2.0, death = missing, obs_time = 6.0)),)
+    )
+    _push!(
+        "Sequential step-keyed record with follow-up logpdf",
+        (θ, rec) -> logpdf(
+            sequential(
+                :onset_admit => Gamma(θ[1], 1.5),
+                :admit_death => LogNormal(θ[2], 0.4)
+            ),
+            rec
+        ),
+        [2.0, 0.5],
+        (Constant((onset_admit = 2.0, admit_death = missing, obs_time = 5.0)),)
+    )
+
+    # A race against a fixed cut-off: the cut-off's winning probability is
+    # the other cause's survival at its point, so the gradient flows through
+    # that survival rather than through a quadrature.
+    _push!(
+        "Compete share against a point-mass cut-off",
+        (
+            θ,
+            obs
+        ) -> log(
+            probs(
+                compete(
+                    :transmit => Gamma(θ[1], θ[2]),
+                    :isolate => Dirac(3.0)
+                )
+            ).isolate
+        ) + sum(x -> logpdf(Gamma(θ[1], θ[2]), x), obs),
+        [2.5, 2.0], (Constant(obs),)
+    )
+
     # Resolve with an uncertain branch-probability simplex: the estimated stick
     # coordinate `θ[3]` reconstructs the branch probabilities through the
     # stick-breaking map, so the gradient of the mixture marginal flows through
-    # the reconstruction (the AD-critical path for node-level uncertainty, #89)
+    # the reconstruction (the AD-critical path for node-level uncertainty)
     # as well as the two delays' shapes.
     _push!(
         "Resolve stick-breaking branch-prob logpdf",
@@ -238,7 +360,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # from the shared location-scale population `(mu, sigma)` = `(θ[1], θ[2])`
     # and their own latents `θ[3]`, `θ[4]` through `exp(mu + sigma*z)` (a
     # `LogNormal` population — exactly the non-centred map the codec applies),
-    # the AD-critical path for pooling (#78). The gradient flows through the
+    # the AD-critical path for pooling. The gradient flows through the
     # reconstruction — with `mu`, `sigma` shared across both strata, so the
     # reverse pass must accumulate each hyperparameter from both — into each
     # stratum's Gamma `logpdf`.
@@ -259,10 +381,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Choose selected-branch marginal: a `Choose` scored at the named `:index`
-    # alternative routes through the type-stable `_pick`/`_select_logpdf` to that
-    # branch's own `logpdf`, so the gradient flows through the selected Gamma's
-    # shape/scale. The `kind` selector is discrete (held constant), so only the
-    # scored branch is a gradient path.
+    # alternative routes through the type-stable `_pick`/`_select_logpdf` to
+    # that branch's own `logpdf`, so the gradient flows through the selected
+    # Gamma's shape/scale. The `kind` selector is discrete (held constant), so
+    # only the scored branch is a gradient path.
     _push!(
         "Choose selected-branch logpdf",
         (
@@ -279,12 +401,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
-    # Censored leaf marginal (#215): a `Distributions.censored` wrap on a
+    # Censored leaf marginal: a `Distributions.censored` wrap on a
     # composed child routes `logpdf` through Distributions.jl's own censored
     # `logpdf`/`logcdf` (boundary-mass) branches, so the gradient must flow
     # through both the interior density and the boundary `logcdf`/`logccdf`
-    # terms. No AD scenario exercised `Censored` before this; #215 landed with
-    # value-level leaf-protocol-parity tests only.
+    # terms. This is the AD coverage for the `Censored` leaf protocol.
     _push!(
         "Censored leaf marginal logpdf",
         (
@@ -302,14 +423,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Shared-tag codec: the same uncertain template occurs twice under one
-    # `shared(:g, ...)` tag, so `params_table`/`unflatten` dedup it to one flat
-    # parameter and `update` places the drawn value in both occurrences. The
-    # reverse-mode gradient of that one parameter must accumulate from both
-    # occurrences' likelihoods, the AD-critical path for tag dedup (#96/#146).
-    # Driven through `unflatten`/`update` with a hand-written likelihood rather
-    # than the (now DistributionsInference-owned)
-    # `distribution_to_logdensity`/`logdensity` layer (#185, #317).
-    shared_u = uncertain(Gamma(2.0, 1.0); shape = LogNormal(log(2.0), 0.2))
+    # `shared(:g, ...)` tag, so `composed_to_table`/`unflatten` dedup it to one
+    # flat parameter and `update` places the drawn value in both occurrences.
+    # The reverse-mode gradient of that one parameter must accumulate from both
+    # occurrences' likelihoods, the AD-critical path for tag dedup. Driven
+    # through `unflatten`/`update` with a hand-written likelihood rather than
+    # the DistributionsInference-owned `distribution_to_logdensity`/`logdensity`
+    # layer.
+    shared_u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     shared_tree = compose((a = shared(:g, shared_u), b = shared(:g, shared_u)))
     records = [[0.5, 2.0], [1.0, 3.0]]
     _push!(
@@ -322,18 +443,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Truncated-wrapped uncertain leaf: `truncated(uncertain(...); upper)`
-    # pushes the wrap inside the `Uncertain` template (`wrapped_leaves.jl`,
-    # #215), so the generated codec's leaf-wrapper registry (#216: `free_leaf`/
+    # pushes the wrap inside the `Uncertain` template (`wrapped_leaves.jl`),
+    # so the generated codec's leaf-wrapper registry (`free_leaf`/
     # `rewrap_leaf` dispatch on `Distributions.Truncated`) is what
     # `unflatten`/`update` walk through to reach the wrapped leaf's `mu`.
-    # #215/#216 landed with value-level tests only, so this is their AD
-    # coverage. Truncates a `LogNormal` (not `Gamma`):
+    # This is the registry's AD coverage. Truncates a `LogNormal` (not `Gamma`):
     # `Distributions.truncated`'s normalising constant calls the wrapped leaf's
     # `logcdf`, and `Gamma`'s routes through `StatsFuns`' `_gammalogcdf`, which
     # has concrete `Float64`/`Float32`/`Float16` methods only (no generic
     # fallback) and so errors under ReverseDiff's tracked reals — an upstream
-    # Distributions.jl/StatsFuns gap, not a ComposedDistributions one (flagged
-    # separately on #223). `LogNormal`'s `logcdf` goes through
+    # Distributions.jl/StatsFuns gap, not a ComposedDistributions one.
+    # `LogNormal`'s `logcdf` goes through
     # `normlogcdf(μ::Real, σ::Real, x::Number)`, which is genuinely generic, so
     # it isolates the registry/codec path this scenario targets from that
     # unrelated gap.
@@ -353,6 +473,228 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(record -> logpdf(d, record), data)
         end,
         [0.6], (Constant(trunc_tree), Constant(records))
+    )
+
+    # Event-time records for a chain: whole-day onset, admission and death
+    # (`interval = 1`), so every event is a window and the likelihood
+    # integrates the admission time over its day by Gauss-Legendre and the
+    # onset by a closed-form uniform-window convolution.
+    daily_records = [
+        (onset = 0.0, admit = 2.0, death = 3.0, interval = 1.0),
+        (
+            onset = 1.0, admit = 4.0, death = missing, interval = 1.0,
+            obs_time = 8.0,
+        ),
+    ]
+    _push!(
+        "Chain event-time record, daily windows",
+        (θ, data) -> begin
+            chain = sequential(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :admit_death => LogNormal(θ[2], 0.4)
+            )
+            sum(r -> logpdf(chain, r), data)
+        end,
+        [2.0, 0.5], (Constant(daily_records),)
+    )
+
+    # A missing intermediate event: the two steps either side of it are
+    # convolved, and the record is scored exactly at the death time.
+    splice_records = [(onset = 0.0, admit = missing, death = 3.5)]
+    _push!(
+        "Chain event-time record, missing intermediate",
+        (θ, data) -> begin
+            chain = sequential(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :admit_death => LogNormal(θ[2], 0.4)
+            )
+            sum(r -> logpdf(chain, r), data)
+        end,
+        [2.0, 0.5], (Constant(splice_records),)
+    )
+
+    # Records mixing exact, windowed and missing events on a chain ending in a
+    # race: a missing step between an exact onset and a windowed admission,
+    # and daily windows with the admission missing before the outcome, so the
+    # race outcome is integrated against the step before it.
+    mixed_records = [
+        (
+            onset = 0.0, report = missing, admit = missing, admit_lower = 1.0,
+            admit_upper = 3.0, death = 5.5, recover = missing,
+        ),
+        (
+            onset = 0.0, report = 1.0, admit = missing, death = missing,
+            recover = 4.0, interval = 1.0,
+        ),
+    ]
+    _push!(
+        "Chain event-time records, mixed exact, windowed and missing",
+        (θ, data) -> begin
+            chain = sequential(
+                :onset_report => Gamma(θ[1], 1.0),
+                :report_admit => LogNormal(θ[2], 0.4),
+                :admit_out => compete(
+                    :death => Gamma(2.0, 3.0), :recover => Gamma(θ[3], 1.0)
+                )
+            )
+            sum(r -> logpdf(chain, r), data)
+        end,
+        [2.0, 0.5, 3.0], (Constant(mixed_records),)
+    )
+
+    # A race between a delay from onset and a delay from infection, scored by
+    # event time: exact, windowed and unseen outcomes with exact onsets.
+    anchored_records = [
+        (infection = 0.0, onset = 4.0, self = 5.0, traced = missing),
+        (
+            infection = 0.0, onset = 3.0, self = missing,
+            traced_lower = 6.0, traced_upper = 7.0,
+        ),
+        (
+            infection = 0.0, onset = 2.0, self = missing, traced = missing,
+            obs_time = 8.0,
+        ),
+    ]
+    _push!(
+        "Anchored race, a delay from onset against one from infection",
+        (θ, data) -> begin
+            case = compose(
+                (
+                    infection_onset = LogNormal(θ[1], 0.5),
+                    isolation = compete(
+                        :self => from_event(:onset, Exponential(θ[2])),
+                        :traced => Gamma(θ[3], 2.0)
+                    ),
+                )
+            )
+            sum(r -> logpdf(case, r), data)
+        end,
+        [1.2, 2.0, 4.0], (Constant(anchored_records),)
+    )
+
+    # A death probability logistic in age, instantiated at each record's age.
+    aged_records = [
+        (
+            (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
+            72.0,
+        ),
+        (
+            (
+                event_1 = 2.0, death = missing, recover = missing,
+                interval = 1.0, obs_time = 9.0,
+            ),
+            35.0,
+        ),
+    ]
+    _push!(
+        "Resolve with an age-dependent death probability",
+        (θ, data) -> begin
+            node = resolve(
+                :death => (
+                    Gamma(θ[1], 3.0),
+                    age -> 1 / (1 + exp(-(θ[2] + θ[3] * (age - 60) / 20))),
+                ),
+                :recover => NoEvent(); covariate = :age
+            )
+            sum(data) do (r, a)
+                logpdf(instantiate(node, Context(age = a)), r)
+            end
+        end,
+        [2.0, -1.0, 1.0], (Constant(aged_records),)
+    )
+
+    # A death-or-no-event split scored by event time: a daily-windowed death,
+    # and a case with no outcome by its follow-up time (the at-risk term).
+    cfr_records = [
+        (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
+        (
+            event_1 = 2.0, death = missing, recover = missing, interval = 1.0,
+            obs_time = 9.0,
+        ),
+    ]
+    _push!(
+        "Resolve event-time record with follow-up",
+        (θ, data) -> begin
+            node = resolve(
+                :death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()
+            )
+            sum(r -> logpdf(node, r), data)
+        end,
+        [2.0, 0.3], (Constant(cfr_records),)
+    )
+
+    # A Parallel tree from a windowed origin: each branch's message is
+    # computed on the origin window's Gauss-Legendre nodes and the messages
+    # multiply there; one branch is left at risk by its follow-up time.
+    parallel_records = [
+        (
+            onset_lower = 0.0, onset_upper = 1.0, admit = 3.0, report = missing,
+            interval = 1.0, obs_time = 5.0,
+        ),
+    ]
+    _push!(
+        "Parallel event-time record from a windowed origin",
+        (θ, data) -> begin
+            tree = parallel(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :onset_report => LogNormal(θ[2], 0.5)
+            )
+            sum(r -> logpdf(tree, r), data)
+        end,
+        [2.0, 1.0], (Constant(parallel_records),)
+    )
+
+    # Truncation on the admission: each record's likelihood is divided by the
+    # probability its admission happened by its obs_time, from a windowed
+    # onset.
+    truncated_records = [
+        (
+            onset = 1.0, admit = 3.0, death = missing, interval = 1.0,
+            obs_time = 5.0,
+        ),
+    ]
+    _push!(
+        "Chain event-time record truncated on admission",
+        (θ, data) -> begin
+            chain = sequential(
+                :onset_admit => Gamma(θ[1], 1.0),
+                :admit_death => LogNormal(θ[2], 0.4)
+            )
+            sum(r -> logpdf(truncated(chain; on = :admit), r), data)
+        end,
+        [2.0, 0.5], (Constant(truncated_records),)
+    )
+
+    # A uniform window convolved with a death-or-no-event split: the
+    # primary-censored marginal. The convolution's quadrature bounds are taken
+    # from an AD-stripped copy of the node (`primal_distribution`), and the
+    # mixture's cdf goes through the AD-safe Gamma cdf.
+    _push!(
+        "Uniform window over a Resolve marginal logpdf",
+        (θ, x) -> logpdf(
+            convolved(
+                Uniform(0.0, 1.0),
+                resolve(
+                    :death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()
+                )
+            ),
+            x
+        ),
+        [2.0, 0.3], (Constant(4.5),)
+    )
+
+    # The same window over a race: its quadrature bounds come from the race's
+    # primal copy, rebuilt from each cause's own primal copy.
+    _push!(
+        "Uniform window over a Compete marginal logpdf",
+        (θ, x) -> logpdf(
+            convolved(
+                Uniform(0.0, 1.0),
+                compete(:a => Gamma(θ[1], 1.0), :b => LogNormal(0.5, 0.4))
+            ),
+            x
+        ),
+        [2.0], (Constant(1.5),)
     )
 
     return out

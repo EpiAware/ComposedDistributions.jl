@@ -1,4 +1,4 @@
-@doc "
+@doc """
 
 The univariate scalar a downstream observation observes for a composer.
 
@@ -20,21 +20,18 @@ scalar; it is not lowered here.
 using ComposedDistributions, Distributions
 
 seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-observed_distribution(seq)
+od = observed_distribution(seq)
+nameof(typeof(od)), length(od.components)
 
 # output
 
-Convolved distribution
-Parameters:
-  components   = (Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-  method       = ConvolvedDistributions.AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
-  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
+(:Convolved, 2)
 ```
 
 # See also
 - `convolved`: the chain-step convolution
-"
-observed_distribution(d::UnivariateDistribution) = d
+"""
+observed_distribution(d) = d
 
 function observed_distribution(d::Sequential)
     # Structural errors (a Parallel step) first: they name the real
@@ -45,13 +42,13 @@ function observed_distribution(d::Sequential)
     # guidance rather than silently convolving the template values.
     has_uncertain(d) && throw(
         ArgumentError(
-            "cannot collapse a chain with uncertain leaves to its observed " *
-                "convolved total; pin the parameters with `update(tree, params)` to " *
-                "collapse each uncertain leaf to its concrete template first"
+            "cannot collapse a chain with uncertain leaves to its " *
+                "observed convolved total; pin the parameters with " *
+                "`update(tree, params)` to collapse each uncertain leaf to " *
+                "its concrete template first"
         )
     )
-    return length(leaves) == 1 ? only(leaves) :
-        convolved(leaves)
+    return length(leaves) == 1 ? only(leaves) : convolved(leaves)
 end
 
 # A `Parallel` has several independent observed endpoints and so no single
@@ -59,8 +56,8 @@ end
 function observed_distribution(::Parallel)
     throw(
         ArgumentError(
-            "a Parallel has several independent observed endpoints and no single " *
-                "observed scalar; lower each branch, e.g. " *
+            "a Parallel has several independent observed endpoints and " *
+                "no single observed scalar; lower each branch, e.g. " *
                 "`observed_distribution(event(d, name))`"
         )
     )
@@ -89,35 +86,258 @@ end
 # is that of the collapsed observed total (a single leaf, or the `Convolved`
 # sum `observed_distribution` builds). A one-step chain collapses to a bare
 # leaf and needs nothing further; a multi-step chain needs `Convolved`'s own
-# `quantile`, which only exists once `ConvolvedDistributionsOptimizationExt`
-# is loaded (Optimization.jl + OptimizationOptimJL.jl) -- absent that, this
-# throws the ordinary `MethodError` for the missing `Convolved` quantile.
+# `quantile`, which needs ConvolvedDistributions' Optimization extension
+# (load Optimization.jl and OptimizationOptimJL.jl); without it the call
+# errors.
 quantile(d::Sequential, p::Real) = quantile(observed_distribution(d), p)
 
-# Flatten a composer's components to the univariate leaves whose sum is the
-# chain's terminal time. A nested `Sequential` contributes its own steps; a
-# nested `Parallel` has no single terminal time, so a chain step that is itself
-# a `Parallel` cannot be collapsed and is rejected with a clear message.
-function _observed_leaves(components::Tuple)
-    leaves = UnivariateDistribution[]
-    for c in components
-        _append_observed_leaves!(leaves, c)
-    end
-    return leaves
-end
-
-_append_observed_leaves!(leaves, c::UnivariateDistribution) = push!(leaves, c)
-function _append_observed_leaves!(leaves, c::Sequential)
-    for child in c.components
-        _append_observed_leaves!(leaves, child)
-    end
-    return leaves
-end
-function _append_observed_leaves!(::Any, ::Parallel)
+# Flatten a composer's components to the leaves whose sum is the chain's
+# terminal time. A nested `Sequential` contributes its own steps; a nested
+# `Parallel` has no single terminal time, so a chain step that is itself a
+# `Parallel` cannot be collapsed and is rejected with a clear message. The
+# accumulator is untyped so a duck-typed leaf (which need not subtype
+# `UnivariateDistribution`) can be pushed, then `map(identity, ...)` narrows the
+# element type on the way out: a chain of plain distributions must come back as
+# a distribution vector to reach `convolved`'s
+# `AbstractVector{<:UnivariateDistribution}` method.
+# The chain's leaves in order, as a tuple, so the collapsed total keeps its
+# concrete type.
+_observed_leaves(components::Tuple) = _flat_leaves(components...)
+_flat_leaves() = ()
+_flat_leaves(c, rest...) = (_leaf_parts(c)..., _flat_leaves(rest...)...)
+_leaf_parts(c) = (c,)
+_leaf_parts(c::Sequential) = _observed_leaves(c.components)
+function _leaf_parts(::Parallel)
     throw(
         ArgumentError(
-            "cannot collapse a Sequential chain whose step is a Parallel to a " *
-                "single observed time; censor the Parallel's branches instead"
+            "cannot collapse a Sequential chain whose step is a Parallel " *
+                "to a single observed time; censor the Parallel's branches " *
+                "instead"
         )
     )
 end
+
+# --- occurrence probability of a tree ---------------------------------------
+#
+# `occurrence_probability` is ConvolvedDistributions' shared generic, whose
+# fallback (1.0) is right for a plain delay but not for a tree holding a
+# no-event outcome. A chain's terminal event occurs only if every step's does,
+# so it is the product over the steps; a tree with several endpoints has no
+# single one.
+occurrence_probability(::NoEvent) = 0.0
+function occurrence_probability(d::Sequential)
+    return prod(occurrence_probability, d.components)
+end
+function occurrence_probability(d::Union{Parallel, Choose})
+    throw(
+        ArgumentError(
+            "a $(nameof(typeof(d))) has several endpoints and no single " *
+                "occurrence probability; ask each branch, e.g. " *
+                "`occurrence_probability(event(d, name))`"
+        )
+    )
+end
+
+# --- the observed time a whole-tree censoring or truncation acts on -----------
+#
+# `truncated`, `censored`, `primary_censored` and `interval_censored` act on a
+# single observed time. A tree has one when it has a single endpoint: a chain's
+# total, or the time a `Resolve`/`Compete` resolves. The tree is lowered to that
+# time and the verb is applied to it, so the outcome label and intermediate
+# events are not kept. A tree that may end with no event lowers to a defective
+# time, whose cdf tops out at its occurrence probability. A tree with an
+# uncertain or varying leaf is kept as a tree, behind `_LoweredTime`, until it
+# is resolved or instantiated.
+
+# A Resolve or Compete's time to its outcome, as a plain univariate law. When
+# the node may end with no event the law is defective and a draw is `missing`.
+struct _OneOfTime{C <: AbstractOneOf} <: UnivariateDistribution{Continuous}
+    node::C
+end
+
+_one_of_time_pdf(c::Compete, x::Real) = pdf(c, x)
+_one_of_time_cdf(c::Compete, x::Real) = cdf(c, x)
+function _one_of_time_pdf(c::Resolve, x::Real)
+    return _branch_sum((d, p) -> p * pdf(d, x), c)
+end
+function _one_of_time_cdf(c::Resolve, x::Real)
+    return _branch_sum((d, p) -> p * cdf_ad_safe(d, x), c)
+end
+function _branch_sum(f, c::Resolve)
+    total = zero(float(eltype(c.branch_probs)))
+    for k in 1:_n_branches(c)
+        d = c.delays[k]
+        _is_no_event(d) && continue
+        total += f(d, c.branch_probs[k])
+    end
+    return total
+end
+
+pdf(d::_OneOfTime, x::Real) = _one_of_time_pdf(d.node, x)
+logpdf(d::_OneOfTime, x::Real) = log(pdf(d, x))
+cdf(d::_OneOfTime, x::Real) = _one_of_time_cdf(d.node, x)
+logcdf(d::_OneOfTime, x::Real) = log(cdf(d, x))
+ccdf(d::_OneOfTime, x::Real) = 1 - cdf(d, x)
+logccdf(d::_OneOfTime, x::Real) = log1p(-cdf(d, x))
+quantile(d::_OneOfTime, p::Real) = quantile(d.node, p)
+occurrence_probability(d::_OneOfTime) = occurrence_probability(d.node)
+function minimum(d::_OneOfTime)
+    return minimum(minimum(c) for c in d.node.delays if !_is_no_event(c))
+end
+function maximum(d::_OneOfTime)
+    return maximum(maximum(c) for c in d.node.delays if !_is_no_event(c))
+end
+insupport(d::_OneOfTime, x::Real) = minimum(d) <= x <= maximum(d)
+function Base.rand(rng::AbstractRNG, d::_OneOfTime)
+    return _one_of_marginal_rand(rng, d.node)
+end
+
+# A chain's total time when a step may not occur. The law is the convolution of
+# the steps; wrapping it lets a truncated or censored draw handle the `missing`
+# a never-occurring step gives.
+struct _DefectiveTime{D <: UnivariateDistribution} <:
+    UnivariateDistribution{Continuous}
+    law::D
+end
+for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf, :quantile, :insupport)
+    @eval $f(d::_DefectiveTime, x::Real) = $f(d.law, x)
+end
+minimum(d::_DefectiveTime) = minimum(d.law)
+maximum(d::_DefectiveTime) = maximum(d.law)
+occurrence_probability(d::_DefectiveTime) = occurrence_probability(d.law)
+Base.rand(rng::AbstractRNG, d::_DefectiveTime) = rand(rng, d.law)
+
+const _MayNotOccur = Union{_OneOfTime, _DefectiveTime}
+
+# A draw from a truncated or censored defective time. An outcome that never
+# happens lies beyond every upper bound: truncation redraws it, and censoring
+# reports it at the upper bound (or `missing` with none).
+function Base.rand(rng::AbstractRNG, d::Truncated{<:_MayNotOccur})
+    lo = something(d.lower, -Inf)
+    hi = something(d.upper, Inf)
+    while true
+        x = rand(rng, d.untruncated)
+        ismissing(x) && continue
+        lo <= x <= hi && return x
+    end
+    return
+end
+function Base.rand(rng::AbstractRNG, d::Distributions.Censored{<:_MayNotOccur})
+    x = rand(rng, d.uncensored)
+    ismissing(x) && return d.upper === nothing ? missing : d.upper
+    lo = something(d.lower, -Inf)
+    hi = something(d.upper, Inf)
+    return clamp(x, lo, hi)
+end
+
+# The observed time of a concrete tree.
+function _scalar_time(d::Sequential, ::String)
+    law = observed_distribution(d)
+    return occurrence_probability(d) < 1 ? _DefectiveTime(law) : law
+end
+function _scalar_time(d::Resolve, ::String)
+    return occurrence_probability(d) < 1 ? _OneOfTime(d) : as_mixture(d)
+end
+_scalar_time(d::Compete, ::String) = _OneOfTime(d)
+function _scalar_time(d::AbstractComposedDistribution, verb::String)
+    return _throw_no_single_time(d, verb)
+end
+
+# Whether a tree has a single observed time, by its shape alone.
+function _check_single_time(d::Sequential, verb::String)
+    _observed_leaves(d.components)
+    return nothing
+end
+_check_single_time(::AbstractOneOf, ::String) = nothing
+function _check_single_time(d::AbstractComposedDistribution, verb::String)
+    return _throw_no_single_time(d, verb)
+end
+
+@noinline function _throw_no_single_time(d, verb::String)
+    throw(
+        ArgumentError(
+            "$verb(...) acts on a single observed time, and a " *
+                "$(nameof(typeof(d))) has several endpoints or a " *
+                "data-selected one. Apply $verb to a leaf delay, to one " *
+                "branch (`event(tree, name)`), or score event-time records " *
+                "with `truncated(tree; on = event)` for a selection on one " *
+                "event"
+        )
+    )
+end
+
+# Lower a tree to its observed time and apply `wrap` to it. A tree with an
+# uncertain or varying leaf is kept as a tree until it is resolved.
+function _lower(d::AbstractComposedDistribution, wrap, verb::String)
+    _check_single_time(d, verb)
+    if has_uncertain(d) || has_varying(d)
+        return _LoweredTime(d, wrap, verb)
+    end
+    return wrap(_scalar_time(d, verb))
+end
+
+# A whole-tree censoring or truncation of a tree that still has an uncertain or
+# varying leaf. Resolving the tree (`update`) or instantiating it at a context
+# (`instantiate`) lowers it. A draw resolves the uncertain leaves afresh (with
+# tied leaves drawn once), then draws the lowered time. Scoring a tree with an
+# uncertain leaf is an error, as for the leaf itself; a varying leaf scores at
+# its reference, as everywhere else.
+struct _LoweredTime{T, F} <: UnivariateDistribution{Continuous}
+    tree::T
+    wrap::F
+    verb::String
+end
+
+has_uncertain(d::_LoweredTime) = has_uncertain(d.tree)
+has_varying(d::_LoweredTime) = has_varying(d.tree)
+function instantiate(d::_LoweredTime, ctx::AbstractContext)
+    return _lower(instantiate(d.tree, ctx), d.wrap, d.verb)
+end
+function update(d::_LoweredTime, params::NamedTuple)
+    return _lower(update(d.tree, params), d.wrap, d.verb)
+end
+function update(d::_LoweredTime, x::AbstractVector)
+    return _lower(update(d.tree, x), d.wrap, d.verb)
+end
+
+function _reference_time(d::_LoweredTime)
+    has_uncertain(d.tree) && throw(
+        ArgumentError(
+            "$(d.verb)(...) of a tree with an uncertain leaf has no density " *
+                "until the leaf is resolved; resolve the tree with " *
+                "`update(tree, params)`, then apply $(d.verb)"
+        )
+    )
+    return d.wrap(_scalar_time(d.tree, d.verb))
+end
+
+for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf, :quantile, :insupport)
+    @eval $f(d::_LoweredTime, x::Real) = $f(_reference_time(d), x)
+end
+minimum(d::_LoweredTime) = minimum(_reference_time(d))
+maximum(d::_LoweredTime) = maximum(_reference_time(d))
+function Base.rand(rng::AbstractRNG, d::_LoweredTime)
+    tree = _draw_concrete(rng, d.tree, Dict{Symbol, Any}())
+    return rand(rng, d.wrap(_scalar_time(tree, d.verb)))
+end
+
+# One draw of a tree's uncertain parameters: each uncertain leaf (and each
+# uncertain branch-probability simplex) is replaced by a concrete draw, and a
+# tied leaf is drawn once for every place it appears.
+function _draw_concrete(rng::AbstractRNG, d::AbstractComposedDistribution, memo)
+    draw = c -> _draw_concrete(rng, c, memo)
+    return node_rebuild(d, map(draw, node_children(d)))
+end
+function _draw_concrete(rng::AbstractRNG, c::Resolve, memo)
+    delays = map(x -> _draw_concrete(rng, x, memo), c.delays)
+    prior = c.branch_prob_prior
+    probs = prior === nothing ? c.branch_probs : Tuple(rand(rng, prior))
+    return Resolve(component_names(c), delays, probs, nothing)
+end
+function _draw_concrete(rng::AbstractRNG, u::Uncertain, memo)
+    return _uncertain_leaf(u.template, map(s -> rand(rng, s), u.specs))
+end
+function _draw_concrete(rng::AbstractRNG, d::Shared{tag}, memo) where {tag}
+    return get!(() -> Shared{tag}(_draw_concrete(rng, d.dist, memo)), memo, tag)
+end
+_draw_concrete(::AbstractRNG, d, memo) = d

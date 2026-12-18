@@ -1,7 +1,7 @@
 # `rand(d, n)` draws a Tables.jl column table of value-name records that scores
 # straight back through `logpdf(d, table)`, closing the simulate/score round
 # trip for the multi-child composers. The batch `logpdf` dispatch must not
-# shadow the flat single-record method for scalar-valued trees. See #276.
+# shadow the flat single-record method for scalar-valued trees.
 
 @testitem "rand(d, n): column table round-trips through logpdf" begin
     using ComposedDistributions: compose, sequential
@@ -193,13 +193,14 @@ end
 
 @testitem "rand(p, n): Pool batches from the population" begin
     using ComposedDistributions: pool
+    using ComposedDistributions: pool
     using Distributions, Random
 
     p = pool(:district)
     xs = rand(Xoshiro(3), p, 5)
     @test xs isa Vector{Float64}
     @test length(xs) == 5
-    @test all(x -> isfinite(logpdf(p.population, x)), xs)
+    @test all(x -> insupport(p.population, x), xs)
 
     # A fixed (non-uncertain) population batches too.
     q = pool(:g, LogNormal(0.5, 0.3))

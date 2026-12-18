@@ -45,21 +45,21 @@ function _events_flatten(ex, op::Symbol)
 end
 
 # Lower one diagram expression to an `Expr` that builds its spec node. A bare
-# Symbol builds a `Hole`; a `→` / `|` / `&` call builds a `SeqSpec` / `OneOfSpec`
-# / `ParSpec` over its flattened, recursively lowered operands. The structural
-# types are interpolated as objects, so the emitted call resolves them without
-# reference to the caller's scope.
+# Symbol builds a `_Hole`; a `→` / `|` / `&` call builds a `_SeqSpec` /
+# `_OneOfSpec` / `_ParSpec` over its flattened, recursively lowered operands.
+# The structural types are interpolated as objects, so the emitted call resolves
+# them without reference to the caller's scope.
 function _events_lower(ex)
     if ex isa Symbol
-        return Expr(:call, Hole, QuoteNode(ex))
+        return Expr(:call, _Hole, QuoteNode(ex))
     elseif ex isa Expr && ex.head === :call && !isempty(ex.args)
         op = ex.args[1]
         if op === :→
-            return _events_group(SeqSpec, _events_flatten(ex, :→))
+            return _events_group(_SeqSpec, _events_flatten(ex, :→))
         elseif op === :|
-            return _events_group(OneOfSpec, _events_flatten(ex, :|))
+            return _events_group(_OneOfSpec, _events_flatten(ex, :|))
         elseif op === :&
-            return _events_group(ParSpec, _events_flatten(ex, :&))
+            return _events_group(_ParSpec, _events_flatten(ex, :&))
         end
     end
     return _events_bad(ex)
@@ -72,13 +72,13 @@ end
 
 function _events_bad(ex)
     error(
-        "@events: unsupported expression `$(ex)`; write event names joined by " *
-            "→ (chain), | (one_of) and & (parallel), grouped with parentheses, " *
-            "e.g. `onset → admission → (death | discharge)`"
+        "@events: unsupported expression `$(ex)`; write event names " *
+            "joined by → (chain), | (one_of) and & (parallel), grouped with " *
+            "parentheses, e.g. `onset → admission → (death | discharge)`"
     )
 end
 
-@doc "
+@doc """
 
 Declare an event-tree topology as a readable operator diagram.
 
@@ -132,7 +132,7 @@ event_names(tree)
 - [`update`](@ref): fill the holes to build the concrete tree.
 - [`sequential`](@ref), [`parallel`](@ref), [`resolve`](@ref),
   [`compete`](@ref): the verbs the fill lowers to.
-"
+"""
 macro events(body)
     spec = _events_body_expr(body)
     return Expr(:call, EventSkeleton, _events_lower(spec))

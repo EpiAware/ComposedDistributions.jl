@@ -25,7 +25,7 @@ function Base.rand(d::Union{Sequential, Parallel}, n::Int)
     return rand(default_rng(), d, n)
 end
 
-@doc "
+@doc """
 
 Log density of a batch of labelled records, summed over the batch.
 
@@ -40,7 +40,7 @@ unambiguous. A column table (as [`rand`](@ref)`(d, n)` returns) is scored by the
 `NamedTuple` method's table branch.
 
 See also: [`rand`](@ref), [`event_names`](@ref)
-"
+"""
 function logpdf(d::Sequential, x::AbstractVector{<:NamedTuple})
     return sum(logpdf(d, r) for r in x)
 end
@@ -48,7 +48,7 @@ function logpdf(d::Parallel, x::AbstractVector{<:NamedTuple})
     return sum(logpdf(d, r) for r in x)
 end
 
-@doc "
+@doc """
 
 Log density of a batch of [`Choose`](@ref) records, summed over the batch.
 
@@ -77,7 +77,7 @@ logpdf(d, rand(Xoshiro(1), d, 4))
 ```
 
 See also: [`rand`](@ref), [`Choose`](@ref)
-"
+"""
 function logpdf(
         d::Choose, x::AbstractVector{<:NamedTuple};
         kind::Union{Symbol, Nothing} = nothing
