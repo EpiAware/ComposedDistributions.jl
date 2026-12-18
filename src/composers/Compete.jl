@@ -575,6 +575,36 @@ _break_value(x) = Float64(primal(x))
 # or break at probability level `q` is taken at `q` of the mass it holds.
 _mass_level(d, q) = q * Float64(primal(occurrence_probability(d)))
 
+@doc """
+    panel_breaks(d)
+
+Interior points where cause `d`'s density or hazard is discontinuous, so
+[`Compete`](@ref) quadrature places panel edges at them instead of integrating
+across a jump.
+
+Defaults to `()`; wrapper types such as `Shared`, `Uncertain` and `Truncated`
+forward to their underlying distribution.
+
+# Arguments
+- `d`: a cause distribution in a [`Compete`](@ref) node.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.panel_breaks(Gamma(2.0, 1.0))
+
+# output
+
+()
+```
+
+# See also
+- [`Compete`](@ref), [`outcome_time`](@ref)
+"""
+panel_breaks(::Any) = ()
+panel_breaks(d::Truncated) = panel_breaks(d.untruncated)
+
 function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     breaks = Float64[]
     for bound in (
@@ -582,6 +612,10 @@ function _cause_panel_breaks(d, lo::Float64, hi::Float64)
             _try_or(() -> _break_value(maximum(d)), NaN),
         )
         isfinite(bound) && lo < bound < hi && push!(breaks, bound)
+    end
+    for b in panel_breaks(d)
+        v = _try_or(() -> _break_value(b), NaN)
+        isfinite(v) && lo < v < hi && push!(breaks, v)
     end
     got_quantile = false
     for p in _HAZARD_PANEL_PROBS

@@ -263,3 +263,69 @@ end
     @test probs(leaky).isolate ≈ 1
     @test probs(leaky).transmit ≈ 0
 end
+
+@testitem "Compete: panel_breaks splits quadrature at cause discontinuities" begin
+    using ComposedDistributions, Distributions, QuadGK, Test
+
+    # A gated exponential hazard active only on [a, b], so its density jumps
+    # from zero at `a` and back to zero at `b`.
+    struct GatedExp{T <: Real} <: ContinuousUnivariateDistribution
+        scale::T
+        a::Float64
+        b::Float64
+    end
+    Distributions.params(d::GatedExp) = (d.scale,)
+    Base.minimum(::GatedExp) = 0.0
+    Base.maximum(::GatedExp) = Inf
+    Distributions.insupport(::GatedExp, x::Real) = x >= 0
+    function ComposedDistributions.occurrence_probability(d::GatedExp)
+        return 1 - exp(-(d.b - d.a) / d.scale)
+    end
+    function Distributions.pdf(d::GatedExp, x::Real)
+        (d.a <= x <= d.b) || return 0.0
+        return exp(-(x - d.a) / d.scale) / d.scale
+    end
+    function Distributions.logpdf(d::GatedExp, x::Real)
+        (d.a <= x <= d.b) || return -Inf
+        return -(x - d.a) / d.scale - log(d.scale)
+    end
+    function Distributions.cdf(d::GatedExp, x::Real)
+        x <= d.a && return 0.0
+        x >= d.b && return ComposedDistributions.occurrence_probability(d)
+        return 1 - exp(-(x - d.a) / d.scale)
+    end
+    function Distributions.ccdf(d::GatedExp, x::Real)
+        return 1 - cdf(d, x)
+    end
+    ComposedDistributions.panel_breaks(d::GatedExp) = (d.a, d.b)
+
+    g = GatedExp(2.0, 0.5, 3.0)
+    other = Gamma(3.0, 2.0)
+    node = compete(:gated => g, :other => other)
+
+    # Panel breaks forward through wrappers.
+    @test ComposedDistributions.panel_breaks(Gamma(2.0, 1.0)) == ()
+    @test ComposedDistributions.panel_breaks(shared(:s, g)) == (0.5, 3.0)
+    @test ComposedDistributions.panel_breaks(
+        uncertain(g; scale = LogNormal(0.0, 0.2))
+    ) == (0.5, 3.0)
+    @test ComposedDistributions.panel_breaks(truncated(g, 0.2, 4.0)) ==
+        (0.5, 3.0)
+
+    # With panel breaks at 0.5 and 3.0, race probs match exact split QuadGK
+    # over the race's quadrature window to ~1e-10.
+    lo, hi = ComposedDistributions._hazard_window(node)
+    p_gated_ref, _ = quadgk(
+        t -> pdf(g, t) * ccdf(other, t), 0.5, 3.0; rtol = 1.0e-12
+    )
+    p_other_ref, _ = quadgk(
+        t -> pdf(other, t) * ccdf(g, t), lo, 0.5, 3.0, hi; rtol = 1.0e-12
+    )
+    p = probs(node)
+    @test p.gated ≈ p_gated_ref atol = 1.0e-10
+    @test p.other ≈ p_other_ref atol = 1.0e-10
+
+    gt = outcome_time(node, :gated)
+    sub_2, _ = quadgk(t -> pdf(g, t) * ccdf(other, t), 0.5, 2.0; rtol = 1.0e-12)
+    @test cdf(gt, 2.0) ≈ sub_2 / p_gated_ref atol = 1.0e-10
+end
