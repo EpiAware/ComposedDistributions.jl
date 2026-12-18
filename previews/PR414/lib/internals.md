@@ -22,10 +22,10 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`Distributions.ccdf`](#Distributions.ccdf-Tuple{Compete,%20Real})
 - [`Distributions.cdf`](#Distributions.cdf-Tuple{Resolve,%20Real})
 - [`Distributions.logpdf`](#Distributions.logpdf)
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{Choose,%20Real})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{Parallel,%20AbstractVector})
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{Resolve,%20Real})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{Sequential,%20AbstractVector})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{Resolve,%20Real})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{Choose,%20Real})
 - [`Distributions.probs`](#Distributions.probs-Tuple{Compete})
 - [`Distributions.probs`](#Distributions.probs-Tuple{Resolve})
 - [`Statistics.mean`](#Statistics.mean-Tuple{Sequential})
@@ -33,8 +33,8 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`Statistics.quantile`](#Statistics.quantile-Tuple{ComposedDistributions.AbstractOneOf,%20Real})
 - [`Statistics.std`](#Statistics.std-Tuple{Sequential})
 - [`Statistics.var`](#Statistics.var-Tuple{Sequential})
-- [`StatsAPI.params`](#StatsAPI.params-Tuple{Parallel})
 - [`StatsAPI.params`](#StatsAPI.params-Tuple{Sequential})
+- [`StatsAPI.params`](#StatsAPI.params-Tuple{Parallel})
 
 ## Internal API
 

@@ -2880,6 +2880,34 @@ round(cdf(gt, Inf); digits = 6)
 - `Distributions.probs`: the probability of each outcome.
 - [`event`](@ref): an outcome's latent delay, before the race.
 
+## `panel_breaks`
+
+    panel_breaks(d)
+
+Interior points where cause `d`'s density or hazard is discontinuous, so
+[`Compete`](@ref) quadrature places panel edges at them instead of integrating
+across a jump.
+
+Defaults to `()`; wrapper types such as `Shared`, `Uncertain` and `Truncated`
+forward to their underlying distribution.
+
+# Arguments
+- `d`: a cause distribution in a [`Compete`](@ref) node.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.panel_breaks(Gamma(2.0, 1.0))
+
+# output
+
+()
+```
+
+# See also
+- [`Compete`](@ref), [`outcome_time`](@ref)
+
 ## `parallel`
 
 

@@ -198,26 +198,26 @@ no_data_text = "No measurements are available for this build.";
 
 ```
 Test Summary:               | Total     Time
-Testing benchmarks          |     0  1m15.0s
-  ADTypes.AutoForwardDiff() |     0  1m15.0s
+Testing benchmarks          |     0  1m12.8s
+  ADTypes.AutoForwardDiff() |     0  1m12.8s
 Test Summary:               | Total   Time
-Testing benchmarks          |     0  51.8s
-  ADTypes.AutoReverseDiff() |     0  51.8s
+Testing benchmarks          |     0  50.6s
+  ADTypes.AutoReverseDiff() |     0  50.6s
 Test Summary:                           | Total   Time
-Testing benchmarks                      |     0  36.1s
-  ADTypes.AutoReverseDiff(compile=true) |     0  36.1s
+Testing benchmarks                      |     0  37.0s
+  ADTypes.AutoReverseDiff(compile=true) |     0  37.0s
 Test Summary:            | Total     Time
-Testing benchmarks       |     0  3m38.8s
-  ADTypes.AutoMooncake() |     0  3m38.8s
+Testing benchmarks       |     0  3m54.7s
+  ADTypes.AutoMooncake() |     0  3m54.7s
 Test Summary:                   | Total     Time
-Testing benchmarks              |     0  1m39.0s
-  ADTypes.AutoMooncakeForward() |     0  1m39.0s
+Testing benchmarks              |     0  1m47.4s
+  ADTypes.AutoMooncakeForward() |     0  1m47.4s
 Test Summary:                                                                                            | Total     Time
-Testing benchmarks                                                                                       |     0  4m38.0s
-  ADTypes.AutoEnzyme(mode=EnzymeCore.ReverseMode{false, true, false, EnzymeCore.FFIABI, false, false}()) |     0  4m38.0s
+Testing benchmarks                                                                                       |     0  4m44.5s
+  ADTypes.AutoEnzyme(mode=EnzymeCore.ReverseMode{false, true, false, EnzymeCore.FFIABI, false, false}()) |     0  4m44.5s
 Test Summary:                                                                                     | Total     Time
-Testing benchmarks                                                                                |     0  2m34.5s
-  ADTypes.AutoEnzyme(mode=EnzymeCore.ForwardMode{false, EnzymeCore.FFIABI, false, true, false}()) |     0  2m34.5s
+Testing benchmarks                                                                                |     0  2m47.5s
+  ADTypes.AutoEnzyme(mode=EnzymeCore.ForwardMode{false, EnzymeCore.FFIABI, false, true, false}()) |     0  2m47.5s
 
 ```
 
@@ -237,12 +237,12 @@ have_data ? markdown_table(summarise(rel, n_total)) :
 | Backend                | Relative time | Relative allocations | Scenarios |
 |:---------------------- | -------------:| --------------------:| ---------:|
 | ForwardDiff            |           1.0 |                  1.0 |     26/26 |
-| Enzyme forward         |          1.67 |                 1.36 |     26/26 |
-| Enzyme reverse         |          1.98 |                 1.16 |     26/26 |
-| Mooncake reverse       |          3.41 |                 2.56 |     26/26 |
-| Mooncake forward       |          5.37 |                 4.23 |     26/26 |
-| ReverseDiff (compiled) |         13.38 |                18.73 |     26/26 |
-| ReverseDiff (tape)     |         13.88 |                18.73 |     26/26 |
+| Enzyme forward         |          1.64 |                 1.36 |     26/26 |
+| Enzyme reverse         |          1.84 |                 1.16 |     26/26 |
+| Mooncake reverse       |          3.59 |                 2.56 |     26/26 |
+| Mooncake forward       |          5.42 |                 4.23 |     26/26 |
+| ReverseDiff (compiled) |         12.31 |                18.73 |     26/26 |
+| ReverseDiff (tape)     |         12.44 |                18.73 |     26/26 |
 
 ### Spread across scenarios
 
