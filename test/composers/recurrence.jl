@@ -63,7 +63,9 @@ end
     infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
     lags = length(infections)
 
-    ops = lower(chain, Expectation; lags)
+    # Each delay's kernel reaches its 0.999 quantile by default, so the series
+    # matches a fixed-length chain to within that cutoff.
+    ops = lower(chain, Expectation)
     @test keys(ops) == (:admit, :death)
     by_event = map(op -> op(infections), ops)
     @test all(s -> length(s) == length(infections), by_event)
@@ -74,10 +76,12 @@ end
         infections
     )
     @test by_event.admit ≈ admit
-    @test by_event.death ≈ death
+    @test isapprox(by_event.death, death; rtol = 1.0e-3)
 
     # The tree as a kernel is the single-output case: the terminal event.
-    @test Convolution(chain; lags)(infections) ≈ by_event.death
+    @test isapprox(
+        Convolution(chain; lags)(infections), by_event.death; rtol = 1.0e-3
+    )
 
     # Later events receive less mass within the window.
     @test sum(by_event.death) < sum(by_event.admit)
@@ -90,8 +94,12 @@ end
     using Distributions
 
     masses(d, lags) = ComposableRecurrences.delay_masses(d, lags)
-    kernel(op) = op.kernel
     lags = 12
+    # A tight cutoff keeps all but a negligible share of each delay's mass,
+    # so the first `lags` masses match a fixed-length chain; a delay whose
+    # mass ends sooner has zeros after its own kernel.
+    expectation(tree; kw...) = lower(tree, Expectation; cutoff = 1.0e-9, kw...)
+    kernel(op) = [get(op.kernel, i, 0.0) for i in 1:lags]
 end
 
 @testitem "Expectation lowering: keys follow event_names" setup = [
@@ -101,7 +109,7 @@ end
         :onset_admit => Gamma(2.0, 1.0),
         :admit_death => LogNormal(0.5, 0.4)
     )
-    @test keys(lower(tree, Expectation; lags)) ==
+    @test keys(expectation(tree)) ==
         Base.tail(event_names(tree))
 
     # A NamedTuple composes to a Parallel; the inner vector to a chain.
@@ -111,7 +119,7 @@ end
             onset_recover = Gamma(3.0, 1.0),
         )
     )
-    ops = lower(branched, Expectation; lags)
+    ops = expectation(branched)
     names = Base.tail(event_names(branched))
     @test keys(ops) == names
     # Each branch starts from the shared origin; the chain accumulates.
@@ -131,7 +139,7 @@ end
             :admit_discharge => Gamma(1.5, 2.0)
         )
     )
-    ops = lower(tree, Expectation; lags)
+    ops = expectation(tree)
     @test keys(ops) == Base.tail(event_names(tree))
     @test kernel(ops.death) ≈
         masses((Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), lags)
@@ -140,12 +148,11 @@ end
     # No single terminal event, so the tree is not one kernel.
     @test_throws ArgumentError masses(tree, lags)
     # And nothing can follow the fork.
-    @test_throws ArgumentError lower(
+    @test_throws ArgumentError expectation(
         sequential(
             :a => parallel(:b => Gamma(1.0, 1.0), :c => Gamma(2.0, 1.0)),
             :d => Gamma(1.0, 1.0)
-        ),
-        Expectation; lags
+        )
     )
 end
 
@@ -158,7 +165,7 @@ end
         :none => (no_event(), 0.3)
     )
     tree = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)
-    ops = lower(tree, Expectation; lags)
+    ops = expectation(tree)
     # The no-event outcome has no event and no series.
     @test keys(ops) == (:admit, :death, :discharge)
     @test kernel(ops.death) ≈
@@ -184,7 +191,7 @@ end
     RecurrenceTrees,
 ] begin
     node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-    ops = lower(node, Expectation; lags)
+    ops = expectation(node)
     @test keys(ops) == (:death, :recover)
     # The defective per-cause kernels add up to the marginal's kernel.
     @test kernel(ops.death) .+ kernel(ops.recover) ≈ masses(node, lags)
@@ -197,13 +204,13 @@ end
         :death => sequential(:a => Gamma(1.0, 1.0), :b => Gamma(1.0, 1.0)),
         :recover => Gamma(3.0, 2.0)
     )
-    @test_throws ArgumentError lower(nested, Expectation; lags)
+    @test_throws ArgumentError expectation(nested)
     @test_throws ArgumentError masses(nested, lags)
 end
 
 @testitem "Expectation lowering: rejected trees" setup = [RecurrenceTrees] begin
     pick = choose(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0))
-    @test_throws ArgumentError lower(pick, Expectation; lags)
+    @test_throws ArgumentError expectation(pick)
     @test_throws ArgumentError masses(pick, lags)
 
     unsure = compose(
@@ -214,7 +221,7 @@ end
             admit_death = LogNormal(0.5, 0.4),
         )
     )
-    @test_throws ArgumentError lower(unsure, Expectation; lags)
+    @test_throws ArgumentError expectation(unsure)
     @test_throws ArgumentError masses(unsure, lags)
     # A bare uncertain leaf is not silently censored as its template.
     @test_throws ArgumentError masses(
@@ -231,7 +238,7 @@ end
         :onset_admit => shared(:inc, Poisson(2.0)),
         :admit_death => NegativeBinomial(3, 0.5)
     )
-    ops = lower(tree, Expectation; lags)
+    ops = expectation(tree)
     @test kernel(ops.admit) ≈ pdf.(Poisson(2.0), 0:(lags - 1))
     @test kernel(ops.death) ≈
         masses((Poisson(2.0), NegativeBinomial(3, 0.5)), lags)
@@ -250,7 +257,7 @@ end
             :discharge => (LogNormal(θ[2], 0.5), 1 - θ[3])
         )
         tree = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)
-        ops = lower(tree, Expectation; lags = length(x))
+        ops = expectation(tree)
         return sum(ops.death(x)) + 2 * sum(ops.discharge(x))
     end
     θ = [2.0, 1.0, 0.3]
@@ -287,7 +294,7 @@ end
         :later => (inner, 0.2)
     )
     tree = sequential(:onset_admit => Gamma(2.0, 1.0), :outcome => node)
-    ops = lower(tree, Expectation; lags)
+    ops = expectation(tree)
     @test keys(ops) == Base.tail(event_names(tree))
     k = Dict(pairs(map(kernel, ops)))
     first_link = Gamma(2.0, 1.0)
@@ -308,7 +315,7 @@ end
         resolve(:a => (Gamma(1.0, 1.0), 0.5), :b => (Gamma(2.0, 1.0), 0.5)),
         (branch_probs = Dirichlet(2, 1.0),)
     )
-    @test_throws ArgumentError lower(priored, Expectation; lags)
+    @test_throws ArgumentError expectation(priored)
     @test_throws ArgumentError masses(priored, lags)
 
     # A nested Choose, and a chain step after a one_of, have no fixed events,
@@ -317,7 +324,7 @@ end
         :a_b => Gamma(1.0, 1.0),
         :pick => choose(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0))
     )
-    @test_throws ArgumentError lower(nested_choose, Expectation; lags)
+    @test_throws ArgumentError expectation(nested_choose)
     after_oneof = sequential(
         :a_b => Gamma(1.0, 1.0),
         :o => resolve(
@@ -325,11 +332,11 @@ end
         ),
         :z => Gamma(1.0, 1.0)
     )
-    @test_throws ArgumentError lower(after_oneof, Expectation; lags)
+    @test_throws ArgumentError expectation(after_oneof)
     @test_throws ArgumentError masses(after_oneof, lags)
 
     # A single delay is not a tree.
-    @test_throws ArgumentError lower(Gamma(2.0, 1.0), Expectation; lags)
+    @test_throws ArgumentError expectation(Gamma(2.0, 1.0))
 
     # A composite Resolve outcome keeps the per-link chain in the kernel.
     node = resolve(
@@ -342,7 +349,7 @@ end
 
     # `width` reaches every link.
     chain = sequential(:a_b => Gamma(2.0, 1.0), :b_c => LogNormal(0.5, 0.4))
-    ops = lower(chain, Expectation; lags, width = 0.5)
+    ops = expectation(chain; width = 0.5)
     @test kernel(ops.c) ≈ ComposableRecurrences.delay_masses(
         (Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), lags; width = 0.5
     )
@@ -365,7 +372,7 @@ end
 
     function f(θ)
         node = compete(:d => Gamma(θ[1], 3.0), :r => Gamma(3.0, θ[2]))
-        return sum(lower(node, Expectation; lags = 8).d.kernel)
+        return sum(kernel(expectation(node).d))
     end
     θ = [2.0, 2.0]
     g = ForwardDiff.gradient(f, θ)
@@ -417,7 +424,7 @@ end
     leaf = ScaledLeaf(Gamma(2.0, 1.0), 0.3)
     # In a chain or a Resolve outcome, the leaf's own masses are used.
     chain = sequential(:a_b => Gamma(1.0, 1.0), :b_c => leaf)
-    ops = lower(chain, Expectation; lags)
+    ops = expectation(chain)
     @test kernel(ops.c) ≈
         0.3 .* masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags)
     @test masses(chain, lags) ≈ kernel(ops.c)
@@ -425,7 +432,7 @@ end
     # A race reads only its causes' cdfs, so a cause with masses of its own
     # (shared or not) is rejected rather than silently losing them.
     node = compete(:d => leaf, :r => Gamma(3.0, 2.0))
-    @test_throws ArgumentError lower(node, Expectation; lags)
+    @test_throws ArgumentError expectation(node)
     @test_throws ArgumentError masses(node, lags)
     tied = compete(:d => shared(:s, leaf), :r => Gamma(3.0, 2.0))
     @test_throws ArgumentError masses(tied, lags)
@@ -441,7 +448,7 @@ end
     # from AD-stripped parameters, which needs a method for the race and its
     # cause-resolved delays.
     node = compete(:death => Gamma(2, 1), :recover => Gamma(3, 1))
-    ops = lower(node, Expectation; lags = 10)
+    ops = expectation(node)
     @test keys(ops) == (:death, :recover)
     @test all(isfinite, kernel(ops.death))
     @test EpiAwareADTools.primal_distribution(node) == node
@@ -466,7 +473,7 @@ end
     # A thinned delay is defective: its cdf tops out at the thinning factor, so
     # it races like any other defective cause.
     node = compete(:d => thin(Gamma(2.0, 1.0), 0.6), :r => Gamma(3.0, 2.0))
-    ops = lower(node, Expectation; lags)
+    ops = expectation(node)
     @test keys(ops) == (:d, :r)
     @test kernel(ops.d) .+ kernel(ops.r) ≈ masses(node, lags)
     @test sum(kernel(ops.d)) < 0.6
@@ -482,7 +489,7 @@ end
     node = compete(
         :d => gate(Exponential(2.0), 0.5, 3.0), :r => Gamma(3.0, 2.0)
     )
-    ops = lower(node, Expectation; lags)
+    ops = expectation(node)
     @test keys(ops) == (:d, :r)
     # The gate's density jumps at its window edges, which the cause-resolved
     # quadrature does not place breaks at, so the split matches the race's
@@ -491,4 +498,77 @@ end
         kernel(ops.d) .+ kernel(ops.r), masses(node, lags); atol = 5.0e-4
     )
     @test sum(kernel(ops.d)) < occurrence_probability(node.delays[1])
+end
+
+@testitem "Expectation lowering: each delay sets its own length" setup = [
+    RecurrenceTrees,
+] begin
+    # The default length reaches each delay's 0.999 quantile, and a chain's
+    # kernel is as long as its links' full convolution.
+    a, b = Gamma(2.0, 1.0), LogNormal(1.0, 0.5)
+    chain = sequential(:a_b => a, :b_c => b)
+    ops = lower(chain, Expectation)
+    na = ceil(Int, quantile(a, 0.999)) + 1
+    nb = ceil(Int, quantile(b, 0.999)) + 1
+    @test length(ops.b.kernel) == na
+    @test length(ops.c.kernel) == na + nb - 1
+    @test ops.b.kernel ≈ masses(a, na)
+    @test ops.c.kernel ≈ masses((masses(a, na), masses(b, nb)), na + nb - 1)
+
+    # A looser cutoff gives shorter kernels.
+    loose = lower(chain, Expectation; cutoff = 0.05)
+    @test length(loose.b.kernel) == ceil(Int, quantile(a, 0.95)) + 1
+
+    # A delay with a finite upper bound uses that bound.
+    capped = sequential(:a_b => truncated(a; upper = 5.0))
+    @test length(lower(capped, Expectation).b.kernel) == 6
+
+    # `width` sets the lag the lengths are counted in.
+    @test length(lower(chain, Expectation; width = 0.5).b.kernel) ==
+        ceil(Int, quantile(a, 0.999) / 0.5) + 1
+end
+
+@testitem "Expectation lowering: max_delay caps every delay" setup = [
+    RecurrenceTrees,
+] begin
+    a, b = Gamma(2.0, 1.0), LogNormal(1.5, 1.0)
+    chain = sequential(:onset_admit => a, :admit_death => b)
+
+    # A cap above every delay's own length changes nothing.
+    @test lower(chain, Expectation; max_delay = 500).death.kernel ≈
+        lower(chain, Expectation).death.kernel
+
+    # A cap that cuts off no more than `cutoff` of a delay shortens it.
+    cut = lower(
+        sequential(:a_b => a), Expectation; cutoff = 0.01,
+        max_delay = 6.8
+    )
+    @test length(cut.b.kernel) == 7
+
+    # A cap that cuts off more names the delay's event and what it needs.
+    err = try
+        lower(chain, Expectation; max_delay = 20)
+        nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    msg = sprint(showerror, err)
+    @test occursin("`death`", msg)
+    @test occursin("max_delay >=", msg)
+    @test lower(chain, Expectation; max_delay = 20, cutoff = 0.2) isa
+        NamedTuple
+
+    # A truncated delay sets its own maximum, inside a cap that allows it.
+    short = sequential(
+        :onset_admit => a, :admit_death => truncated(b; upper = 20.0)
+    )
+    @test length(lower(short, Expectation; max_delay = 30).admit.kernel) ==
+        ceil(Int, quantile(a, 0.999)) + 1
+
+    # Bad settings are refused.
+    @test_throws ArgumentError lower(chain, Expectation; cutoff = 0)
+    @test_throws ArgumentError lower(chain, Expectation; cutoff = 1)
+    @test_throws ArgumentError lower(chain, Expectation; width = 0)
+    @test_throws ArgumentError lower(chain, Expectation; max_delay = -1)
 end

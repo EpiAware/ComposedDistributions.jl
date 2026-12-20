@@ -46,7 +46,7 @@ See [Delay chains, additive moments, and collapsing](@ref linear-chain) for a wo
 
 ## How do I push a time series through a tree?
 
-Load ComposableRecurrences and LoweredDistributions and call `lower(tree, Expectation; lags)`, from the [LoweredDistributions extension](@ref extension-lowered-distributions).
+Load ComposableRecurrences and LoweredDistributions and call `lower(tree, Expectation)`, from the [LoweredDistributions extension](@ref extension-lowered-distributions).
 It returns one `Convolution` operator per output event, keyed by event name, and each applies to a series of origin events:
 
 ```julia
@@ -61,12 +61,14 @@ tree = sequential(
         :discharge => (Gamma(3.0, 1.0), 0.8)
     )
 )
-ops = lower(tree, Expectation; lags = 20)
+ops = lower(tree, Expectation; max_delay = 40)
 onsets = fill(10.0, 40)
 expected = map(op -> op(onsets), ops)   # admit, death and discharge series
 ```
 
 Each link of a chain is censored on the grid and the links are convolved, so loading CensoredDistributions supplies the default double interval censoring.
+Each delay's kernel reaches its 0.999 quantile by default (set `cutoff` to change the share left out), and a truncated delay uses its upper bound.
+`max_delay` caps every delay, and an error names any delay it would cut by more than `cutoff`.
 A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay.
 A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly.
 Resolve uncertain or varying leaves first with [`update`](@ref ComposedDistributions.update) or [`instantiate`](@ref).

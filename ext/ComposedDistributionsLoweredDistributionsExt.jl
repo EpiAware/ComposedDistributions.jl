@@ -3,8 +3,8 @@
 
 Gives composed trees the LoweredDistributions `Expectation` target.
 
-  - `LoweredDistributions.lower(tree, Expectation; lags, width)`, one
-    ComposableRecurrences `Convolution` per output event.
+  - `LoweredDistributions.lower(tree, Expectation; max_delay, cutoff,
+    width)`, one ComposableRecurrences `Convolution` per output event.
 
 It loads with both ComposableRecurrences and LoweredDistributions, and the
 operators are built by the ComposableRecurrences extension.
@@ -16,23 +16,26 @@ using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
 using LoweredDistributions: LoweredDistributions, Expectation
 
 @doc raw"""
-    LoweredDistributions.lower(tree, ::Type{Expectation}; lags, width = 1)
+    LoweredDistributions.lower(
+        tree, ::Type{Expectation}; max_delay = nothing, cutoff = 1e-3,
+        width = 1
+    )
 
 Lower a composed tree to its expected-value form: one ComposableRecurrences
 `Convolution` per output event.
 
-`lower(tree, Expectation; lags, width = 1)` compiles `tree` into a
+`lower(tree, Expectation)` compiles `tree` into a
 `NamedTuple` of `ComposableRecurrences.Convolution` operators keyed by the
 tree's non-origin [`event_names`](@ref).
 Applying each to an input series gives the expected series at that event,
-`map(op -> op(x), lower(tree, Expectation; lags))`.
+`map(op -> op(x), lower(tree, Expectation))`.
 It needs ComposableRecurrences and LoweredDistributions loaded; continuous
 leaves also need CensoredDistributions, which ComposableRecurrences uses to
 censor them.
 
-Each event's kernel is the chain of delays from the root origin to it,
-as a ComposableRecurrences tuple chain, so each link is censored on the lag
-grid and the links are convolved:
+Each event's kernel is the chain of delays from the root origin to it:
+each delay is censored on the lag grid on its own kernel length, and the
+links are convolved, so the kernel is as long as the chain needs:
 
   - a [`Sequential`](@ref) step extends the chain;
   - a [`Parallel`](@ref) branch starts from the chain to the branch origin;
@@ -40,6 +43,18 @@ grid and the links are convolved:
     chain by the outcome probability; a [`NoEvent`](@ref) outcome has no
     event, and its mass is left out rather than renormalised;
   - a [`Compete`](@ref) cause adds its cause-resolved (defective) delay.
+
+Each delay's kernel length comes from the delay itself:
+
+  - by default it reaches the delay's `1 - cutoff` quantile, so it holds all
+    but `cutoff` of the delay's mass (of the mass it holds, for a defective
+    delay);
+  - a delay with a finite upper bound, such as
+    `truncated(d; upper = 20)`, uses that bound, which is how to set one
+    delay's maximum;
+  - `max_delay`, if given, caps every delay, and an error names the event
+    whose delay it would cut by more than `cutoff`, with the `max_delay` that
+    delay needs.
 
 This is the per-link model.
 To censor a chain's collapsed total once instead, use
@@ -62,7 +77,10 @@ A single delay is not a tree, so it has no `Expectation` lowering; use
 - `tree`: a composed distribution from [`compose`](@ref).
 
 # Keyword Arguments
-- `lags`: the number of lags in each kernel, from lag 0.
+- `max_delay`: the largest delay any kernel reaches, in the delays' own
+  unit; `nothing` (the default) sets no cap.
+- `cutoff`: the share of each delay's mass its kernel may leave out; `1e-3`
+  by default.
 - `width`: the width of a lag in the delays' own unit; `1` by default.
 
 # Examples
@@ -73,7 +91,7 @@ using LoweredDistributions: lower, Expectation
 
 chain = sequential(:onset_admit => Gamma(2.0, 1.0),
     :admit_death => LogNormal(0.5, 0.4))
-ops = lower(chain, Expectation; lags = 10)
+ops = lower(chain, Expectation; max_delay = 20)
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
 map(op -> op(infections), ops)  # (admit = [...], death = [...])
 ```
@@ -84,9 +102,11 @@ map(op -> op(infections), ops)  # (admit = [...], death = [...])
 """
 function LoweredDistributions.lower(
         d::Union{Sequential, Parallel, AbstractOneOf, Choose},
-        ::Type{Expectation}; lags, width = 1
+        ::Type{Expectation}; max_delay = nothing, cutoff = 1.0e-3, width = 1
     )
-    return ComposedDistributions._event_convolutions(d; lags, width)
+    return ComposedDistributions._event_convolutions(
+        d; max_delay, cutoff, width
+    )
 end
 
 end

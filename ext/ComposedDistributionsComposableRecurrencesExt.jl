@@ -6,8 +6,9 @@ Makes composed trees work inside ComposableRecurrences (CR) operators.
   - `ComposableRecurrences.delay_masses` on a tree, so a tree is a CR delay
     with a single output (its terminal event).
   - the per-event `Convolution` operators behind
-    `LoweredDistributions.lower(tree, Expectation; lags, width)`, which the
-    LoweredDistributions extension exposes.
+    `LoweredDistributions.lower(tree, Expectation; max_delay, cutoff,
+    width)`, which the LoweredDistributions extension exposes; each delay's
+    kernel gets its own length.
 
 Both compile the tree to CR tuple chains: each event's kernel is the tuple of
 delays from the root origin to it, so CR censors each link on the lag grid and
@@ -23,10 +24,10 @@ module ComposedDistributionsComposableRecurrencesExt
 using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
     Varying, _HazardCauseDelay, _flat_event_names, has_uncertain,
-    has_varying
+    has_varying, primal, EpiAwareADTools
 using ComposableRecurrences: ComposableRecurrences, Convolution
 using Distributions: ContinuousUnivariateDistribution,
-    DiscreteUnivariateDistribution
+    DiscreteUnivariateDistribution, cdf, params
 
 # --- guards ------------------------------------------------------------------
 
@@ -218,9 +219,11 @@ end
 # --- (ii) push a series through a tree --------------------------------------
 
 function ComposedDistributions._event_convolutions(
-        d::Union{Sequential, Parallel, AbstractOneOf, Choose}; lags, width = 1
+        d::Union{Sequential, Parallel, AbstractOneOf, Choose};
+        max_delay = nothing, cutoff = 1.0e-3, width = 1
     )
     _check_fixed(d)
+    _check_lengths(max_delay, cutoff, width)
     kernels = Any[]
     _kernels!(kernels, d, ())
     # The non-origin events, in the order the walk visits them.
@@ -232,8 +235,101 @@ function ComposedDistributions._event_convolutions(
             "with `compose` first"
     )
     keep = findall(!isnothing, kernels)
-    ops = map(k -> Convolution(k; lags, width), kernels[keep])
+    # Each delay is the last link of its own event's kernel, which names it.
+    owner = IdDict{Any, Symbol}()
+    for i in keep
+        get!(owner, last(kernels[i]), names[i])
+    end
+    ops = map(kernels[keep]) do k
+        links = map(l -> _link_vector(l, owner, max_delay, cutoff, width), k)
+        n = sum(length, links) - length(links) + 1
+        return Convolution(ComposableRecurrences.delay_masses(links, n))
+    end
     return NamedTuple{Tuple(names[keep])}(Tuple(ops))
+end
+
+function _check_lengths(max_delay, cutoff, width)
+    0 < cutoff < 1 || throw(
+        ArgumentError("`cutoff` must be in (0, 1), got $cutoff")
+    )
+    width > 0 || throw(ArgumentError("`width` must be positive, got $width"))
+    max_delay === nothing || max_delay >= 0 || throw(
+        ArgumentError("`max_delay` must be non-negative, got $max_delay")
+    )
+    return nothing
+end
+
+# --- per-delay kernel lengths -----------------------------------------------
+
+# A link that is already masses (a one_of outcome's `[p]`) is kept as it is.
+_link_vector(l::AbstractVector, owner, max_delay, cutoff, width) = l
+function _link_vector(l, owner, max_delay, cutoff, width)
+    name = get(owner, l, :unnamed)
+    n = _delay_lags(l, name, max_delay, cutoff, width)
+    return ComposableRecurrences.delay_masses(l, n; width)
+end
+
+# The number of lags a delay's kernel needs, from lag 0. A delay with a finite
+# upper bound (e.g. `truncated(d; upper = 20)`) uses that bound; any other uses
+# its `1 - cutoff` quantile of the mass it holds, so a defective delay is read
+# against its own total. `max_delay`, if set, caps the length, and capping off
+# more than `cutoff` of the mass is an error that names the delay's event.
+# Lengths are read from primal values, so they do not depend on AD.
+function _delay_lags(l, name, max_delay, cutoff, width)
+    l = _length_view(l)
+    total = Float64(primal(cdf(l, Inf)))
+    total > 0 || return 1
+    upper = Float64(primal(maximum(l)))
+    steps = isfinite(upper) ? ceil(Int, upper / width) :
+        _quantile_steps(l, (1 - cutoff) * total, width)
+    max_delay === nothing && return steps + 1
+    cap = floor(Int, max_delay / width)
+    cap >= steps && return steps + 1
+    lost = 1 - Float64(primal(cdf(l, max_delay))) / total
+    lost > cutoff && throw(
+        ArgumentError(
+            "`max_delay = $max_delay` cuts off $(round(lost; sigdigits = 3)) " *
+                "of the mass of the delay to event `$name`, more than " *
+                "`cutoff = $cutoff`; it needs `max_delay >= " *
+                "$(steps * width)`, or a truncated delay with that upper " *
+                "bound"
+        )
+    )
+    return cap + 1
+end
+
+# The delay rebuilt from AD-stripped parameters, so its `cdf` and `maximum`
+# need no AD-safe method. A type with its own `primal_distribution` uses it;
+# any other uses the generic rebuild when its `params` round-trip through its
+# constructor, and is read as it is otherwise.
+function _length_view(l)
+    rebuild = EpiAwareADTools.primal_distribution
+    which(rebuild, Tuple{typeof(l)}) === which(rebuild, Tuple{Any}) ||
+        return rebuild(l)
+    applicable(params, l) || return l
+    D = Base.typename(typeof(l)).wrapper
+    hasmethod(D, typeof(map(primal, params(l)))) || return l
+    return rebuild(l)
+end
+
+# The smallest whole number of lags `n` with `cdf(l, n * width) >= target`:
+# doubling to bracket it, then bisection over whole lags.
+function _quantile_steps(l, target, width)
+    reached(n) = Float64(primal(cdf(l, n * width))) >= target
+    hi = 1
+    while !reached(hi)
+        hi > 2^40 && _no_masses(
+            l, "its mass does not reach the cutoff quantile on a finite grid"
+        )
+        hi *= 2
+    end
+    lo = hi == 1 ? 0 : hi ÷ 2
+    reached(lo) && return lo
+    while hi - lo > 1
+        mid = (lo + hi) ÷ 2
+        reached(mid) ? (hi = mid) : (lo = mid)
+    end
+    return hi
 end
 
 # Each `_kernels!` method pushes one kernel (a tuple of links) per event in
