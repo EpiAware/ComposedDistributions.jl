@@ -33,7 +33,7 @@ module ADFixtures
 __precompile__(false)
 
 using ComposedDistributions
-using ComposedDistributions: unflatten, update
+using ComposedDistributions: unflatten, update, reconstruct
 using Distributions: Dirac, Exponential, Gamma, LogNormal, Normal, Uniform,
     logpdf, probs, truncated, censored
 using ConvolvedDistributions: convolved
@@ -601,6 +601,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             end
         end,
         [2.0, -1.0, 1.0], (Constant(aged_records),)
+    )
+
+    # A plain family and a truncated one rebuilt from a flat vector, as a
+    # fitting package does on every gradient.
+    delays = [0.8, 1.7, 2.5, 4.1]
+    _push!(
+        "Gamma rebuilt from a flat vector",
+        (θ, data) -> sum(
+            x -> logpdf(reconstruct(Gamma(2.0, 1.0), θ), x), data
+        ),
+        [2.0, 1.5], (Constant(delays),)
+    )
+    _push!(
+        "Truncated Gamma rebuilt from a flat vector",
+        (θ, data) -> sum(
+            x -> logpdf(
+                reconstruct(truncated(Gamma(2.0, 1.0); upper = 10.0), θ), x
+            ),
+            data
+        ),
+        [2.0, 1.5], (Constant(delays),)
     )
 
     # Drawn one_of records (`missing` in every slot but the fired one), scored

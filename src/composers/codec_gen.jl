@@ -486,9 +486,11 @@ estimated rather than held fixed. An object that estimates nothing has flat
 dimension 0.
 
 This is a generic contract, not only the composed-tree case. This package
-defines the method for composed distributions; a package that fits other
-objects (DistributionsInference.jl for plain and censored distributions, say)
-adds its own methods to this function, keeping the same meaning.
+defines methods for composed distributions, for a plain or truncated
+distribution (fitted on every one of its parameters), for its own wrappers
+standing on their own, and, in its CensoredDistributions extension, for a
+censored delay. A package that fits other objects adds its own methods to this
+function, keeping the same meaning.
 
 # Arguments
 - `obj`: the fittable object.
@@ -803,9 +805,11 @@ and every fixed parameter held at its value in `obj`. `x` has length
 score data against the object at `x`.
 
 This is a generic contract, not only the composed-tree case. This package
-defines the method for composed distributions; a package that fits other
-objects (DistributionsInference.jl for plain and censored distributions, say)
-adds its own methods to this function, keeping the same meaning.
+defines methods for composed distributions, for a plain or truncated
+distribution (fitted on every one of its parameters), for its own wrappers
+standing on their own, and, in its CensoredDistributions extension, for a
+censored delay. A package that fits other objects adds its own methods to this
+function, keeping the same meaning.
 
 A method should keep each estimated field's type generic (`shape::S`, not
 `shape::Float64`), because automatic differentiation passes its own number
