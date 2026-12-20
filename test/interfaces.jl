@@ -707,6 +707,7 @@ end
 end
 
 @testitem "truncated/censored on a composed tree act on its observed time" begin
+    using ComposedDistributions: Context
     using ComposedDistributions: Sequential, Uncertain
     using ComposedDistributions, Distributions
 
@@ -739,7 +740,7 @@ end
     end
 
     # A tree that may end with no event lowers to a defective time.
-    defective = resolve(:death => (Gamma(1.5, 1.0), 0.3), :rec => NoEvent())
+    defective = resolve(:death => (Gamma(1.5, 1.0), 0.3), :rec => no_event())
     death = Gamma(1.5, 1.0)
     tr = truncated(defective; upper = 10.0)
     @test logpdf(tr, 3.0) ≈ logpdf(death, 3.0) - log(cdf(death, 10.0))

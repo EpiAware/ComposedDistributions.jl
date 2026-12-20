@@ -44,7 +44,7 @@ A windowed anchor's time is integrated over its window, and the first anchor's t
 For a [`Resolve`](@ref) or [`Compete`](@ref) node, the observed outcome's delay links the origin to the outcome.
 For a `Resolve`, that delay is scaled by the outcome's branch probability.
 For a `Compete`, the delay is the cause's share of the race.
-An observed non-occurrence (a [`NoEvent`](@ref) outcome) scores its probability alone.
+An observed non-occurrence (a [`no_event`](@ref) outcome) scores its probability alone.
 
 ## Follow-up: `obs_time`
 
@@ -56,7 +56,7 @@ A bare `obs_time` means right censoring, not truncation.
   It scores the probability that the event had not happened by then: `1 - F(D - t)` for the step from the last observed event at time `t`.
   Only the next step's survival enters, because later events cannot happen before it.
 - A `Resolve` or `Compete` with no outcome by `D` scores the probability that no outcome has occurred by then.
-  For a `Resolve` that is `1 - Σ p_k F_k(D - t)`, which keeps a `NoEvent` outcome's mass.
+  For a `Resolve` that is `1 - Σ p_k F_k(D - t)`, which keeps a `no_event()` outcome's mass.
 - Observed events are not conditioned on having been seen by `D`.
 
 A record keyed by steps can carry `obs_time` too.
@@ -94,7 +94,7 @@ Censor its leaves instead, or score its records with `obs_time` and `truncated(t
 
 ## Laws that may not occur
 
-A defective law occurs only with some probability `p < 1`: a [`NoEvent`](@ref) outcome, a gated or thinned delay, or a race cause that may never fire.
+A defective law occurs only with some probability `p < 1`: a [`no_event`](@ref) outcome, a gated or thinned delay, or a race cause that may never fire.
 Its cdf tops out at `p`, so every at-risk term above keeps the never-occurs mass.
 A tree draw leaves an event that did not occur `missing`, and in a chain every later event is `missing` with it.
 

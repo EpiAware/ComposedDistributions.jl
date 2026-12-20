@@ -35,7 +35,7 @@ function _check_fixed(d)
     has_varying(d) && throw(
         ArgumentError(
             "a tree with a varying leaf has no fixed kernel; resolve it per " *
-                "time with `instantiate(tree, Context(time = t))`, e.g. " *
+                "time with `instantiate(tree; time = t)`, e.g. " *
                 "inside `ComposableRecurrences.TimeVarying`"
         )
     )

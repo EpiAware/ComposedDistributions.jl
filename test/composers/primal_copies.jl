@@ -7,12 +7,12 @@
     using ComposedDistributions, Distributions
     using EpiAwareADTools: primal_distribution
 
-    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
+    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
     c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
     s = sequential(:x => Gamma(2.0, 1.0), :y => LogNormal(0.5, 0.4))
     p = parallel(:x => Gamma(2.0, 1.0), :y => r)
     u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 0.2))
-    for d in (r, c, s, p, u, NoEvent())
+    for d in (r, c, s, p, u, no_event())
         @test primal_distribution(d) == d
     end
 end
@@ -23,18 +23,20 @@ end
 
     θ = ForwardDiff.Dual{Nothing}(2.0, 1.0)
     q = ForwardDiff.Dual{Nothing}(0.3, 1.0)
-    r = resolve(:death => (Gamma(θ, 3.0), q), :recover => NoEvent())
+    r = resolve(:death => (Gamma(θ, 3.0), q), :recover => no_event())
     pr = primal_distribution(r)
     @test eltype(pr.branch_probs) === Float64
     @test params(pr.delays[1]) === (2.0, 3.0)
-    @test pr == resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
+    @test pr == resolve(
+        :death => (Gamma(2.0, 3.0), 0.3), :recover => no_event()
+    )
 end
 
 @testitem "primal_distribution: a primary-censored Resolve/Compete marginal" begin
     using ComposedDistributions, Distributions, CensoredDistributions
 
     # Value against direct quadrature of the primary window.
-    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
+    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
     pc = primary_censored(r, Uniform(0.0, 1.0))
     x = 4.5
     window_mass = cdf(Gamma(2.0, 3.0), x) - cdf(Gamma(2.0, 3.0), x - 1.0)
@@ -58,7 +60,7 @@ end
     using ComposedDistributions, Distributions
     using EpiAwareADTools: cdf_ad_safe
 
-    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
+    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
     @test cdf_ad_safe(r, 4.0) == cdf(r, 4.0)
     @test cdf(r, 4.0) ≈ 0.3 * cdf(Gamma(2.0, 3.0), 4.0)
 end

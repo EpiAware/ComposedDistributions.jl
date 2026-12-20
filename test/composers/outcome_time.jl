@@ -55,6 +55,6 @@ end
 
 @testitem "outcome_time: invalid outcomes error" setup = [OutcomeTimeFixture] begin
     @test_throws "is not an outcome" outcome_time(race, :recover)
-    node = resolve(:death => (Gamma(2.0, 1.0), 0.3), :rec => NoEvent())
+    node = resolve(:death => (Gamma(2.0, 1.0), 0.3), :rec => no_event())
     @test_throws "has no time" outcome_time(node, :rec)
 end

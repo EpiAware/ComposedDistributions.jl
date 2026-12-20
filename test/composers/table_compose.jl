@@ -83,7 +83,7 @@
             ),
             :no_event => resolve(
                 :event => (Gamma(1.5, 1.0), 0.4),
-                :none => (NoEvent(), 0.6)
+                :none => (no_event(), 0.6)
             ),
             :uncertain => compose(
                 (

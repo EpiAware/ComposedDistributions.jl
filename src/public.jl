@@ -176,3 +176,9 @@ public FromEvent
 # Spell a parameter name in Latin letters, as the parameter table does, so
 # packages that name parameters the same way share one rule.
 public transliterate_param_name
+
+# Types an extension dispatches on: a custom covariate context subtypes
+# `AbstractContext`, and a fitting package checks a parameter's spec for the
+# `NoPrior` marker. Users build both through verbs (`instantiate(tree; ...)`,
+# `no_prior()`).
+public AbstractContext, NoPrior

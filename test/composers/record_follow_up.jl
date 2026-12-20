@@ -4,7 +4,7 @@
 @testsnippet FollowUpFixture begin
     using ComposedDistributions, Distributions
 
-    cfr_node = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
+    cfr_node = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
     race = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
     record(node, vals, extra...) = NamedTuple{(event_names(node)..., extra...)}(
         vals

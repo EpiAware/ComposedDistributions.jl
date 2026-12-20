@@ -13,7 +13,7 @@
 # duplicates the topology and buries it inside the distribution literals.
 #
 # [`@events`](@ref) separates the two: write the topology once as a readable
-# operator diagram, an [`EventSkeleton`](@ref) with named holes and no
+# operator diagram, a skeleton with named holes and no
 # distributions, then fill the holes with [`update`](@ref ComposedDistributions.update) as many times as
 # there are settings.
 # This tutorial builds a hospital pathway skeleton and fills it several ways:
@@ -41,7 +41,7 @@ skeleton = @events begin
     onset → admission → (death | discharge)
 end
 
-# `@events` lowers this straight to an [`EventSkeleton`](@ref): a bare
+# `@events` lowers this straight to a skeleton: a bare
 # identifier becomes a named hole (the fill key), and `show` renders it back as
 # the same operator diagram.
 
@@ -245,10 +245,10 @@ varying_tree = update(
 
 has_varying(varying_tree)
 
-# [`instantiate`](@ref) resolves the tree against a [`Context`](@ref), looking
+# [`instantiate`](@ref) resolves the tree at a named covariate value, looking
 # the covariate up and swapping in the level's distribution.
 
-south = instantiate(varying_tree, Context(region = :south))
+south = instantiate(varying_tree; region = :south)
 
 event(south, :onset)
 
@@ -326,7 +326,7 @@ event(bumped, :onset)
 # ## Summary
 #
 # - [`@events`](@ref) lowers a `→`/`|`/`&` operator diagram to an
-# [`EventSkeleton`](@ref): names and structure, no distributions. -
+# skeleton: names and structure, no distributions. -
 # [`update`](@ref ComposedDistributions.update)`(skeleton; name = fill, ...)` fills every hole and builds the
 # concrete tree through the ordinary composer verbs, validating that every hole
 # is filled and every fill key names a hole. - The `|` group becomes a

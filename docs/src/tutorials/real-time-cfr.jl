@@ -16,7 +16,7 @@
 #
 # | Modelling concept | Composed primitive |
 # |---|---|
-# | death with probability `cfr`, otherwise no event | `resolve(:death => (delay, cfr), :recover => NoEvent())` |
+# | death with probability `cfr`, otherwise no event | `resolve(:death => (delay, cfr), :recover => no_event())` |
 # | onset and death known to the day | the reserved record field `interval = 1` |
 # | follow-up ends at the cut-off date | the reserved record field `obs_time` |
 # | a CFR that changes with age | `resolve(:death => (delay, age -> cfr(age)), …; covariate = :age)` |
@@ -55,7 +55,7 @@ death = [d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies)]
 # The record's fields are the node's [`event_names`](@ref): the origin
 # `event_1` (onset) and one field per outcome.
 
-model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => NoEvent())
+model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => no_event())
 event_names(model_of(true_cfr, true_delay))
 
 function records_at(T)
@@ -163,12 +163,12 @@ death_by_age = [
 
 function age_model_of(α, β, delay)
     return resolve(
-        :death => (delay, age -> cfr_at(age, α, β)), :recover => NoEvent();
+        :death => (delay, age -> cfr_at(age, α, β)), :recover => no_event();
         covariate = :age
     )
 end
 node = age_model_of(true_α, true_β, true_delay)
-probs(instantiate(node, Context(age = 80.0)))
+probs(instantiate(node; age = 80.0))
 
 # Each case is its own record, kept with its age.
 
@@ -190,7 +190,7 @@ end
 
 function age_negloglik(θ, records)
     node = age_model_of(θ[1], θ[2], Gamma(exp(θ[3]), exp(θ[4])))
-    score(r, a) = logpdf(instantiate(node, Context(age = a)), r)
+    score(r, a) = logpdf(instantiate(node; age = a), r)
     return -sum(score(r, a) for (r, a) in records)
 end
 
@@ -222,7 +222,7 @@ fig_age
 
 # ## Summary
 #
-# - `resolve(:death => (delay, cfr), :recover => NoEvent())` is a death that
+# - `resolve(:death => (delay, cfr), :recover => no_event())` is a death that
 #   happens with probability `cfr` after a delay.
 # - `interval = 1` scores whole-day onset and death times.
 # - `obs_time` right-censors cases with no outcome by the cut-off, which removes

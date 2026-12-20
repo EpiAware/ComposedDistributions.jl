@@ -43,7 +43,7 @@ _n_branches(c::AbstractOneOf) = length(component_names(c))
 Marker distribution for a no-event (absorbing) outcome of a [`resolve`](@ref)
 node: the outcome where *nothing happens* and no event time is written.
 
-A `none => (NoEvent(), q)` branch carries no delay; its mass `q` is the
+A `none => (no_event(), q)` branch carries no delay; its mass `q` is the
 probability that no event occurs. On `rand` a no-event win yields `missing` (no
 time recorded). On `logpdf` an *observed* non-occurrence (an explicit `no event
 by the horizon` record) scores the survival term `log q` (mixture) or the
@@ -60,11 +60,39 @@ absorbing branch so the one_of node carries its mass `q`.
 """
 struct NoEvent <: UnivariateDistribution{Continuous} end
 
+@doc """
+
+Mark a no-event (absorbing) outcome of a [`resolve`](@ref) node.
+
+`resolve(:death => (delay, p), :recover => no_event())` says that the other
+outcome is that nothing happens: it carries the remaining mass and writes no
+event time.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+node = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
+probs(node)
+
+# output
+
+(death = 0.3, recover = 0.7)
+```
+
+# See also
+- [`resolve`](@ref): the node the marker is an outcome of.
+"""
+no_event() = NoEvent()
+
+Base.show(io::IO, ::NoEvent) = print(io, "no_event()")
+Base.show(io::IO, ::MIME"text/plain", ::NoEvent) = print(io, "no_event()")
+
 # `NoEvent` is a marker, not a sampleable density: every density / draw /
 # support query errors with a clear message so a stray use surfaces immediately
 # rather than silently scoring a degenerate term. The one_of scorers
 # special-case the no-event branch (its mass is a survival term, never
-# `logpdf(NoEvent(), .)`).
+# `logpdf(no_event(), .)`).
 function _no_event_error()
     throw(
         ArgumentError(
@@ -1328,7 +1356,7 @@ occurrence probability is the sum of those products.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => NoEvent())
+node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => no_event())
 occurrence_probability(node)
 
 # output

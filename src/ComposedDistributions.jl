@@ -102,14 +102,15 @@ include("interface.jl")
 # Generic composers and front-end constructors. The verbs are the API: the
 # node and wrapper types they build are internal. `resolve(...)` builds the
 # fixed-probability mixture `Resolve`; `compete(...)` builds the racing-hazard
-# `Compete`. `NoEvent` marks an absorbing no-event branch; `Distributions.probs`
-# (extended, not re-exported) reads the per-outcome split of either node and
-# `occurrence_probability` its sum (the any-event probability).
+# `Compete`. `no_event()` marks an absorbing no-event branch;
+# `Distributions.probs` (extended, not re-exported) reads the per-outcome
+# split of either node and `occurrence_probability` its sum (the any-event
+# probability).
 # Push a series through a tree with ComposableRecurrences (method in the
 # extension).
 export event_convolutions
 
-export NoEvent, sequential, parallel, compete, resolve,
+export no_event, sequential, parallel, compete, resolve,
     compose, as_mixture, occurrence_probability
 
 # Data-selected disjunction (case selector over independent alternatives).
@@ -133,14 +134,14 @@ export uncertain, has_uncertain, @uncertain
 # estimated without choosing a prior for it (prior choice is
 # DistributionsInference.jl's job, not this package's). Bare `uncertain(tree)`
 # applies it to every currently-fixed free parameter.
-export NoPrior, no_prior
+export no_prior
 
 # Event-skeleton topology: `@events` declares an event tree's structure (named
 # holes joined by → / | / & operators) with no distributions attached;
 # `update(skeleton; name = dist, ...)` fills the holes and builds the concrete
 # composed tree through the existing verbs (a `|` node becomes a `Resolve` or
 # `Compete` decided by the fill value type).
-export EventSkeleton, @events
+export @events
 
 # Partial pooling: a parameter drawn, across the leaves of a group, from one
 # shared population distribution whose free parameters are the estimated
@@ -152,12 +153,12 @@ export EventSkeleton, @events
 # `public.jl`).
 
 # Context-indexed (non-stationary) leaves: a `Varying` leaf varies with a
-# covariate (time, strata, ...); `instantiate(tree, Context(...))` resolves a
-# tree against a context to a concrete stationary tree. `required_covariates` /
-# `required_parameters` / `missing_covariates` let a caller validate a data
-# source's columns up front instead of discovering a gap reactively.
-export varying, Context, AbstractContext, instantiate, with_covariates,
-    rebind_covariates,
+# covariate (time, strata, ...); `instantiate(tree; covariates...)` resolves a
+# tree against named covariates to a concrete stationary tree.
+# `required_covariates` / `required_parameters` / `missing_covariates` let a
+# caller validate a data source's columns up front instead of discovering a
+# gap reactively.
+export varying, instantiate,
     has_varying, required_covariates, required_parameters, missing_covariates
 
 # Introspection: the flat parameter table and name introspection.

@@ -1,4 +1,5 @@
 @testitem "@events: a → chain fills to a Sequential" begin
+    using ComposedDistributions: EventSkeleton
     using ComposedDistributions: Sequential
     using ComposedDistributions: update
     using Distributions

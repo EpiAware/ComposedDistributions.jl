@@ -13,14 +13,14 @@
     tree = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => node)
     @test event_names(tree) == (:onset, :admit, :death, :recover)
 
-    at80 = instantiate(tree, Context(age = 80.0))
+    at80 = instantiate(tree; age = 80.0)
     @test event_names(at80) == event_names(tree)
     @test probs(at80.components[2]).death ≈ cfr(80.0)
 
     rec = (onset = 0.0, admit = 2.0, death = 9.0, recover = missing)
     ref = logpdf(Gamma(2.0, 1.0), 2.0) + log(cfr(80.0)) + logpdf(death, 7.0)
     @test logpdf(at80, rec) ≈ ref
-    at40 = instantiate(tree, Context(age = 40.0))
+    at40 = instantiate(tree; age = 40.0)
     @test logpdf(at40, rec) < logpdf(at80, rec)
 end
 
@@ -53,7 +53,7 @@ end
     @test event_names(node) == (:event_1, :death, :recover)
     @test has_varying(node)
 
-    at80 = instantiate(node, Context(age = 80.0))
+    at80 = instantiate(node; age = 80.0)
     @test probs(at80).death ≈ cfr(80.0)
     @test probs(at80).recover ≈ 1 - cfr(80.0)
 
@@ -68,7 +68,7 @@ end
     split = resolve(
         :a => (death, x -> 2.0), :b => (recover, x -> 6.0); covariate = :x
     )
-    @test collect(probs(instantiate(split, Context(x = 1.0)))) ≈ [0.25, 0.75]
+    @test collect(probs(instantiate(split; x = 1.0))) ≈ [0.25, 0.75]
     @test_throws ArgumentError resolve(
         :a => (death, x -> 1.5), :b => recover; covariate = :x
     )
@@ -81,9 +81,9 @@ end
     function score(b)
         node = resolve(
             :death => (Gamma(2.0, 3.0), age -> 1 / (1 + exp(-b * age))),
-            :recover => NoEvent(); covariate = :age
+            :recover => no_event(); covariate = :age
         )
-        return logpdf(instantiate(node, Context(age = 40.0)), rec)
+        return logpdf(instantiate(node; age = 40.0), rec)
     end
     @test isfinite(ForwardDiff.derivative(score, 1.0))
 end
@@ -97,7 +97,7 @@ end
     tree = compose(
         (
             outcome = resolve(
-                :death => (death, cfr), :recover => NoEvent();
+                :death => (death, cfr), :recover => no_event();
                 covariate = :age
             ),
         )
@@ -106,7 +106,7 @@ end
     @test flat_dimension(tree) == 1
 
     # The fitted delay reaches the node instantiated at a record's age.
-    fitted = instantiate(reconstruct(tree, [2.5]), Context(age = 80.0))
+    fitted = instantiate(reconstruct(tree, [2.5]); age = 80.0)
     rec = (event_1 = 0.0, death = 5.0, recover = missing)
     ref = log(cfr(80.0)) + logpdf(Gamma(2.5, 3.0), 5.0)
     @test logpdf(fitted.components[1], rec) ≈ ref

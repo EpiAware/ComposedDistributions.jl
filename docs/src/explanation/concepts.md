@@ -31,7 +31,7 @@ See the [Getting started](@ref getting-started) walkthrough for a side-by-side e
 | `choose` | a data field picks the branch | [`Choose`](@ref) |
 | `shared` | tags a leaf as a tied parameter group at build time | a tied leaf |
 | `tie` | ties leaves at named paths into one parameter group | a tied tree |
-| `@events` | a readable `→`/`\|`/`&` operator diagram of a topology, structure only, filled later with `update` | [`EventSkeleton`](@ref) |
+| `@events` | a readable `→`/`\|`/`&` operator diagram of a topology, structure only, filled later with `update` | [`@events`](@ref) |
 
 `@events` is worked through in [Event skeletons](@ref event-skeletons).
 
@@ -72,7 +72,7 @@ They share one resolution walk, so a leaf can be both at once.
 
 | Verb | What it does | Returns |
 |---|---|---|
-| `varying` / `Context` / `instantiate` | an observed covariate picks the leaf | a resolved tree |
+| `varying` / `instantiate` | an observed covariate picks the leaf | a resolved tree |
 | `has_varying` | whether any un-instantiated leaf remains | a `Bool` |
 | `uncertain` | distribution-valued parameters that act as priors | an uncertain leaf |
 | `has_uncertain` | whether any uncertain leaf remains | a `Bool` |
@@ -89,7 +89,7 @@ The deferred-leaf verbs are worked through in [Multi-strata trees and parameter 
 | Racing outcomes (first to fire wins) | `compete` | [`Compete`](@ref) |
 | A data field selects the sub-model | `choose` | [`Choose`](@ref) |
 | Tie a leaf across branches | `shared` / `tie` | one shared parameter group |
-| A topology reused across pathogens or settings | `@events` + `update(skeleton; ...)` | [`EventSkeleton`](@ref) |
+| A topology reused across pathogens or settings | `@events` + `update(skeleton; ...)` | [`@events`](@ref) |
 | Sum of two independent delays | `convolved` | `Convolved` |
 | Difference of two delays | `difference` | `Difference` |
 | Mixture view of a one_of node | `as_mixture` | a `MixtureModel` |
