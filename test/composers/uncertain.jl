@@ -3,6 +3,7 @@
 # prior/params integration.
 
 @testitem "uncertain: three constructor forms and validation" begin
+    using ComposedDistributions: Uncertain
     using Distributions
 
     # Keyword form on a concrete template (partial: one param uncertain).
@@ -197,6 +198,7 @@ end
 end
 
 @testitem "truncated pushes inside an uncertain leaf" begin
+    using ComposedDistributions: Uncertain
     using Distributions, Random
 
     u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
@@ -217,6 +219,7 @@ end
 end
 
 @testitem "censored pushes inside an uncertain leaf" begin
+    using ComposedDistributions: Uncertain
     using Distributions, Random
 
     # Mirrors "truncated pushes inside an uncertain leaf": without this,
@@ -479,6 +482,7 @@ end
 end
 
 @testitem "update introduces uncertainty on a plain leaf (targeted)" begin
+    using ComposedDistributions: Uncertain
     using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
@@ -507,6 +511,7 @@ end
 end
 
 @testitem "update merges, extends and collapses uncertain specs" begin
+    using ComposedDistributions: Uncertain
     using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
@@ -531,6 +536,7 @@ end
 end
 
 @testitem "promote: bare uncertain(tree) specs every parameter no_prior()" begin
+    using ComposedDistributions: Uncertain
     using ComposedDistributions: event
     using ComposedDistributions: update, _param_rows
     using Distributions

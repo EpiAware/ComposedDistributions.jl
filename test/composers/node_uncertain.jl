@@ -280,6 +280,7 @@ end
 end
 
 @testitem "branch_probs: update rejects ill-typed branch_probs values" begin
+    using ComposedDistributions: Resolve
     using ComposedDistributions: update, _param_rows
     using Distributions
 

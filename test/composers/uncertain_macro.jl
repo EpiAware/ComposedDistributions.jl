@@ -1,4 +1,5 @@
 @testitem "@uncertain: positional rewrite equals uncertain(D, ...)" begin
+    using ComposedDistributions: Uncertain
     using Distributions
 
     u = @uncertain LogNormal(Normal(0.0, 1.0), 0.5)
@@ -68,6 +69,7 @@ end
 end
 
 @testitem "@uncertain: all-literal constructor is left unchanged" begin
+    using ComposedDistributions: Uncertain
     using Distributions
 
     @test (@uncertain LogNormal(0.5, 0.4)) == LogNormal(0.5, 0.4)

@@ -295,6 +295,7 @@ end
 end
 
 @testitem "Scenario: chain resolving to a death-or-discharge outcome" tags = [:scenarios] begin
+    using ComposedDistributions: Resolve
     using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Random, Statistics
@@ -352,6 +353,7 @@ end
 end
 
 @testitem "Scenario: competing-risks arm beside a reporting arm" tags = [:scenarios] begin
+    using ComposedDistributions: Sequential, Compete
     using ComposedDistributions: event
     using Distributions, Random, Statistics
     using ForwardDiff
@@ -408,6 +410,7 @@ end
 end
 
 @testitem "Scenario: deep compose of chain, parallel and Resolve" tags = [:scenarios] begin
+    using ComposedDistributions: Parallel
     using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Random, Statistics

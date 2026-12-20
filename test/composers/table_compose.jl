@@ -220,6 +220,7 @@ end
 end
 
 @testitem "compose(table): a leaf and a well-shaped node cost zero methods" begin
+    using ComposedDistributions: Sequential
     using ComposedDistributions: AbstractComposedDistribution
     import ComposedDistributions: node_children, node_rebuild, component_names
     using Distributions
@@ -402,6 +403,7 @@ end
 end
 
 @testitem "compose(table): structure a parameter-only view cannot carry" begin
+    using ComposedDistributions: Sequential, Parallel
     using ComposedDistributions: event
     using ComposedDistributions: shared_tag
     using Distributions

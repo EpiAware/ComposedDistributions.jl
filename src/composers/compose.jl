@@ -35,11 +35,6 @@ composers, not a new tree type.
   a one-row matrix is a [`Parallel`](@ref)-of-one wrapping a [`Sequential`](@ref)
   of the row's columns.
 
-A varargs-pairs spelling, `compose(:a => d1, :b => d2, ...)`, is also
-available as a convenience over the NamedTuple form (see the
-`compose(pairs::Pair{Symbol}...)` method below); the NamedTuple form above
-stays primary.
-
 The two table shapes are told apart by their columns, not by a separate
 function, and they are deliberately different because they do different jobs:
 the authoring shape puts a whole distribution in a cell, the round-trip shape
@@ -95,64 +90,6 @@ function compose(nt::NamedTuple)
     _is_column_table(nt) && return _compose_table(nt)
     children = map(_compose_child, Tuple(nt))
     return Parallel(children, keys(nt))
-end
-
-# --- shared-origin front-end ----------------------------------------------
-# `compose(origin; branch = ...)` shares `origin` across the named branches: the
-# branches fan out from one origin, so the result is a Sequential whose last
-# step is a Parallel of the branch tails. Convolving the stack returns one
-# series per branch, each delayed by `origin` convolved with the branch tail
-# (e.g. a shared incubation, then a reporting branch and a death branch). The
-# origin is not type-bounded (a duck-typed leaf is a valid origin), so this
-# shares its positional signature with the table front-end below -- keyword
-# arguments do not dispatch -- and the two live in one method there, splitting
-# on whether any branch was given. This worker does the fan-out half.
-function _compose_origin(origin, nt::NamedTuple)
-    tails = map(_compose_child, Tuple(nt))
-    return Sequential((_compose_child(origin), Parallel(tails, keys(nt))))
-end
-
-# --- Pairs front-end ---------------------------------------------------
-# `compose(:a => d1, :b => d2, ...)` is the varargs-pairs spelling of the
-# NamedTuple front-end, a thin convenience so CensoredDistributions-style call
-# sites (whose `compose` took varargs pairs) still work unmodified against
-# this package's NamedTuple-primary `compose`. It just lowers to
-# `NamedTuple(pairs)` and forwards, so it inherits the NamedTuple method's
-# recursive lowering (a `Pair` value that is itself a `NamedTuple`, vector, or
-# tuple nests exactly as it would if written positionally).
-
-@doc """
-
-Varargs-pairs spelling of the [`compose`](@ref) NamedTuple front-end.
-
-`compose(:a => d1, :b => d2, ...)` lowers to `compose((a = d1, b = d2, ...))`
-and returns exactly the same stack; this is a convenience spelling for
-data-driven or computed branch names, and for callers migrating from
-CensoredDistributions' pairs-based `compose`. The NamedTuple form stays the
-primary spelling (see the FAQ for the migration note).
-
-# Arguments
-- `pairs`: one or more `name => dist_or_composer` pairs, `name` a `Symbol`.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-compose(:onset_admit => Gamma(2.0, 1.0), :admit_death => LogNormal(0.5, 0.4)) ==
-    compose((onset_admit = Gamma(2.0, 1.0), admit_death = LogNormal(0.5, 0.4)))
-
-# output
-
-true
-```
-
-# See also
-- [`compose`](@ref): the primary NamedTuple/table/matrix front-end.
-"""
-function compose(pairs::Pair{Symbol}...)
-    isempty(pairs) &&
-        throw(ArgumentError("compose(pairs::Pair{Symbol}...) needs ≥1 pair"))
-    return compose(NamedTuple(pairs))
 end
 
 # A NamedTuple is treated as a column table when it has `name` and `dist`
@@ -239,20 +176,8 @@ end
 # one_of-outcome set. The generic method accepts any Tables.jl source (a
 # column table is also matched by the NamedTuple method, which delegates here);
 # the `_compose_table` worker does the shared build.
-# Shares its positional signature with the shared-origin front-end above (a
-# duck-typed origin cannot be told from a table by dispatch, and keyword
-# arguments do not dispatch), so the two are one method splitting on whether any
-# branch was given. The `is_composable` check preserves the origin form's own
-# "needs a branch" error rather than sending a lone distribution into the table
-# reader.
-function compose(table; branches...)
-    isempty(branches) || return _compose_origin(table, NamedTuple(branches))
-    # A table wins over the origin reading: `is_composable` admits anything not
-    # positively excluded, and a `Tables.jl` source (a DataFrame, say) is not
-    # one of the excluded shapes, so the table check has to come first.
+function compose(table)
     Tables.istable(table) && return _compose_table(table)
-    is_composable(table) &&
-        throw(ArgumentError("compose(origin; branches...) needs ≥1 branch"))
     throw(
         ArgumentError(
             "compose expects a NamedTuple, a Tables.jl table with `name` and " *

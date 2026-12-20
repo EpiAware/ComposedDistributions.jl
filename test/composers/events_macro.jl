@@ -1,4 +1,5 @@
 @testitem "@events: a → chain fills to a Sequential" begin
+    using ComposedDistributions: Sequential
     using ComposedDistributions: update
     using Distributions
 
@@ -33,6 +34,7 @@ end
 end
 
 @testitem "@events: a | node fills to Resolve on (dist, prob) tuples" begin
+    using ComposedDistributions: Sequential, Resolve
     using ComposedDistributions: update
     using Distributions
 
@@ -57,6 +59,7 @@ end
 end
 
 @testitem "@events: the residual last branch is a Resolve" begin
+    using ComposedDistributions: Resolve
     using ComposedDistributions: update
     using Distributions
 
@@ -80,6 +83,7 @@ end
 end
 
 @testitem "@events: a | node fills to Compete on bare distributions" begin
+    using ComposedDistributions: Compete
     using ComposedDistributions: update
     using Distributions
 
@@ -116,6 +120,7 @@ end
 end
 
 @testitem "@events: a & node fills to Parallel" begin
+    using ComposedDistributions: Parallel
     using ComposedDistributions: update
     using Distributions
 
@@ -167,6 +172,7 @@ end
 end
 
 @testitem "@events: an @uncertain leaf fill stays uncertain" begin
+    using ComposedDistributions: Uncertain
     using ComposedDistributions: update
     using Distributions
 

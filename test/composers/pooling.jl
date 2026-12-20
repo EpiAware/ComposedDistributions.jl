@@ -8,6 +8,7 @@
 # live in DistributionsInference.jl with the rest of the inference layer.
 
 @testitem "pool: constructor and validation" begin
+    using ComposedDistributions: Uncertain, Pool
     using ComposedDistributions: pool
     using Distributions
 
@@ -56,6 +57,7 @@
 end
 
 @testitem "pool: rides an uncertain leaf and is seen as uncertain" begin
+    using ComposedDistributions: Uncertain, Pool
     using ComposedDistributions: event, pool
     using ComposedDistributions: update
     using Distributions

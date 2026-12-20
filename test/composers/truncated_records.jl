@@ -55,6 +55,6 @@ end
     unselected = (onset = 1.0, admit = missing, death = missing, obs_time = 5.0)
     @test_throws ArgumentError logpdf(by_admit, unselected)
     # A bare truncation of a tree with several endpoints refuses.
-    fork = compose(:onset_admit => g1, :onset_test => g2)
+    fork = compose((onset_admit = g1, onset_test = g2))
     @test_throws ArgumentError truncated(fork; upper = 3.0)
 end

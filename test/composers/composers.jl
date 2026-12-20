@@ -3,6 +3,7 @@
 # `UnivariateDistribution`).
 
 @testitem "Sequential: construction, logpdf, params" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     s = sequential(
@@ -74,6 +75,7 @@ end
 end
 
 @testitem "Sequential overall moments are additive" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     s = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
@@ -414,6 +416,7 @@ end
 end
 
 @testitem "Composers reject duplicate child/branch names" begin
+    using ComposedDistributions: Sequential, Parallel, Resolve, Compete
     using Distributions
 
     # Mirrors Choose's existing "alternative names must be unique" guard:
@@ -449,6 +452,7 @@ end
 end
 
 @testitem "Zero-arg Sequential()/Parallel() give a friendly ArgumentError" begin
+    using ComposedDistributions: Sequential, Parallel
     using Distributions
 
     # sequential()/parallel() already guard the zero-child case; the bare
@@ -458,6 +462,7 @@ end
 end
 
 @testitem "compose: NamedTuple, table and matrix build equal stacks" begin
+    using ComposedDistributions: Parallel
     using Distributions, Random
 
     nt = (
@@ -485,36 +490,20 @@ end
     @test rand(Xoshiro(3), single).a == rand(Xoshiro(3), Gamma(2.0, 1.0))
 end
 
-@testitem "compose: varargs-pairs spelling matches the NamedTuple spelling" begin
+@testitem "compose takes one input: no pairs or shared-origin spelling" begin
     using Distributions
 
-    # `compose(:a => d1, ...)` is a thin convenience over the NamedTuple form
-    # (CensoredDistributions compatibility); both spellings round-trip
-    # to the identical stack, nested branches included.
-    @test compose(
-        :onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4)
-    ) ==
-        compose(
-        (
-            onset_admit = Gamma(2.0, 1.0),
-            admit_death = LogNormal(0.5, 0.4),
-        )
+    @test_throws ArgumentError compose(:a => Gamma(2.0, 1.0))
+    @test_throws MethodError compose(
+        :a => Gamma(2.0, 1.0), :b => Gamma(1.0, 1.0)
     )
-    @test compose(
-        :a => [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
-        :b => Gamma(1.0, 1.0)
-    ) ==
-        compose(
-        (
-            a = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
-            b = Gamma(1.0, 1.0),
-        )
-    )
-    @test_throws ArgumentError compose()
+    @test_throws MethodError compose(Gamma(2.0, 1.0); a = Gamma(1.0, 1.0))
+    @test_throws ArgumentError compose(Gamma(2.0, 1.0))
+    @test_throws MethodError compose()
 end
 
 @testitem "compose: table compete/prob column builds a Resolve" begin
+    using ComposedDistributions: Resolve
     using ComposedDistributions: event
     using Distributions
 
@@ -527,18 +516,6 @@ end
     node = event(d, :death)
     @test node isa Resolve
     @test probs(node) == (death = 0.3, disch = 0.7)
-end
-
-@testitem "compose: shared-origin branches front-end" begin
-    using Distributions
-
-    d = compose(
-        Gamma(2.0, 1.0); report = Gamma(1.0, 1.0),
-        death = LogNormal(0.5, 0.4)
-    )
-    @test d isa Sequential
-    @test length(d.components) == 2
-    @test d.components[2] isa Parallel
 end
 
 @testitem "Choose: data-selected disjunction" begin
@@ -766,6 +743,7 @@ end
 end
 
 @testitem "Composer show is compact; inspect gives detail" begin
+    using ComposedDistributions: Parallel
     using ComposedDistributions: inspect
     using Distributions
 
@@ -864,6 +842,7 @@ end
 end
 
 @testitem "structural edits: update node, prune, splice" begin
+    using ComposedDistributions: Sequential
     using ComposedDistributions: event, prune, splice
     using ComposedDistributions: update
     using Distributions
@@ -891,6 +870,7 @@ end
 end
 
 @testitem "structural edits: prune/splice boundary guards" begin
+    using ComposedDistributions: Parallel, Resolve, Choose
     using ComposedDistributions: prune, splice
     using Distributions
 
@@ -1129,6 +1109,7 @@ end
 end
 
 @testitem "equality: structural for chains, name-sensitive for Resolve" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     a = Sequential((Gamma(2.0, 1.0), Normal(0.0, 1.0)), (:x, :y))
@@ -1143,6 +1124,7 @@ end
 end
 
 @testitem "type-parameterised names: accessors and runtime-Vector names" begin
+    using ComposedDistributions: Sequential, Parallel, Resolve, Compete, Choose
     using ComposedDistributions: pool
     using Distributions
     import ComposedDistributions: component_names, shared_tag, pool_group,
@@ -1212,6 +1194,7 @@ end
 end
 
 @testitem "observed_distribution / convolve interop" begin
+    using ComposedDistributions: Sequential, Parallel
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
@@ -1275,6 +1258,7 @@ end
 end
 
 @testitem "Monte-Carlo: chain rand mean matches analytic mean" begin
+    using ComposedDistributions: Sequential
     using Distributions, Random
 
     s = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
@@ -1671,6 +1655,7 @@ end
 end
 
 @testitem "sequential/parallel infer a concrete delay tuple" begin
+    using ComposedDistributions: Sequential, Parallel
     using Distributions
 
     # The steps are mapped, not collected through an untyped array, so the

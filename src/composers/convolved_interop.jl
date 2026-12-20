@@ -32,8 +32,8 @@ extends the univariate ConvolvedDistributions `difference` to composed stacks.
 ```jldoctest
 using ComposedDistributions, ConvolvedDistributions, Distributions
 
-onset = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-report = Sequential(Gamma(1.5, 1.0), Gamma(1.0, 2.0))
+onset = sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+report = sequential(Gamma(1.5, 1.0), Gamma(1.0, 2.0))
 gap = difference(onset, report)
 gap isa Difference
 

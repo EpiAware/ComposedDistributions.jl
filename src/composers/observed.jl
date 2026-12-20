@@ -19,7 +19,7 @@ scalar; it is not lowered here.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+seq = sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 od = observed_distribution(seq)
 nameof(typeof(od)), length(od.components)
 

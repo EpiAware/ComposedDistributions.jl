@@ -5,6 +5,7 @@
 @testsnippet InteropMatrix begin
     using ComposedDistributions, Distributions, CensoredDistributions,
         ModifiedDistributions, Random
+    using ComposedDistributions: Sequential
 
     base = Gamma(2.0, 1.0)
     other = LogNormal(0.5, 0.4)
@@ -23,7 +24,7 @@
     )
     trees(leaf) = (
         chain = sequential(:onset_admit => leaf, :admit_death => other),
-        fork = compose(:onset_admit => leaf, :onset_test => other),
+        fork = compose((onset_admit = leaf, onset_test = other)),
         resolve = resolve(:death => (leaf, 0.3), :disch => (other, 0.7)),
         race = compete(:death => leaf, :disch => other),
         no_event = resolve(:death => (leaf, 0.3), :rec => NoEvent()),

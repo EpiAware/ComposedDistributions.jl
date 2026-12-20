@@ -1542,7 +1542,7 @@ tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
 # output
 
 10-element Vector{Any}:
- Parallel
+ ComposedDistributions.Parallel
  LogNormal
  LogNormal
  LogNormal

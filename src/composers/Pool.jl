@@ -770,7 +770,7 @@ ComposedDistributions.centred_pool_rows(tree)
 
 # output
 
-2-element Vector{Tuple{Tuple, Symbol, Pool}}:
+2-element Vector{Tuple{Tuple, Symbol, ComposedDistributions.Pool}}:
  ((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
  ((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
 ```

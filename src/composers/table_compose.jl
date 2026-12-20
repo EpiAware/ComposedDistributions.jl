@@ -113,8 +113,8 @@ Truncation:
 ```jldoctest
 using ComposedDistributions, Distributions
 
-ComposedDistributions.from_table(
-    Sequential, (:onset, :admit), (Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), (;))
+ComposedDistributions.from_table(ComposedDistributions.Sequential,
+    (:onset, :admit), (Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), (;))
 
 # output
 

@@ -106,6 +106,7 @@ end
 end
 
 @testitem "instantiate: through Sequential / Parallel / Resolve / Choose" begin
+    using ComposedDistributions: Sequential, Parallel
     using Distributions
 
     v(a) = varying(t -> Gamma(a, 1.0 + 0.1 * t))
@@ -327,6 +328,7 @@ end
 end
 
 @testitem "instantiate: node-level variation (a time-varying Resolve CFR)" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     # A whole Resolve node varies with the context: the death-branch probability
@@ -472,6 +474,7 @@ end
 end
 
 @testitem "Varying wrapping a Resolve nested as a Sequential child" begin
+    using ComposedDistributions: Sequential
     using Distributions, Random
 
     v_node = varying(
@@ -687,6 +690,7 @@ end
 end
 
 @testitem "Varying child: a missing flat slot is integrated out" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     v_leaf = varying(t -> Gamma(1.5, 1.0 + 0.05 * t))

@@ -315,7 +315,7 @@ The table names `Both` as the node and lists one estimated row.
 
 ```@example extending
 # `Both` nests like any built-in composer node.
-tree = Sequential((both, Gamma(1.0, 1.0)), (:branch, :tail2))
+tree = sequential(:branch => both, :tail2 => Gamma(1.0, 1.0))
 ComposedDistributions.flat_dimension(tree)  # 1: only the leg is uncertain
 ```
 
