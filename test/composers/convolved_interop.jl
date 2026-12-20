@@ -522,3 +522,20 @@ end
     one = sequential(:a => Gamma(2.0, 1.0))
     @test @inferred(observed_distribution(one)) == Gamma(2.0, 1.0)
 end
+
+@testitem "a convolved sum with a shared component has moments" begin
+    using ComposedDistributions, Distributions
+    using ConvolvedDistributions: convolved
+
+    inc = Gamma(2.0, 1.0)
+    s = shared(:inc, inc)
+    @test mean(s) == mean(inc)
+    @test var(s) == var(inc)
+    @test std(s) == std(inc)
+
+    tied = convolved(s, LogNormal(0.5, 0.4))
+    plain = convolved(inc, LogNormal(0.5, 0.4))
+    @test mean(tied) ≈ mean(plain)
+    @test var(tied) ≈ var(plain)
+    @test cdf(tied, 4.0) ≈ cdf(plain, 4.0) rtol = 1.0e-6
+end
