@@ -235,3 +235,28 @@ end
     # a one-row batch equals the single record
     @test logpdf(tree, [(a = 1.0, b = 2.0)]) ≈ logpdf(tree, (a = 1.0, b = 2.0))
 end
+
+@testitem "one_of batches score as the sum of their records" begin
+    using ComposedDistributions, Distributions, Random
+
+    res = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => Gamma(3.0, 2.0))
+    cmp = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
+    rng = Xoshiro(3)
+    drawn = [rand(rng, res) for _ in 1:20]
+    followed = [
+        (event_1 = 0.0, death = 4.0, recover = missing, obs_time = 10.0),
+        (event_1 = 1.0, death = missing, recover = missing, obs_time = 6.0),
+    ]
+    windowed = [
+        (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
+        (event_1 = 2.0, death = missing, recover = 4.0, interval = 1.0),
+    ]
+    for node in (res, cmp), rows in (drawn, followed, windowed)
+        by_row = sum(r -> logpdf(node, r), rows)
+        @test logpdf(node, rows) ≈ by_row
+        cols = NamedTuple{keys(rows[1])}(
+            Tuple([r[k] for r in rows] for k in keys(rows[1]))
+        )
+        @test logpdf(node, cols) ≈ by_row
+    end
+end
