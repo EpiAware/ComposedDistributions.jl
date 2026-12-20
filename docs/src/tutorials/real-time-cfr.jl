@@ -45,12 +45,13 @@ death = [d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies)]
 
 # ## Records at a cut-off date
 #
-# At cut-off day `T` the line list holds every case with onset before `T`. Onset
-# and death are recorded as whole days, so each record carries `interval = 1`: a
-# day `d` means the event happened in `[d, d + 1)`. A death after `T` is not yet
-# seen, so its field is `missing`, and `obs_time = T` marks the end of
-# follow-up. Records with the same onset and death days are identical, so they
-# are counted once and weighted.
+# At cut-off day `T` the line list holds every case with onset before `T`.
+# Onset and death are recorded as whole days, so each record carries
+# `interval = 1`: a day `d` means the event happened in `[d, d + 1)`.
+# A death after `T` is not yet seen, so its field is `missing`, and
+# `obs_time = T` marks the end of follow-up.
+# Records with the same onset and death days are identical, so they are
+# counted once and weighted.
 #
 # The record's fields are the node's [`event_names`](@ref): the origin
 # `event_1` (onset) and one field per outcome.

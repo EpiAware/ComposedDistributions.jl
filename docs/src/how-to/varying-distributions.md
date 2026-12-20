@@ -2,7 +2,8 @@
 
 A composed tree is *stationary* by default: every leaf is a fixed `Distributions.jl` distribution.
 Real delays are often **non-stationary**: an onset→admission delay shortens over a wave, a case-fatality ratio drifts, a delay differs by region.
-`ComposedDistributions` models this by generalising the **leaf**, not by adding a new composer verb: a leaf becomes a map from a *context* to a distribution, and [`instantiate`](@ref) resolves a whole tree against a context.
+The package models this by generalising the **leaf**, not by adding a new composer verb.
+A leaf becomes a map from a *context* to a distribution, and [`instantiate`](@ref) resolves a whole tree against a context.
 
 !!! note "Two cases of one concept"
     [`Varying`](@ref) and [`Uncertain`](@ref) are the two *deferred leaves*.
@@ -116,8 +117,9 @@ This is the same generalisation as [`uncertain`](@ref), along a different index:
 
 A recurrent (renewal) operator sweeps a delay **kernel** across a time series, one step per index.
 Its "time" is the length of that vector.
-That operator is a *consumer* of the composed stack, not a composer itself, and it is not part of this package; it lives in the renewal/time-series layer and calls `kernel_at` (below) once per step.
-`instantiate` gives it exactly what it needs, a **kernel per time step**:
+That operator is a *consumer* of the composed stack, not a composer itself, and it is not part of this package.
+It lives in the renewal/time-series layer and calls `kernel_at` (below) once per step.
+The `instantiate` verb gives it exactly what it needs, a **kernel per time step**:
 
 ```@example varying
 # Resolve the chain at each t, then collapse to its convolution kernel.

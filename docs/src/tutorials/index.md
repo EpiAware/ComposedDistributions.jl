@@ -1,7 +1,6 @@
 # [Getting started](@id getting-started)
 
-Welcome to the `ComposedDistributions` documentation.
-This page is the quickstart.
+This page is the quickstart for the `ComposedDistributions` documentation.
 The home page is generated from the README, so it stays short; put the walkthrough a new user needs here and grow it into tutorials as the package develops.
 
 ## Installation
@@ -27,7 +26,8 @@ See [Why ComposedDistributions?](../index.md) on the home page for the full moti
 
 ## A first example
 
-A hospital pathway: an admission delay with literature uncertainty on its typical duration, then a death-versus-discharge split where the death probability is the case-fatality ratio, alongside a reporting delay truncated at a 21-day cutoff (reports arriving later are excluded) and a referral delay censored at 14 days (a referral still pending at day 14 is recorded as arriving then).
+A hospital pathway: an admission delay with literature uncertainty on its typical duration, then a death-versus-discharge split where the death probability is the case-fatality ratio.
+Alongside it sit a reporting delay truncated at a 21-day cutoff (reports arriving later are excluded) and a referral delay censored at 14 days (a referral still pending at day 14 is recorded as arriving then).
 Both are plain Distributions.jl wrappers, used here as ordinary leaves.
 
 ```@example overview
@@ -63,7 +63,8 @@ resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
 logpdf(resolved, record)
 ```
 
-Its full structure reads as a flat table, keyed by edge and parameter name; `onset_admit`'s `mu` carries the uncertainty prior attached above (its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre), and the death/discharge split shows up as its own `branch_probs` rows.
+Its full structure reads as a flat table, keyed by edge and parameter name.
+The `mu` of `onset_admit` carries the uncertainty prior attached above (its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre), and the death/discharge split shows up as its own `branch_probs` rows.
 
 ```@example overview
 composed_to_table(admission)
@@ -90,7 +91,7 @@ mean(total)
 ```
 
 Fitting `admission` itself, by estimating the uncertain leaf from data rather than pinning it by hand, is DistributionsInference.jl's job.
-See its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for the full walkthrough.
+See its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for a worked example.
 
 ## Two spellings for named children
 

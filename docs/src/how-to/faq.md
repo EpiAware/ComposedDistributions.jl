@@ -1,7 +1,7 @@
 # [Frequently asked questions](@id faq)
 
 Short answers to the questions this package tends to raise.
-For a full walkthrough see [Composing distributions](@ref composing-distributions), and for the verb map see the [Concepts](@ref concepts) page.
+For a worked example see [Composing distributions](@ref composing-distributions), and for the verb map see the [Concepts](@ref concepts) page.
 
 ## Where did censoring go?
 
@@ -80,11 +80,13 @@ See [Composing distributions](@ref composing-distributions) for a worked example
 
 A composed `logpdf` is `-Inf` when a value falls outside a leaf's support.
 The commonest cause is a negative or zero value scored against a positive-support delay, such as a `Gamma` or `LogNormal`.
-When scoring a whole record, check that every value sits in its own leaf's support and that the record is laid out in the tree's event order (see [`event_names`](@ref)); a value in the wrong slot can land outside the leaf that scores it.
+When scoring a whole record, check that every value sits in its own leaf's support and that the record is laid out in the tree's event order (see [`event_names`](@ref)).
+A value in the wrong slot can land outside the leaf that scores it.
 
 ## How do I fit a composed distribution to data?
 
-Mark the parameters to estimate by building a leaf with [`uncertain`](@ref), or promote a leaf/subtree/whole tree already in place with [`uncertain`](@ref)`(tree, ...)` / `uncertain(tree)`, then hand the tree and data to DistributionsInference.jl's `distribution_to_logdensity` for a `LogDensityProblems`-conformant posterior, or its `distribution_to_turing` to wrap it as a `DynamicPPL` model for direct sampling with Turing.jl.
+Mark the parameters to estimate by building a leaf with [`uncertain`](@ref), or promote a leaf/subtree/whole tree already in place with [`uncertain`](@ref)`(tree, ...)` / `uncertain(tree)`.
+Then hand the tree and data to DistributionsInference.jl's `distribution_to_logdensity` for a `LogDensityProblems`-conformant posterior, or its `distribution_to_turing` to wrap it as a `DynamicPPL` model for direct sampling with Turing.jl.
 Its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) covers the full pipeline, including reading a fitted chain back onto the tree.
 
 ## Is a composed distribution really a `Distribution`?
