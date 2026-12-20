@@ -1141,11 +1141,46 @@ end
 # single-record log density. A standalone one_of node carries no per-record
 # routing, so the table is scored by summing the per-row scorer directly.
 function logpdf(c::AbstractOneOf, rows::AbstractVector{<:NamedTuple})
-    return sum(logpdf(c, r) for r in rows)
+    return _one_of_table_logpdf(c, rows)
 end
 
+# The records are read as data before any scoring: their event times become
+# `Float64` vectors and their follow-up times a vector, so no record with
+# `missing` fields reaches differentiated code. Records with interval windows,
+# and a nonterminal node, keep the per-row scorer.
 function _one_of_table_logpdf(c::AbstractOneOf, table)
-    return sum(logpdf(c, r) for r in Tables.namedtupleiterator(table))
+    enames = _flat_event_names(c)
+    (_is_nonterminal(c) || _table_uses_event_windows(enames, table)) &&
+        return sum(logpdf(c, r) for r in Tables.namedtupleiterator(table))
+    events = _table_event_vectors(enames, table)
+    obs_times = _table_obs_times(table)
+    return sum(
+        i -> _one_of_events_logpdf(c, events[i], obs_times[i]),
+        eachindex(events)
+    )
+end
+
+# Whether any record of `table` carries an interval window.
+function _table_uses_event_windows(enames::Tuple, table)
+    return any(
+        r -> _uses_event_windows(Val(enames), typeof(r)),
+        Tables.namedtupleiterator(table)
+    )
+end
+
+# Each record's event times, matched to the node's event names by name.
+function _table_event_vectors(enames::Tuple, table)
+    return [
+        _row_event_vector_by_name(enames, r)
+            for r in Tables.namedtupleiterator(table)
+    ]
+end
+
+# Each record's follow-up time, or `nothing` when it has none.
+function _table_obs_times(table)
+    return Union{Nothing, Float64}[
+        _row_obs_time(r) for r in Tables.namedtupleiterator(table)
+    ]
 end
 
 # A record with no outcome by its follow-up time `obs_time = D` is still at
@@ -1186,8 +1221,13 @@ function logpdf(c::Resolve, x::NamedTuple)
     _uses_event_windows(Val(_flat_event_names(c)), typeof(x)) &&
         return _one_of_event_logpdf(c, x)
     events = _row_event_vector_by_name(_flat_event_names(c), x)
+    return _one_of_events_logpdf(c, events, _row_obs_time(x))
+end
+
+# Score one record of a `Resolve` from its event-time vector and its
+# follow-up time `D` (`nothing` when it has none).
+function _one_of_events_logpdf(c::Resolve, events, D)
     obs_i = _observed_one_of_outcome(c, events)
-    D = _row_obs_time(x)
     obs_i == 0 && return _one_of_at_risk_logpdf(c, events[1], D)
     # An observed non-occurrence scores the no-event mass `log q` alone.
     _is_no_event(c.delays[obs_i]) && return log(c.branch_probs[obs_i])
