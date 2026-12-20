@@ -3,7 +3,8 @@
 # body is walked as pure `Expr` and a constructor call is emitted, with every
 # structural type interpolated as its own object (so the emitted code is
 # hygienic and needs no name resolution in the caller's scope). No distribution
-# ever appears in a skeleton; the fill happens later in `update(skeleton; ...)`.
+# ever appears in a skeleton; the fill happens later in
+# `fill_events(skeleton; ...)`.
 #
 # Operator mapping (parentheses group for precedence):
 #   →  (\to)  chains events into a `Sequential`; a nested `→` chain flattens
@@ -84,8 +85,8 @@ Declare an event-tree topology as a readable operator diagram.
 
 `@events` lowers an operator diagram of event names to an [`EventSkeleton`](@ref)
 carrying structure only, no distributions. Fill the holes later with
-[`update`](@ref)`(skeleton; name = dist, ...)` to build the concrete composed
-tree, so one delay topology is reused across pathogens or settings.
+[`fill_events`](@ref)`(skeleton; name = dist, ...)` to build the concrete
+composed tree, so one delay topology is reused across pathogens or settings.
 
 The operators (parentheses group for precedence):
 
@@ -93,8 +94,8 @@ The operators (parentheses group for precedence):
   nested `→` chain flattens into one sequential of all events.
 - `|` branches into a one_of outcome. Whether the node becomes a
   fixed-probability [`Resolve`](@ref) or a racing-hazard [`Compete`](@ref) is
-  decided at fill time by the fill value type (see [`update`](@ref)), so `|`
-  stays one syntax.
+  decided at fill time by the fill value type (see [`fill_events`](@ref)), so
+  `|` stays one syntax.
 - `&` runs branches in [`Parallel`](@ref).
 
 A bare identifier is an event name and becomes a named hole, the key the fill
@@ -110,12 +111,12 @@ names only the branch holes, never the group.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
-using ComposedDistributions: update
+using ComposedDistributions: fill_events
 
 skeleton = @events begin
     onset → admission → (death | discharge)
 end
-tree = update(skeleton;
+tree = fill_events(skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
     death = (Gamma(1.5, 1.0), 0.3),
@@ -129,7 +130,7 @@ event_names(tree)
 
 # See also
 - [`EventSkeleton`](@ref): the topology type this builds.
-- [`update`](@ref): fill the holes to build the concrete tree.
+- [`fill_events`](@ref): fill the holes to build the concrete tree.
 - [`sequential`](@ref), [`parallel`](@ref), [`resolve`](@ref),
   [`compete`](@ref): the verbs the fill lowers to.
 """

@@ -138,9 +138,9 @@ export no_prior
 
 # Event-skeleton topology: `@events` declares an event tree's structure (named
 # holes joined by → / | / & operators) with no distributions attached;
-# `update(skeleton; name = dist, ...)` fills the holes and builds the concrete
-# composed tree through the existing verbs (a `|` node becomes a `Resolve` or
-# `Compete` decided by the fill value type).
+# `fill_events(skeleton; name = dist, ...)` fills the holes and builds the
+# concrete composed tree through the existing verbs (a `|` node becomes a
+# `Resolve` or `Compete` decided by the fill value type).
 export @events
 
 # Partial pooling: a parameter drawn, across the leaves of a group, from one
@@ -205,10 +205,10 @@ include("composers/introspection.jl")
 # introspection so it reuses `node_rebuild`, `component_names`, `_split_edge`
 # and the `update` value method.
 include("composers/structural_edits.jl")
-# Event-skeleton topology + the `@events` macro. After introspection (the fill
-# adds an `update(::EventSkeleton; ...)` method to the `update` generic) and the
-# composer verbs (`sequential` / `parallel` / `resolve` / `compete`) it lowers
-# to. The macro file loads after the spec types it references.
+# Event-skeleton topology + the `@events` macro, filled by `fill_events`.
+# After the composer verbs (`sequential` / `parallel` / `resolve` /
+# `compete`) it lowers to. The macro file loads after the spec types it
+# references.
 include("composers/events.jl")
 include("composers/events_macro.jl")
 # Shared (name-tagged tied leaf): after introspection so it can extend
