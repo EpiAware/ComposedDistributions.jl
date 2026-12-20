@@ -62,7 +62,7 @@ introduce a dispatch ambiguity:
   pattern use — a node following the two-method contract needs nothing here.
 
 Each arity is the type-dispatched counterpart of an instance hook —
-[`rebuild_leaf`](@ref), [`inner_dist`](@ref)'s peel, and
+[`rebuild_leaf`](@ref), `get_dist`'s peel, and
 [`node_rebuild`](@ref) — and dispatching on the type is what lets the round
 trip work with no name-to-type registry anywhere.
 
@@ -355,7 +355,7 @@ function _build_leaf_from_table(ix::_TableIndex, edge::Symbol, layers, attrs)
             "compose(table): $(layers[end]) is the innermost layer at " *
                 "`$(edge)` but carries attribute rows $(keys(attrs[end])); a " *
                 "leaf with fixed structure of its own is a wrapper layer -- " *
-                "define `inner_dist` for it so the structure is a layer over " *
+                "define `get_dist` for it so the structure is a layer over " *
                 "the free leaf"
         )
     )

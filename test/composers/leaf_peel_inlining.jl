@@ -1,5 +1,5 @@
 # The generic leaf peel (`free_leaf`, `extra_leaf_params`, `rebuild_leaf` and
-# the other hooks built on `inner_dist`) decides whether a layer was peeled
+# the other hooks built on `_peel`) decides whether a layer was peeled
 # from the types alone, so it compiles to field reads. A runtime
 # `inner === leaf` test does not constant-fold for a plain leaf and leaves a
 # self-recursive call in every peel, which Mooncake traces as a rule of its
@@ -49,11 +49,11 @@ end
     LeafPeelInliningFixture,
 ] begin
     g = Gamma(2.0, 1.0)
-    @test CD._peeled(g, CD.inner_dist(g)) === false
+    @test CD._peeled(g, CD._peel(g)) === false
     t = truncated(g; upper = 8.0)
-    @test CD._peeled(t, CD.inner_dist(t)) === true
+    @test CD._peeled(t, CD._peel(t)) === true
     s = shared(:g, g)
-    @test CD._peeled(s, CD.inner_dist(s)) === true
+    @test CD._peeled(s, CD._peel(s)) === true
 end
 
 @testitem "leaf peel: read-through hooks compile to field reads" setup = [

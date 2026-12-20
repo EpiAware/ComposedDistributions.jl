@@ -112,7 +112,7 @@ ComposedDistributions.shared_tag(shared(:inc, Gamma(2.0, 1.0)))
 """
 shared_tag(::Shared{tag}) where {tag} = tag
 @inline function shared_tag(leaf)
-    inner = inner_dist(leaf)
+    inner = _peel(leaf)
     return _peeled(leaf, inner) ? shared_tag(inner) : nothing
 end
 # The underscored alias retained for internal callers and the leaf-wrapper
@@ -121,7 +121,6 @@ end
 # `Shared` is transparent: every distribution method delegates to the wrapped
 # leaf, so the hot path (logpdf/rand/cdf/quantile/...) is unchanged and AD flows
 # straight through. Only the introspection/reconstruction layers read the tag.
-inner_dist(d::Shared) = d.dist
 # Rebuild with AD-stripped parameters (e.g. a shared cause inside a race whose
 # quadrature window needs a primal copy).
 function EpiAwareADTools.primal_distribution(d::Shared{tag}) where {tag}
@@ -137,7 +136,7 @@ end
 
 # The tag is fixed structure (an `:attribute` row), and `Shared` is a wrapper
 # layer of its own in `composed_to_table` (peeling to the wrapped `dist`'s
-# layers through `inner_dist` above), mirroring `Truncated`/`Censored`.
+# layers through `get_dist` above), mirroring `Truncated`/`Censored`.
 node_attributes(d::Shared{tag}) where {tag} = (; tag = tag)
 
 # The reverse: the tag lives in the type parameter, so it is read back off the
@@ -150,7 +149,7 @@ end
 # `shared(:tag, thin(...))`); the setter re-applies the tag around the rebuilt
 # inner. The empty-`NamedTuple` method disambiguates the forward from the
 # generic identity in introspection.jl.
-# (`extra_leaf_params` forwards through the new `inner_dist(::Shared)` hook.)
+# (`extra_leaf_params` forwards through the new `get_dist(::Shared)` hook.)
 set_extra_leaf_params(d::Shared, ::NamedTuple{()}) = d
 function set_extra_leaf_params(d::Shared{tag}, vals::NamedTuple) where {tag}
     return Shared{tag}(set_extra_leaf_params(d.dist, vals))

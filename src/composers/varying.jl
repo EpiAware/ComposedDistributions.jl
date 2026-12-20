@@ -384,7 +384,7 @@ probs(d::Varying) = probs(d.reference)
 # Peel/rewrap through the wrapper so `composed_to_table` / `update` see the
 # inner free delay and a parameter update rebuilds the same varying leaf
 # around it.
-inner_dist(d::Varying) = d.reference
+get_dist(d::Varying) = d.reference
 function rewrap_leaf(d::Varying, inner)
     return Varying(d.f, d.covariate, rewrap_leaf(d.reference, inner))
 end

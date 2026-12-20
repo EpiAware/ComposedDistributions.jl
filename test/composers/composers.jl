@@ -1402,12 +1402,12 @@ end
     @test params(collapsed).onset_admit == (9.0, 2.5)
 end
 
-@testitem "inner_dist: single-layer peel drives the read-through hooks" begin
+@testitem "get_dist: single-layer peel drives the read-through hooks" begin
     using Distributions, ComposedDistributions
 
     # A plain leaf's inner is itself, so peeling is the identity.
     gamma = Gamma(2.0, 1.0)
-    @test ComposedDistributions.inner_dist(gamma) === gamma
+    @test ComposedDistributions._peel(gamma) === gamma
     @test ComposedDistributions.free_leaf(gamma) === gamma
     @test ComposedDistributions.shared_tag(gamma) === nothing
     @test ComposedDistributions.uncertain_specs(gamma) === nothing
@@ -1421,7 +1421,7 @@ end
 
     # A Shared tag survives the peel via the same generic forward.
     sh = ComposedDistributions.shared(:inc, Gamma(2.0, 1.0))
-    @test ComposedDistributions.inner_dist(sh) === Gamma(2.0, 1.0)
+    @test ComposedDistributions._peel(sh) === Gamma(2.0, 1.0)
     @test ComposedDistributions.shared_tag(sh) === :inc
     @test ComposedDistributions.free_leaf(sh) === Gamma(2.0, 1.0)
 

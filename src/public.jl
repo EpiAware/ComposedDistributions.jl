@@ -47,12 +47,6 @@ public value_support
 public free_leaf, rewrap_leaf, component_names
 public node_children, node_rebuild
 
-# `inner_dist` is the single-layer peel hook the read-through leaf-wrapper hooks
-# recurse through: a wrapper defines one method returning its inner distribution
-# and `free_leaf`/`uncertain_specs`/`extra_leaf_params`/`shared_tag` forward
-# through it for free.
-public inner_dist
-
 # The published leaf protocol a downstream leaf-wrapper package (censoring in
 # CensoredDistributions, the modifiers in ModifiedDistributions) extends
 # alongside `free_leaf`/`rewrap_leaf`. `uncertain_specs` routes a leaf's
@@ -117,7 +111,7 @@ public rebuild_leaf, leaf_signature
 # of `composed_to_table`): one generic, three arities — leaf from values,
 # wrapper layer around a rebuilt inner, node around rebuilt children — each
 # the type-dispatched counterpart of an instance hook (`rebuild_leaf`,
-# `inner_dist`'s peel, `node_rebuild`), because when a table is read there is
+# `get_dist`'s peel, `node_rebuild`), because when a table is read there is
 # no instance yet, only the type its `node` column carries. Dispatching on
 # the type is what lets the round trip work with no name-to-type registry.
 # The leaf and node arities are defaulted so the extension cost does not
@@ -149,7 +143,7 @@ public flat_dimension, flatten, unflatten, reconstruct
 # method a composer node or leaf (wrapper) type defines to control its own
 # `composed_to_table` rows, reporting the fixed, non-parameter structure it
 # carries. A row's `node` label is the type itself and a wrapped leaf's
-# layers are peeled through `inner_dist`, so neither is asked of a downstream
+# layers are peeled through `get_dist`, so neither is asked of a downstream
 # type. `node_rebuild` (the round-trip half, `public` above alongside
 # `node_children`) is part of the node-extension contract.
 public node_attributes
@@ -178,3 +172,7 @@ public threshold
 
 # The anchored-leaf type behind `from_event`.
 public FromEvent
+
+# Spell a parameter name in Latin letters, as the parameter table does, so
+# packages that name parameters the same way share one rule.
+public transliterate_param_name

@@ -471,7 +471,6 @@ end
 # pinning definite values (an `update` from fitted draws) collapses the
 # uncertain leaf to its concrete distribution.
 
-inner_dist(d::Uncertain) = d.template
 # One layer of the shared `get_dist` unwrap protocol; the
 # occurrence probability is the template's (its parameters only move delays).
 get_dist(d::Uncertain) = d.template
@@ -480,13 +479,13 @@ panel_breaks(d::Uncertain) = panel_breaks(d.template)
 rewrap_leaf(d::Uncertain, inner) = rewrap_leaf(d.template, inner)
 
 # `Uncertain` is a wrapper layer of its own in `composed_to_table`, peeling to
-# the template's layers through `inner_dist` above; it has no attributes of
+# the template's layers through `get_dist` above; it has no attributes of
 # its own (its specs already ride the `:param` rows' `prior` column, so the
 # default empty `node_attributes` is right and needs no override).
 
 # A modifier-owned extra parameter (e.g. a thinned template's `:thin` factor)
 # survives an uncertain leaf, so `composed_to_table` still surfaces it
-# (forwarded via `inner_dist(::Uncertain)`). There is no
+# (forwarded via `get_dist(::Uncertain)`). There is no
 # `set_extra_leaf_params(::Uncertain)`: `rewrap_leaf` strips the uncertainty, so
 # the setter always runs on the rebuilt concrete leaf, not on the `Uncertain`.
 

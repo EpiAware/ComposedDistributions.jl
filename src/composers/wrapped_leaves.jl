@@ -17,11 +17,10 @@
 
 # --- Censored leaf-protocol parity with Truncated ---------------------------
 
-# The single-layer peel. Every read-through hook (`free_leaf`,
-# `uncertain_specs`, `extra_leaf_params`, `shared_tag`) recurses through it,
-# and `composed_to_table`'s per-layer node rows fold out of it, so `Censored`
-# needs no forwarding method of its own for any of them.
-inner_dist(d::Distributions.Censored) = d.uncensored
+# The single-layer peel is `ConvolvedDistributions.get_dist(::Censored)`. Every
+# read-through hook (`free_leaf`, `uncertain_specs`, `extra_leaf_params`,
+# `shared_tag`) recurses through it, and `composed_to_table`'s per-layer node
+# rows fold out of it, so `Censored` needs no forwarding method of its own.
 
 function rewrap_leaf(d::Distributions.Censored, inner)
     return censored(

@@ -3,7 +3,7 @@
 
 Makes CensoredDistributions' censoring wrappers (`PrimaryCensored`,
 `IntervalCensored`) leaves of a composed tree, through ComposedDistributions'
-leaf protocol (`inner_dist`, `rewrap_leaf`, `node_attributes`, `from_table`,
+leaf protocol (`get_dist`, `rewrap_leaf`, `node_attributes`, `from_table`,
 `has_varying`, `instantiate`, `set_extra_leaf_params`, `leaf_mean`, `leaf_var`,
 `leaf_detail_lines`).
 
@@ -21,7 +21,8 @@ using ComposedDistributions: ComposedDistributions,
     has_uncertain, has_varying, shared_tag, _lower
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, get_dist, get_primary_event, interval_censored,
-    interval_width, is_regular_intervals, primary_censored, solver_method
+    interval_width, is_regular_intervals, primary_censored, solver_method,
+    PrimaryConditional
 using Distributions: support
 using Statistics: mean, var
 
@@ -100,11 +101,13 @@ end
 
 # --- leaf protocol -----------------------------------------------------------
 
-function ComposedDistributions.inner_dist(d::PrimaryCensored)
+# A primary-censored leaf peels only with a static primary event.
+function ComposedDistributions._peel(d::PrimaryCensored)
     _static_primary_event(d)
     return get_dist(d)
 end
-ComposedDistributions.inner_dist(d::IntervalCensored) = get_dist(d)
+# A conditional primary-censored law has no rebuild here, so it is a leaf.
+ComposedDistributions._peel(d::PrimaryConditional) = d
 
 function ComposedDistributions.rewrap_leaf(d::_Censoring, inner)
     return _rebuild(d, ComposedDistributions.rewrap_leaf(get_dist(d), inner))
