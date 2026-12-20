@@ -78,7 +78,6 @@ _anchor_name(::FromEvent{name}) where {name} = name
 
 # --- the leaf protocol --------------------------------------------------------
 
-inner_dist(d::FromEvent) = d.dist
 get_dist(d::FromEvent) = d.dist
 function rewrap_leaf(d::FromEvent{name}, inner) where {name}
     return FromEvent{name}(rewrap_leaf(d.dist, inner))

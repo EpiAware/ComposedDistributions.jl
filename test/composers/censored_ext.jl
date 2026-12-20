@@ -3,7 +3,7 @@
     using CensoredDistributions: get_primary_event
     using ComposedDistributions
     using ComposedDistributions: Context, compose, composed_to_table, free_leaf,
-        has_uncertain, has_varying, inner_dist,
+        has_uncertain, has_varying, _peel,
         instantiate, leaf_mean, leaf_var,
         node_attributes, rewrap_leaf, shared,
         shared_tag, uncertain, uncertain_specs
@@ -29,13 +29,13 @@
         name = "DoubleIntervalCensored"
     )
 
-    # Single-layer peel (inner_dist) and nested rewrap preservation
+    # Single-layer peel (`_peel`) and nested rewrap preservation
     dic = double_interval_censored(
         uncertain(LogNormal(1.5, 0.5); mu = Normal(1.5, 0.5)),
         Uniform(0.0, 2.0); interval = 1.0, upper = 12.0
     )
     @test dic isa ComposedDistributions.Uncertain
-    @test inner_dist(dic) isa CensoredDistributions.IntervalCensored
+    @test _peel(dic) isa CensoredDistributions.IntervalCensored
     @test free_leaf(dic) == LogNormal(1.5, 0.5)
     @test uncertain_specs(dic) == (; mu = Normal(1.5, 0.5))
     @test has_uncertain(dic)

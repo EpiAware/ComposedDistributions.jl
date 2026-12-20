@@ -366,55 +366,25 @@ Parameters:
 
 # See also
 - [`rewrap_leaf`](@ref): the inverse rebuild.
-- [`inner_dist`](@ref): the single-layer peel hook this recurses through.
 """
 
-@doc raw"""
+# The single-layer peel the read-through leaf-wrapper hooks (`free_leaf`,
+# `uncertain_specs`, `extra_leaf_params`, `shared_tag`) recurse through. A
+# wrapper type defines `ConvolvedDistributions.get_dist` returning its inner
+# distribution (with `rewrap_leaf` as the inverse) and every read-through hook
+# forwards through it. A plain leaf's `get_dist` is itself, which stops the
+# peel. A `get_dist` that returns a vector belongs to a distribution with
+# several components (a `Convolved`, a `Product`), which is a leaf here.
+#
+# The peel stops when the inner value has the leaf's own type, so a wrapper
+# should store its inner distribution in a field typed by its own type
+# parameter; `TestUtils.test_leaf_protocol_completeness` checks for a wrapper
+# whose abstractly typed field would stop the peel early.
+@inline _peel(leaf) = _peel_layer(leaf, get_dist(leaf))
+@inline _peel_layer(leaf, inner) = inner
+@inline _peel_layer(leaf, ::AbstractVector) = leaf
 
-The next inner distribution layer of a (possibly wrapped) leaf.
-
-The single peel hook the read-through leaf-wrapper hooks recurse through:
-a wrapper type (censoring in CensoredDistributions, the modifiers in
-ModifiedDistributions, or ComposedDistributions' own `Truncated`/`Shared`/
-`Uncertain`/`Varying`) defines ONE method here returning its inner
-distribution, and every read-through hook (`free_leaf`, `uncertain_specs`,
-`extra_leaf_params`, `shared_tag`) that simply forwards through the wrapper
-gets that forwarding for free. A plain leaf's inner is itself — the base
-identity is the terminal that stops the peel.
-
-The peel stops when `inner_dist` returns a value of the leaf's own type, so a
-wrapper's inner must have a different type from the wrapper. A wrapper that
-stores its inner distribution in a field typed by its own type parameter (as
-every built-in wrapper does) meets this. A wrapper with an abstractly typed
-field would stop the peel early when nested inside itself;
-`TestUtils.test_leaf_protocol_completeness` checks for that case.
-
-# Arguments
-- `leaf`: the (possibly wrapped) leaf distribution.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-ComposedDistributions.inner_dist(Gamma(2.0, 1.0)) === Gamma(2.0, 1.0)
-ComposedDistributions.inner_dist(truncated(Gamma(2.0, 1.0); upper = 10.0))
-
-# output
-
-Gamma distribution
-Parameters:
-  α = 2.0
-  θ = 1.0
-```
-
-# See also
-- [`free_leaf`](@ref): reach the innermost free delay via this hook.
-- [`rewrap_leaf`](@ref): the inverse rebuild.
-"""
-inner_dist(leaf) = leaf
-inner_dist(d::Truncated) = d.untruncated
-
-# Whether `inner_dist(leaf)` peeled a layer off `leaf`, decided from the two
+# Whether `_peel(leaf)` peeled a layer off `leaf`, decided from the two
 # types alone. A wrapper holds its inner delay in a field typed by its own type
 # parameter, so its inner always has a different type from the wrapper, and a
 # plain leaf's inner is itself. Deciding by dispatch constant-folds, so every
@@ -429,10 +399,10 @@ inner_dist(d::Truncated) = d.untruncated
 Innermost free delay of a (possibly wrapped) leaf.
 
 The base identity contract: a plain leaf is its own free leaf, and a wrapper
-peels one [`inner_dist`](@ref) layer at a time to the inner free delay. A
-wrapper type (censoring in CensoredDistributions, the modifiers in
-ModifiedDistributions) defines [`inner_dist`](@ref) on its own type and the
-peel follows automatically. Pair with [`rewrap_leaf`](@ref), which rebuilds
+peels one `ConvolvedDistributions.get_dist` layer at a time to the inner free
+delay. A wrapper type (censoring in CensoredDistributions, the modifiers in
+ModifiedDistributions) defines `get_dist` on its own type and the peel follows
+automatically. Pair with [`rewrap_leaf`](@ref), which rebuilds
 the same wrapper around a new inner delay.
 
 # Arguments
@@ -454,15 +424,14 @@ Parameters:
 
 # See also
 - [`rewrap_leaf`](@ref): the inverse rebuild.
-- [`inner_dist`](@ref): the single-layer peel hook this recurses through.
 """
 @inline function free_leaf(leaf)
-    inner = inner_dist(leaf)
+    inner = _peel(leaf)
     return _peeled(leaf, inner) ? free_leaf(inner) : leaf
 end
 
 # A bare leaf IS its own inner distribution, so rebuilding it is just the new
-# delay. A wrapper is not: it peels to something else through `inner_dist`, and
+# delay. A wrapper is not: it peels to something else through `get_dist`, and
 # returning `inner` here would discard the fixed structure it carries (a
 # censoring window, a scale, a tie) with no error, leaving every later
 # `logpdf`/`rand` quietly wrong. That is a silent wrong answer on the fit path,
@@ -503,7 +472,7 @@ Truncation:
 - [`free_leaf`](@ref): peel to the inner free delay.
 """
 function rewrap_leaf(leaf, inner)
-    _peeled(leaf, inner_dist(leaf)) || return inner
+    _peeled(leaf, _peel(leaf)) || return inner
     return _throw_missing_rewrap(leaf)
 end
 
@@ -511,7 +480,7 @@ end
     T = nameof(typeof(leaf))
     throw(
         ArgumentError(
-            "$(T) defines `inner_dist` but not `rewrap_leaf`, so " *
+            "$(T) defines `get_dist` but not `rewrap_leaf`, so " *
                 "rebuilding it would silently drop the wrapper layer it " *
                 "carries. Define " *
                 "`ComposedDistributions.rewrap_leaf(d::$(T), inner)` " *
@@ -694,7 +663,7 @@ true
 - [`has_uncertain`](@ref): the boolean check built on this protocol.
 """
 @inline function uncertain_specs(leaf)
-    inner = inner_dist(leaf)
+    inner = _peel(leaf)
     return _peeled(leaf, inner) ? uncertain_specs(inner) : nothing
 end
 
@@ -736,7 +705,7 @@ NamedTuple()
 - [`leaf_param_names`](@ref): appends the extra names after the native ones.
 """
 @inline function extra_leaf_params(leaf)
-    inner = inner_dist(leaf)
+    inner = _peel(leaf)
     return _peeled(leaf, inner) ? extra_leaf_params(inner) : (;)
 end
 
@@ -827,9 +796,31 @@ const _GREEK_TO_LATIN = Dict{Char, String}(
     'Φ' => "Phi", 'Χ' => "Chi", 'Ψ' => "Psi", 'Ω' => "Omega"
 )
 
-# Transliterate one fieldname, generation-time-only. Plain ASCII names pass
-# straight through with no allocation.
-function _transliterate_fieldname(s::Symbol)
+@doc raw"""
+
+Spell a parameter name in Latin letters.
+
+Each Greek letter in `name` becomes its English spelling (`α` to `alpha`,
+`θ` to `theta`); other characters pass through unchanged, and a plain ASCII
+name is returned as it is. This is how the parameter table names a leaf's
+parameters from its field names.
+
+# Arguments
+- `name`: a field or parameter name.
+
+# Examples
+```jldoctest
+using ComposedDistributions
+
+ComposedDistributions.transliterate_param_name(:α),
+ComposedDistributions.transliterate_param_name(:μ_log)
+
+# output
+
+(:alpha, :mu_log)
+```
+"""
+function transliterate_param_name(s::Symbol)
     str = String(s)
     isascii(str) && return s
     buf = IOBuffer()
@@ -860,7 +851,7 @@ end
     for i in 1:n
         fieldtype(D, i) === fieldtype(P, i) || return :($positional)
     end
-    names = ntuple(i -> _transliterate_fieldname(fns[i]), n)
+    names = ntuple(i -> transliterate_param_name(fns[i]), n)
     length(unique(names)) == n || return :($positional)
     return :($names)
 end
@@ -880,7 +871,7 @@ because the arity is short, or because a field's declared type disagrees with
 the matching `params` slot, or because two transliterated names collide) falls
 back to `:param_1, :param_2, ...`. A wrapper (`Truncated`, `Uncertain`,
 `Shared`, a censoring/modifier layer) reports its inner leaf's names, read
-through [`inner_dist`](@ref).
+through `get_dist`.
 
 A leaf type whose free parameters are not aligned with its own fields overrides
 this explicitly, in step with [`leaf_ctor`](@ref): the two together fix the
@@ -904,10 +895,10 @@ ComposedDistributions.param_names(Gamma(2.0, 1.0))
 
 # See also
 - [`leaf_ctor`](@ref): the matching rebuild.
-- [`inner_dist`](@ref): the peel a wrapper's own names follow.
+- `get_dist`: the peel a wrapper's own names follow.
 """
 function param_names(d)
-    inner = inner_dist(d)
+    inner = _peel(d)
     _peeled(d, inner) && return param_names(inner)
     return _derived_param_names(typeof(d), typeof(params(d)))
 end
@@ -1156,7 +1147,7 @@ end
 # leaf-wrapper type defines to control those rows. The other two ingredients
 # are derived rather than asked for: a row's structural label is the type
 # itself (`_node_kind`), and a leaf's wrapper layers fold out of the
-# `inner_dist` peel (`_leaf_layers`) a wrapper already defines to take part in
+# `get_dist` peel (`_leaf_layers`) a wrapper already defines to take part in
 # the leaf protocol at all.
 
 # The structural label of a composer node or leaf (wrapper) layer: the `node`
@@ -1182,13 +1173,13 @@ end
 _node_kind(x) = Base.typename(typeof(x)).wrapper
 
 # A (possibly wrapped) leaf's wrapper layers, outermost to innermost, folded out
-# of the single-layer `inner_dist` peel: `truncated(shared(:inc, Gamma(...)))`
+# of the single-layer `get_dist` peel: `truncated(shared(:inc, Gamma(...)))`
 # gives its `Truncated`, `Shared` and `Gamma` layers in that order, each then
 # emitting its own `:node` row (and any `node_attributes`) at the leaf's one
 # edge. The fold terminates at a plain leaf, whose inner is itself, so a wrapper
-# with no `inner_dist` method appears as one opaque node row.
+# with no `get_dist` method appears as one opaque node row.
 function _leaf_layers(x)
-    inner = inner_dist(x)
+    inner = _peel(x)
     return _peeled(x, inner) ? (x, _leaf_layers(inner)...) : (x,)
 end
 
@@ -1207,7 +1198,7 @@ on its own type.
 
 This is the only node-emission method a downstream type supplies. A row's
 structural label is the type itself, and a wrapped leaf's layers are peeled
-through [`inner_dist`](@ref), so neither needs a method of its own.
+through `get_dist`, so neither needs a method of its own.
 
 # Arguments
 - `x`: the composer node or (possibly wrapped) leaf layer.
@@ -1226,7 +1217,7 @@ ComposedDistributions.node_attributes(truncated(Gamma(2.0, 1.0); upper = 10.0))
 
 # See also
 - [`composed_to_table`](@ref): the table this feeds.
-- [`inner_dist`](@ref): the peel a wrapper layer's own rows follow.
+- `get_dist`: the peel a wrapper layer's own rows follow.
 """
 node_attributes(x) = (;)
 
@@ -1557,7 +1548,7 @@ tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
 # See also
 - [`node_attributes`](@ref): the one hook a downstream node or leaf-wrapper
   type defines to control its own rows here.
-- [`inner_dist`](@ref): the peel a wrapped leaf's per-layer rows follow.
+- `get_dist`: the peel a wrapped leaf's per-layer rows follow.
 """
 function composed_to_table(d::AbstractComposedDistribution)
     s = _FullSink()

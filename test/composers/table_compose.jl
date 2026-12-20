@@ -322,7 +322,7 @@ end
 end
 
 @testitem "compose(table): an unsupported type errors naming its missing method" begin
-    import ComposedDistributions: inner_dist, rewrap_leaf, node_attributes,
+    import ComposedDistributions: get_dist, rewrap_leaf, node_attributes,
         param_names, rebuild_leaf
     using Distributions, Random
 
@@ -332,7 +332,7 @@ end
         d::D
         k::Float64
     end
-    inner_dist(x::Odd) = x.d
+    get_dist(x::Odd) = x.d
     rewrap_leaf(x::Odd, inner) = Odd(inner, x.k)
     node_attributes(x::Odd) = (; k = x.k)
     Distributions.logpdf(x::Odd, v) = logpdf(x.d, v)
@@ -449,7 +449,7 @@ end
 @testsnippet ExtraParamLeaves begin
     using ComposedDistributions
     using Distributions
-    import ComposedDistributions: extra_leaf_params, from_table, inner_dist,
+    import ComposedDistributions: extra_leaf_params, from_table, get_dist,
         node_attributes, rewrap_leaf, set_extra_leaf_params
     import Distributions: cdf, logpdf, maximum, minimum, params, pdf
 
@@ -469,7 +469,7 @@ end
             minimum(d::$W) = minimum(d.dist)
             maximum(d::$W) = maximum(d.dist)
             params(d::$W) = params(d.dist)
-            inner_dist(d::$W) = d.dist
+            get_dist(d::$W) = d.dist
         end
     end
     function rewrap_leaf(d::ExtraThin, inner)
@@ -525,7 +525,7 @@ end
     bad_tbl = map(c -> c[keep], Tables.columntable(bad))
     @test_throws ArgumentError compose(bad_tbl)
     @test compose(composed_to_table(plain)) == plain
-    @test inner_dist(event(tied_back, :a)) == thinned
+    @test ComposedDistributions._peel(event(tied_back, :a)) == thinned
     @test ComposedDistributions.shared_tag(event(tied_back, Symbol("b.c"))) ==
         :inc
 end

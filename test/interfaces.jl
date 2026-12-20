@@ -554,7 +554,7 @@ end
     @test ComposedDistributions.leaf_mean(sh) == mean(Gamma(2.0, 1.0))
 end
 
-@testitem "a wrapper defining only inner_dist is refused, not silently \
+@testitem "a wrapper defining only get_dist is refused, not silently \
 dropped" begin
     using ComposedDistributions, Distributions, Random
 
@@ -568,7 +568,7 @@ dropped" begin
         dist::D
         scale::Float64
     end
-    ComposedDistributions.inner_dist(w::HalfWrap) = w.dist
+    ComposedDistributions.get_dist(w::HalfWrap) = w.dist
     Distributions.params(w::HalfWrap) = params(w.dist)
     function Distributions.logpdf(w::HalfWrap, x::Real)
         return logpdf(w.dist, x / w.scale) - log(w.scale)

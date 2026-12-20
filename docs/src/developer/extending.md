@@ -99,15 +99,15 @@ The conformance suite passes, so `Zilch` meets the leaf interface with no furthe
 
 A leaf wrapper carries fixed structure (censoring bounds, a shared tie, an attached prior) around an inner base distribution.
 A wrapper costs exactly two methods.
-`inner_dist` peels one layer to the inner distribution and `rewrap_leaf` rebuilds the wrapper around a new one; everything below them is optional, with a default that is correct for a wrapper carrying *nothing extra* through.
-Defining `inner_dist` without `rewrap_leaf` is refused with an error naming the missing method, because rebuilding such a wrapper would otherwise drop the structure it carries and leave every later `logpdf` and `rand` wrong with no warning.
+`ConvolvedDistributions.get_dist` peels one layer to the inner distribution and `rewrap_leaf` rebuilds the wrapper around a new one; everything below them is optional, with a default that is correct for a wrapper carrying *nothing extra* through.
+Defining `get_dist` without `rewrap_leaf` is refused with an error naming the missing method, because rebuilding such a wrapper would otherwise drop the structure it carries and leave every later `logpdf` and `rand` wrong with no warning.
 A wrapper that does carry something through and does not override the matching hook loses it silently, which is the reason [`TestUtils.test_leaf_protocol_completeness`](@ref ComposedDistributions.TestUtils.test_leaf_protocol_completeness) below exists.
 
 The two required methods:
 
 | Method | Role |
 |---|---|
-| [`inner_dist`](@ref ComposedDistributions.inner_dist) | peel one wrapper layer to the inner distribution |
+| `ConvolvedDistributions.get_dist` | peel one wrapper layer to the inner distribution |
 | [`rewrap_leaf`](@ref ComposedDistributions.rewrap_leaf) | rebuild the wrapper around a new inner delay |
 
 Everything else is optional, and each default is correct for a wrapper that carries nothing of that kind.
@@ -115,7 +115,7 @@ Override one only when the wrapper does.
 
 | Optional method | Role | Default when unimplemented |
 |---|---|---|
-| [`free_leaf`](@ref ComposedDistributions.free_leaf) | peel to the innermost free delay | recursion through `inner_dist` |
+| [`free_leaf`](@ref ComposedDistributions.free_leaf) | peel to the innermost free delay | recursion through `get_dist` |
 | [`node_attributes`](@ref ComposedDistributions.node_attributes) | the layer's own fixed, non-parameter structure | `(;)` (none) |
 | [`param_names`](@ref ComposedDistributions.param_names) | the inner delay's native parameter names | positional (`:param_1`, ...) |
 | [`leaf_param_names`](@ref ComposedDistributions.leaf_param_names) | the estimable names, native then extra | `param_names` alone |
@@ -128,8 +128,9 @@ Override one only when the wrapper does.
 | [`leaf_detail_lines`](@ref ComposedDistributions.leaf_detail_lines) | `inspect` rendering lines | the type's own `show` |
 
 The peel and rebuild pair is the base of the protocol.
-`inner_dist` peels a single layer, and the read-through hooks (`free_leaf`, `shared_tag`, `uncertain_specs`, `extra_leaf_params`) recurse through it, so one method covers all of them.
-The peel stops when `inner_dist` returns a value of the wrapper's own type, so store the inner distribution in a field typed by a type parameter (`dist::D`), as every built-in wrapper does.
+`get_dist` peels a single layer, and the read-through hooks (`free_leaf`, `shared_tag`, `uncertain_specs`, `extra_leaf_params`) recurse through it, so one method covers all of them.
+The peel stops when `get_dist` returns a value of the wrapper's own type, so store the inner distribution in a field typed by a type parameter (`dist::D`), as every built-in wrapper does.
+A `get_dist` that returns a vector belongs to a distribution with several components, such as a `Convolved`, and is treated as a leaf.
 The check is then made from the types alone, so the peel compiles to field reads with no runtime test.
 `free_leaf` reaches the inner free delay whose parameters are the leaf's free parameters, and `rewrap_leaf` re-applies the fixed structure around a rebuilt delay.
 A plain leaf is its own inner distribution and `rewrap_leaf` returns the new inner delay, so the identity holds without a method.
@@ -164,7 +165,7 @@ The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the m
 
 ### Steps
 
-1. Implement `inner_dist` and `rewrap_leaf` so the wrapper peels one layer to its inner distribution and rebuilds around a new inner delay.
+1. Implement `get_dist` and `rewrap_leaf` so the wrapper peels one layer to its inner distribution and rebuilds around a new inner delay.
    A tie or an attached prior under the wrapper then reaches the table with no further method, since the read-through hooks follow the same peel.
 2. Add a `node_attributes` method when the wrapper carries fixed structure worth showing, as a truncation bound or a censoring window does.
    Each entry becomes one `:attribute` row of `composed_to_table`.
@@ -172,7 +173,7 @@ The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the m
    The built-in overrides in `composed_moments.jl` show the fallback rule when the underlying family has no closed form.
 4. Implement `extra_leaf_params` and `set_extra_leaf_params` only when the wrapper owns a free parameter beyond the inner delay's native ones.
 5. Add a `leaf_detail_lines` method when the wrapper's raw struct dump would clutter an `inspect` tree.
-6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(inner_dist(w), ctx)` when the wrapper can hold a [`Varying`](@ref) leaf.
+6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(get_dist(w), ctx)` when the wrapper can hold a [`Varying`](@ref) leaf.
    The default returns a leaf unchanged, so without it a varying delay under the wrapper is never resolved.
 7. Add a `ComposableRecurrences.delay_masses(w, lags; width = 1)` method, in your package's ComposableRecurrences extension, when the wrapper's masses on a grid are not those of censoring its own `cdf` (a series scaling, say).
    A tree's kernels then use those masses in a chain or a `Resolve` outcome.
@@ -391,7 +392,7 @@ A composed tree exposes its structure through name introspection.
 - [`composed_to_table`](@ref) — the full node/attribute/parameter inventory (one row per composer node, leaf wrapper layer, fixed-structure attribute and free parameter); a composed distribution is itself a Tables.jl source over this table.
   Filter its `role` column to `:param` for the free-parameter-only rows;
 - [`node_attributes`](@ref ComposedDistributions.node_attributes) — a node or leaf layer's own fixed, non-parameter structure, one `:attribute` row each.
-  This is the only method a downstream type defines to control its rows in that table: the `node` column holds the type itself, and a wrapped leaf's layers are peeled through `inner_dist`;
+  This is the only method a downstream type defines to control its rows in that table: the `node` column holds the type itself, and a wrapped leaf's layers are peeled through `get_dist`;
 - over the built-ins: [`event_names`](@ref) (the flat per-event name tuple, one entry per leaf edge plus the origin), [`event_tree`](@ref) (the same names nested) and [`event`](@ref ComposedDistributions.event) (fetch a child or descend a name path).
 
 ### Reading a table back

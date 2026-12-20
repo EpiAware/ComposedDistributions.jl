@@ -12,7 +12,7 @@
     # A locally defined toy leaf-wrapper (mirrors `ToyWrap` in
     # `codec_gen.jl`'s `register_leaf_wrapper!` docstring): extends
     # `free_leaf`/`rewrap_leaf` like a real leaf-wrapper package would, but
-    # deliberately does NOT extend `inner_dist`/`node_attributes`, so it
+    # deliberately does NOT extend `get_dist`/`node_attributes`, so it
     # appears as one opaque node row rather than a peeled one (the "structure
     # is recoverable" testitem below asserts this explicitly).
     struct ToyWrap{D <: UnivariateDistribution} <:
@@ -360,7 +360,7 @@ end
     @test pool_attrs[:west].group == :region_b
 
     # A third-party leaf wrapper extending only `free_leaf`/`rewrap_leaf`
-    # (not `inner_dist`/`node_attributes`) appears as one opaque node row —
+    # (not `get_dist`/`node_attributes`) appears as one opaque node row —
     # its inner delay's node/attribute rows are not separately visible, but
     # its parameters still are.
     struct OpaqueWrap{D <: UnivariateDistribution} <:

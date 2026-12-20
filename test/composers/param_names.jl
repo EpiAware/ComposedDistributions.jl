@@ -84,7 +84,7 @@ end
         (:mean, :sd)
 end
 
-@testitem "param_names: reads through wrapper layers via inner_dist" begin
+@testitem "param_names: reads through wrapper layers via get_dist" begin
     using Distributions
 
     @test ComposedDistributions.param_names(
