@@ -172,6 +172,11 @@ logcdf(d::Shared, x::Real) = logcdf(d.dist, x)
 ccdf(d::Shared, x::Real) = ccdf(d.dist, x)
 logccdf(d::Shared, x::Real) = logccdf(d.dist, x)
 quantile(d::Shared, p::Real) = quantile(d.dist, p)
+# The moments are the wrapped leaf's, so a sum of tied delays (a `convolved`
+# with a shared component) can choose its method from them.
+mean(d::Shared) = mean(d.dist)
+var(d::Shared) = var(d.dist)
+std(d::Shared) = std(d.dist)
 Base.rand(rng::AbstractRNG, d::Shared) = rand(rng, d.dist)
 
 @doc """
