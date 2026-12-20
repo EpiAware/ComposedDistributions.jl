@@ -54,6 +54,7 @@ pages = [
         "Extensions" => [
             "CensoredDistributions" => "extensions/censored-distributions.md",
             "ComposableRecurrences" => "extensions/composable-recurrences.md",
+            "ComposableRecurrences + LoweredDistributions" => "extensions/lowered-distributions.md",
             "EnzymeCore" => "extensions/enzyme-core.md",
             "Mooncake" => "extensions/mooncake.md",
         ],

@@ -15,6 +15,7 @@ EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+LoweredDistributions = "8539b7eb-0b85-40d0-a8a6-65093c3d0137"
 ModifiedDistributions = "664e6f8c-d74f-44d3-9f37-f82699103046"
 Optimization = "7f7a1694-90dd-40f0-9382-eb1efda571ba"
 OptimizationOptimJL = "36348300-93cb-4f02-beb5-3c3902f8871e"
@@ -34,6 +35,7 @@ ComposedDistributions = {path = ".."}
 ConvolvedDistributions = {rev = "d30818cba34aab5cb845719b06dace865350c762", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
 EpiAwareADTools = {rev = "36cb2d21755426a0ce0d78cc03fd6e161f3ec8b8", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 EpiAwarePackageTools = {rev = "20f02cce20ea1e0e17d9a14b3df576142a8e883e", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+LoweredDistributions = {rev = "4c96a433481e5a5592b096bc9aad5b1ceafdea2a", url = "https://github.com/EpiAware/LoweredDistributions.jl"}
 ModifiedDistributions = {rev = "691df1931fb3de7c6345e7f5c5c441e916a4e5b4", url = "https://github.com/EpiAware/ModifiedDistributions.jl"}
 
 [compat]
@@ -52,6 +54,7 @@ EpiAwarePackageTools = "0.6"
 ExplicitImports = "1"
 ForwardDiff = "0.10, 1"
 LinearAlgebra = "1"
+LoweredDistributions = "0.2"
 ModifiedDistributions = "0.2"
 Optimization = "4, 5"
 OptimizationOptimJL = "0.4.3"
