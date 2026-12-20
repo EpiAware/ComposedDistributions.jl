@@ -486,10 +486,14 @@ estimated rather than held fixed. An object that estimates nothing has flat
 dimension 0.
 
 This is a generic contract, not only the composed-tree case. This package
-defines methods for composed distributions, for a plain or truncated
-distribution (fitted on every one of its parameters), for its own wrappers
-standing on their own, and, in its CensoredDistributions extension, for a
-censored delay. A package that fits other objects adds its own methods to this
+defines methods for composed distributions, for a plain distribution of a
+standard family (`Normal`, `LogNormal`, `Gamma`, `Weibull`, `Exponential`,
+`Beta`, `NegativeBinomial`, `Poisson` or `Uniform`, fitted on every one of its
+parameters) and a `Truncated` of one of those families, for its own `shared`,
+`uncertain` and `truncated(tree; on)` wrappers standing on their own, and, in
+its CensoredDistributions extension, for a censored delay. A `Truncated` of
+anything else, such as a truncated modifier or censored delay, has no method
+by design. A package that fits other objects adds its own methods to this
 function, keeping the same meaning.
 
 # Arguments
@@ -805,10 +809,14 @@ and every fixed parameter held at its value in `obj`. `x` has length
 score data against the object at `x`.
 
 This is a generic contract, not only the composed-tree case. This package
-defines methods for composed distributions, for a plain or truncated
-distribution (fitted on every one of its parameters), for its own wrappers
-standing on their own, and, in its CensoredDistributions extension, for a
-censored delay. A package that fits other objects adds its own methods to this
+defines methods for composed distributions, for a plain distribution of a
+standard family (`Normal`, `LogNormal`, `Gamma`, `Weibull`, `Exponential`,
+`Beta`, `NegativeBinomial`, `Poisson` or `Uniform`, fitted on every one of its
+parameters) and a `Truncated` of one of those families, for its own `shared`,
+`uncertain` and `truncated(tree; on)` wrappers standing on their own, and, in
+its CensoredDistributions extension, for a censored delay. A `Truncated` of
+anything else, such as a truncated modifier or censored delay, has no method
+by design. A package that fits other objects adds its own methods to this
 function, keeping the same meaning.
 
 A method should keep each estimated field's type generic (`shape::S`, not
