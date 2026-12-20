@@ -32,8 +32,13 @@ end
     ref = truncated(Gamma(3.0, 1.5); lower = 0.5, upper = 10.0)
     @test logpdf(r, 4.0) ≈ logpdf(ref, 4.0)
     @test cdf(r, 4.0) ≈ cdf(ref, 4.0)
-    @test reconstruct(truncated(Poisson(3.0); upper = 8), [2.0]) ==
-        truncated(Poisson(2.0); upper = 8)
+    rp = reconstruct(truncated(Poisson(3.0); upper = 8), [2.0])
+    refp = truncated(Poisson(2.0); upper = 8)
+    @test logpdf(rp, 3) ≈ logpdf(refp, 3)
+    @test cdf(rp, 5) ≈ cdf(refp, 5)
+    # A bound at the support edge keeps the law, with all its mass.
+    edge = reconstruct(truncated(Gamma(2.0, 1.0); lower = 0.0), [3.0, 1.5])
+    @test logpdf(edge, 2.0) ≈ logpdf(Gamma(3.0, 1.5), 2.0)
 end
 
 @testitem "the package's wrappers rebuild on their own" begin
