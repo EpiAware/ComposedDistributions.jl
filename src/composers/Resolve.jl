@@ -1164,26 +1164,33 @@ function _one_of_table_logpdf(c::AbstractOneOf, table)
     )
 end
 
+# The records of `table` as a column table, and its `i`-th record. Reading
+# rows by index keeps the record type known from the columns.
+_record_columns(table) = Tables.columntable(table)
+_record_at(cols::NamedTuple, i::Int) = map(c -> c[i], cols)
+_record_count(cols::NamedTuple) = length(first(cols))
+
 # Whether any record of `table` carries an interval window.
 function _table_uses_event_windows(enames::Tuple, table)
-    return any(
-        r -> _uses_event_windows(Val(enames), typeof(r)),
-        Tables.namedtupleiterator(table)
-    )
+    cols = _record_columns(table)
+    _record_count(cols) == 0 && return false
+    return _uses_event_windows(Val(enames), typeof(_record_at(cols, 1)))
 end
 
 # Each record's event times, matched to the node's event names by name.
 function _table_event_vectors(enames::Tuple, table)
+    cols = _record_columns(table)
     return [
-        _row_event_vector_by_name(enames, r)
-            for r in Tables.namedtupleiterator(table)
+        _row_event_vector_by_name(enames, _record_at(cols, i))
+            for i in 1:_record_count(cols)
     ]
 end
 
 # Each record's follow-up time, or `nothing` when it has none.
 function _table_obs_times(table)
+    cols = _record_columns(table)
     return Union{Nothing, Float64}[
-        _row_obs_time(r) for r in Tables.namedtupleiterator(table)
+        _row_obs_time(_record_at(cols, i)) for i in 1:_record_count(cols)
     ]
 end
 
