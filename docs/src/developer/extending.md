@@ -132,9 +132,9 @@ The peel and rebuild pair is the base of the protocol.
 The peel stops when `get_dist` returns a value of the wrapper's own type, so store the inner distribution in a field typed by a type parameter (`dist::D`), as every built-in wrapper does.
 A `get_dist` that returns a vector belongs to a distribution with several components, such as a `Convolved`, and is treated as a leaf.
 The check is then made from the types alone, so the peel compiles to field reads with no runtime test.
-`free_leaf` reaches the inner free delay whose parameters are the leaf's free parameters, and `rewrap_leaf` re-applies the fixed structure around a rebuilt delay.
+The `free_leaf` hook reaches the inner free delay whose parameters are the leaf's free parameters, and `rewrap_leaf` re-applies the fixed structure around a rebuilt delay.
 A plain leaf is its own inner distribution and `rewrap_leaf` returns the new inner delay, so the identity holds without a method.
-`composed_to_table` folds the same peel into the wrapper layers it lists, one `:node` row each, so a wrapper appears in the table with no further method.
+The `composed_to_table` function folds the same peel into the wrapper layers it lists, one `:node` row each, so a wrapper appears in the table with no further method.
 
 A worked example with a plain leaf, where every peel is the identity and the extra map is empty.
 
@@ -150,8 +150,10 @@ leaf = Gamma(2.0, 1.0)
     extras = ComposedDistributions.extra_leaf_params(leaf))
 ```
 
-A truncated leaf peels its fixed structure to the inner delay, so the parameter table lists only the inner free parameters, and `leaf_mean` reports the truncated moment (not the inner delay's), because `Truncated` overrides it.
-`truncated(Normal(0.0, 1.0); lower = 0.0)` has a Distributions.jl closed-form truncated mean, so the difference from the untruncated `Normal(0.0, 1.0)` mean (`0.0`) is visible below, unlike a family such as `Gamma` with no closed-form truncated moment, where `leaf_mean` falls back to the untruncated one and the two would look the same.
+A truncated leaf peels its fixed structure to the inner delay, so the parameter table lists only the inner free parameters.
+Its `leaf_mean` reports the truncated moment (not the inner delay's), because `Truncated` overrides it.
+Distributions.jl has a closed-form truncated mean for `truncated(Normal(0.0, 1.0); lower = 0.0)`, so the difference from the untruncated `Normal(0.0, 1.0)` mean (`0.0`) is visible below.
+A family such as `Gamma` has no closed-form truncated moment, so there `leaf_mean` falls back to the untruncated one and the two would look the same.
 
 ```@example extending
 tr = truncated(Normal(0.0, 1.0); lower = 0.0)
@@ -192,8 +194,9 @@ A leaf whose fields fall short of `N`, or whose declared field type at some slot
 
 A leaf type whose fields do not line up with its `params`, in order, overrides `param_names` explicitly, in step with `leaf_ctor`.
 The motivating case is a moment-parameterised wrapper naming a mean and a standard deviation rather than a shape and a scale.
-`uncertain(...)` checks the alignment at construction time for any leaf whose derivation used the fieldname branch, restricted to `Real`-valued parameter slots, and throws naming [`param_names`](@ref ComposedDistributions.param_names) and [`leaf_ctor`](@ref ComposedDistributions.leaf_ctor) as the fix when a field's value does not match its corresponding `params` slot.
-`TestUtils.test_interface`/`test_node_interface` run the same check over every real leaf of a tree, so a conformance run catches the mismatch too.
+The `uncertain(...)` call checks the alignment at construction time for any leaf whose derivation used the fieldname branch, restricted to `Real`-valued parameter slots.
+When a field's value does not match its corresponding `params` slot, it throws naming [`param_names`](@ref ComposedDistributions.param_names) and [`leaf_ctor`](@ref ComposedDistributions.leaf_ctor) as the fix.
+The conformance tests `TestUtils.test_interface`/`test_node_interface` run the same check over every real leaf of a tree, so a conformance run catches the mismatch too.
 
 A leaf's `params` must be type-stable: the derivation reads `typeof(params(leaf))`, so a type-unstable `params` widens every codec return type built from that leaf.
 
@@ -248,8 +251,11 @@ Add [`node_attributes`](@ref ComposedDistributions.node_attributes) when the nod
 
 A tree's estimated-parameter codec ([`flat_dimension`](@ref ComposedDistributions.flat_dimension)/[`flatten`](@ref ComposedDistributions.flatten)/[`unflatten`](@ref ComposedDistributions.unflatten)/[`reconstruct`](@ref ComposedDistributions.reconstruct), the primitive a sampler-driven fit routes through) is generated once per distinct tree *type*, from a compile-time walk over that type alone.
 It uses no `Dict` and no per-call tree walk, so the reverse-mode AD backends differentiate through it (see the module banner on `src/composers/codec_gen.jl`).
-That compile-time walk cannot call `node_children`/`component_names`, or any other method a downstream package defines: a `@generated` function calling a method a *different*, downstream package supplies is a Julia world-age hazard, verified by a two-package harness that reproduces a `MethodError: ... world age` even after both packages are fully loaded.
-`node_children` itself, an ordinary *runtime* dispatch called from the code the generator emits rather than from the generator itself, carries no such risk, which is exactly why it is fine to require but a compile-time equivalent is not.
+That compile-time walk cannot call `node_children`/`component_names`, or any other method a downstream package defines.
+A `@generated` function calling a method that a *different*, downstream package supplies is a Julia world-age hazard.
+A two-package test reproduces a `MethodError: ... world age` even after both packages are fully loaded.
+By contrast, `node_children` itself is an ordinary *runtime* dispatch, called from the code the generator emits rather than from the generator itself.
+It carries no such risk, which is exactly why it is fine to require but a compile-time equivalent is not.
 
 So a node wanting codec support declares its own child names (matching `component_names`) and its children's types (matching `node_children`'s return type) as its **first two type parameters**, in that order.
 That is the shape `Sequential`/`Parallel`/`Choose`/`Compete` already use.
@@ -293,7 +299,7 @@ nothing # hide
 ```
 
 That is the whole contract.
-`child_nleaves`/`child_logpdf`/`child_rand!` are not overridden, so they fall back to the generic concatenating-node default, and the harness passes:
+The hooks `child_nleaves`/`child_logpdf`/`child_rand!` are not overridden, so they fall back to the generic concatenating-node default, and the conformance suite passes:
 
 ```@example extending
 node = Both((Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), (:first, :second))
@@ -438,12 +444,22 @@ tree = compose((onset_admit = Gamma(2.0, 1.0),
 ## Conformance suite reference
 
 The reusable suite lives in the `ComposedDistributions.TestUtils` submodule.
-`test_interface` runs the public checklist over the fixture set; `test_node_interface` runs the node-extension checklist, including the `flat_dimension` invariant (`test_estimation_dimension`: the codec's estimated-parameter count must match `composed_to_table`'s estimated-row count, so a node that silently drops an uncertain leaf from the codec fails the harness instead of shipping green); `test_composed_interface` wraps both and asserts the `AbstractComposedDistribution` membership; `test_abstract_membership` asserts the whole hierarchy; `test_leaf_protocol_completeness` catches a wrapper that silently drops what it wraps; and `test_sampling_consistency` catches `rand` and `logpdf`/`cdf` silently describing different distributions.
+It holds these checks:
+
+- `test_interface` runs the public checklist over the fixture set.
+- `test_node_interface` runs the node-extension checklist, including the `flat_dimension` invariant (`test_estimation_dimension`).
+  The codec's estimated-parameter count must match `composed_to_table`'s estimated-row count, so a node that silently drops an uncertain leaf from the codec fails the suite instead of shipping green.
+- `test_composed_interface` wraps both and asserts the `AbstractComposedDistribution` membership.
+- `test_abstract_membership` asserts the whole hierarchy.
+- `test_leaf_protocol_completeness` catches a wrapper that silently drops what it wraps.
+- `test_sampling_consistency` catches `rand` and `logpdf`/`cdf` silently describing different distributions.
+
 Drop the same suite into your own tests to verify a custom leaf, wrapper, or composer conforms, and run it after adding a type to a family.
 
-`test_node_interface` and `test_interface` check two different bars.
-`test_node_interface` checks only what `ComposedDistributions` itself requires of a leaf or node: `child_nleaves`, `child_rand!`, `child_logpdf`, and the `flat_dimension` invariant above.
-`test_interface` runs the fuller public checklist over the fixture set, and for a leaf called with `univariate = true` it additionally calls `mean`, `var`, `std` and `cdf` (in `TestUtils.jl`'s `_check_moments_and_rand` and `_check_cdf`): real `Distributions.jl` surface that `ComposedDistributions` never calls on a leaf itself.
+The functions `test_node_interface` and `test_interface` check two different bars.
+The first, `test_node_interface`, checks only what `ComposedDistributions` itself requires of a leaf or node: `child_nleaves`, `child_rand!`, `child_logpdf`, and the `flat_dimension` invariant above.
+The second, `test_interface`, runs the fuller public checklist over the fixture set.
+For a leaf called with `univariate = true` it also calls `mean`, `var`, `std` and `cdf` (in `TestUtils.jl`'s `_check_moments_and_rand` and `_check_cdf`): real `Distributions.jl` surface that `ComposedDistributions` never calls on a leaf itself.
 Run `test_node_interface` to verify a custom leaf or node satisfies what this package needs.
 Run `test_interface` too when the leaf is also meant to behave as a fully featured standalone `Distributions.jl` distribution.
 

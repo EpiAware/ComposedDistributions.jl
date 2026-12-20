@@ -5,32 +5,34 @@ CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 CensoredDistributions = "b2eeebe4-5992-4301-9193-7ebc9f62c855"
 Chairmarks = "0ca39b1e-fe0b-4e98-acfc-b1656634c4de"
 ComposableRecurrences = "4e7e49c6-d082-4112-9a58-49588f39a74b"
+ComposedDistributions = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
 ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 DataFramesMeta = "1313f7d8-7da2-5740-9ea0-a2ca25f37964"
 DifferentiationInterfaceTest = "a82114a7-5aa3-49a8-9643-716bb13727a3"
-Markdown = "d6f4376e-aef5-505a-96c1-9c027394607a"
-Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
-Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 DocumenterCitations = "daee34ce-89f3-4625-b898-19384cb65244"
 DocumenterVitepress = "4710194d-e776-4893-9690-8d956a29c365"
 EnzymeCore = "f151be2c-9106-41f4-ab19-57ee4f262869"
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
-Literate = "98b081ad-f1c9-55d3-8b20-4c87d4299306"
-ComposedDistributions = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+Literate = "98b081ad-f1c9-55d3-8b20-4c87d4299306"
+Markdown = "d6f4376e-aef5-505a-96c1-9c027394607a"
+Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 Optimization = "7f7a1694-90dd-40f0-9382-eb1efda571ba"
 OptimizationOptimJL = "36348300-93cb-4f02-beb5-3c3902f8871e"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [sources]
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "dfe4c8a4083acadb3aea5a5c66d55e1f1eca9058"}
-ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "525a2a439596b1c8528bd107264341aad660c4b1"}
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "d16ce0c96f24c3f8162881323aa5163a03ee697b"}
-ComposedDistributions = {path = ".."}
 ADFixtures = {path = "../test/ADFixtures"}
-EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "0e0334d8b1d2b62a8965273b120086b5850590ed"}
+CensoredDistributions = {rev = "dfe4c8a4083acadb3aea5a5c66d55e1f1eca9058", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
+ComposableRecurrences = {rev = "525a2a439596b1c8528bd107264341aad660c4b1", url = "https://github.com/EpiAware/ComposableRecurrences.jl"}
+ComposedDistributions = {path = ".."}
+ConvolvedDistributions = {rev = "d16ce0c96f24c3f8162881323aa5163a03ee697b", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
+EpiAwareADTools = {rev = "337ecaa1fbef73ecea0d9457cf72721d301d603e", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+EpiAwarePackageTools = {rev = "8239f3dac187e81d4af5e2372b773ef996be437d", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 
 [compat]
 AlgebraOfGraphics = "0.13"
@@ -40,18 +42,19 @@ Chairmarks = "1"
 ComposableRecurrences = "0.3"
 ConvolvedDistributions = "0.5"
 DataFramesMeta = "0.15"
-EpiAwarePackageTools = "0.6"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"
-Markdown = "1"
-Mooncake = "0.5"
-Statistics = "1"
 Distributions = "0.25"
 Documenter = "1"
 DocumenterCitations = "1"
 DocumenterVitepress = "0.3"
 EnzymeCore = "0.8"
-Literate = "2"
+EpiAwareADTools = "0.2.5"
+EpiAwarePackageTools = "0.6"
 ForwardDiff = "0.10, 1"
+Literate = "2"
+Markdown = "1"
+Mooncake = "0.5"
 Optimization = "4, 5"
 OptimizationOptimJL = "0.4.3"
 Random = "1"
+Statistics = "1"

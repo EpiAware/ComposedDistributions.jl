@@ -241,10 +241,10 @@ rand(Xoshiro(7), resolution; outcome = true)
 #
 # Where the composers wire named branches into a tree, the combinators join two
 # whole delays algebraically.
-# `convolved` forms the sum `X + Y` (the total of two independent delays),
-# and `difference` forms the dual `X - Y`. Both are ConvolvedDistributions'
-# own verbs, extended here for composed tree operands (a bare distribution
-# works unchanged too).
+# The `convolved` verb forms the sum `X + Y` (the total of two independent
+# delays), and `difference` forms the dual `X - Y`.
+# Both are ConvolvedDistributions' own verbs, extended here for composed tree
+# operands (a bare distribution works unchanged too).
 
 total = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4));
 
@@ -280,9 +280,10 @@ collapsed = observed_distribution(chain_moments);
 # A composed distribution carries a flat inventory of its full structure.
 # [`composed_to_table`](@ref) lists one row per composer node, leaf layer,
 # fixed-structure attribute and scalar parameter, keyed by the edge path and
-# the parameter name, with the support a prior must respect. It prints as a
-# table and is a Tables.jl source, so `tbl.edge` / `tbl.param` read its
-# columns; `tbl.role` distinguishes `:node`, `:attribute` and `:param` rows.
+# the parameter name, with the support a prior must respect.
+# It prints as a table and is a Tables.jl source, so `tbl.edge` / `tbl.param`
+# read its columns; `tbl.role` distinguishes `:node`, `:attribute` and `:param`
+# rows.
 
 template = compose(
     (
@@ -399,38 +400,45 @@ unique(tied_tbl.edge[tied_tbl.role .== :param])
 # Every public composition form on one object, with whether it preserves the
 # tree shape.
 #
-# | Syntax | What it does | Shape | |---|---|---| | `compose((a = d1, b = d2))`
-# | NamedTuple front-end; a `Vector` value is a chain | builds | |
-# `compose(table)` | Tables.jl `name`/`dist` source; a `chain` column folds rows
-# into a `Sequential`, a `compete`/`prob` pair into a `Resolve` | builds | |
-# `sequential(:a => d1, :b => d2)` | a [`Sequential`](@ref) chain (steps add up)
-# | builds | | `parallel(:a => d1, :b => d2)` | a [`Parallel`](@ref) branch set
-# (shared origin) | builds | | `resolve(:a => (d1, p1), :b => (d2, p2))` | a
-# [`Resolve`](@ref) node; the last prob may be omitted as the residual | builds
-# | | `compete(:a => d1, :b => d2)` | a [`Compete`](@ref) racing-hazard node
-# (the winning probability derived from the hazards) | builds | |
-# `choose(:a => d1, :b => d2)` | a [`Choose`](@ref) disjunction (data picks the
-# branch) | builds | | `convolved(d1, d2)` | a `Convolved` sum `X + Y` | builds
-# | | `difference(d1, d2)` | a `Difference` `X - Y` | builds | |
-# `shared(:tag, d)` | tag a leaf as a tied parameter group | leaf wrap | |
-# `tie(d, paths...; name)` | tie leaves at `paths` into one group | yes | |
-# `update(d, (a = (alpha = 3,),))` | replace free parameter values | yes | |
-# `update(d, path => new_node)` | replace a whole node | yes | |
-# `prune(d, path...)` | drop a branch (renormalise a `Resolve` arm) | no
-# (topology) | | `splice(d, path; before, after)` | insert a step at a node | no
-# (topology) | | `event(d, path...)` | fetch a child or descend a name path |
-# read | | `event_tree(d)` | the nested tree of event names | read | |
-# `event_names(d)` | the per-record key names | read | |
-# `observed_distribution(d)` | collapse a chain to its convolved total | read |
-# | `composed_to_table(d)` | the full node/attribute/parameter inventory; filter
-# `role == :param` for parameters only | read |
+# - `compose((a = d1, b = d2))` (builds): NamedTuple front-end; a `Vector`
+#   value is a chain.
+# - `compose(table)` (builds): Tables.jl `name`/`dist` source; a `chain` column
+#   folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve`.
+# - `sequential(:a => d1, :b => d2)` (builds): a [`Sequential`](@ref) chain
+#   (steps add up).
+# - `parallel(:a => d1, :b => d2)` (builds): a [`Parallel`](@ref) branch set
+#   (shared origin).
+# - `resolve(:a => (d1, p1), :b => (d2, p2))` (builds): a [`Resolve`](@ref)
+#   node; the last prob may be omitted as the residual.
+# - `compete(:a => d1, :b => d2)` (builds): a [`Compete`](@ref) racing-hazard
+#   node (the winning probability derived from the hazards).
+# - `choose(:a => d1, :b => d2)` (builds): a [`Choose`](@ref) disjunction (data
+#   picks the branch).
+# - `convolved(d1, d2)` (builds): a `Convolved` sum `X + Y`.
+# - `difference(d1, d2)` (builds): a `Difference` `X - Y`.
+# - `shared(:tag, d)` (leaf wrap): tag a leaf as a tied parameter group.
+# - `tie(d, paths...; name)` (keeps shape): tie leaves at `paths` into one
+#   group.
+# - `update(d, (a = (alpha = 3,),))` (keeps shape): replace free parameter
+#   values.
+# - `update(d, path => new_node)` (keeps shape): replace a whole node.
+# - `prune(d, path...)` (changes topology): drop a branch (renormalise a
+#   `Resolve` arm).
+# - `splice(d, path; before, after)` (changes topology): insert a step at a
+#   node.
+# - `event(d, path...)` (read): fetch a child or descend a name path.
+# - `event_tree(d)` (read): the nested tree of event names.
+# - `event_names(d)` (read): the per-record key names.
+# - `observed_distribution(d)` (read): collapse a chain to its convolved total.
+# - `composed_to_table(d)` (read): the full node/attribute/parameter inventory;
+#   filter `role == :param` for parameters only.
 #
 # The address `path` in `event` / `update` / `prune` / `splice` / `tie` is the
 # same in all: a bare `Symbol`, a dotted `Symbol` (`:a.b`), or a tuple of edge
 # names.
-# `shared(:tag, d)` and `tie(d, paths...; name = :tag)` are two spellings of the
-# same tie: `shared` tags a leaf where it is built, `tie` walks the tree to the
-# named leaves and wraps each in the same tie.
+# The calls `shared(:tag, d)` and `tie(d, paths...; name = :tag)` are two
+# spellings of the same tie: `shared` tags a leaf where it is built, `tie`
+# walks the tree to the named leaves and wraps each in the same tie.
 # Both make the tagged occurrences one free parameter.
 
 # ## Summary
