@@ -336,10 +336,11 @@ event(bumped, :onset)
 # - The `|` group becomes a [`Resolve`](@ref) or a [`Compete`](@ref) depending
 #   on whether the fill values carry probabilities; a branch that is itself a
 #   nested chain has no probability to carry, so it forces a `Compete`.
-# - A fill value is any valid leaf — a plain distribution, a [`shared`](@ref)
+# - A fill value is any valid leaf: a plain distribution, a [`shared`](@ref)
 #   leaf, an [`@uncertain`](@ref) leaf, a [`varying`](@ref) leaf, or a
-#   pre-built subtree — so one skeleton reuses across pathogens, regions or
-#   scenarios by filling it differently each time.
+#   pre-built subtree.
+#   One skeleton is reused across pathogens, regions or scenarios by filling
+#   it differently each time.
 # - A filled skeleton is an ordinary composed tree, so
 #   [`splice`](@ref ComposedDistributions.splice),
 #   [`prune`](@ref ComposedDistributions.prune) and

@@ -56,9 +56,9 @@ admission = @uncertain compose((
     onset_referral = censored(Gamma(1.0, 2.0); upper = 14.0)))
 ```
 
-`admission` prints as the tree it is: three branches off the onset, the
-admission branch itself a two-step chain ending in the death/discharge split,
-and the reporting and referral branches keeping their `truncated()` and
+`admission` prints as the tree it is, with three branches off the onset.
+The admission branch is a two-step chain ending in the death/discharge split,
+and the reporting and referral branches keep their `truncated()` and
 `censored()` wrappers visible in the printed tree.
 
 ```julia
@@ -96,7 +96,8 @@ A leaf is any type implementing the Distributions.jl univariate methods the pack
 | **Adds** | — | `compose`, the five composers, a parameter table and structural edits |
 
 Standard Distributions.jl wrappers slot in as leaves inside a tree: both `truncated()` and `censored()` work as ordinary leaves, as `onset_report` and `onset_referral` show above.
-Wrapping a whole composed tree in `truncated()`/`censored()` is a different question: an event tree does not have a single scalar support to truncate or censor, so that path raises a clear error rather than silently doing the wrong thing.
+Wrapping a whole composed tree in `truncated()`/`censored()` is a different question.
+An event tree does not have a single scalar support to truncate or censor, so that path raises a clear error rather than silently doing the wrong thing.
 
 ## Related packages
 
