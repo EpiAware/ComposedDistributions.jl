@@ -603,6 +603,37 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, -1.0, 1.0], (Constant(aged_records),)
     )
 
+    # Drawn one_of records (`missing` in every slot but the fired one), scored
+    # in one call so they are read as data before any derivative is taken.
+    DrawnRecord = NamedTuple{
+        (:event_1, :death, :recover), NTuple{3, Union{Missing, Float64}},
+    }
+    drawn_records = DrawnRecord[
+        DrawnRecord((0.0, 4.0, missing)),
+        DrawnRecord((1.0, missing, 6.5)),
+        DrawnRecord((0.5, 9.0, missing)),
+        DrawnRecord((2.0, missing, 3.0)),
+    ]
+    _push!(
+        "Resolve scoring a vector of drawn records",
+        (θ, data) -> logpdf(
+            resolve(
+                :death => (Gamma(θ[1], 3.0), 0.3),
+                :recover => Gamma(θ[2], 2.0)
+            ),
+            data
+        ),
+        [2.0, 3.0], (Constant(drawn_records),)
+    )
+    _push!(
+        "Compete scoring a vector of drawn records",
+        (θ, data) -> logpdf(
+            compete(:death => Gamma(θ[1], 3.0), :recover => Gamma(θ[2], 2.0)),
+            data
+        ),
+        [2.0, 3.0], (Constant(drawn_records),)
+    )
+
     # A death-or-no-event split scored by event time: a daily-windowed death,
     # and a case with no outcome by its follow-up time (the at-risk term).
     cfr_records = [

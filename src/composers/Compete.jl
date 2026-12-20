@@ -341,8 +341,13 @@ function logpdf(c::Compete, x::NamedTuple)
     _uses_event_windows(Val(_flat_event_names(c)), typeof(x)) &&
         return _one_of_event_logpdf(c, x)
     events = _row_event_vector_by_name(_flat_event_names(c), x)
+    return _one_of_events_logpdf(c, events, _row_obs_time(x))
+end
+
+# Score one record of a `Compete` from its event-time vector and its
+# follow-up time `D` (`nothing` when it has none).
+function _one_of_events_logpdf(c::Compete, events, D)
     obs_i = _observed_one_of_outcome(c, events)
-    D = _row_obs_time(x)
     obs_i == 0 && return _one_of_at_risk_logpdf(c, events[1], D)
     y = events[obs_i + 1]
     o = events[1]
