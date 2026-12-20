@@ -34,7 +34,7 @@ A verb grammar for n-ary composition over any `Distributions.jl` distribution.
 
 ## Getting started
 
-See [documentation](https://composeddistributions.epiaware.org/stable/) for a full walkthrough.
+See [documentation](https://composeddistributions.epiaware.org/stable/) for a worked example.
 
 A hospital pathway with an uncertain admission delay, followed by a
 death-versus-discharge split governed by the case-fatality ratio.
@@ -109,10 +109,10 @@ Wrapping a whole composed tree in `truncated()`/`censored()` is a different ques
 
 ## Where to learn more
 
-- Want to get started running code? See the [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/).
-- Want the right verb by intent? See the [Concepts](https://composeddistributions.epiaware.org/stable/explanation/concepts) page.
-- Want to understand the API? See the [API reference](https://composeddistributions.epiaware.org/stable/lib/public).
-- Want to see the code? Check out our [GitHub repository](https://github.com/EpiAware/ComposedDistributions.jl).
+- To start running code, see the [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/).
+- To find the right verb for a task, see the [Concepts](https://composeddistributions.epiaware.org/stable/explanation/concepts) page.
+- For the API, see the [API reference](https://composeddistributions.epiaware.org/stable/lib/public).
+- For the code, see the [GitHub repository](https://github.com/EpiAware/ComposedDistributions.jl).
 
 ## Getting help
 
@@ -126,17 +126,22 @@ Please use [GitHub issues](https://github.com/EpiAware/ComposedDistributions.jl/
 
 ## Part of the EpiAware ecosystem
 
-ComposedDistributions is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling. See the [other packages](https://github.com/EpiAware) in the ecosystem.
+ComposedDistributions is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling.
+See the [other packages](https://github.com/EpiAware) in the ecosystem.
 
 ## Contributing
 
-We welcome contributions and new contributors! Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ComposedDistributions.jl). This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
+We welcome contributions and new contributors!
+Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ComposedDistributions.jl).
+This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
 ## How to cite
 
-If you use ComposedDistributions in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/ComposedDistributions.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
+If you use ComposedDistributions in your work, please cite it.
+Citation metadata lives in `CITATION.cff` in the repository root, which GitHub renders as a "Cite this repository" button on the [repository page](https://github.com/EpiAware/ComposedDistributions.jl).
 
 ## Code of conduct
 
-Please note that the ComposedDistributions project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md). By contributing, you agree to abide by its terms.
+Please note that the ComposedDistributions project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md).
+By contributing, you agree to abide by its terms.
 <!-- standard-sections:end -->

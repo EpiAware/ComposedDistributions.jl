@@ -38,7 +38,7 @@ admit_death = varying(
 
 template = compose((onset_admit = onset_admit, admit_death = admit_death))
 
-# The template still carries varying leaves, so it is not yet ready to score.
+# The template still carries varying leaves, so it cannot be scored yet.
 
 (template = has_varying(template),)
 
@@ -56,7 +56,7 @@ south = instantiate(
     template; region = :south, time = 5.0
 )
 
-# Each resolved tree is concrete and ready to score.
+# Each resolved tree is concrete and can be scored.
 
 (north = has_varying(north), south = has_varying(south))
 
@@ -68,9 +68,9 @@ south = instantiate(
 #
 # Some parameters are common to every stratum, such as a reporting delay recorded
 # the same way everywhere.
-# [`shared`](@ref) tags a leaf so its occurrences are one free parameter, and the
-# tag survives [`instantiate`](@ref), so the leaf is identical in every resolved
-# stratum.
+# The [`shared`](@ref) verb tags a leaf so its occurrences are one free
+# parameter, and the tag survives [`instantiate`](@ref), so the leaf is
+# identical in every resolved stratum.
 
 report = shared(:report, Gamma(1.5, 1.0))
 
@@ -145,8 +145,8 @@ rand(Xoshiro(1), resolved)
 # Every other query — `logpdf`, `mean`, and the rest — silently uses the template
 # value while a leaf is still uncertain, so guard a scoring or fitting loop with
 # [`has_uncertain`](@ref).
-# [`update`](@ref ComposedDistributions.update) collapses the uncertain leaf to a concrete one, and the guard
-# then passes.
+# The [`update`](@ref ComposedDistributions.update) verb collapses the
+# uncertain leaf to a concrete one, and the guard then passes.
 
 fitted = update(
     resolved, (
@@ -176,10 +176,11 @@ flat = ComposedDistributions.flat_dimension(resolved)
 (estimated_parameters = flat,)
 
 # [`uncertain`](@ref) is the verb that moves the estimation boundary on an
-# already-built tree: `uncertain(tree, params)` promotes just the named
-# parameters (a targeted promotion, built on `update`'s merge mode); bare
-# `uncertain(tree)` marks every free parameter [`no_prior`](@ref)`()` instead
-# — free, no prior chosen — the explicit estimate-everything path.
+# already-built tree.
+# The call `uncertain(tree, params)` promotes just the named parameters (a
+# targeted promotion, built on `update`'s merge mode).
+# A bare `uncertain(tree)` marks every free parameter [`no_prior`](@ref)`()`
+# instead — free, no prior chosen — the explicit estimate-everything path.
 # ComposedDistributions does not guess a prior; attach one afterwards with a
 # targeted `uncertain(tree; param = prior, ...)` call.
 
@@ -191,16 +192,18 @@ promoted = uncertain(resolved)
 
 # ## Partial pooling across strata
 #
-# Between the extremes above — a parameter estimated independently per stratum
-# (each an [`uncertain`](@ref) leaf, unlinked) or tied across every stratum (one
-# [`shared`](@ref) value) — sits partial pooling: each stratum's parameter is
-# drawn from one common _population_ distribution whose own parameters are
-# estimated, so a data-poor stratum shrinks towards the population while a
-# data-rich one moves freely.
-# A [`pool`](@ref ComposedDistributions.pool) spec, placed inside [`uncertain`](@ref) where a prior would
-# go, declares that. The population is an ordinary distribution — usually an
-# [`uncertain`](@ref) one, so its free parameters carry their priors like any
-# other uncertain leaf. The strata are the leaves that name the same group.
+# Partial pooling sits between the extremes above: a parameter estimated
+# independently per stratum (each an [`uncertain`](@ref) leaf, unlinked), or
+# tied across every stratum (one [`shared`](@ref) value).
+# Under partial pooling, each stratum's parameter is drawn from one common
+# _population_ distribution whose own parameters are estimated.
+# A data-poor stratum then shrinks towards the population while a data-rich one
+# moves freely.
+# A [`pool`](@ref ComposedDistributions.pool) spec, placed inside
+# [`uncertain`](@ref) where a prior would go, declares that.
+# The population is an ordinary distribution — usually an [`uncertain`](@ref)
+# one, so its free parameters carry their priors like any other uncertain leaf.
+# The strata are the leaves that name the same group.
 
 pooled = compose(
     (
@@ -210,12 +213,14 @@ pooled = compose(
     )
 )
 
-# `pool(:district)` uses a default estimated-`LogNormal` population. The codec
-# lowers the group to ordinary scalar rows: the population's hyperparameters
-# `district.mu`, `district.sigma` (once), plus one latent per stratum. A
-# `LogNormal` population is reparameterised non-centred, so the latent is
+# `pool(:district)` uses a default estimated-`LogNormal` population.
+# The codec lowers the group to ordinary scalar rows: the population's
+# hyperparameters `district.mu`, `district.sigma` (once), plus one latent per
+# stratum.
+# A `LogNormal` population is reparameterised non-centred, so the latent is
 # `<stratum>.alpha.z ~ Normal(0, 1)` and each stratum's alpha is reconstructed
-# as `exp(mu + sigma*z_k)`. So `K = 3` strata estimate `2 + 3 = 5` parameters.
+# as `exp(mu + sigma*z_k)`.
+# So `K = 3` strata estimate `2 + 3 = 5` parameters.
 
 pooled_full = composed_to_table(pooled)
 pooled_rows = pooled_full.role .== :param;
@@ -228,9 +233,9 @@ pooled_rows = pooled_full.role .== :param;
 
 (pool_dimension = ComposedDistributions.flat_dimension(pooled),)
 
-# Passing a different population changes how the strata relate. A general
-# (non-location-scale) population takes the centred path, with each stratum's
-# parameter scored directly against the population.
+# Passing a different population changes how the strata relate.
+# A general (non-location-scale) population takes the centred path, with each
+# stratum's parameter scored directly against the population.
 
 gamma_pool = compose(
     (

@@ -169,9 +169,9 @@ nested_skeleton = @events begin
 end
 
 # A branch that is itself a multi-step chain has no single probability to carry,
-# so the fill can only read it as a racing hazard: a `|` group with any nested
-# chain builds a [`Compete`](@ref), and the death arm contributes its own icu
-# and death steps.
+# so the fill can only read it as a racing hazard.
+# A `|` group with any nested chain builds a [`Compete`](@ref), and the death
+# arm contributes its own icu and death steps.
 
 nested_tree = fill_events(
     nested_skeleton;
@@ -255,10 +255,11 @@ event(south, :onset)
 # ## Editing a filled tree
 #
 # A filled skeleton is an ordinary composed tree, so the topology edits apply to
-# it directly: reuse a skeleton for the common case, then adjust the one tree
-# that differs rather than writing a new diagram.
-# [`splice`](@ref ComposedDistributions.splice) inserts a step around a node, here a reporting delay after
-# admission.
+# it directly.
+# Reuse a skeleton for the common case, then adjust the one tree that differs
+# rather than writing a new diagram.
+# The [`splice`](@ref ComposedDistributions.splice) verb inserts a step around a
+# node, here a reporting delay after admission.
 
 with_report = splice(
     pathogen_a, :admission;
@@ -299,10 +300,11 @@ probs(event(dropped, :death_or_discharge_or_transfer))
 # ## Bulk edits through the parameter table
 #
 # [`composed_to_table`](@ref) is a Tables.jl table, and
-# [`update`](@ref ComposedDistributions.update)`(tree, table)` folds one back in (its `:node`/`:attribute`
-# rows are filtered out first), so the table is a round-trip edit surface:
-# read it, change a `value` (or a whole column, in a `DataFrame` or a
-# spreadsheet), and apply it in one call.
+# [`update`](@ref ComposedDistributions.update)`(tree, table)` folds one
+# back in.
+# Its `:node`/`:attribute` rows are filtered out first, so the table is a
+# round-trip edit surface: read it, change a `value` (or a whole column, in a
+# `DataFrame` or a spreadsheet), and apply it in one call.
 # Re-applying the unchanged table is a no-op.
 
 tbl = composed_to_table(pathogen_a)
@@ -325,22 +327,27 @@ event(bumped, :onset)
 
 # ## Summary
 #
-# - [`@events`](@ref) lowers a `→`/`|`/`&` operator diagram to an
-# skeleton: names and structure, no distributions. -
-# [`fill_events`](@ref ComposedDistributions.fill_events)`(skeleton; name = fill, ...)` fills every hole and builds the
-# concrete tree through the ordinary composer verbs, validating that every hole
-# is filled and every fill key names a hole. - The `|` group becomes a
-# [`Resolve`](@ref) or a [`Compete`](@ref) depending on whether the fill values
-# carry probabilities; a branch that is itself a nested chain has no probability
-# to carry, so it forces a `Compete`. - A fill value is any valid leaf — a plain
-# distribution, a [`shared`](@ref) leaf, an [`@uncertain`](@ref) leaf, a
-# [`varying`](@ref) leaf, or a pre-built subtree — so one skeleton reuses across
-# pathogens, regions or scenarios by filling it differently each time. - A
-# filled skeleton is an ordinary composed tree, so [`splice`](@ref ComposedDistributions.splice),
-# [`prune`](@ref ComposedDistributions.prune) and [`update`](@ref ComposedDistributions.update) edit it, and [`composed_to_table`](@ref)
-# with `update(tree, table)` is a round-trip bulk-edit surface. - A group's
-# auto-name (`_or_` for one_of, `_and_` for parallel) is structural; a fill
-# names only the branch holes, never the group.
+# - [`@events`](@ref) lowers a `→`/`|`/`&` operator diagram to a skeleton:
+#   names and structure, no distributions.
+# - [`fill_events`](@ref ComposedDistributions.fill_events), called as
+#   `fill_events(skeleton; name = fill, ...)`, fills every hole and builds the
+#   concrete tree through the ordinary composer verbs, validating that every
+#   hole is filled and every fill key names a hole.
+# - The `|` group becomes a [`Resolve`](@ref) or a [`Compete`](@ref) depending
+#   on whether the fill values carry probabilities; a branch that is itself a
+#   nested chain has no probability to carry, so it forces a `Compete`.
+# - A fill value is any valid leaf — a plain distribution, a [`shared`](@ref)
+#   leaf, an [`@uncertain`](@ref) leaf, a [`varying`](@ref) leaf, or a
+#   pre-built subtree — so one skeleton reuses across pathogens, regions or
+#   scenarios by filling it differently each time.
+# - A filled skeleton is an ordinary composed tree, so
+#   [`splice`](@ref ComposedDistributions.splice),
+#   [`prune`](@ref ComposedDistributions.prune) and
+#   [`update`](@ref ComposedDistributions.update) edit it, and
+#   [`composed_to_table`](@ref) with `update(tree, table)` is a round-trip
+#   bulk-edit surface.
+# - A group's auto-name (`_or_` for one_of, `_and_` for parallel) is
+#   structural; a fill names only the branch holes, never the group.
 #
 # ## Where next
 #
