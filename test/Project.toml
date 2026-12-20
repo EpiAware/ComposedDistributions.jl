@@ -32,7 +32,7 @@ ADTypes = "1"
 Aqua = "0.8"
 BenchmarkTools = "1"
 CensoredDistributions = "0.3"
-ComposableRecurrences = "0.2"
+ComposableRecurrences = "0.3"
 ConvolvedDistributions = "0.5"
 DifferentiationInterface = "0.6, 0.7"
 DifferentiationInterfaceTest = "0.9, 0.10, 0.11"
@@ -56,10 +56,10 @@ TestItemRunner = "1.3"
 TestItems = "1"
 
 [sources]
-CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "da7e1ae53ed7f2deb86748251431240c3aecdf32"}
-ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "eb99b68adf82a1eee370a84d20007af7c41b7a06"}
-ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "0b2a898c4f3048438a68d090e8fe9e75671ae1ec"}
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}
+CensoredDistributions = {url = "https://github.com/EpiAware/CensoredDistributions.jl", rev = "648efff516acb0140c1f49addb92e6febeff8b37"}
+ComposableRecurrences = {url = "https://github.com/EpiAware/ComposableRecurrences.jl", rev = "e23e87797f72476c3fae9d780cbd72b209fd5f7b"}
+ConvolvedDistributions = {url = "https://github.com/EpiAware/ConvolvedDistributions.jl", rev = "7095e7a33f363cf86994f5ccbb10f25b315ddabf"}
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "f5f2d60cdcf01d05bddbdebe5f741ecfd516a92a"}
 EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "0e0334d8b1d2b62a8965273b120086b5850590ed"}
 ModifiedDistributions = {url = "https://github.com/EpiAware/ModifiedDistributions.jl", rev = "f2a56d697591fb78b454f79a964317b5231d3501"}
 ComposedDistributions = {path = ".."}
