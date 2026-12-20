@@ -5,23 +5,24 @@ It states the exact method contract the package relies on for each role, what ea
 
 The reusable interface-conformance suite `ComposedDistributions.TestUtils` checks these contracts over every built-in shape and the worked examples on this page, and the package runs it in `test/interfaces.jl`, so the prose here and the tests stay in sync.
 
-## The type landscape
+## Node types
 
 The composer nodes share one supertype, `AbstractComposedDistribution{F, S}`.
 The named-child composers and the univariate one_of family sit under it; a leaf or leaf wrapper is any type implementing the `Distributions.jl` univariate interface (see "Adding a leaf: nothing" below), under no composer supertype of its own.
+The node types are internal: users build them with the verbs, and extension code refers to them as `ComposedDistributions.Sequential` and so on.
 
-| Type | Role |
-|---|---|
-| `AbstractComposedDistribution{F, S}` | root: named children combine into an event tree |
-| `AbstractMultiChild{S}` | positional multi-child composers, tree-walked together |
-| `Sequential` | named steps in series (a chain) |
-| `Parallel` | named branches off one shared origin (fan-out) |
-| `Choose` | data-selected disjoint alternatives (a sibling of `AbstractMultiChild`, not a member) |
-| `AbstractOneOf` | one univariate time-to-event marginal |
-| `Resolve` | a fixed-probability mixture |
-| `Compete` | racing hazards (soonest cause fires) |
-| `Shared` | a tied leaf (one free parameter across branches); plain univariate leaf, no composer supertype |
-| any type implementing the `Distributions.jl` univariate interface | a leaf, or the base of a leaf wrapper |
+| Type | Built by | Role |
+|---|---|---|
+| `AbstractComposedDistribution{F, S}` | | root: named children combine into an event tree |
+| `AbstractMultiChild{S}` | | positional multi-child composers, tree-walked together |
+| `Sequential` | `sequential` | named steps in series (a chain) |
+| `Parallel` | `parallel` | named branches off one shared origin (fan-out) |
+| `Choose` | `choose` | data-selected disjoint alternatives (a sibling of `AbstractMultiChild`, not a member) |
+| `AbstractOneOf` | | one univariate time-to-event marginal |
+| `Resolve` | `resolve` | a fixed-probability mixture |
+| `Compete` | `compete` | racing hazards (soonest cause fires) |
+| `Shared` | `shared` | a tied leaf (one free parameter across branches); plain univariate leaf, no composer supertype |
+| any type implementing the `Distributions.jl` univariate interface | | a leaf, or the base of a leaf wrapper |
 
 `AbstractComposedDistribution` is parametric on variate form `F` (`Univariate` / `Multivariate`), so one supertype spans the univariate one_of members and the multivariate event-tree composers while preserving `Distribution{F, S}`.
 Downstream extension packages (CensoredDistributions and its siblings) dispatch on these supertypes, so the names and shape match the shared contract; `TestUtils.test_abstract_membership` pins the membership down as a test, so a type filed under the wrong supertype fails.
