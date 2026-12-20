@@ -91,7 +91,7 @@ child nests.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-d = Parallel(Gamma(2.0, 1.0), LogNormal(1.0, 0.5))
+d = parallel(Gamma(2.0, 1.0), LogNormal(1.0, 0.5))
 length(rand(d))
 
 # output

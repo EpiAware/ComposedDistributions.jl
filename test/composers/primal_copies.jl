@@ -42,6 +42,7 @@ end
 end
 
 @testitem "primal_distribution: a Varying leaf keeps its map" begin
+    using ComposedDistributions: Varying
     using ComposedDistributions, Distributions
     using EpiAwareADTools: primal_distribution
 

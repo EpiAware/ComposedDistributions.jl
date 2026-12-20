@@ -99,8 +99,9 @@ include("interface.jl")
 
 # --- exports ---------------------------------------------------------------
 
-# Generic composers and front-end constructors. `resolve(...)` builds the fixed-
-# probability mixture `Resolve`; `compete(...)` builds the racing-hazard
+# Generic composers and front-end constructors. The verbs are the API: the
+# node and wrapper types they build are internal. `resolve(...)` builds the
+# fixed-probability mixture `Resolve`; `compete(...)` builds the racing-hazard
 # `Compete`. `NoEvent` marks an absorbing no-event branch; `Distributions.probs`
 # (extended, not re-exported) reads the per-outcome split of either node and
 # `occurrence_probability` its sum (the any-event probability).
@@ -108,16 +109,15 @@ include("interface.jl")
 # extension).
 export event_convolutions
 
-export Sequential, Parallel, Resolve, Compete, NoEvent,
-    sequential, parallel, compete, resolve,
+export NoEvent, sequential, parallel, compete, resolve,
     compose, as_mixture, occurrence_probability
 
 # Data-selected disjunction (case selector over independent alternatives).
-export Choose, choose
+export choose
 
 # Shared-parameter tie: tie a leaf across branches by name so the prior/params
 # interface treats its occurrences as one free parameter.
-export Shared, shared
+export shared
 
 # Timing a leaf from a named earlier event.
 export from_event
@@ -127,7 +127,7 @@ export from_event
 # uncertain leaf to its concrete template. `has_uncertain` flags a tree that
 # still holds one, for a scoring/fitting loop to guard against a forgotten
 # `update` (the rest of the surface silently reports the template's values).
-export Uncertain, uncertain, has_uncertain, @uncertain
+export uncertain, has_uncertain, @uncertain
 
 # The "free, no prior yet" spec marker: `no_prior()` marks a parameter
 # estimated without choosing a prior for it (prior choice is
@@ -148,15 +148,15 @@ export EventSkeleton, @events
 # location-scale population lowers non-centred (hyperparameters + one
 # `Normal(0, 1)` latent per member), a general population is scored centred. The
 # middle of the pooling spectrum between `shared`/`tie` (complete) and
-# independent `uncertain` (none).
-export Pool
+# independent `uncertain` (none). `pool` is public, not exported (see
+# `public.jl`).
 
 # Context-indexed (non-stationary) leaves: a `Varying` leaf varies with a
 # covariate (time, strata, ...); `instantiate(tree, Context(...))` resolves a
 # tree against a context to a concrete stationary tree. `required_covariates` /
 # `required_parameters` / `missing_covariates` let a caller validate a data
 # source's columns up front instead of discovering a gap reactively.
-export Varying, varying, Context, AbstractContext, instantiate, with_covariates,
+export varying, Context, AbstractContext, instantiate, with_covariates,
     rebind_covariates,
     has_varying, required_covariates, required_parameters, missing_covariates
 

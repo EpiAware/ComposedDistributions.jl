@@ -111,7 +111,7 @@ outcomes are required.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-node = Compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
+node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 probs(node)
 
 # output

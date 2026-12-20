@@ -3,6 +3,7 @@
 # tree, and role-aware `update`.
 
 @testitem "composed_to_table: golden projection parity (role == :param filter)" begin
+    using ComposedDistributions: Sequential, Parallel, Resolve, Compete, Choose
     using ComposedDistributions: pool
     using ComposedDistributions: update, _param_rows
     using Distributions, ConvolvedDistributions
@@ -262,6 +263,7 @@ end
 end
 
 @testitem "composed_to_table: structure is recoverable" begin
+    using ComposedDistributions: Sequential, Parallel, Choose, Shared, Pool
     using ComposedDistributions: pool
     using ComposedDistributions: _param_rows
     using Distributions
@@ -574,6 +576,7 @@ end
 end
 
 @testitem "composed_to_table: node-level attribute rows carry what :param rows cannot" begin
+    using ComposedDistributions: Uncertain, Pool
     using ComposedDistributions: pool
     using ComposedDistributions: Pool, update
     using Distributions, ConvolvedDistributions
@@ -680,6 +683,7 @@ end
 end
 
 @testitem "update infers a concrete tree from concrete values" begin
+    using ComposedDistributions: Parallel, Shared
     using ComposedDistributions, Distributions
     using ComposedDistributions: unflatten, update
 

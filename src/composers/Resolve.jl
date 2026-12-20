@@ -362,7 +362,7 @@ outcomes are required.
 using ComposedDistributions, Distributions
 
 cfr = 0.3
-node = Resolve(:death => (Gamma(1.5, 1.0), cfr),
+node = resolve(:death => (Gamma(1.5, 1.0), cfr),
     :disch => (Gamma(2.0, 1.5), 1 - cfr))
 mean(node)
 
@@ -780,7 +780,7 @@ occurs.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-node = Resolve(:death => (Gamma(1.5, 1.0), 0.3),
+node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
     :disch => (Gamma(2.0, 1.5), 0.7))
 as_mixture(node)
 

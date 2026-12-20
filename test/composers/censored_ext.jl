@@ -145,6 +145,7 @@
 end
 
 @testitem "CensoredDistributions extension: censoring a whole tree" begin
+    using ComposedDistributions: Sequential
     using CensoredDistributions
     using ComposedDistributions
     using Distributions
@@ -171,7 +172,7 @@ end
 
     # A tree with several endpoints refuses.
     fork = compose(
-        :onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0)
+        (onset_admit = Gamma(2.0, 1.0), onset_test = Gamma(1.0, 1.0))
     )
     @test_throws "acts on a single observed time" primary_censored(
         fork, Uniform(0.0, 1.0)

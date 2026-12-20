@@ -15,6 +15,7 @@
 end
 
 @testitem "difference(chain, chain): difference of observed totals" begin
+    using ComposedDistributions: Sequential
     using Distributions
     using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,

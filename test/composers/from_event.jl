@@ -148,6 +148,7 @@ end
 end
 
 @testitem "from_event: uncertain delays, tables and reconstruction" begin
+    using ComposedDistributions: Uncertain
     using ComposedDistributions, Distributions
     using ComposedDistributions: FromEvent, reconstruct, flat_dimension
 

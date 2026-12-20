@@ -34,9 +34,9 @@ The first form keeps which outcome fired; the second keeps only the time.
 ## I'm migrating from CensoredDistributions' `compose`: what changed?
 
 CensoredDistributions' `compose` took varargs pairs, `compose(:a => d1, :b => d2)`.
-This package's `compose` takes a `NamedTuple`, `compose((a = d1, b = d2))`, as its primary spelling, because a `NamedTuple` also carries recursively-nested branch names for tables and matrices, where a flat pairs list cannot.
-The varargs-pairs spelling still works: `compose(:a => d1, :b => d2, ...)` is a thin convenience method that lowers to the `NamedTuple` form and returns the identical stack, so existing CensoredDistributions-style call sites keep working unmodified.
-Prefer the `NamedTuple` form in new code.
+This package's `compose` takes a `NamedTuple`, `compose((a = d1, b = d2))`, because a `NamedTuple` also carries recursively-nested branch names for tables and matrices, where a flat pairs list cannot.
+There is no pairs spelling.
+For names computed at run time, build the `NamedTuple` first: `compose(NamedTuple(pairs))`.
 
 ## How do I get the total-delay distribution of a chain?
 

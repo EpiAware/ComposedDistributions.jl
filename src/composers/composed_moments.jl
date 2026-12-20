@@ -132,7 +132,7 @@ and take its mean directly, e.g. `mean(event(d, :onset_admit))`.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+seq = sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 mean(seq)                 # overall mean delay (a scalar)
 
 # output

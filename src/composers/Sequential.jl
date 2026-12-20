@@ -94,7 +94,7 @@ vector/tuple. Any [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref) or
 ```jldoctest
 using ComposedDistributions, Distributions
 
-d = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+d = sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 length(rand(d))
 
 # output

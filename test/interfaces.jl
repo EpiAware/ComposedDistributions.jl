@@ -59,6 +59,7 @@
 end
 
 @testitem "node interface conformance over every composer shape" begin
+    using ComposedDistributions: Sequential, Parallel, Resolve, Compete, Choose
     using ComposedDistributions, Distributions
     using ComposedDistributions.TestUtils: test_node_interface
 
@@ -224,6 +225,7 @@ Distributions.jl-conforming leaf" begin
 end
 
 @testitem "a user-defined composer node satisfies the node contract" begin
+    using ComposedDistributions: Parallel, Choose
     using ComposedDistributions, Distributions, Random
     using ComposedDistributions.TestUtils: test_node_interface
     import ComposedDistributions: child_nleaves, child_logpdf, child_rand!,
@@ -306,6 +308,7 @@ fits" begin
     import ComposedDistributions: node_children, node_rebuild, component_names,
         AbstractComposedDistribution, flat_dimension,
         unflatten, flatten, reconstruct
+    using ComposedDistributions: Sequential
 
     struct Both{names, C <: Tuple} <:
         AbstractComposedDistribution{Multivariate, Continuous}
@@ -667,6 +670,7 @@ end
 end
 
 @testitem "compose()'s NamedTuple/pairs front ends accept a downstream node" begin
+    using ComposedDistributions: Sequential, Parallel
     using ComposedDistributions, Distributions
     import ComposedDistributions: child_nleaves, child_logpdf, child_rand!,
         node_children, AbstractComposedDistribution
@@ -695,18 +699,15 @@ end
 
     node = Pair2(Gamma(2.0, 1.0), Gamma(1.0, 1.0))
 
-    # The NamedTuple front end (`compose((a = node, ...))`) and the pairs
-    # spelling both accept it as a child, and a `compose(origin; branches...)`
-    # shared-origin call accepts it as the origin.
+    # The NamedTuple front end accepts it as a branch and as a chain step.
     t1 = compose((first = node, second = LogNormal(0.5, 0.4)))
     @test t1 isa Parallel
-    t2 = compose(:first => node, :second => LogNormal(0.5, 0.4))
-    @test t2 == t1
-    t3 = compose(node; a = Gamma(1.0, 1.0), b = Gamma(2.0, 1.0))
-    @test t3 isa Sequential
+    t2 = compose((first = [node, Gamma(1.0, 1.0)],))
+    @test t2.components[1] isa Sequential
 end
 
 @testitem "truncated/censored on a composed tree act on its observed time" begin
+    using ComposedDistributions: Sequential, Uncertain
     using ComposedDistributions, Distributions
 
     # A tree with a single observed time is lowered to it: a chain to its
@@ -729,7 +730,7 @@ end
 
     # A tree with several endpoints has no single observed time.
     fork = compose(
-        :onset_admit => Gamma(2.0, 1.0), :onset_test => Gamma(1.0, 1.0)
+        (onset_admit = Gamma(2.0, 1.0), onset_test = Gamma(1.0, 1.0))
     )
     for (f, verb) in ((truncated, "truncated"), (censored, "censored"))
         @test_throws "$verb(...) acts on a single observed time" f(
