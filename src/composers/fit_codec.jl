@@ -43,38 +43,14 @@ function reconstruct(d::_FitFamily, x::AbstractVector)
 end
 
 # A truncated family is fitted through the law it truncates, and the rebuilt
-# law is truncated to the same bounds.
+# law is truncated to the same bounds. The AD-safe constructor forms the
+# truncation mass from AD-safe log-CDFs, since `Distributions.truncated`
+# evaluates the boundary CDFs through code the AD back ends cannot all
+# differentiate (the regularised incomplete gamma, for a `Gamma`).
 flat_dimension(d::Truncated{<:_FitFamily}) = flat_dimension(d.untruncated)
 function reconstruct(d::Truncated{<:_FitFamily}, x::AbstractVector)
-    return _truncate_ad_safe(reconstruct(d.untruncated, x), d.lower, d.upper)
-end
-
-# `Distributions.truncated` evaluates the boundary log-CDFs through code the AD
-# back ends cannot all differentiate (the regularised incomplete gamma, for a
-# `Gamma`). For a continuous family, build the same `Truncated` from the
-# AD-safe log-CDF of EpiAwareADTools; a discrete family takes the stock
-# constructor.
-function _truncate_ad_safe(d::_FitFamily, lower, upper)
-    Distributions.value_support(typeof(d)) === Continuous ||
-        return truncated(d; lower = lower, upper = upper)
-    isnothing(lower) && isnothing(upper) && return d
-    # A bound at or beyond the support edge has a log-CDF of exactly `-Inf` or
-    # `0` and nothing to differentiate, so it never reaches the CDF.
-    at_floor = isnothing(lower) || lower <= minimum(d)
-    at_ceiling = isnothing(upper) || upper >= maximum(d)
-    loglcdf = at_floor ? float(-Inf) : EpiAwareADTools.logcdf_ad_safe(d, lower)
-    logucdf = at_ceiling ? zero(loglcdf) :
-        EpiAwareADTools.logcdf_ad_safe(d, upper)
-    logtp = logsubexp(logucdf, loglcdf)
-    bound_type(b) = isnothing(b) ? typeof(logtp) : typeof(b)
-    T = promote_type(
-        typeof(loglcdf), typeof(logucdf), typeof(logtp), bound_type(lower),
-        bound_type(upper)
-    )
-    return Truncated(
-        d, isnothing(lower) ? nothing : T(lower),
-        isnothing(upper) ? nothing : T(upper),
-        T(loglcdf), exp(T(loglcdf)), exp(T(logucdf)), exp(T(logtp)), T(logtp)
+    return EpiAwareADTools.truncated_ad_safe(
+        reconstruct(d.untruncated, x), d.lower, d.upper
     )
 end
 
