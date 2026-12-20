@@ -61,7 +61,7 @@ using Distributions: Distributions, UnivariateDistribution, Distribution,
     VariateForm, ValueSupport, MixtureModel, Truncated,
     truncated, censored, Uniform
 
-using LogExpFunctions: log1mexp
+using LogExpFunctions: log1mexp, logsubexp
 
 import Tables
 
@@ -286,6 +286,9 @@ include("composers/event_records.jl")
 include("composers/outcome_records.jl")
 include("composers/truncated_records.jl")
 include("composers/from_event.jl")
+# `flat_dimension` / `reconstruct` for a plain or truncated distribution and
+# for this package's wrappers standing on their own. After every wrapper type.
+include("composers/fit_codec.jl")
 
 # The reusable interface-conformance harness (`TestUtils.test_interface` and
 # friends). Last: it uses the whole public surface defined above.

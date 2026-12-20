@@ -113,6 +113,15 @@ function ComposedDistributions.rewrap_leaf(d::_Censoring, inner)
     return _rebuild(d, ComposedDistributions.rewrap_leaf(get_dist(d), inner))
 end
 
+# A censored delay on its own is fitted through the delay it censors, and the
+# rebuilt delay is censored again in the same way.
+function ComposedDistributions.flat_dimension(d::_Censoring)
+    return ComposedDistributions.flat_dimension(get_dist(d))
+end
+function ComposedDistributions.reconstruct(d::_Censoring, x::AbstractVector)
+    return _rebuild(d, ComposedDistributions.reconstruct(get_dist(d), x))
+end
+
 ComposedDistributions.set_extra_leaf_params(d::_Censoring, ::NamedTuple{()}) = d
 function ComposedDistributions.set_extra_leaf_params(
         d::_Censoring, vals::NamedTuple
