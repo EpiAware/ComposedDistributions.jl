@@ -28,7 +28,7 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [sources]
 ADFixtures = {path = "../test/ADFixtures"}
-CensoredDistributions = {rev = "05697871c9bc330020094cd4acb66390560eabc2", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
+CensoredDistributions = {rev = "7699d38790970b121fcafc8067d717dc11f1ecc0", url = "https://github.com/EpiAware/CensoredDistributions.jl"}
 ComposableRecurrences = {rev = "16b5e65f65f72495c45ef1c0318c9b1c0a9db114", url = "https://github.com/EpiAware/ComposableRecurrences.jl"}
 ComposedDistributions = {path = ".."}
 ConvolvedDistributions = {rev = "d40eee249a097577967c0ed9709eebd136f09220", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
