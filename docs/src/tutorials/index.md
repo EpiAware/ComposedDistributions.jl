@@ -47,7 +47,8 @@ admission = @uncertain compose((
     onset_referral = censored(Gamma(1.0, 2.0); upper = 14.0)))
 ```
 
-`admission` prints as the tree it is: three branches off the onset, the admission branch itself a two-step chain ending in the death/discharge split, and the reporting and referral branches keeping their `truncated()` and `censored()` wrappers visible in the printed tree.
+`admission` prints as the tree it is, with three branches off the onset.
+The admission branch is a two-step chain ending in the death/discharge split, and the reporting and referral branches keep their `truncated()` and `censored()` wrappers visible in the printed tree.
 
 The same object simulates a structured record.
 Scoring needs every uncertain parameter resolved, so `onset_admit` is pinned to a concrete delay before the record is scored.
@@ -64,7 +65,9 @@ logpdf(resolved, record)
 ```
 
 Its full structure reads as a flat table, keyed by edge and parameter name.
-The `mu` of `onset_admit` carries the uncertainty prior attached above (its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre), and the death/discharge split shows up as its own `branch_probs` rows.
+The `mu` of `onset_admit` carries the uncertainty prior attached above.
+Its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre.
+The death/discharge split shows up as its own `branch_probs` rows.
 
 ```@example overview
 composed_to_table(admission)

@@ -32,6 +32,7 @@ if @isdefined(JET_REPORT_FILTER)
     println("JET: no reports survived the configured filter")
 else
     JET.test_package(
-        ComposedDistributions; target_modules = (ComposedDistributions,)
+        ComposedDistributions;
+        target_modules = (ComposedDistributions,)
     )
 end

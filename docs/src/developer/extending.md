@@ -182,7 +182,8 @@ The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the m
    A `Compete` rejects a cause whose own masses differ from its censored `cdf`, because the race reads only its causes' cdfs.
 8. Run [`TestUtils.test_leaf_protocol_completeness`](@ref ComposedDistributions.TestUtils.test_leaf_protocol_completeness) over a wrapper constructor built from steps 1-4: it names the specific step you skipped.
 
-Every method here dispatches on an instance, and the flat-vector codec (`flat_dimension`, `unflatten`, `flatten`, `reconstruct`) reads the same instance-level hooks at call time, so there is no separate type-level table to keep in step and no registration step.
+Every method here dispatches on an instance.
+The flat-vector codec (`flat_dimension`, `unflatten`, `flatten`, `reconstruct`) reads the same instance-level hooks at call time, so there is no separate type-level table to keep in step and no registration step.
 
 ## [Parameter names](@id parameter-names)
 
@@ -340,7 +341,9 @@ The uncertain leg is now a concrete `Gamma` with shape 4.
 ### What this does not (yet) cover
 
 `component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the contract above, and so is the codec once the node carries the type-parameter layout.
-The *named event* surface is not: `rand(tree)` returning a labelled `NamedTuple`, `logpdf(tree, nt::NamedTuple)`, and `event_names`/`event_tree`/`event` are exercised only over the five built-in node kinds, as are top-level `rand`/`logpdf`/moments when the node is a standalone root.
+The *named event* surface is not.
+`rand(tree)` returning a labelled `NamedTuple`, `logpdf(tree, nt::NamedTuple)`, and `event_names`/`event_tree`/`event` are exercised only over the five built-in node kinds.
+So are top-level `rand`/`logpdf`/moments when the node is a standalone root.
 A downstream node's own event naming and root-level sampling are open questions, not part of this contract.
 A node with exactly one flat slot (occupying a single named position, like the one_of family) is unaffected by this gap.
 
