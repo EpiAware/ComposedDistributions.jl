@@ -478,6 +478,43 @@ end
 
 @doc """
 
+The number of estimated parameters of a fittable object.
+
+`flat_dimension(obj)` is the length of the flat parameter vector
+[`reconstruct`](@ref)`(obj, x)` takes: one entry per scalar parameter that is
+estimated rather than held fixed. An object that estimates nothing has flat
+dimension 0.
+
+This is a generic contract, not only the composed-tree case. This package
+defines the method for composed distributions; a package that fits other
+objects (DistributionsInference.jl for plain and censored distributions, say)
+adds its own methods to this function, keeping the same meaning.
+
+# Arguments
+- `obj`: the fittable object.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+using ComposedDistributions: flat_dimension, reconstruct
+
+tree = compose((delay = uncertain(Gamma(2.0, 1.0);
+    alpha = LogNormal(log(2.0), 0.2)),))
+x = [3.0]
+length(x) == flat_dimension(tree)
+
+# output
+
+true
+```
+
+# See also
+- [`reconstruct`](@ref): rebuild the object from a vector of this length.
+"""
+function flat_dimension end
+
+@doc """
+
 The estimated parameter dimension of a composed distribution.
 
 `flat_dimension(d)` is the number of scalar estimated parameters: the count of
@@ -511,6 +548,7 @@ ComposedDistributions.flat_dimension(tree)
 
 # See also
 - [`flatten`](@ref), [`unflatten`](@ref): the flat <-> nested codec.
+- [`reconstruct`](@ref): the rebuild this dimension sizes.
 """
 @generated function flat_dimension(d::T) where {
         T <: AbstractComposedDistribution,
@@ -752,6 +790,49 @@ ComposedDistributions.flatten(tree, nt)
         $body
     end
 end
+
+@doc """
+
+Rebuild a fittable object from a flat vector of its estimated parameters.
+
+`reconstruct(obj, x)` returns a new object with the same structure as `obj`,
+with each estimated parameter taken from `x` in the object's parameter order
+and every fixed parameter held at its value in `obj`. `x` has length
+[`flat_dimension`](@ref)`(obj)`; when `obj` estimates nothing, `x` is empty and
+`reconstruct(obj, x) == obj`. A fitting loop calls it once per evaluation to
+score data against the object at `x`.
+
+This is a generic contract, not only the composed-tree case. This package
+defines the method for composed distributions; a package that fits other
+objects (DistributionsInference.jl for plain and censored distributions, say)
+adds its own methods to this function, keeping the same meaning.
+
+A method should keep each estimated field's type generic (`shape::S`, not
+`shape::Float64`), because automatic differentiation passes its own number
+types (a `ForwardDiff.Dual`, say) through `x`.
+
+# Arguments
+- `obj`: the fittable object whose structure is rebuilt.
+- `x`: a flat vector of length [`flat_dimension`](@ref)`(obj)`.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+using ComposedDistributions: reconstruct
+
+tree = compose((delay = uncertain(Gamma(2.0, 1.0);
+    alpha = LogNormal(log(2.0), 0.2)),))
+params(reconstruct(tree, [3.0]).components[1])
+
+# output
+
+(3.0, 1.0)
+```
+
+# See also
+- [`flat_dimension`](@ref): the length `x` must have.
+"""
+function reconstruct end
 
 @doc """
 
