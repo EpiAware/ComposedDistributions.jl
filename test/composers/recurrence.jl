@@ -50,6 +50,7 @@ end
     :scenarios,
 ] begin
     using ComposableRecurrences: ComposableRecurrences, Convolution
+    using LoweredDistributions: lower, Expectation
     using CensoredDistributions
     using Distributions
 
@@ -62,7 +63,7 @@ end
     infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
     lags = length(infections)
 
-    ops = event_convolutions(chain; lags)
+    ops = lower(chain, Expectation; lags)
     @test keys(ops) == (:admit, :death)
     by_event = map(op -> op(infections), ops)
     @test all(s -> length(s) == length(infections), by_event)
@@ -84,6 +85,7 @@ end
 
 @testsnippet RecurrenceTrees begin
     using ComposableRecurrences: ComposableRecurrences, Convolution
+    using LoweredDistributions: lower, Expectation
     using CensoredDistributions
     using Distributions
 
@@ -92,14 +94,14 @@ end
     lags = 12
 end
 
-@testitem "event_convolutions: keys follow event_names" setup = [
+@testitem "Expectation lowering: keys follow event_names" setup = [
     RecurrenceTrees,
 ] begin
     tree = sequential(
         :onset_admit => Gamma(2.0, 1.0),
         :admit_death => LogNormal(0.5, 0.4)
     )
-    @test keys(event_convolutions(tree; lags)) ==
+    @test keys(lower(tree, Expectation; lags)) ==
         Base.tail(event_names(tree))
 
     # A NamedTuple composes to a Parallel; the inner vector to a chain.
@@ -109,7 +111,7 @@ end
             onset_recover = Gamma(3.0, 1.0),
         )
     )
-    ops = event_convolutions(branched; lags)
+    ops = lower(branched, Expectation; lags)
     names = Base.tail(event_names(branched))
     @test keys(ops) == names
     # Each branch starts from the shared origin; the chain accumulates.
@@ -119,7 +121,7 @@ end
     @test k[3] ≈ masses(Gamma(3.0, 1.0), lags)
 end
 
-@testitem "event_convolutions: Parallel branches after a chain step" setup = [
+@testitem "Expectation lowering: Parallel branches after a chain step" setup = [
     RecurrenceTrees,
 ] begin
     tree = sequential(
@@ -129,7 +131,7 @@ end
             :admit_discharge => Gamma(1.5, 2.0)
         )
     )
-    ops = event_convolutions(tree; lags)
+    ops = lower(tree, Expectation; lags)
     @test keys(ops) == Base.tail(event_names(tree))
     @test kernel(ops.death) ≈
         masses((Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), lags)
@@ -138,15 +140,16 @@ end
     # No single terminal event, so the tree is not one kernel.
     @test_throws ArgumentError masses(tree, lags)
     # And nothing can follow the fork.
-    @test_throws ArgumentError event_convolutions(
+    @test_throws ArgumentError lower(
         sequential(
             :a => parallel(:b => Gamma(1.0, 1.0), :c => Gamma(2.0, 1.0)),
             :d => Gamma(1.0, 1.0)
-        ); lags
+        ),
+        Expectation; lags
     )
 end
 
-@testitem "event_convolutions: Resolve weights and NoEvent deficit" setup = [
+@testitem "Expectation lowering: Resolve weights and NoEvent deficit" setup = [
     RecurrenceTrees,
 ] begin
     node = resolve(
@@ -155,7 +158,7 @@ end
         :none => (no_event(), 0.3)
     )
     tree = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)
-    ops = event_convolutions(tree; lags)
+    ops = lower(tree, Expectation; lags)
     # The no-event outcome has no event and no series.
     @test keys(ops) == (:admit, :death, :discharge)
     @test kernel(ops.death) ≈
@@ -177,11 +180,11 @@ end
     @test masses(leafnode, lags) ≈ marginal
 end
 
-@testitem "event_convolutions: Compete splits by cause" setup = [
+@testitem "Expectation lowering: Compete splits by cause" setup = [
     RecurrenceTrees,
 ] begin
     node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-    ops = event_convolutions(node; lags)
+    ops = lower(node, Expectation; lags)
     @test keys(ops) == (:death, :recover)
     # The defective per-cause kernels add up to the marginal's kernel.
     @test kernel(ops.death) .+ kernel(ops.recover) ≈ masses(node, lags)
@@ -194,13 +197,13 @@ end
         :death => sequential(:a => Gamma(1.0, 1.0), :b => Gamma(1.0, 1.0)),
         :recover => Gamma(3.0, 2.0)
     )
-    @test_throws ArgumentError event_convolutions(nested; lags)
+    @test_throws ArgumentError lower(nested, Expectation; lags)
     @test_throws ArgumentError masses(nested, lags)
 end
 
-@testitem "event_convolutions: rejected trees" setup = [RecurrenceTrees] begin
+@testitem "Expectation lowering: rejected trees" setup = [RecurrenceTrees] begin
     pick = choose(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0))
-    @test_throws ArgumentError event_convolutions(pick; lags)
+    @test_throws ArgumentError lower(pick, Expectation; lags)
     @test_throws ArgumentError masses(pick, lags)
 
     unsure = compose(
@@ -211,7 +214,7 @@ end
             admit_death = LogNormal(0.5, 0.4),
         )
     )
-    @test_throws ArgumentError event_convolutions(unsure; lags)
+    @test_throws ArgumentError lower(unsure, Expectation; lags)
     @test_throws ArgumentError masses(unsure, lags)
     # A bare uncertain leaf is not silently censored as its template.
     @test_throws ArgumentError masses(
@@ -221,21 +224,21 @@ end
     @test_throws ArgumentError masses(no_event(), lags)
 end
 
-@testitem "event_convolutions: shared and discrete leaves" setup = [
+@testitem "Expectation lowering: shared and discrete leaves" setup = [
     RecurrenceTrees,
 ] begin
     tree = sequential(
         :onset_admit => shared(:inc, Poisson(2.0)),
         :admit_death => NegativeBinomial(3, 0.5)
     )
-    ops = event_convolutions(tree; lags)
+    ops = lower(tree, Expectation; lags)
     @test kernel(ops.admit) ≈ pdf.(Poisson(2.0), 0:(lags - 1))
     @test kernel(ops.death) ≈
         masses((Poisson(2.0), NegativeBinomial(3, 0.5)), lags)
     @test masses(tree, lags) ≈ kernel(ops.death)
 end
 
-@testitem "event_convolutions: gradients reach leaf and outcome" setup = [
+@testitem "Expectation lowering: gradients reach leaf and outcome" setup = [
     RecurrenceTrees,
 ] begin
     using ForwardDiff
@@ -247,7 +250,7 @@ end
             :discharge => (LogNormal(θ[2], 0.5), 1 - θ[3])
         )
         tree = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)
-        ops = event_convolutions(tree; lags = length(x))
+        ops = lower(tree, Expectation; lags = length(x))
         return sum(ops.death(x)) + 2 * sum(ops.discharge(x))
     end
     θ = [2.0, 1.0, 0.3]
@@ -263,7 +266,7 @@ end
     @test g ≈ fd rtol = 1.0e-4
 end
 
-@testitem "event_convolutions: event order on a mixed tree" setup = [
+@testitem "Expectation lowering: event order on a mixed tree" setup = [
     RecurrenceTrees,
 ] begin
     # A Resolve with a chain outcome and a nested Resolve outcome: the
@@ -284,7 +287,7 @@ end
         :later => (inner, 0.2)
     )
     tree = sequential(:onset_admit => Gamma(2.0, 1.0), :outcome => node)
-    ops = event_convolutions(tree; lags)
+    ops = lower(tree, Expectation; lags)
     @test keys(ops) == Base.tail(event_names(tree))
     k = Dict(pairs(map(kernel, ops)))
     first_link = Gamma(2.0, 1.0)
@@ -294,7 +297,7 @@ end
     @test k[:z] ≈ 0.2 .* 0.4 .* masses((first_link, Gamma(1.0, 1.0)), lags)
 end
 
-@testitem "event_convolutions: more rejections and edge cases" setup = [
+@testitem "Expectation lowering: more rejections and edge cases" setup = [
     RecurrenceTrees,
 ] begin
     using Distributions: Dirichlet
@@ -305,7 +308,7 @@ end
         resolve(:a => (Gamma(1.0, 1.0), 0.5), :b => (Gamma(2.0, 1.0), 0.5)),
         (branch_probs = Dirichlet(2, 1.0),)
     )
-    @test_throws ArgumentError event_convolutions(priored; lags)
+    @test_throws ArgumentError lower(priored, Expectation; lags)
     @test_throws ArgumentError masses(priored, lags)
 
     # A nested Choose, and a chain step after a one_of, have no fixed events,
@@ -314,7 +317,7 @@ end
         :a_b => Gamma(1.0, 1.0),
         :pick => choose(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0))
     )
-    @test_throws ArgumentError event_convolutions(nested_choose; lags)
+    @test_throws ArgumentError lower(nested_choose, Expectation; lags)
     after_oneof = sequential(
         :a_b => Gamma(1.0, 1.0),
         :o => resolve(
@@ -322,11 +325,11 @@ end
         ),
         :z => Gamma(1.0, 1.0)
     )
-    @test_throws ArgumentError event_convolutions(after_oneof; lags)
+    @test_throws ArgumentError lower(after_oneof, Expectation; lags)
     @test_throws ArgumentError masses(after_oneof, lags)
 
     # A single delay is not a tree.
-    @test_throws ArgumentError event_convolutions(Gamma(2.0, 1.0); lags)
+    @test_throws ArgumentError lower(Gamma(2.0, 1.0), Expectation; lags)
 
     # A composite Resolve outcome keeps the per-link chain in the kernel.
     node = resolve(
@@ -339,7 +342,7 @@ end
 
     # `width` reaches every link.
     chain = sequential(:a_b => Gamma(2.0, 1.0), :b_c => LogNormal(0.5, 0.4))
-    ops = event_convolutions(chain; lags, width = 0.5)
+    ops = lower(chain, Expectation; lags, width = 0.5)
     @test kernel(ops.c) ≈ ComposableRecurrences.delay_masses(
         (Gamma(2.0, 1.0), LogNormal(0.5, 0.4)), lags; width = 0.5
     )
@@ -355,14 +358,14 @@ end
     @inferred masses(node, lags)
 end
 
-@testitem "event_convolutions: gradients reach Compete cause params" setup = [
+@testitem "Expectation lowering: gradients reach Compete cause params" setup = [
     RecurrenceTrees,
 ] begin
     using ForwardDiff
 
     function f(θ)
         node = compete(:d => Gamma(θ[1], 3.0), :r => Gamma(3.0, θ[2]))
-        return sum(event_convolutions(node; lags = 8).d.kernel)
+        return sum(lower(node, Expectation; lags = 8).d.kernel)
     end
     θ = [2.0, 2.0]
     g = ForwardDiff.gradient(f, θ)
@@ -408,13 +411,13 @@ end
     end
 end
 
-@testitem "event_convolutions: a leaf's own delay_masses" setup = [
+@testitem "Expectation lowering: a leaf's own delay_masses" setup = [
     RecurrenceTrees, ScaledLeaf,
 ] begin
     leaf = ScaledLeaf(Gamma(2.0, 1.0), 0.3)
     # In a chain or a Resolve outcome, the leaf's own masses are used.
     chain = sequential(:a_b => Gamma(1.0, 1.0), :b_c => leaf)
-    ops = event_convolutions(chain; lags)
+    ops = lower(chain, Expectation; lags)
     @test kernel(ops.c) ≈
         0.3 .* masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags)
     @test masses(chain, lags) ≈ kernel(ops.c)
@@ -422,13 +425,13 @@ end
     # A race reads only its causes' cdfs, so a cause with masses of its own
     # (shared or not) is rejected rather than silently losing them.
     node = compete(:d => leaf, :r => Gamma(3.0, 2.0))
-    @test_throws ArgumentError event_convolutions(node; lags)
+    @test_throws ArgumentError lower(node, Expectation; lags)
     @test_throws ArgumentError masses(node, lags)
     tied = compete(:d => shared(:s, leaf), :r => Gamma(3.0, 2.0))
     @test_throws ArgumentError masses(tied, lags)
 end
 
-@testitem "event_convolutions: a plain Compete under any censoring path" setup = [
+@testitem "Expectation lowering: a plain Compete, any censoring" setup = [
     RecurrenceTrees,
 ] begin
     using ComposedDistributions: EpiAwareADTools, _HazardCauseDelay
@@ -438,7 +441,7 @@ end
     # from AD-stripped parameters, which needs a method for the race and its
     # cause-resolved delays.
     node = compete(:death => Gamma(2, 1), :recover => Gamma(3, 1))
-    ops = event_convolutions(node; lags = 10)
+    ops = lower(node, Expectation; lags = 10)
     @test keys(ops) == (:death, :recover)
     @test all(isfinite, kernel(ops.death))
     @test EpiAwareADTools.primal_distribution(node) == node
@@ -455,19 +458,21 @@ end
     @test isfinite(quantile(cause, 0.99 * p))
 end
 
-@testitem "event_convolutions: a thinned cause" setup = [RecurrenceTrees] begin
+@testitem "Expectation lowering: a thinned cause" setup = [
+    RecurrenceTrees,
+] begin
     using ModifiedDistributions
 
     # A thinned delay is defective: its cdf tops out at the thinning factor, so
     # it races like any other defective cause.
     node = compete(:d => thin(Gamma(2.0, 1.0), 0.6), :r => Gamma(3.0, 2.0))
-    ops = event_convolutions(node; lags)
+    ops = lower(node, Expectation; lags)
     @test keys(ops) == (:d, :r)
     @test kernel(ops.d) .+ kernel(ops.r) ≈ masses(node, lags)
     @test sum(kernel(ops.d)) < 0.6
 end
 
-@testitem "event_convolutions: a ModifiedDistributions defective cause" setup = [
+@testitem "Expectation lowering: a Modified defective cause" setup = [
     RecurrenceTrees,
 ] begin
     using ModifiedDistributions
@@ -477,7 +482,7 @@ end
     node = compete(
         :d => gate(Exponential(2.0), 0.5, 3.0), :r => Gamma(3.0, 2.0)
     )
-    ops = event_convolutions(node; lags)
+    ops = lower(node, Expectation; lags)
     @test keys(ops) == (:d, :r)
     # The gate's density jumps at its window edges, which the cause-resolved
     # quadrature does not place breaks at, so the split matches the race's

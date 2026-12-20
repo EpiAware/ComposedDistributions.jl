@@ -1,20 +1,34 @@
-# The tree -> ComposableRecurrences seam. The generic
-# lives here so it is documented and callable by name without
-# ComposableRecurrences; its method is in
-# `ComposedDistributionsComposableRecurrencesExt`, which also gives trees a
-# `ComposableRecurrences.delay_masses` method so a tree is a CR delay.
+@doc raw"""
+    ComposedDistributionsLoweredDistributionsExt
+
+Gives composed trees the LoweredDistributions `Expectation` target.
+
+  - `LoweredDistributions.lower(tree, Expectation; lags, width)`, one
+    ComposableRecurrences `Convolution` per output event.
+
+It loads with both ComposableRecurrences and LoweredDistributions, and the
+operators are built by the ComposableRecurrences extension.
+"""
+module ComposedDistributionsLoweredDistributionsExt
+
+using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
+    Parallel, Sequential
+using LoweredDistributions: LoweredDistributions, Expectation
 
 @doc raw"""
-Push a series through a composed tree: one ComposableRecurrences
+    LoweredDistributions.lower(tree, ::Type{Expectation}; lags, width = 1)
+
+Lower a composed tree to its expected-value form: one ComposableRecurrences
 `Convolution` per output event.
 
-`event_convolutions(tree; lags, width = 1)` compiles `tree` into a
+`lower(tree, Expectation; lags, width = 1)` compiles `tree` into a
 `NamedTuple` of `ComposableRecurrences.Convolution` operators keyed by the
 tree's non-origin [`event_names`](@ref).
 Applying each to an input series gives the expected series at that event,
-`map(op -> op(x), event_convolutions(tree; lags))`.
-It needs ComposableRecurrences loaded; continuous leaves also need
-CensoredDistributions, which ComposableRecurrences uses to censor them.
+`map(op -> op(x), lower(tree, Expectation; lags))`.
+It needs ComposableRecurrences and LoweredDistributions loaded; continuous
+leaves also need CensoredDistributions, which ComposableRecurrences uses to
+censor them.
 
 Each event's kernel is the chain of delays from the root origin to it,
 as a ComposableRecurrences tuple chain, so each link is censored on the lag
@@ -41,6 +55,8 @@ A tree with an uncertain or varying leaf is rejected: pin it with
 inside a `ComposableRecurrences.TimeVarying`).
 A [`Choose`](@ref), a `Compete` whose cause is itself a tree, and a chain step
 after a `Parallel` or one_of node are rejected too.
+A single delay is not a tree, so it has no `Expectation` lowering; use
+`Convolution(d; lags)` for it.
 
 # Arguments
 - `tree`: a composed distribution from [`compose`](@ref).
@@ -53,10 +69,11 @@ after a `Parallel` or one_of node are rejected too.
 ```julia
 using ComposedDistributions, ComposableRecurrences, CensoredDistributions
 using Distributions
+using LoweredDistributions: lower, Expectation
 
 chain = sequential(:onset_admit => Gamma(2.0, 1.0),
     :admit_death => LogNormal(0.5, 0.4))
-ops = event_convolutions(chain; lags = 10)
+ops = lower(chain, Expectation; lags = 10)
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
 map(op -> op(infections), ops)  # (admit = [...], death = [...])
 ```
@@ -65,4 +82,11 @@ map(op -> op(infections), ops)  # (admit = [...], death = [...])
 - [`observed_distribution`](@ref): the collapsed total of a chain.
 - [`event_names`](@ref): the event names the result is keyed by.
 """
-function event_convolutions end
+function LoweredDistributions.lower(
+        d::Union{Sequential, Parallel, AbstractOneOf, Choose},
+        ::Type{Expectation}; lags, width = 1
+    )
+    return ComposedDistributions._event_convolutions(d; lags, width)
+end
+
+end

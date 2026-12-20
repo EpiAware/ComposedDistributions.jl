@@ -19,12 +19,14 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 CensoredDistributions = "b2eeebe4-5992-4301-9193-7ebc9f62c855"
 ComposableRecurrences = "4e7e49c6-d082-4112-9a58-49588f39a74b"
 EnzymeCore = "f151be2c-9106-41f4-ab19-57ee4f262869"
+LoweredDistributions = "8539b7eb-0b85-40d0-a8a6-65093c3d0137"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 
 [extensions]
 ComposedDistributionsCensoredDistributionsExt = "CensoredDistributions"
 ComposedDistributionsComposableRecurrencesExt = "ComposableRecurrences"
 ComposedDistributionsEnzymeCoreExt = "EnzymeCore"
+ComposedDistributionsLoweredDistributionsExt = ["ComposableRecurrences", "LoweredDistributions"]
 ComposedDistributionsMooncakeExt = "Mooncake"
 
 [compat]
@@ -36,6 +38,7 @@ DocStringExtensions = "0.9, 0.10"
 EnzymeCore = "0.8"
 EpiAwareADTools = "0.2.5"
 LogExpFunctions = "0.3, 1"
+LoweredDistributions = "0.2"
 Mooncake = "0.5"
 Random = "1"
 Statistics = "1"

@@ -5,8 +5,9 @@ Makes composed trees work inside ComposableRecurrences (CR) operators.
 
   - `ComposableRecurrences.delay_masses` on a tree, so a tree is a CR delay
     with a single output (its terminal event).
-  - `event_convolutions(tree; lags, width)`, one CR `Convolution` per output
-    event.
+  - the per-event `Convolution` operators behind
+    `LoweredDistributions.lower(tree, Expectation; lags, width)`, which the
+    LoweredDistributions extension exposes.
 
 Both compile the tree to CR tuple chains: each event's kernel is the tuple of
 delays from the root origin to it, so CR censors each link on the lag grid and
@@ -71,7 +72,7 @@ _chain_links(::Sequential) = ()
 _chain_links(d::Sequential, c) = _step_links(c)
 function _chain_links(d::Sequential, c, cs...)
     # A one_of or Parallel step has no single terminal event to continue from,
-    # the same rule as `event_convolutions`.
+    # the same rule as `lower(tree, Expectation)`.
     c isa Union{AbstractOneOf, Parallel} && _no_masses(
         d,
         "a step follows a Parallel or one_of step, which has no single " *
@@ -85,13 +86,13 @@ function _step_links(c::Parallel)
     return _no_masses(
         c,
         "a chain ending in a Parallel has several endpoints; use " *
-            "`event_convolutions`"
+            "`lower(tree, Expectation)`"
     )
 end
 
 # The sum of the outcome kernels. For leaf outcomes this equals CR's own
 # censoring of the marginal (censoring is linear in the CDF); with composite
-# outcomes it keeps the per-link model of `event_convolutions`.
+# outcomes it keeps the per-link model of `lower(tree, Expectation)`.
 function ComposableRecurrences.delay_masses(d::Resolve, lags; width = 1)
     _check_fixed(d)
     masses = map(d.delays, d.branch_probs) do delay, p
@@ -113,8 +114,8 @@ end
 function ComposableRecurrences.delay_masses(d::Parallel, lags; width = 1)
     return _no_masses(
         d,
-        "it has several endpoints; use `event_convolutions`, or select one " *
-            "with `event(d, name)`"
+        "it has several endpoints; use `lower(tree, Expectation)`, or " *
+            "select one with `event(d, name)`"
     )
 end
 function ComposableRecurrences.delay_masses(d::Choose, lags; width = 1)
@@ -216,13 +217,7 @@ end
 
 # --- (ii) push a series through a tree --------------------------------------
 
-function ComposedDistributions.event_convolutions(d; lags, width = 1)
-    return _no_masses(
-        d,
-        "it is a single delay, not a tree; use `Convolution(d; lags)`"
-    )
-end
-function ComposedDistributions.event_convolutions(
+function ComposedDistributions._event_convolutions(
         d::Union{Sequential, Parallel, AbstractOneOf, Choose}; lags, width = 1
     )
     _check_fixed(d)

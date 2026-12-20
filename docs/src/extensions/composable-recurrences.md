@@ -4,8 +4,8 @@
 
 ## Scope
 
-It lets a composed tree act as a ComposableRecurrences delay, and builds one `Convolution` per output event with `event_convolutions`.
-Load ComposableRecurrences to use it.
+It lets a composed tree act as a ComposableRecurrences delay, and builds the per-event `Convolution` operators behind `lower(tree, Expectation)`.
+Load ComposableRecurrences to use it; the [LoweredDistributions extension](@ref extension-lowered-distributions) exposes the operators.
 
 ## Public API
 

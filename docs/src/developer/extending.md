@@ -385,7 +385,7 @@ ModifiedDistributions' `thin` and `gate` follow this convention: each is a defec
 
 ### A branch whose `logpdf` is not its density
 
-A [`Resolve`](@ref) mixture and a [`Compete`](@ref) race form their model quantities (marginal density, `cdf`, `quantile`, `probs` and the cause kernels behind `event_convolutions`) from each branch's density, read through [`ComposedDistributions.branch_logdensity`](@ref).
+A [`Resolve`](@ref) mixture and a [`Compete`](@ref) race form their model quantities (marginal density, `cdf`, `quantile`, `probs` and the cause kernels behind `lower(tree, Expectation)`) from each branch's density, read through [`ComposedDistributions.branch_logdensity`](@ref).
 The default is the branch's own `logpdf`.
 A wrapper whose `logpdf` is not the density of its `cdf`, such as a likelihood weight, adds a `branch_logdensity` method returning the density underneath, so the model quantities ignore the weight.
 The record likelihood of an observed outcome, `logpdf(node, record)`, still uses the branch's own `logpdf`, so a weight there still weights that record.

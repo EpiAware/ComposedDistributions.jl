@@ -46,12 +46,13 @@ See [Delay chains, additive moments, and collapsing](@ref linear-chain) for a wo
 
 ## How do I push a time series through a tree?
 
-Load ComposableRecurrences and call [`event_convolutions`](@ref) on the tree.
+Load ComposableRecurrences and LoweredDistributions and call `lower(tree, Expectation; lags)`, from the [LoweredDistributions extension](@ref extension-lowered-distributions).
 It returns one `Convolution` operator per output event, keyed by event name, and each applies to a series of origin events:
 
 ```julia
 using ComposedDistributions, ComposableRecurrences, CensoredDistributions
 using Distributions
+using LoweredDistributions: lower, Expectation
 
 tree = sequential(
     :onset_admit => Gamma(2.0, 1.5),
@@ -60,7 +61,7 @@ tree = sequential(
         :discharge => (Gamma(3.0, 1.0), 0.8)
     )
 )
-ops = event_convolutions(tree; lags = 20)
+ops = lower(tree, Expectation; lags = 20)
 onsets = fill(10.0, 40)
 expected = map(op -> op(onsets), ops)   # admit, death and discharge series
 ```
