@@ -1,15 +1,15 @@
 # The event-skeleton spec: an event-tree topology (names and composition
 # structure) with *no* distributions attached. `@events` (in events_macro.jl)
-# lowers an operator diagram to one of these, and `update(skeleton; fills...)`
-# fills each named hole with a distribution and builds the concrete composed
-# tree through the existing `sequential` / `parallel` / `resolve` / `compete`
-# verbs. The spec is deliberately Turing- and ModifiedDistributions-free: a fill
-# value is any valid leaf (a plain distribution, an `uncertain(...)` leaf, a
-# ModifiedDistributions modifier leaf, or a pre-built subtree), so the fill
-# never hard-codes to a distribution family. A ModifiedDistributions leaf
-# composes through ModifiedDistributions' own
-# `ModifiedDistributionsComposedDistributionsExt` because the composer verbs
-# already admit any `UnivariateDistribution`.
+# lowers an operator diagram to one of these, and
+# `fill_events(skeleton; fills...)` fills each named hole with a distribution
+# and builds the concrete composed tree through the existing `sequential` /
+# `parallel` / `resolve` / `compete` verbs. The spec is deliberately Turing-
+# and ModifiedDistributions-free: a fill value is any valid leaf (a plain
+# distribution, an `uncertain(...)` leaf, a ModifiedDistributions modifier
+# leaf, or a pre-built subtree), so the fill never hard-codes to a
+# distribution family. A ModifiedDistributions leaf composes through
+# ModifiedDistributions' own `ModifiedDistributionsComposedDistributionsExt`
+# because the composer verbs already admit any `UnivariateDistribution`.
 
 # --- the structural spec nodes ---------------------------------------------
 
@@ -27,7 +27,7 @@ The nodes carry names and composition structure only, no distributions.
 """
 abstract type _AbstractEventSpec end
 
-# A named hole: the fill target. `:name` is the key `update(skeleton; ...)`
+# A named hole: the fill target. `:name` is the key `fill_events(skeleton; ...)`
 # substitutes, and (for a leaf step or branch) the event/edge name of the built
 # node.
 struct _Hole <: _AbstractEventSpec
@@ -97,8 +97,9 @@ An `EventSkeleton` is built by [`@events`](@ref) from a readable operator
 diagram: `→` (`\\to`) chains events into a [`Sequential`](@ref), `|` branches
 into a one_of outcome, `&` runs branches in [`Parallel`](@ref), and parentheses
 group for precedence. A bare identifier is an event name and becomes a named
-hole. Fill the holes with [`update`](@ref)`(skeleton; name = dist, ...)` to build
-the concrete composed tree; whether a `|` node becomes a fixed-probability
+hole. Fill the holes with
+[`fill_events`](@ref)`(skeleton; name = dist, ...)` to build the concrete
+composed tree; whether a `|` node becomes a fixed-probability
 [`Resolve`](@ref) or a racing-hazard [`Compete`](@ref) is decided there by the
 fill value type.
 
@@ -114,12 +115,12 @@ value at each hole is any valid leaf.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
-using ComposedDistributions: update
+using ComposedDistributions: fill_events
 
 skeleton = @events begin
     onset → admission → (death | discharge)
 end
-tree = update(skeleton;
+tree = fill_events(skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
     death = (Gamma(1.5, 1.0), 0.3),
@@ -133,7 +134,7 @@ event_names(tree)
 
 # See also
 - [`@events`](@ref): the macro that builds a skeleton from an operator diagram.
-- [`update`](@ref): fill the holes to build the concrete composed tree.
+- [`fill_events`](@ref): fill the holes to build the concrete composed tree.
 - [`sequential`](@ref), [`parallel`](@ref), [`resolve`](@ref),
   [`compete`](@ref): the verbs the fill lowers to.
 """
@@ -179,11 +180,11 @@ end
 Fill an [`EventSkeleton`](@ref)'s holes with distributions and build the concrete
 composed tree.
 
-`update(skeleton; name = fill, ...)` walks the skeleton, substitutes each named
-hole with its fill, and lowers each structural node through the matching verb: a
-`→`-chain becomes a [`Sequential`](@ref), a `&`-group a [`Parallel`](@ref), and a
-`|`-group a fixed-probability [`Resolve`](@ref) or a racing-hazard
-[`Compete`](@ref) decided by the fill value type.
+`fill_events(skeleton; name = fill, ...)` walks the skeleton, substitutes
+each named hole with its fill, and lowers each structural node through the
+matching verb: a `→`-chain becomes a [`Sequential`](@ref), a `&`-group a
+[`Parallel`](@ref), and a `|`-group a fixed-probability [`Resolve`](@ref) or
+a racing-hazard [`Compete`](@ref) decided by the fill value type.
 
 A fill value is any valid leaf and is never coerced to a distribution family: a
 plain `UnivariateDistribution`, an [`uncertain`](@ref) / `@uncertain` leaf, a
@@ -215,12 +216,12 @@ group.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
-using ComposedDistributions: update
+using ComposedDistributions: fill_events
 
 skeleton = @events begin
     onset → admission → (death | discharge)
 end
-tree = update(skeleton;
+tree = fill_events(skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
     death = (Gamma(1.5, 1.0), 0.3),
@@ -236,7 +237,7 @@ keys(rand(tree))
 - [`@events`](@ref): the macro that builds the skeleton.
 - [`EventSkeleton`](@ref): the topology type.
 """
-function update(skel::EventSkeleton; fills...)
+function fill_events(skel::EventSkeleton; fills...)
     fill_nt = values(fills)
     holes = _hole_names(skel)
     for h in holes

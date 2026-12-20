@@ -14,7 +14,7 @@
 #
 # [`@events`](@ref) separates the two: write the topology once as a readable
 # operator diagram, a skeleton with named holes and no
-# distributions, then fill the holes with [`update`](@ref ComposedDistributions.update) as many times as
+# distributions, then fill the holes with [`fill_events`](@ref ComposedDistributions.fill_events) as many times as
 # there are settings.
 # This tutorial builds a hospital pathway skeleton and fills it several ways:
 # two pathogens, a racing-hazard outcome, a parallel branch, a nested outcome
@@ -26,7 +26,7 @@
 
 using ComposedDistributions
 using ComposedDistributions: event, prune, splice
-using ComposedDistributions: update
+using ComposedDistributions: update, fill_events
 using Distributions
 using Random
 
@@ -49,7 +49,7 @@ skeleton
 
 # ## Filling the skeleton
 #
-# [`update`](@ref ComposedDistributions.update)`(skeleton; name = fill, ...)` substitutes every hole and
+# [`fill_events`](@ref ComposedDistributions.fill_events)`(skeleton; name = fill, ...)` substitutes every hole and
 # builds the concrete tree through the ordinary composer verbs: the `→` chain
 # becomes a [`Sequential`](@ref) and the `|` group a [`Resolve`](@ref) or
 # [`Compete`](@ref), decided by the fill value type (see
@@ -61,7 +61,7 @@ skeleton
 
 cfr = 0.12
 
-pathogen_a = update(
+pathogen_a = fill_events(
     skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -94,7 +94,7 @@ probs(outcome)
 # The point of separating topology from fill: the same `skeleton` builds a
 # second pathogen's tree with no change to the diagram, only the numbers.
 
-pathogen_b = update(
+pathogen_b = fill_events(
     skeleton;
     onset = Gamma(2.3, 0.9),
     admission = LogNormal(0.7, 0.3),
@@ -109,7 +109,7 @@ pathogen_b = update(
 # loudly rather than silently building a half-specified tree.
 
 incomplete = try
-    update(skeleton; onset = Gamma(2.0, 1.0), admission = LogNormal(0.5, 0.4))
+    fill_events(skeleton; onset = Gamma(2.0, 1.0), admission = LogNormal(0.5, 0.4))
     nothing
 catch err
     err
@@ -123,7 +123,7 @@ sprint(showerror, incomplete)
 # filled with a bare distribution, no probabilities: the split then follows
 # from which cause-specific delay fires first, not a fixed rate.
 
-racing = update(
+racing = fill_events(
     skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -143,7 +143,7 @@ parallel_skeleton = @events begin
     onset → (admission & notification)
 end
 
-parallel_tree = update(
+parallel_tree = fill_events(
     parallel_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -173,7 +173,7 @@ end
 # chain builds a [`Compete`](@ref), and the death arm contributes its own icu
 # and death steps.
 
-nested_tree = update(
+nested_tree = fill_events(
     nested_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -192,7 +192,7 @@ event(nested_tree, :death_or_discharge, :death)
 # [`composed_to_table`](@ref)'s `:param` rows list the `delay` group once
 # rather than once per branch.
 
-tied = update(
+tied = fill_events(
     parallel_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = shared(:delay, Gamma(1.0, 1.0)),
@@ -208,7 +208,7 @@ composed_to_table(tied)
 # it fills a hole exactly like a bare distribution.
 # Here the onset delay's shape is uncertain rather than fixed at `2.0`.
 
-uncertain_tree = update(
+uncertain_tree = fill_events(
     skeleton;
     onset = (@uncertain Gamma(Normal(2.0, 0.3), 1.0)),
     admission = LogNormal(0.5, 0.4),
@@ -235,7 +235,7 @@ regional = varying(
     covariate = :region, reference = Gamma(2.0, 1.0)
 )
 
-varying_tree = update(
+varying_tree = fill_events(
     skeleton;
     onset = regional,
     admission = LogNormal(0.5, 0.4),
@@ -283,7 +283,7 @@ triage_skeleton = @events begin
     onset → admission → (death | discharge | transfer)
 end
 
-triage = update(
+triage = fill_events(
     triage_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -327,7 +327,7 @@ event(bumped, :onset)
 #
 # - [`@events`](@ref) lowers a `→`/`|`/`&` operator diagram to an
 # skeleton: names and structure, no distributions. -
-# [`update`](@ref ComposedDistributions.update)`(skeleton; name = fill, ...)` fills every hole and builds the
+# [`fill_events`](@ref ComposedDistributions.fill_events)`(skeleton; name = fill, ...)` fills every hole and builds the
 # concrete tree through the ordinary composer verbs, validating that every hole
 # is filled and every fill key names a hole. - The `|` group becomes a
 # [`Resolve`](@ref) or a [`Compete`](@ref) depending on whether the fill values

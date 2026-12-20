@@ -1,7 +1,7 @@
 @testitem "@events: a → chain fills to a Sequential" begin
     using ComposedDistributions: EventSkeleton
     using ComposedDistributions: Sequential
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events begin
@@ -10,7 +10,7 @@
     @test skel isa EventSkeleton
 
     da, db, dc = Gamma(2.0, 1.0), LogNormal(0.5, 0.4), Gamma(1.0, 1.5)
-    tree = update(skel; a = da, b = db, c = dc)
+    tree = fill_events(skel; a = da, b = db, c = dc)
 
     # Equal to the direct sequential build, same event names.
     @test tree == sequential(:a => da, :b => db, :c => dc)
@@ -26,23 +26,23 @@
 end
 
 @testitem "@events: a bare expression (no begin block) works" begin
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events a → b
-    tree = update(skel; a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4))
+    tree = fill_events(skel; a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4))
     @test tree == sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
 end
 
 @testitem "@events: a | node fills to Resolve on (dist, prob) tuples" begin
     using ComposedDistributions: Sequential, Resolve
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events begin
         onset → admission → (death | discharge)
     end
-    tree = update(
+    tree = fill_events(
         skel;
         onset = Gamma(2.0, 1.0),
         admission = LogNormal(0.5, 0.4),
@@ -61,7 +61,7 @@ end
 
 @testitem "@events: the residual last branch is a Resolve" begin
     using ComposedDistributions: Resolve
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     # The headline form: death carries a probability, discharge omits it and
@@ -69,7 +69,7 @@ end
     skel = @events begin
         onset → admission → (death | discharge)
     end
-    tree = update(
+    tree = fill_events(
         skel;
         onset = Gamma(2.0, 1.0),
         admission = LogNormal(0.5, 0.4),
@@ -85,13 +85,13 @@ end
 
 @testitem "@events: a | node fills to Compete on bare distributions" begin
     using ComposedDistributions: Compete
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events begin
         onset → (death | discharge)
     end
-    tree = update(
+    tree = fill_events(
         skel;
         onset = Gamma(2.0, 1.0),
         death = Gamma(1.5, 1.0),
@@ -104,14 +104,14 @@ end
 end
 
 @testitem "@events: a mixed | fill throws" begin
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events begin
         onset → (a | b | c)
     end
     # A bare-then-prob mix is not the residual shape and is rejected.
-    @test_throws ArgumentError update(
+    @test_throws ArgumentError fill_events(
         skel;
         onset = Gamma(2.0, 1.0),
         a = Gamma(1.5, 1.0),
@@ -122,13 +122,13 @@ end
 
 @testitem "@events: a & node fills to Parallel" begin
     using ComposedDistributions: Parallel
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events begin
         onset → (admission & notification)
     end
-    tree = update(
+    tree = fill_events(
         skel;
         onset = Gamma(2.0, 1.0),
         admission = LogNormal(0.5, 0.4),
@@ -142,23 +142,25 @@ end
 end
 
 @testitem "@events: an unfilled hole throws naming it" begin
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events begin
         a → b → c
     end
-    @test_throws "c" update(skel; a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4))
+    @test_throws "c" fill_events(
+        skel; a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4)
+    )
 end
 
 @testitem "@events: an unknown fill key throws" begin
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events begin
         a → b
     end
-    @test_throws ArgumentError update(
+    @test_throws ArgumentError fill_events(
         skel;
         a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4), z = Gamma(1.0, 1.0)
     )
@@ -174,13 +176,13 @@ end
 
 @testitem "@events: an @uncertain leaf fill stays uncertain" begin
     using ComposedDistributions: Uncertain
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
 
     skel = @events begin
         onset → admission
     end
-    tree = update(
+    tree = fill_events(
         skel;
         onset = (@uncertain Gamma(Normal(0.7, 0.2), 1.0)),
         admission = LogNormal(0.5, 0.4)
@@ -191,14 +193,14 @@ end
 end
 
 @testitem "@events: the realistic tree builds, rands and scores" begin
-    using ComposedDistributions: update
+    using ComposedDistributions: fill_events
     using Distributions
     using Random
 
     skel = @events begin
         onset → admission → (death | discharge)
     end
-    tree = update(
+    tree = fill_events(
         skel;
         onset = Gamma(2.0, 1.0),
         admission = LogNormal(0.5, 0.4),
