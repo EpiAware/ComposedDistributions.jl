@@ -32,7 +32,7 @@ CensoredDistributions = {rev = "440145395f5eaf46718ee23eeeda31156e12a286", url =
 ComposableRecurrences = {rev = "16b5e65f65f72495c45ef1c0318c9b1c0a9db114", url = "https://github.com/EpiAware/ComposableRecurrences.jl"}
 ComposedDistributions = {path = ".."}
 ConvolvedDistributions = {rev = "48a05e20c31a9dd1df319903ee519d76c520ce8c", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
-EpiAwareADTools = {rev = "f01091d5d38e17897d16ce4dde091e8a15cb03a7", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+EpiAwareADTools = {rev = "a9b80cad31f04fcf2cf154e4e4733799dd3ce23a", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 EpiAwarePackageTools = {rev = "d679a674448c463d57dd80821fd9466c5bdffac6", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 ModifiedDistributions = {rev = "ac9a0907643d9820268ecd59d9183529fd025ee2", url = "https://github.com/EpiAware/ModifiedDistributions.jl"}
 
