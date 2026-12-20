@@ -286,7 +286,7 @@ function _build_from_table(ix::_TableIndex, edge::Symbol)
         node_attrs = merge(_node_level_params(ix, edge), attrs[1])
         return from_table(layers[1], names, children, node_attrs)
     end
-    layers[1] === NoEvent && return NoEvent()
+    layers[1] === NoEvent && return no_event()
     return _build_leaf_from_table(ix, edge, layers, attrs)
 end
 

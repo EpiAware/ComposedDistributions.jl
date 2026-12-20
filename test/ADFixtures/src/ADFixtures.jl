@@ -594,10 +594,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                     Gamma(θ[1], 3.0),
                     age -> 1 / (1 + exp(-(θ[2] + θ[3] * (age - 60) / 20))),
                 ),
-                :recover => NoEvent(); covariate = :age
+                :recover => no_event(); covariate = :age
             )
             sum(data) do (r, a)
-                logpdf(instantiate(node, Context(age = a)), r)
+                logpdf(instantiate(node; age = a), r)
             end
         end,
         [2.0, -1.0, 1.0], (Constant(aged_records),)
@@ -647,7 +647,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Resolve event-time record with follow-up",
         (θ, data) -> begin
             node = resolve(
-                :death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()
+                :death => (Gamma(θ[1], 3.0), θ[2]), :recover => no_event()
             )
             sum(r -> logpdf(node, r), data)
         end,
@@ -706,7 +706,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             convolved(
                 Uniform(0.0, 1.0),
                 resolve(
-                    :death => (Gamma(θ[1], 3.0), θ[2]), :recover => NoEvent()
+                    :death => (Gamma(θ[1], 3.0), θ[2]), :recover => no_event()
                 )
             ),
             x

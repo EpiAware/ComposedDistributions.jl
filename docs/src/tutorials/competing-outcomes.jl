@@ -60,12 +60,12 @@ count(==(:death), draws) / length(draws)     # ≈ cfr
 
 # ## An outcome that only sometimes occurs
 #
-# A [`NoEvent`](@ref) branch carries the mass of cases that never resolve, so its
+# A [`no_event`](@ref) branch carries the mass of cases that never resolve, so its
 # probability is the residual and a draw of that branch has no event time.
 
 with_survivors = resolve(
     :death => (Gamma(1.5, 1.0), 0.2),
-    :recover => (Gamma(2.0, 1.5), 0.5), :survive => NoEvent()
+    :recover => (Gamma(2.0, 1.5), 0.5), :survive => no_event()
 )
 
 # A no-event draw returns a `missing` time.
@@ -130,7 +130,7 @@ rand(Xoshiro(1), history)
 # ## Summary
 #
 # - [`resolve`](@ref) sets the outcome split as fixed probabilities; a
-#   [`NoEvent`](@ref) branch carries cases that never resolve.
+#   [`no_event`](@ref) branch carries cases that never resolve.
 # - [`compete`](@ref) derives the split from racing hazards, coupling which
 #   outcome occurs to when.
 # - [`rand`](@ref)`(node; outcome = true)` reads the sampled outcome and time;

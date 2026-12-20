@@ -107,7 +107,7 @@ end
                 alpha = LogNormal(0.0, 0.3)
             ), 0.4,
         ),
-        :none => (NoEvent(), 0.6)
+        :none => (no_event(), 0.6)
     )
     @test _assert_codec_matches_table(withno) == :ok
 end

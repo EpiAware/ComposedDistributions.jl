@@ -27,7 +27,7 @@
         fork = compose((onset_admit = leaf, onset_test = other)),
         resolve = resolve(:death => (leaf, 0.3), :disch => (other, 0.7)),
         race = compete(:death => leaf, :disch => other),
-        no_event = resolve(:death => (leaf, 0.3), :rec => NoEvent()),
+        no_event = resolve(:death => (leaf, 0.3), :rec => no_event()),
     )
 
     # Whether a draw's terminal event happened: a chain's last event, or any

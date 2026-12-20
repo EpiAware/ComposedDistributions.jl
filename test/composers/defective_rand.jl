@@ -4,7 +4,7 @@
 
 @testitem "rand: a no-event outcome in a chain draws missing" begin
     using ComposedDistributions, Distributions, Random
-    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => NoEvent())
+    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
     t = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_outcome => r)
     draws = [rand(Xoshiro(i), t) for i in 1:4000]
     unrealised = d -> all(ismissing, values(d.admit_outcome))

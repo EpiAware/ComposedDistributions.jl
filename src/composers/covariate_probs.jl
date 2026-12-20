@@ -116,7 +116,7 @@ _outcome_time(c::_CovariateResolve, ::Int) = _throw_unresolved_probs(c)
         ArgumentError(
             "this one_of node's branch probabilities depend on the " *
                 "covariate $(repr(cov)); instantiate it first, e.g. " *
-                "`instantiate(tree, Context($(cov) = value))`"
+                "`instantiate(tree; $(cov) = value)`"
         )
     )
 end

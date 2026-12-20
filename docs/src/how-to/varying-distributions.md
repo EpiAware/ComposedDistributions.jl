@@ -8,18 +8,17 @@ Real delays are often **non-stationary**: an onset→admission delay shortens ov
     [`Varying`](@ref) and [`Uncertain`](@ref) are the two *deferred leaves*.
     See [Concepts](@ref concepts) for how they differ (observed covariate vs latent parameter) and share one resolution walk.
 
-## The three pieces
+## The two pieces
 
-- [`Varying`](@ref) — a leaf holding a map `covariate ↦ Distribution`, the covariate it reads (default `:time`), and a `reference` distribution it behaves as when no context is supplied.
-- [`Context`](@ref) — an open bag of covariates (`Context(time = 5.0)`, `Context(region = :north)`).
-- [`instantiate`](@ref)`(tree, ctx)` — resolves every varying leaf against the context and returns the same tree made concrete.
-  It is the identity on fixed leaves and on a `nothing` context, so existing stationary trees are untouched.
+- [`varying`](@ref) — builds a leaf holding a map `covariate ↦ Distribution`, the covariate it reads (default `:time`), and a `reference` distribution it behaves as until it is resolved.
+- [`instantiate`](@ref)`(tree; covariates...)` — resolves every varying leaf at the named covariate values (`time = 5.0`, `region = :north`) and returns the same tree made concrete.
+  It is the identity on fixed leaves, so existing stationary trees are untouched.
 
 !!! warning "Always `instantiate` before scoring or sampling"
     A [`Varying`](@ref) leaf behaves as its `reference` distribution (e.g. the `t = 0` delay) until you call [`instantiate`](@ref).
     Scoring or sampling a raw tree that still holds a `Varying` leaf, with `logpdf(tree, x)` or `rand(tree)`, does **not** error.
     It silently uses the reference, which is a wrong answer against real per-record times.
-    Always resolve first (`resolved = instantiate(tree, Context(time = t))`) and score the resolved tree.
+    Always resolve first (`resolved = instantiate(tree; time = t)`) and score the resolved tree.
     In a fitting loop, guard the call with [`has_varying`](@ref): `@assert !has_varying(resolved)`.
 
 ## A time-varying delay
@@ -36,7 +35,7 @@ mean(d)                                    # the reference (t = 0)
 Without a context the leaf behaves as its reference, the delay at `t = 0`.
 
 ```@example varying
-mean(instantiate(d, Context(time = 10.0))) # the delay at t = 10
+mean(instantiate(d; time = 10.0)) # the delay at t = 10
 ```
 
 Resolving at `t = 10` gives a longer mean delay, because the scale grows with time.
@@ -47,7 +46,7 @@ A `Varying` leaf drops into any composer as an ordinary leaf, because it *is* a 
 chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.02t)),
     :admit_death => LogNormal(0.5, 0.4))
 
-instantiate(chain, Context(time = 10.0))   # a concrete, stationary chain
+instantiate(chain; time = 10.0)   # a concrete, stationary chain
 ```
 
 Every varying step is now a fixed `Gamma`, so the chain scores and samples as usual.
@@ -61,7 +60,7 @@ Name the covariate and pass a `reference` (there is no meaningful `f(0.0)` for a
 by_region = varying(r -> r === :north ? Gamma(2.0, 1.0) : Gamma(3.0, 1.5);
     covariate = :region, reference = Gamma(2.0, 1.0))
 
-instantiate(by_region, Context(region = :south))
+instantiate(by_region; region = :south)
 ```
 
 The context's region picks the southern delay.
@@ -76,7 +75,7 @@ cfr(t) = 0.2 + 0.02t
 node = varying(t -> resolve(:death => (Gamma(1.5, 1.0), cfr(t)),
     :disch => Gamma(2.0, 1.5)))
 
-instantiate(node, Context(time = 10.0))    # a concrete Resolve, CFR = 0.4
+instantiate(node; time = 10.0)    # a concrete Resolve, CFR = 0.4
 ```
 
 The resolved node is an ordinary `Resolve` with the CFR at `t = 10`.
@@ -89,7 +88,7 @@ That is the categorical case of covariate indexing, so it resolves the same way:
 ```@example varying
 disj = choose(:index => Gamma(2.0, 1.0), :sourced => Gamma(4.0, 1.5))
 
-instantiate(disj, Context(kind = :index))
+instantiate(disj; kind = :index)
 ```
 
 The `kind` covariate selects the `:index` alternative.
@@ -98,14 +97,13 @@ The `kind` covariate selects the `:index` alternative.
 
 An *observed* covariate (time, region) and a *latent* parameter (one a sampler draws) use the same covariate channel.
 Only who fills the slot differs.
-[`with_covariates`](@ref) threads a latent value into the context alongside the observed covariates, so a leaf keyed on a parameter name resolves the same way:
+A latent value is passed alongside the observed covariates, so a leaf keyed on a parameter name resolves the same way:
 
 ```@example varying
 latent = varying(θ -> Gamma(θ, 1.0); covariate = :inc_shape,
     reference = Gamma(2.0, 1.0))
 
-ctx = with_covariates(Context(time = 4.0); inc_shape = 2.5)  # sampler adds θ
-instantiate(latent, ctx)
+instantiate(latent; time = 4.0, inc_shape = 2.5)  # a sampler fills θ
 ```
 
 This is the same generalisation as [`uncertain`](@ref), along a different index:
@@ -123,7 +121,7 @@ That operator is a *consumer* of the composed stack, not a composer itself, and 
 
 ```@example varying
 # Resolve the chain at each t, then collapse to its convolution kernel.
-kernel_at(t) = observed_distribution(instantiate(chain, Context(time = t)))
+kernel_at(t) = observed_distribution(instantiate(chain; time = t))
 
 kernels = [kernel_at(t) for t in 0:4]
 mean.(kernels)                             # the kernel mean drifts with time
@@ -135,4 +133,4 @@ mean.(kernels)                             # the kernel mean drifts with time
 
 ## Learning more
 
-- The full interface: [`Varying`](@ref), [`varying`](@ref), [`Context`](@ref), [`with_covariates`](@ref), [`rebind_covariates`](@ref), [`instantiate`](@ref) in the [Public API](@ref public-api).
+- The full interface: [`varying`](@ref) and [`instantiate`](@ref) in the [Public API](@ref public-api).

@@ -51,6 +51,7 @@ also carry the uncertain-distributions work's sampled parameters.
 # Examples
 ```jldoctest
 using ComposedDistributions
+using ComposedDistributions: Context
 
 ctx = Context(time = 4.0)
 ctx.covariates.time
@@ -124,6 +125,7 @@ the context already carries is an error. Re-bind an existing covariate with
 # Examples
 ```jldoctest
 using ComposedDistributions
+using ComposedDistributions: Context, with_covariates
 
 base = Context(time = 4.0)                       # observed covariates
 drawn = with_covariates(base; inc_shape = 2.3)   # sampler adds a latent param
@@ -180,6 +182,7 @@ with [`with_covariates`](@ref).
 # Examples
 ```jldoctest
 using ComposedDistributions
+using ComposedDistributions: Context, rebind_covariates
 
 ctx = Context(time = 4.0, inc_shape = 2.3)
 rebind_covariates(ctx; inc_shape = 2.5).covariates
@@ -217,7 +220,7 @@ ordinary leaf, and every `Distributions` method (`logpdf`, `cdf`, `mean`, `rand`
 scores and samples at its reference by default.
 
 [`instantiate`](@ref)`(d, ctx)` is the step that swaps the reference for `f`
-evaluated at the context's covariate: `instantiate(leaf, Context(time = 4.0))`
+evaluated at the context's covariate: `instantiate(leaf; time = 4.0)`
 returns `f(4.0)`. Resolve a whole tree at a context and then score / sample /
 convolve the concrete result.
 
@@ -278,7 +281,7 @@ using ComposedDistributions, Distributions
 # An onset->admit delay whose mean shortens over calendar time.
 d = varying(t -> Gamma(2.0, 1.0 + 0.1 * t); covariate = :time)
 mean(d)                                   # the reference (t = 0)
-mean(instantiate(d, Context(time = 5.0))) # the delay at t = 5
+mean(instantiate(d; time = 5.0)) # the delay at t = 5
 
 # output
 
@@ -327,8 +330,8 @@ it. `below` and `above` may themselves be composite nodes (a `Resolve`/
 using ComposedDistributions, Distributions
 
 sw = threshold(:x, 10.0; below = Gamma(2.0, 1.0), above = Gamma(2.0, 3.0))
-instantiate(sw, Context(x = 5.0))    # the `below` subtree
-instantiate(sw, Context(x = 15.0))   # the `above` subtree
+instantiate(sw; x = 5.0)    # the `below` subtree
+instantiate(sw; x = 15.0)   # the `above` subtree
 ```
 
 # See also
@@ -506,20 +509,25 @@ end
 
 @doc """
 
-Resolve a composed tree (or a leaf) against a [`Context`](@ref).
+Resolve a composed tree (or a leaf) at named covariate values.
 
-`instantiate(d, ctx)` walks a composed distribution and returns the same tree
-with every [`Varying`](@ref) leaf replaced by its distribution at the context's
-covariate; a fixed leaf is returned unchanged (the identity default), so a
-stationary tree is untouched and passing `nothing` is always a no-op. The result
-is a fully concrete composer that scores, samples and convolves exactly as a
-hand-built stationary tree would — non-stationarity is resolved here, before
-those steps, so the convolution / renewal layer receives a concrete kernel per
-context.
+`instantiate(d; covariates...)` walks a composed distribution and returns the
+same tree with every [`varying`](@ref) leaf replaced by its distribution at
+the covariate it reads; a fixed leaf is returned unchanged, so a stationary
+tree is untouched. The result is a fully concrete composer that scores,
+samples and convolves exactly as a hand-built stationary tree would:
+non-stationarity is resolved here, before those steps, so the convolution
+layer receives a concrete kernel per covariate value.
+
+`instantiate(d, ctx)` takes a prepared context instead, for an extension that
+defines its own `AbstractContext`; `instantiate(d, nothing)` is a no-op.
 
 # Arguments
-- `d`: a composer, a leaf, or a `Varying` leaf.
-- `ctx`: a [`Context`](@ref) of covariates, or `nothing` (a no-op).
+- `d`: a composer, a leaf, or a `varying` leaf.
+
+# Keyword Arguments
+- `covariates...`: covariate `name = value` pairs, such as `time = 5.0` or
+  `region = :north`.
 
 # Examples
 ```jldoctest
@@ -528,8 +536,8 @@ using ComposedDistributions: event
 
 chain = sequential(:onset_admit => varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     :admit_death => LogNormal(0.5, 0.4))
-at_day5 = instantiate(chain, Context(time = 5.0))  # concrete, stationary chain
-event(at_day5, :onset_admit)                       # the step's law at t = 5
+at_day5 = instantiate(chain; time = 5.0)  # concrete, stationary chain
+event(at_day5, :onset_admit)              # the step's law at t = 5
 
 # output
 
@@ -540,9 +548,10 @@ Parameters:
 ```
 
 # See also
-- [`Varying`](@ref), [`Context`](@ref): the leaf and the covariate bag.
+- [`varying`](@ref): the covariate-indexed leaf.
 - [`observed_distribution`](@ref): collapse the resolved chain to its kernel.
 """
+instantiate(d; covariates...) = instantiate(d, Context(NamedTuple(covariates)))
 instantiate(d, ::Nothing) = d
 instantiate(d, ::AbstractContext) = d
 # Recurses into the produced subtree, not just `d.f(...)` alone: `f` can
@@ -605,7 +614,7 @@ sampling a raw tree that still holds a `Varying` leaf silently uses the referenc
 not an error. Guard a scoring/sampling call in a fitting loop with this predicate:
 
 ```julia
-resolved = instantiate(tree, Context(time = t))
+resolved = instantiate(tree; time = t)
 @assert !has_varying(resolved)   # catch a forgotten instantiate before scoring
 logpdf(resolved, x)
 ```
@@ -623,7 +632,7 @@ using ComposedDistributions, Distributions
 tree = compose((onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     admit = LogNormal(0.5, 0.4)))
 has_varying(tree)                                    # a varying leaf remains
-has_varying(instantiate(tree, Context(time = 5.0)))  # resolved: false
+has_varying(instantiate(tree; time = 5.0))  # resolved: false
 
 # output
 
@@ -798,18 +807,20 @@ end
 
 @doc """
 
-The covariate names [`required_covariates`](@ref)`(d)` lists that a
-[`Context`](@ref) does not carry.
+The covariate names [`required_covariates`](@ref)`(d)` lists that a data
+source does not carry.
 
-`missing_covariates(d, ctx)` returns the (possibly empty) vector of covariate
-names required by `d` but absent from `ctx`, so a caller can validate a data
+`missing_covariates(d, names)` returns the (possibly empty) vector of covariate
+names required by `d` but absent from `names`, so a caller can validate a data
 source up front — confirming every needed covariate column is present before
 the first [`instantiate`](@ref) — rather than discovering a gap reactively,
-one covariate at a time, mid-resolution.
+one covariate at a time, mid-resolution. An extension that defines its own
+`AbstractContext` can pass a context in place of `names`.
 
 # Arguments
 - `d`: the composed distribution, node, or leaf to inspect.
-- `ctx`: the [`Context`](@ref) to check.
+- `names`: the covariate names the data source carries (a tuple or vector of
+  `Symbol`s), or a context.
 
 # Examples
 ```jldoctest
@@ -817,18 +828,22 @@ using ComposedDistributions, Distributions
 
 tree = compose((onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
     admit = LogNormal(0.5, 0.4)))
-missing_covariates(tree, Context(region = \"a\"))
-missing_covariates(tree, Context(time = 4.0))
+missing_covariates(tree, (:region,))
 
 # output
 
-Symbol[]
+1-element Vector{Symbol}:
+ :time
 ```
 
 # See also
 - [`required_covariates`](@ref): the full set this checks against.
 - [`instantiate`](@ref): resolve a tree once its covariates are all present.
 """
+function missing_covariates(d, names::Union{Tuple, AbstractVector})
+    required = keys(required_covariates(d))
+    return Symbol[name for name in required if !(name in names)]
+end
 function missing_covariates(d, ctx::AbstractContext)
     names = keys(required_covariates(d))
     return [name for name in names if !_has_covariate(ctx, name)]

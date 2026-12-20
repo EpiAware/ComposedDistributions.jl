@@ -1,4 +1,5 @@
 @testitem "CensoredDistributions extension: censoring wrappers as leaves" begin
+    using ComposedDistributions: Context
     using CensoredDistributions
     using CensoredDistributions: get_primary_event
     using ComposedDistributions
@@ -96,7 +97,7 @@
     vcens = double_interval_censored(vleaf, Uniform(0.0, 1.0); interval = 1)
     vtree = compose((onset = vcens,))
     @test has_varying(vtree)
-    inst = instantiate(vtree, Context(day = 3.0))
+    inst = instantiate(vtree; day = 3.0)
     @test !has_varying(inst)
     @test free_leaf(first(ComposedDistributions.node_children(inst))) ==
         Gamma(2.0, 1.3)
@@ -181,7 +182,7 @@ end
 
     # A tree that may end with no event censors a defective time.
     death = Gamma(4.0, 1.0)
-    defective = resolve(:death => (death, 0.3), :rec => NoEvent())
+    defective = resolve(:death => (death, 0.3), :rec => no_event())
     pc = primary_censored(defective, Uniform(0.0, 1.0))
     ref = quadgk(s -> 0.3 * pdf(death, 5.0 - s), 0.0, 1.0)[1]
     @test pdf(pc, 5.0) ≈ ref rtol = 1.0e-6

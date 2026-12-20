@@ -44,12 +44,12 @@ end
     d = varying(t -> Gamma(2.0, 1.0 + 0.1 * t))
 
     # A Varying leaf resolves to its map at the context covariate.
-    @test instantiate(d, Context(time = 5.0)) == Gamma(2.0, 1.5)
-    @test instantiate(d, Context(time = 0.0)) == Gamma(2.0, 1.0)
+    @test instantiate(d; time = 5.0) == Gamma(2.0, 1.5)
+    @test instantiate(d; time = 0.0) == Gamma(2.0, 1.0)
 
     # A fixed leaf is the identity under any context.
     fixed = LogNormal(0.5, 0.4)
-    @test instantiate(fixed, Context(time = 5.0)) === fixed
+    @test instantiate(fixed; time = 5.0) === fixed
 
     # `nothing` context is always a no-op.
     @test instantiate(d, nothing) === d
@@ -60,11 +60,11 @@ end
         k -> k === :north ? Gamma(2.0, 1.0) : Gamma(4.0, 1.0);
         covariate = :region, reference = Gamma(2.0, 1.0)
     )
-    @test instantiate(strat, Context(region = :north)) == Gamma(2.0, 1.0)
-    @test instantiate(strat, Context(region = :south)) == Gamma(4.0, 1.0)
+    @test instantiate(strat; region = :north) == Gamma(2.0, 1.0)
+    @test instantiate(strat; region = :south) == Gamma(4.0, 1.0)
 
     # A missing covariate is a clear error.
-    @test_throws ArgumentError instantiate(d, Context(region = :north))
+    @test_throws ArgumentError instantiate(d; region = :north)
 end
 
 @testitem "instantiate: resolves a tree to a concrete stationary tree" begin
@@ -78,7 +78,7 @@ end
         )
     )
 
-    resolved = instantiate(tree, Context(time = 5.0))
+    resolved = instantiate(tree; time = 5.0)
 
     # The resolved tree equals the hand-built stationary tree at t = 5, so it
     # scores / samples / convolves identically. Structure and names are kept.
@@ -92,7 +92,7 @@ end
     @test event_names(resolved) == event_names(tree)
 
     # Resolving at the origin reproduces the reference tree.
-    @test instantiate(tree, Context(time = 0.0)) ==
+    @test instantiate(tree; time = 0.0) ==
         compose(
         (
             onset_admit = Gamma(2.0, 1.0),
@@ -102,7 +102,7 @@ end
 
     # A stationary tree is untouched.
     stat = compose((a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4)))
-    @test instantiate(stat, Context(time = 5.0)) == stat
+    @test instantiate(stat; time = 5.0) == stat
 end
 
 @testitem "instantiate: through Sequential / Parallel / Resolve / Choose" begin
@@ -112,16 +112,16 @@ end
     v(a) = varying(t -> Gamma(a, 1.0 + 0.1 * t))
 
     seq = Sequential(v(2.0), LogNormal(0.5, 0.4))
-    @test instantiate(seq, Context(time = 10.0)) ==
+    @test instantiate(seq; time = 10.0) ==
         Sequential(Gamma(2.0, 2.0), LogNormal(0.5, 0.4))
 
     par = Parallel((v(1.0), v(3.0)), (:a, :b))
-    @test instantiate(par, Context(time = 10.0)) ==
+    @test instantiate(par; time = 10.0) ==
         Parallel((Gamma(1.0, 2.0), Gamma(3.0, 2.0)), (:a, :b))
 
     # A Resolve node: its varying delays resolve, branch probs preserved.
     res = resolve(:death => (v(1.5), 0.3), :disch => Gamma(2.0, 1.5))
-    rres = instantiate(res, Context(time = 10.0))
+    rres = instantiate(res; time = 10.0)
     @test rres isa ComposedDistributions.Resolve
     @test rres == resolve(
         :death => (Gamma(1.5, 2.0), 0.3),
@@ -130,12 +130,12 @@ end
 
     # A Choose node: the selected alternative resolves.
     ch = choose(:index => v(2.0), :sourced => Gamma(4.0, 1.5))
-    rch = instantiate(ch, Context(time = 10.0))
+    rch = instantiate(ch; time = 10.0)
     @test logpdf(rch, 3.0; kind = :index) == logpdf(Gamma(2.0, 2.0), 3.0)
 
     # A Compete racing-hazard node: its varying delays resolve in place.
     cmp = compete(:death => v(1.5), :recover => Gamma(3.0, 2.0))
-    rcmp = instantiate(cmp, Context(time = 10.0))
+    rcmp = instantiate(cmp; time = 10.0)
     @test rcmp isa ComposedDistributions.Compete
     @test rcmp == compete(
         :death => Gamma(1.5, 2.0), :recover => Gamma(3.0, 2.0)
@@ -152,7 +152,7 @@ end
 
     # A raw tree with a Varying leaf is flagged; the resolved tree is clean.
     @test has_varying(chain)
-    @test !has_varying(instantiate(chain, Context(time = 3.0)))
+    @test !has_varying(instantiate(chain; time = 3.0))
 
     # A stationary tree and a plain leaf are never flagged; a bare Varying is.
     @test !has_varying(
@@ -171,6 +171,7 @@ end
 end
 
 @testitem "required_covariates / required_parameters / missing_covariates" begin
+    using ComposedDistributions: Context
     using Distributions
 
     # A stationary, fully-concrete tree needs neither covariates nor parameters.
@@ -248,8 +249,8 @@ end
         :admit_death => LogNormal(0.5, 0.4)
     )
 
-    k0 = observed_distribution(instantiate(chain, Context(time = 0.0)))
-    k5 = observed_distribution(instantiate(chain, Context(time = 5.0)))
+    k0 = observed_distribution(instantiate(chain; time = 0.0))
+    k5 = observed_distribution(instantiate(chain; time = 5.0))
 
     # Different contexts give different kernels; each equals the stationary
     # collapse of the chain resolved at that context.
@@ -350,12 +351,12 @@ end
     )
 
     # Resolving at t = 10 gives the concrete Resolve with CFR 0.4.
-    @test instantiate(node, Context(time = 10.0)) ==
+    @test instantiate(node; time = 10.0) ==
         resolve(:death => (Gamma(1.5, 1.0), 0.4), :disch => Gamma(2.0, 1.5))
 
     # It nests as a univariate child of a chain and resolves in place.
     chain = Sequential(Gamma(2.0, 1.0), node)
-    @test instantiate(chain, Context(time = 10.0)) ==
+    @test instantiate(chain; time = 10.0) ==
         Sequential(
         Gamma(2.0, 1.0),
         resolve(:death => (Gamma(1.5, 1.0), 0.4), :disch => Gamma(2.0, 1.5))
@@ -363,6 +364,7 @@ end
 end
 
 @testitem "instantiate: a latent (sampled) parameter is just a covariate" begin
+    using ComposedDistributions: Context, with_covariates, rebind_covariates
     using Distributions
 
     # An uncertain leaf: its shape is a parameter the sampler draws, named as a
@@ -373,7 +375,7 @@ end
         θ -> Gamma(θ, 1.0); covariate = :inc_shape,
         reference = Gamma(2.0, 1.0)
     )
-    @test instantiate(leaf, Context(inc_shape = 3.0)) == Gamma(3.0, 1.0)
+    @test instantiate(leaf; inc_shape = 3.0) == Gamma(3.0, 1.0)
 
     # `with_covariates` threads a sampled parameter onto an observed context, so
     # observed covariates (time) and latent parameters (inc_shape) share one
@@ -398,7 +400,7 @@ end
         Context(time = 4.0); tmie = 5.0
     )
     @test_throws "Did you mean :inc_shap?" instantiate(
-        leaf, Context(inc_shap = 3.0)
+        leaf; inc_shap = 3.0
     )
 end
 
@@ -412,7 +414,7 @@ end
 
     # No selector in the context: every alternative is resolved, the Choose kept
     # (the forward-simulation form, where no data has named the branch).
-    resolved_all = instantiate(ch, Context(time = 10.0))
+    resolved_all = instantiate(ch; time = 10.0)
     @test resolved_all isa ComposedDistributions.Choose
     @test logpdf(resolved_all, 3.0; kind = :index) == logpdf(
         Gamma(2.0, 2.0), 3.0
@@ -420,12 +422,12 @@ end
 
     # Selector present: collapse to the chosen alternative, resolved at the
     # context — the categorical selection unified with covariate indexing.
-    @test instantiate(ch, Context(kind = :index, time = 10.0)) == Gamma(
+    @test instantiate(ch; kind = :index, time = 10.0) == Gamma(
         2.0, 2.0
     )
 
     # A stationary alternative selects with no other covariate needed.
-    @test instantiate(ch, Context(kind = :sourced)) == Gamma(4.0, 1.5)
+    @test instantiate(ch; kind = :sourced) == Gamma(4.0, 1.5)
 end
 
 @testitem "Varying wrapping a Resolve: node-aware, stable BEFORE resolution" begin
@@ -469,7 +471,7 @@ end
 
     # After instantiate the event-name set is unchanged in shape (stable
     # across resolution, per the wrapper's documented contract).
-    resolved = instantiate(node_v, Context(time = 10.0))
+    resolved = instantiate(node_v; time = 10.0)
     @test event_names(resolved) == event_names(node_v)
 end
 
@@ -512,6 +514,7 @@ end
 end
 
 @testitem "instantiate on a Varying fully resolves a nested Varying too" begin
+    using ComposedDistributions: Context, with_covariates
     using Distributions
 
     # `f` produces a Resolve whose `:death` outcome is ITSELF a further
@@ -546,11 +549,11 @@ end
     # The reference defaults to `below` (the pre-threshold regime).
     @test sw.reference == below
 
-    @test instantiate(sw, Context(x = 5.0)) == below
+    @test instantiate(sw; x = 5.0) == below
     # Right-continuous at the cutoff: the cutoff value itself uses `above`,
     # matching the ecosystem's step-function convention.
-    @test instantiate(sw, Context(x = 10.0)) == above
-    @test instantiate(sw, Context(x = 15.0)) == above
+    @test instantiate(sw; x = 10.0) == above
+    @test instantiate(sw; x = 15.0) == above
 
     # An explicit reference overrides the default.
     sw2 = ComposedDistributions.threshold(
@@ -565,8 +568,8 @@ end
         below = resolve(:a => (Gamma(1.0, 1.0), 0.5), :b => Gamma(2.0, 1.0)),
         above = Gamma(3.0, 1.0)
     )
-    @test instantiate(swc, Context(x = 0.0)) isa ComposedDistributions.Resolve
-    @test instantiate(swc, Context(x = 20.0)) == Gamma(3.0, 1.0)
+    @test instantiate(swc; x = 0.0) isa ComposedDistributions.Resolve
+    @test instantiate(swc; x = 20.0) == Gamma(3.0, 1.0)
 end
 
 @testitem "Varying: the rng-less and count draw forms delegate too" begin
@@ -727,7 +730,7 @@ end
     fitted = reconstruct(tree, [2.5])
     rec = (onset_admit = 1.0, admit_death = 2.0)
     ref = logpdf(Gamma(2.5, 1.0), 1.0) + logpdf(Gamma(2.0, 4.0), 2.0)
-    @test logpdf(instantiate(fitted, Context(time = 3.0)), rec) ≈ ref
+    @test logpdf(instantiate(fitted; time = 3.0), rec) ≈ ref
 
     # A varying leaf with estimated parameters is still refused: the map
     # ignores them.
@@ -739,4 +742,26 @@ end
         ),
     )
     @test_throws ArgumentError reconstruct(estimated, [1.0, 2.0])
+end
+
+@testitem "instantiate takes covariates as keywords" begin
+    using Distributions
+    using ComposedDistributions: Context
+
+    tree = compose(
+        (
+            onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
+            admit = varying(
+                r -> r == :north ? Gamma(1.0, 1.0) :
+                    Gamma(3.0, 1.0); covariate = :region,
+                reference = Gamma(1.0, 1.0)
+            ),
+        )
+    )
+    @test instantiate(tree; time = 5.0, region = :south) ==
+        instantiate(tree, Context(time = 5.0, region = :south))
+    @test missing_covariates(tree, (:region,)) == [:time]
+    @test isempty(missing_covariates(tree, [:time, :region]))
+    @test resolve(:a => (Gamma(2.0, 1.0), 0.4), :b => no_event()).delays[2] ===
+        no_event()
 end

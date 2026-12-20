@@ -110,7 +110,7 @@ end
 @testitem "Resolve: NoEvent branch is a defective marginal" begin
     using Distributions
 
-    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6))
+    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6))
     @test occurrence_probability(r) ≈ 0.4
     # A defective marginal has no scalar logpdf / as_mixture: the observed
     # non-occurrence mass is scored through the event-vector path instead.
@@ -121,7 +121,7 @@ end
 @testitem "Resolve: defective marginal survival" begin
     using Distributions
 
-    r = resolve(:event => (Gamma(2.0, 1.0), 0.6), :none => (NoEvent(), 0.4))
+    r = resolve(:event => (Gamma(2.0, 1.0), 0.6), :none => (no_event(), 0.4))
 
     # `cdf` sums only the occurring branches, so it rises to
     # `occurrence_probability` rather than one.
@@ -142,7 +142,7 @@ end
     # weighted average, renormalised by the occurrence probability.
     r2 = resolve(
         :a => (Gamma(2.0, 1.0), 0.3), :b => (Gamma(5.0, 1.0), 0.3),
-        :none => (NoEvent(), 0.4)
+        :none => (no_event(), 0.4)
     )
     @test mean(r2) ≈
         (0.3 * mean(Gamma(2.0, 1.0)) + 0.3 * mean(Gamma(5.0, 1.0))) / 0.6
@@ -162,7 +162,7 @@ end
 
     # No occurring branch at all: the conditional-on-occurrence mean would be
     # a `0/0` division, so it throws rather than silently returning `NaN`.
-    never = resolve(:a => (NoEvent(), 0.5), :b => (NoEvent(), 0.5))
+    never = resolve(:a => (no_event(), 0.5), :b => (no_event(), 0.5))
     @test occurrence_probability(never) == 0.0
     @test_throws ArgumentError mean(never)
 end
@@ -365,7 +365,7 @@ end
 
     @test_throws ArgumentError compete(
         :a => Gamma(2.0, 3.0),
-        :none => NoEvent()
+        :none => no_event()
     )
 end
 
@@ -947,7 +947,7 @@ end
 @testitem "rand(::Resolve; outcome): resolved name and delay, or missing" begin
     using Distributions, Random
 
-    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6))
+    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6))
     rng = MersenneTwister(3)
     seen = Set{Symbol}()
     for _ in 1:200
@@ -1619,9 +1619,9 @@ end
         shared(:s, truncated(Gamma(2.0, 1.0); upper = 10.0))
     ) == Gamma(2.0, 1.0)
 
-    node = resolve(:a => (Gamma(1.0, 1.0), 0.4), :none => (NoEvent(), 0.6))
+    node = resolve(:a => (Gamma(1.0, 1.0), 0.4), :none => (no_event(), 0.6))
     @test occurrence_probability(node) ≈ 0.4
-    @test occurrence_probability(NoEvent()) == 0.0
+    @test occurrence_probability(no_event()) == 0.0
     @test occurrence_probability(shared(:s, node)) ≈ 0.4
     # A branch whose delay is itself defective occurs with its probability
     # times the delay's own occurrence probability.

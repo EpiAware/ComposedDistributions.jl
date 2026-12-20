@@ -119,7 +119,7 @@ end
     EventRecordFixture,
 ] begin
     g = Gamma(2.0, 3.0)
-    r = resolve(:death => (g, 0.3), :recover => NoEvent())
+    r = resolve(:death => (g, 0.3), :recover => no_event())
     @test event_names(r) == (:event_1, :death, :recover)
     ref = 0.3 * quadgk(s -> cdf(g, 6.0 - s) - cdf(g, 5.0 - s), 0.0, 1.0)[1]
     windows = (
@@ -157,7 +157,7 @@ end
     EventRecordFixture,
 ] begin
     gd = Gamma(2.0, 3.0)
-    r = resolve(:death => (gd, 0.3), :recover => NoEvent())
+    r = resolve(:death => (gd, 0.3), :recover => no_event())
     t = sequential(:onset_admit => g1, :admit_outcome => r)
     @test event_names(t) == (:onset, :admit, :death, :recover)
 

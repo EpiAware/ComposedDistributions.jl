@@ -3,6 +3,7 @@
 # tree, and role-aware `update`.
 
 @testitem "composed_to_table: golden projection parity (role == :param filter)" begin
+    using ComposedDistributions: NoEvent
     using ComposedDistributions: Sequential, Parallel, Resolve, Compete, Choose
     using ComposedDistributions: pool
     using ComposedDistributions: update, _param_rows
@@ -38,7 +39,7 @@
         (branch_probs = Dirichlet(ones(2)),)
     )
     noevent_resolve = resolve(
-        :event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6)
+        :event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6)
     )
     inc = shared(:inc, Gamma(2.0, 1.0))
     shared_tree = choose(
@@ -169,7 +170,7 @@ end
             :death => (Gamma(2.0, 3.5), 0.3),
             :discharge => (Gamma(1.0, 8.0), 0.7)
         ),
-        resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6)),
+        resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6)),
         compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         choose(:index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4)),
         choose(
@@ -515,7 +516,7 @@ end
         :compete => compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         :no_event => resolve(
             :event => (Gamma(1.5, 1.0), 0.4),
-            :none => (NoEvent(), 0.6)
+            :none => (no_event(), 0.6)
         ),
         :resolve_fixed => fixed,
         # The two node-level shapes: an uncertain `Resolve`'s simplex prior

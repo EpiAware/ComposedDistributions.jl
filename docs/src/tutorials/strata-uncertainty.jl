@@ -44,18 +44,16 @@ template = compose((onset_admit = onset_admit, admit_death = admit_death))
 
 # ## Resolving per stratum
 #
-# [`instantiate`](@ref) resolves a whole tree against a [`Context`](@ref).
-# We combine an observed time and region with [`with_covariates`](@ref) and
-# resolve one concrete tree per stratum.
+# [`instantiate`](@ref) resolves a whole tree at named covariate values.
+# We pass an observed time and region and resolve one concrete tree per
+# stratum.
 
 north = instantiate(
-    template,
-    with_covariates(Context(region = :north); time = 5.0)
+    template; region = :north, time = 5.0
 )
 
 south = instantiate(
-    template,
-    with_covariates(Context(region = :south); time = 5.0)
+    template; region = :south, time = 5.0
 )
 
 # Each resolved tree is concrete and ready to score.
@@ -84,13 +82,11 @@ tied_template = compose(
 )
 
 north_tied = instantiate(
-    tied_template,
-    with_covariates(Context(region = :north); time = 5.0)
+    tied_template; region = :north, time = 5.0
 )
 
 south_tied = instantiate(
-    tied_template,
-    with_covariates(Context(region = :south); time = 5.0)
+    tied_template; region = :south, time = 5.0
 )
 
 # The tied reporting delay is the same leaf in both strata, while the admission
@@ -127,7 +123,7 @@ est_template = compose(
 # Resolving the stratum leaves the uncertain leaf in place: `instantiate` fills
 # the observed covariates, and the uncertain parameter is resolved later by a fit.
 
-resolved = instantiate(est_template, Context(time = 5.0))
+resolved = instantiate(est_template; time = 5.0)
 
 (has_varying = has_varying(resolved), has_uncertain = has_uncertain(resolved))
 
@@ -273,9 +269,9 @@ gamma_pool = compose(
 # ## Summary
 #
 # - A [`varying`](@ref) leaf reads an observed covariate; [`instantiate`](@ref)
-#   with a [`Context`](@ref) resolves a whole tree per stratum.
-# - [`with_covariates`](@ref) threads several covariates (time and region)
-#   together; [`has_varying`](@ref) guards a tree that is not yet resolved.
+#   with named covariates resolves a whole tree per stratum, and takes
+#   several at once (time and region); [`has_varying`](@ref) guards a tree
+#   that is not yet resolved.
 # - [`shared`](@ref) ties a parameter across strata, and the tie survives
 #   `instantiate`.
 # - [`pool`](@ref ComposedDistributions.pool) partially pools a parameter across the leaves of a group: each

@@ -7,7 +7,7 @@
 
     function resolve_at(k)
         leaf = varying(t -> Gamma(2.0, 1.0 + t); covariate = k)
-        return instantiate(compose((a = leaf,)), Context(time = 1.0))
+        return instantiate(compose((a = leaf,)); time = 1.0)
     end
     test_option_validation(resolve_at, (:time,); n = 10)
 

@@ -572,7 +572,7 @@ function _check_resolved_node(c::Varying)
         ArgumentError(
             "this tree has a covariate-indexed outcome node; instantiate it " *
                 "at the record's covariates first, e.g. " *
-                "`logpdf(instantiate(tree, Context(age = a)), record)`"
+                "`logpdf(instantiate(tree; age = a), record)`"
         )
     )
 end

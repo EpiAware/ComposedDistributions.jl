@@ -298,7 +298,7 @@ end
 
     @test has_varying(vc)
     @test has_varying(seq)
-    resolved = instantiate(seq, Context(time = 10.0))
+    resolved = instantiate(seq; time = 10.0)
     @test !has_varying(resolved)
     total = event(resolved, :total)
     @test total isa Convolved
@@ -309,7 +309,7 @@ end
     # identity up to reconstruction (== the same component-identical composite).
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
     @test !has_varying(conv)
-    @test instantiate(conv, Context(time = 3.0)) == conv
+    @test instantiate(conv; time = 3.0) == conv
 end
 
 @testitem "codec: a spec'd Convolved component counts one estimated dim" begin
@@ -453,7 +453,7 @@ end
     seq = sequential(:total => v, :report => LogNormal(0.5, 0.4))
 
     @test has_varying(seq)
-    resolved = instantiate(seq, Context(time = 10.0))
+    resolved = instantiate(seq; time = 10.0)
     @test !has_varying(resolved)
     @test event(resolved, :total) == conv_late
 

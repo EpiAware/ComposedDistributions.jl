@@ -19,7 +19,7 @@
     # A varying tree has no kernel until it is instantiated.
     @test_throws ArgumentError ComposableRecurrences.delay_masses(chain, lags)
 
-    trees = map(t -> instantiate(chain, Context(time = t)), times)
+    trees = map(t -> instantiate(chain; time = t), times)
     kernels = map(d -> ComposableRecurrences.delay_masses(d, lags), trees)
     @test all(k -> length(k) == lags, kernels)
     @test kernels[1] != kernels[2]
@@ -152,7 +152,7 @@ end
     node = resolve(
         :death => (Gamma(2.0, 1.0), 0.2),
         :discharge => (LogNormal(1.0, 0.5), 0.5),
-        :none => (NoEvent(), 0.3)
+        :none => (no_event(), 0.3)
     )
     tree = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)
     ops = event_convolutions(tree; lags)
@@ -218,7 +218,7 @@ end
         uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2)), lags
     )
     @test_throws ArgumentError masses(varying(t -> Gamma(2.0, 1.0 + t)), lags)
-    @test_throws ArgumentError masses(NoEvent(), lags)
+    @test_throws ArgumentError masses(no_event(), lags)
 end
 
 @testitem "event_convolutions: shared and discrete leaves" setup = [
