@@ -2566,7 +2566,7 @@ function node_rebuild(c::Resolve, delays::Tuple)
 end
 node_rebuild(c::Compete, delays::Tuple) = Compete(component_names(c), delays)
 function node_rebuild(d::Choose, alts::Tuple)
-    return Choose(component_names(d), alts, d.selector)
+    return Choose(component_names(d), alts, d.selector, d.rules)
 end
 
 @doc """
