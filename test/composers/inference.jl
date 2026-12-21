@@ -56,8 +56,14 @@ end
         :onset_admit => Gamma(θ[1], 1.0), :admit_death => LogNormal(θ[2], 0.4)
     )
     cut(θ) = truncated(chain(θ); on = :admit)
+    # Three or more outcomes build without the compiler stalling on them.
+    split3(θ) = resolve(
+        :a => (Gamma(θ[1], 1.0), 0.3), :b => (Gamma(5.0, 1.0), θ[2]),
+        :none => no_event()
+    )
     θ = [2.0, 0.3]
     @inferred split(θ)
+    @inferred split3(θ)
     @inferred anchored(θ)
     @inferred cut(θ)
 
