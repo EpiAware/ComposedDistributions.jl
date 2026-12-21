@@ -153,22 +153,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # Sequential chain: the composed value `logpdf` is a sum over the flat leaf
     # slices, so the gradient flows through each step's own `logpdf`. Score the
-    # two-value vector `[obs_i, 1.0]` (the second step held constant) so the
+    # two-value vectors `[obs_i, 1.0]` (the second step held constant) so the
     # differentiated parameters land on the first (Gamma) step.
+    # The vectors are built once, outside the objective: allocating them inside
+    # `sum` crashes Enzyme forward in its GC (an Enzyme bug, not ours).
+    step_values = permutedims(hcat(obs, ones(length(obs))))
     _push!(
         "Sequential Gamma+LogNormal logpdf",
-        (
-            θ,
-            obs
-        ) -> sum(
+        (θ, steps) -> sum(
             x -> logpdf(
                 sequential(
                     :a => Gamma(θ[1], θ[2]),
                     :b => LogNormal(0.5, 0.4)
-                ), [x, 1.0]
-            ), obs
+                ), x
+            ), eachcol(steps)
         ),
-        [2.0, 1.0], (Constant(obs),)
+        [2.0, 1.0], (Constant(step_values),)
     )
 
     # Resolve mixture marginal: the branch probability is a covariate quantity
