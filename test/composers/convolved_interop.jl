@@ -14,6 +14,44 @@
     @test_throws ArgumentError observed_distribution(ch)
 end
 
+@testitem "observed_distribution: a chain with defective steps" begin
+    using ComposedDistributions: no_event
+    using ConvolvedDistributions: convolved
+    using Distributions, Random
+
+    fire = resolve(:fire => (Gamma(2.0, 1.0), 0.7), :none => (no_event(), 0.3))
+    stop = resolve(:go => (Gamma(1.0, 1.0), 0.5), :none => (no_event(), 0.5))
+    chain = sequential(:a => LogNormal(0.5, 0.4), :b => fire, :c => stop)
+    # Whether the collapse is defective is known before collapsing.
+    p = occurrence_probability(chain)
+    @test p ≈ 0.35
+
+    total = observed_distribution(chain)
+    proper = convolved(LogNormal(0.5, 0.4), Gamma(2.0, 1.0), Gamma(1.0, 1.0))
+    @test occurrence_probability(total) ≈ p
+    @test cdf(total, Inf) ≈ p
+    @test ccdf(total, Inf) ≈ 1 - p
+    for x in (1.0, 4.0, 10.0)
+        @test cdf(total, x) ≈ p * cdf(proper, x) rtol = 1.0e-6
+        @test pdf(total, x) ≈ p * pdf(proper, x) rtol = 1.0e-6
+    end
+
+    # The collapsed survival matches the chain's simulated terminal time, with
+    # a step that never fires leaving the terminal event unreached.
+    rng = MersenneTwister(1)
+    n = 20_000
+    terminal = map(1:n) do _
+        t = rand(rng, LogNormal(0.5, 0.4))
+        rand(rng) < 0.7 || return Inf
+        t += rand(rng, Gamma(2.0, 1.0))
+        rand(rng) < 0.5 || return Inf
+        return t + rand(rng, Gamma(1.0, 1.0))
+    end
+    for x in (2.0, 5.0)
+        @test isapprox(ccdf(total, x), count(>(x), terminal) / n; atol = 0.015)
+    end
+end
+
 @testitem "difference(chain, chain): difference of observed totals" begin
     using ComposedDistributions: Sequential
     using Distributions
