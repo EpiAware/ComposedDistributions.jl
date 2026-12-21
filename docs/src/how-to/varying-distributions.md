@@ -94,6 +94,21 @@ instantiate(disj; kind = :index)
 
 The `kind` covariate selects the `:index` alternative.
 
+An alternative can also carry a predicate over the covariates, so a rule across several of them stays in the model.
+Predicate alternatives are tried in order, and the last alternative is a bare fallback.
+
+```@example varying
+severity = choose(
+    :severe => (Gamma(4.0, 1.5), x -> x.age > 65 && x.region === :north),
+    :mild => Gamma(2.0, 1.0); selector = :severity
+)
+
+instantiate(severity; age = 72, region = :north)
+```
+
+A 72-year-old in the north gets the `:severe` delay.
+`rand(severity, ComposedDistributions.Context(age = 72, region = :north))` draws a record that names the alternative it picked, so `logpdf` scores it as usual.
+
 ## Latent parameters (the uncertain-distributions bridge)
 
 An *observed* covariate (time, region) and a *latent* parameter (one a sampler draws) use the same covariate channel.
