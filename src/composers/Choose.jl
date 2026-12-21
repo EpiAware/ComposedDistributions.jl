@@ -116,9 +116,9 @@ end
 # The selector field name and the predicates are fixed structure, not free
 # parameters, so they ride `composed_to_table`'s `:attribute` rows rather than
 # the `:param` rows.
-node_attributes(d::Choose{names, A, Nothing}) where {names, A} =
-    (; selector = d.selector)
-node_attributes(d::Choose) = (; selector = d.selector, rules = d.rules)
+node_attributes(d::Choose) = _choose_attributes(d.selector, d.rules)
+_choose_attributes(selector, ::Nothing) = (; selector)
+_choose_attributes(selector, rules) = (; selector, rules)
 
 # The reverse: a `Choose` takes its names first and its selector last, not the
 # `(children, names)` the default `from_table` calls.
