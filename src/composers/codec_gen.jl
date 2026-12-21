@@ -70,18 +70,6 @@ end
     )
 end
 
-# Read the value at `(path..., param)` of a nested NamedTuple. Still used by
-# `Pool.jl`'s `pool_centred_logprior`, which reads a centred pooled member's
-# latent straight off the `unflatten`ed `nt` at a runtime-known path (a
-# per-evaluation but not per-slot walk, so a plain function is fine here).
-function _read_path(nt::NamedTuple, path::Tuple, param::Symbol)
-    node = nt
-    for k in path
-        node = getproperty(node, k)
-    end
-    return getproperty(node, param)
-end
-
 # --- generation-time layout context -----------------------------------------
 #
 # Mutable, generation-time-only bookkeeping threaded through the whole type

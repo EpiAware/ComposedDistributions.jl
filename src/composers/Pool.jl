@@ -781,12 +781,46 @@ ComposedDistributions.centred_pool_rows(tree)
 function centred_pool_rows(dist)
     s = _ParamSink()
     _walk_rows!(s, Set{Symbol}(), dist, ())
-    rows = Tuple{Tuple, Symbol, Pool}[]
+    rows = Any[]
     for i in eachindex(s.prior)
         s.prior[i] isa CentredPoolPrior || continue
-        push!(rows, (_split_edge(s.edge[i]), s.param[i], s.prior[i].pool))
+        path = _split_edge(s.edge[i])
+        push!(rows, _CentredPoolRow{path, s.param[i]}(s.prior[i].pool))
     end
-    return rows
+    return Tuple(rows)
+end
+
+# One centred row: its path and parameter live in the type, so reading the
+# member's value from the unflattened draw infers. It indexes and iterates as
+# the `(path, param, pool)` triple.
+struct _CentredPoolRow{path, param, P <: Pool}
+    pool::P
+end
+function _CentredPoolRow{path, param}(pool::P) where {path, param, P}
+    return _CentredPoolRow{path, param, P}(pool)
+end
+function _row_triple(r::_CentredPoolRow{path, param}) where {path, param}
+    return (path, param, r.pool)
+end
+Base.getindex(r::_CentredPoolRow, i::Int) = _row_triple(r)[i]
+Base.length(::_CentredPoolRow) = 3
+Base.iterate(r::_CentredPoolRow, i::Int = 1) =
+    i > 3 ? nothing : (r[i], i + 1)
+function Base.show(io::IO, r::_CentredPoolRow)
+    show(io, _row_triple(r))
+    return nothing
+end
+
+# The member's value at the row's path, read with the names known from the
+# type.
+function _read_row(nt::NamedTuple, ::_CentredPoolRow{path, param}) where {
+        path, param,
+    }
+    return _read_at(nt, Val(path), Val(param))
+end
+_read_at(node, ::Val{()}, ::Val{p}) where {p} = getproperty(node, p)
+function _read_at(node, ::Val{path}, v::Val) where {path}
+    return _read_at(getproperty(node, first(path)), Val(Base.tail(path)), v)
 end
 
 @doc raw"""
@@ -823,14 +857,14 @@ ComposedDistributions.pool_centred_logprior(rows, nt)
 # See also
 - [`centred_pool_rows`](@ref), [`CentredPoolPrior`](@ref)
 """
-function pool_centred_logprior(rows, nt)
-    isempty(rows) && return 0.0
-    return sum(rows) do (path, param, pool)
-        logpdf(
-            _collapse_population(pool.population, _pool_hyper(nt, pool)),
-            _read_path(nt, path, param)
-        )
-    end
+pool_centred_logprior(::Tuple{}, nt) = 0.0
+function pool_centred_logprior(rows::Tuple, nt)
+    return sum(r -> _centred_row_logprior(r, nt), rows)
+end
+
+function _centred_row_logprior(r::_CentredPoolRow, nt)
+    population = _collapse_population(r.pool.population, _pool_hyper(nt, r.pool))
+    return logpdf(population, _read_row(nt, r))
 end
 
 # --- group consistency gate --------------------------------------------------
