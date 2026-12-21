@@ -320,12 +320,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # them infects a third case, and no more arrive by then.
     seeded_tree = (
         cases = [
-            (id = 1, parent = missing, generation = 0, infection_time = 1.0,
-                n_contacts = 1, open = false, course = nothing),
-            (id = 2, parent = missing, generation = 0, infection_time = 3.5,
-                n_contacts = 0, open = false, course = nothing),
-            (id = 3, parent = 1, generation = 1, infection_time = 3.0,
-                n_contacts = 0, open = false, course = nothing),
+            (
+                id = 1, parent = missing, generation = 0, infection_time = 1.0,
+                n_contacts = 1, open = false, course = nothing,
+            ),
+            (
+                id = 2, parent = missing, generation = 0, infection_time = 3.5,
+                n_contacts = 0, open = false, course = nothing,
+            ),
+            (
+                id = 3, parent = 1, generation = 1, infection_time = 3.0,
+                n_contacts = 0, open = false, course = nothing,
+            ),
         ],
         contacts = [
             (infector = 1, infectee = 3, outcome = :transmit, time = 2.0),
