@@ -12,6 +12,12 @@ it to that quantity:
   from origin to the terminal event, the convolution of its steps, returned as
   a `Convolved`.
 
+A chain step that may never fire (a [`Resolve`](@ref) with a no-event branch)
+makes the total defective: its `cdf` rises to
+[`occurrence_probability`](@ref)`(seq)`, the product of the steps' occurrence
+probabilities, and the rest is mass that never arrives.
+Ask `occurrence_probability(seq) < 1` to know this before collapsing.
+
 A [`Parallel`](@ref) has several independent endpoints and so no single observed
 scalar; it is not lowered here.
 

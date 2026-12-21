@@ -120,8 +120,9 @@ _is_no_event(::Any) = false
 
 # Whether a one_of node carries a no-event branch (one of its delays is the
 # marker). Such a node is a defective marginal (the observed-time mass is
-# `< 1`), so its scalar `logpdf` / `mean` / `as_mixture` error: it is
-# multivariate / sub-stochastic, scored only through the event-vector path.
+# `< 1`): its scalar `cdf` and `logpdf` are the sub-stochastic sums over the
+# occurring branches, and `as_mixture` errors because a `MixtureModel` has mass
+# one.
 _has_no_event(c::AbstractOneOf) = any(_is_no_event, c.delays)
 
 # `_is_composer_outcome` / `_is_nonterminal` (the non-terminal one_of
@@ -832,9 +833,8 @@ function as_mixture(c::Resolve)
     # marginal time-to-resolution exists, so the scalar lowering is rejected.
     _is_nonterminal(c) && _nonterminal_marginal_error("as_mixture")
     # A no-event branch makes the observed-time mass `< 1` (a defective
-    # marginal), so there is no proper `MixtureModel` over the observed delays:
-    # the node is multivariate / sub-stochastic and is scored only through the
-    # event-vector path. Reject the scalar lowering with a clear message.
+    # marginal), so there is no proper `MixtureModel` over the observed delays.
+    # Reject the lowering with a clear message.
     _has_no_event(c) && _no_event_marginal_error("as_mixture")
     # The `Categorical` inside the `MixtureModel` needs a normalised weight set,
     # so reject an unnormalised `Resolve` (e.g. one built directly with
@@ -846,17 +846,17 @@ function as_mixture(c::Resolve)
     )
 end
 
-# A defective-marginal (no-event) one_of node has no scalar `logpdf` /
-# `as_mixture`: its observed-time mass is `< 1`, so it is multivariate and
-# scored only through the event-vector path (`mean`/`cdf`/`ccdf` are the
-# exception -- they report a well-defined defective/conditional value
-# instead; see `mean`/`cdf` below). Errors with a clear message.
+# A defective-marginal (no-event) one_of node has no `as_mixture`: its
+# observed-time mass is `< 1`, which a `MixtureModel` cannot hold. Its scalar
+# `logpdf`, `cdf` and `mean` report the defective (or conditional) value
+# instead; see them below. Errors with a clear message.
 function _no_event_marginal_error(what::AbstractString)
     throw(
         ArgumentError(
             "a Resolve node with a no-event branch is a defective " *
-                "marginal (its observed-time mass is < 1) and has no scalar " *
-                "`$(what)`; score it through the event-vector path (its " *
+                "marginal (its observed-time mass is < 1) and has no " *
+                "`$(what)`; use its sub-stochastic `cdf` / `logpdf`, or " *
+                "score it through the event-vector path (its " *
                 "observed-outcome / no-event record)"
         )
     )
@@ -886,9 +886,27 @@ params(c::Resolve) = (map(params, c.delays), c.branch_probs)
 
 # The univariate interface delegates to the mixture lowering, so a `Resolve`
 # behaves as the marginal time-to-resolution wherever a distribution is needed.
-Base.minimum(c::Resolve) = minimum(as_mixture(c))
-Base.maximum(c::Resolve) = maximum(as_mixture(c))
-insupport(c::Resolve, x::Real) = insupport(as_mixture(c), x)
+# A no-event branch has no time, so a defective node's support is that of its
+# occurring branches.
+function Base.minimum(c::Resolve)
+    _has_no_event(c) || return minimum(as_mixture(c))
+    return _occurring_bound(minimum, min, Inf, c)
+end
+function Base.maximum(c::Resolve)
+    _has_no_event(c) || return maximum(as_mixture(c))
+    return _occurring_bound(maximum, max, -Inf, c)
+end
+function insupport(c::Resolve, x::Real)
+    _has_no_event(c) || return insupport(as_mixture(c), x)
+    return any(d -> !_is_no_event(d) && insupport(d, x), c.delays)
+end
+
+function _occurring_bound(f::F, op::O, init::Float64, c::Resolve) where {F, O}
+    _is_nonterminal(c) && _nonterminal_marginal_error("support")
+    return foldl(c.delays; init) do bound, d
+        _is_no_event(d) ? bound : op(bound, Float64(f(d)))
+    end
+end
 
 @doc """
 
@@ -921,7 +939,21 @@ function mean(c::Resolve)
     return total / occ
 end
 
-var(c::Resolve) = var(as_mixture(c))
+# Like `mean`, a defective node reports the conditional-on-occurrence variance:
+# the mixture variance of its occurring branches, renormalised by
+# `occurrence_probability`.
+function var(c::Resolve)
+    _is_nonterminal(c) && _nonterminal_marginal_error("var")
+    _has_no_event(c) || return var(as_mixture(c))
+    m = mean(c)
+    second = zero(float(eltype(c.branch_probs)))
+    @inbounds for i in 1:_n_branches(c)
+        d = c.delays[i]
+        _is_no_event(d) && continue
+        second += c.branch_probs[i] * (var(d) + mean(d)^2)
+    end
+    return second / occurrence_probability(c) - m^2
+end
 
 @doc """
 
@@ -935,11 +967,15 @@ gradient w.r.t. a covariate case-fatality term (`logistic(Xβ)`) when a
 The explicit log-sum-exp keeps the probabilities' element type, so a `Dual`
 propagates exactly as on the censored-tree scorer.
 
-See also: [`as_mixture`](@ref)
+For a defective node (a no-event branch present) a no-event branch has no
+density, so it is skipped: the result is the log sub-density
+`log Σ_i p_i f_i(x)` over the occurring branches, which integrates to
+[`occurrence_probability`](@ref)`(c)` and matches [`cdf`](@ref).
+
+See also: [`as_mixture`](@ref), [`occurrence_probability`](@ref)
 """
 function logpdf(c::Resolve, x::Real)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
-    _has_no_event(c) && _no_event_marginal_error("logpdf")
     return _one_of_logmix(c.branch_probs, c.delays, x)
 end
 

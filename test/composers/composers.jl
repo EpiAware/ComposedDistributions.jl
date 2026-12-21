@@ -112,9 +112,14 @@ end
 
     r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6))
     @test occurrence_probability(r) ≈ 0.4
-    # A defective marginal has no scalar logpdf / as_mixture: the observed
-    # non-occurrence mass is scored through the event-vector path instead.
-    @test_throws ArgumentError logpdf(r, 2.0)
+    # The scalar density is the sub-density of the occurring branch, and the
+    # support is that branch's.
+    @test logpdf(r, 2.0) ≈ log(0.4) + logpdf(Gamma(1.5, 1.0), 2.0)
+    @test minimum(r) == 0.0
+    @test maximum(r) == Inf
+    @test insupport(r, 2.0)
+    @test !insupport(r, -1.0)
+    # A `MixtureModel` has mass one, so a defective node has no mixture form.
     @test_throws ArgumentError as_mixture(r)
 end
 
