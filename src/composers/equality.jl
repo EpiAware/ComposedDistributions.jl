@@ -26,7 +26,8 @@ Base.:(==)(::Compete, ::Resolve) = false
 Base.:(==)(::NoEvent, ::NoEvent) = true
 function Base.:(==)(a::Choose, b::Choose)
     return component_names(a) == component_names(b) &&
-        a.alternatives == b.alternatives && a.selector == b.selector
+        a.alternatives == b.alternatives && a.selector == b.selector &&
+        a.rules == b.rules
 end
 
 Base.hash(d::Sequential, h::UInt) = hash(d.components, hash(:Sequential, h))
@@ -46,7 +47,9 @@ end
 Base.hash(::NoEvent, h::UInt) = hash(:NoEvent, h)
 function Base.hash(d::Choose, h::UInt)
     return hash(
-        d.selector,
-        hash(d.alternatives, hash(component_names(d), hash(:Choose, h)))
+        d.rules, hash(
+            d.selector,
+            hash(d.alternatives, hash(component_names(d), hash(:Choose, h)))
+        )
     )
 end

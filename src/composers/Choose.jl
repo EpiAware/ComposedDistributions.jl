@@ -47,22 +47,27 @@ shared by every alternative that uses it.
   with [`component_names`](@ref)).
 - `alternatives`: tuple of the alternative distributions, one per name.
 - `selector`: the row field name (`Symbol`) whose value selects an alternative.
+- `rules`: `nothing`, or one predicate per alternative (the last `nothing`,
+  the fallback) that picks an alternative from the covariates when no
+  `selector` value is given.
 
 # See also
 - [`choose`](@ref): friendly constructor over `name => dist` pairs
 - [`Resolve`](@ref): exactly one of several shared-origin outcomes (mixture)
 - [`Parallel`](@ref): independent shared-origin branches (product)
 """
-struct Choose{names, A <: Tuple} <:
+struct Choose{names, A <: Tuple, R} <:
     AbstractComposedDistribution{Multivariate, Continuous}
     "Tuple of the alternative distributions, one per name."
     alternatives::A
     "The row field name (`Symbol`) whose value selects an alternative."
     selector::Symbol
+    "`nothing`, or one predicate per alternative, the last the fallback."
+    rules::R
 
-    function Choose{names}(alternatives::A, selector::Symbol) where {
-            names, A <: Tuple,
-        }
+    function Choose{names}(
+            alternatives::A, selector::Symbol, rules::R = nothing
+        ) where {names, A <: Tuple, R}
         N = length(names)
         N >= 2 ||
             throw(ArgumentError("Choose needs at least two alternatives"))
@@ -82,22 +87,38 @@ struct Choose{names, A <: Tuple} <:
                     "or a nested composer; got $(map(typeof, alternatives))"
             )
         )
-        return new{names, A}(alternatives, selector)
+        _check_rules(rules, N)
+        return new{names, A, R}(alternatives, selector, rules)
     end
+end
+
+_check_rules(::Nothing, n) = nothing
+function _check_rules(rules::Tuple, n)
+    length(rules) == n && last(rules) === nothing &&
+        all(r -> r !== nothing, Base.front(rules)) || throw(
+        ArgumentError(
+            "a predicate-driven choose needs a predicate on every " *
+                "alternative but the last, which is the bare fallback"
+        )
+    )
+    return nothing
 end
 
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `choose`/`compose` pass, with
 # no call-site change from the field-based constructor.
-function Choose(names::K, alternatives::A, selector::Symbol) where {
-        N, K <: NTuple{N, Symbol}, A <: Tuple,
-    }
-    return Choose{names}(alternatives, selector)
+function Choose(
+        names::K, alternatives::A, selector::Symbol, rules = nothing
+    ) where {N, K <: NTuple{N, Symbol}, A <: Tuple}
+    return Choose{names}(alternatives, selector, rules)
 end
 
-# The selector field name is fixed structure, not a free parameter, so it
-# rides `composed_to_table`'s `:attribute` rows rather than the `:param` rows.
-node_attributes(d::Choose) = (; selector = d.selector)
+# The selector field name and the predicates are fixed structure, not free
+# parameters, so they ride `composed_to_table`'s `:attribute` rows rather than
+# the `:param` rows.
+node_attributes(d::Choose) = _choose_attributes(d.selector, d.rules)
+_choose_attributes(selector, ::Nothing) = (; selector)
+_choose_attributes(selector, rules) = (; selector, rules)
 
 # The reverse: a `Choose` takes its names first and its selector last, not the
 # `(children, names)` the default `from_table` calls.
@@ -105,7 +126,7 @@ function from_table(
         ::Type{<:Choose}, names::Tuple, children::Tuple,
         attrs::NamedTuple
     )
-    return Choose(names, children, attrs.selector)
+    return Choose(names, children, attrs.selector, get(attrs, :rules, nothing))
 end
 
 @doc """
@@ -123,7 +144,10 @@ alternatives are required and their names must be unique.
   (a `UnivariateDistribution` or a nested composer). A single named tuple
   `(name = dist, …)` is the equivalent positional spelling for hand-written
   alternatives, kept separate from the `selector` keyword; use Pairs for
-  data-driven or computed names.
+  data-driven or computed names. An alternative may instead be
+  `name => (dist, predicate)`, a predicate of the covariates (a `NamedTuple`)
+  returning `true` when it applies; such alternatives are tried in order, and
+  the last alternative is then a bare `name => dist` fallback.
 
 # Keyword Arguments
 - `selector`: the row field name (`Symbol`) whose value picks an alternative
@@ -144,6 +168,22 @@ logpdf(d, 3.0; kind = :index)
 # output
 
 -1.9013877113318902
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+# Severe for over-65s in the north, mild otherwise: the rule stays in the
+# model, and a draw records the alternative it picked.
+d = choose(
+    :severe => (Gamma(4.0, 1.5), x -> x.age > 65 && x.region === :north),
+    :mild => Gamma(2.0, 1.0); selector = :severity
+)
+instantiate(d; age = 72, region = :north) == Gamma(4.0, 1.5)
+
+# output
+
+true
 ```
 
 ```jldoctest
@@ -174,8 +214,26 @@ function choose(alternatives::Pair...; selector::Symbol = :kind)
     names = map(a -> a.first, alternatives)
     all(n -> n isa Symbol, names) ||
         throw(ArgumentError("each Choose alternative name must be a Symbol"))
-    dists = map(a -> a.second, alternatives)
-    return Choose(names, dists, selector)
+    payloads = map(a -> a.second, alternatives)
+    any(_is_rule_payload, payloads) || return Choose(names, payloads, selector)
+    dists = map(p -> _is_rule_payload(p) ? first(p) : p, payloads)
+    rules = map(p -> _is_rule_payload(p) ? last(p) : nothing, payloads)
+    return Choose(names, dists, selector, rules)
+end
+
+# A `(delay, predicate)` alternative: picked when the predicate holds.
+_is_rule_payload(::Tuple{Any, Function}) = true
+_is_rule_payload(::Any) = false
+
+# The alternative a covariate set picks: the first whose predicate holds, or
+# the fallback.
+function _select(d::Choose, covariates::NamedTuple)
+    names = component_names(d)
+    for (name, rule) in zip(names, d.rules)
+        rule === nothing && return name
+        rule(covariates) === true && return name
+    end
+    return last(names)
 end
 
 # Positional NamedTuple spelling: `(a = d1, …)` lowers to `:a => d1, …` Pairs,

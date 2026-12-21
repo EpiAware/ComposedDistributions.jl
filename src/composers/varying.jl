@@ -591,7 +591,61 @@ function instantiate(d::Choose, ctx::AbstractContext)
     if _has_covariate(ctx, d.selector)
         return instantiate(_pick(d, _covariate(ctx, d.selector)), ctx)
     end
+    d.rules === nothing ||
+        return instantiate(_pick(d, _select(d, ctx.covariates)), ctx)
     return node_rebuild(d, map(c -> instantiate(c, ctx), node_children(d)))
+end
+
+@doc """
+
+    rand(rng, d::Choose, ctx)
+
+Draw from the alternative a covariate context picks, as a record tagging it.
+
+The context picks by its `selector` value when it has one, and otherwise by the
+alternatives' predicates (see [`choose`](@ref)). The draw is the chosen
+alternative, resolved at `ctx`, in a record whose `selector` field names it,
+so [`logpdf`](@ref) scores it with no extra argument.
+
+# Arguments
+- `rng`: random number generator. Defaults to the global one.
+- `d`: the [`Choose`](@ref) node to draw from.
+- `ctx`: the covariate [`Context`](@ref ComposedDistributions.Context).
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+using ComposedDistributions: Context
+
+d = choose(
+    :severe => (Gamma(4.0, 1.5), x -> x.age > 65),
+    :mild => Gamma(2.0, 1.0); selector = :severity
+)
+rand(Xoshiro(1), d, Context(age = 72)).severity
+
+# output
+
+:severe
+```
+
+See also: [`choose`](@ref), [`logpdf`](@ref)
+"""
+function Base.rand(rng::AbstractRNG, d::Choose, ctx::AbstractContext)
+    name = _chosen_name(d, ctx)
+    alt = instantiate(_pick(d, name), ctx)
+    return _choose_tagged_record(d, name, rand(rng, alt))
+end
+Base.rand(d::Choose, ctx::AbstractContext) = rand(default_rng(), d, ctx)
+
+function _chosen_name(d::Choose, ctx::AbstractContext)
+    _has_covariate(ctx, d.selector) && return _covariate(ctx, d.selector)
+    d.rules === nothing && throw(
+        ArgumentError(
+            "this choose picks by its selector $(repr(d.selector)), which " *
+                "the context does not carry"
+        )
+    )
+    return _select(d, ctx.covariates)
 end
 
 # A tagged shared leaf keeps its tag through resolution (the resolved value is
