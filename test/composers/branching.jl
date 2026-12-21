@@ -176,3 +176,52 @@ end
     first_cases = more.cases[1:length(gens.cases)]
     @test all(c -> !(c.n_contacts isa Missing), first_cases)
 end
+
+@testitem "branching: a tree where only infections are seen" setup = [
+    BranchingTrees,
+] begin
+    # Two cases seen to day 6; case 1 infected case 2 on day 2. With Poisson
+    # offspring the count term is `m log λ - λ p`, `p` the chance a contact
+    # infects by day 6.
+    b = branching(Poisson(1.2), gt)
+    tree = (
+        cases = [
+            (
+                id = 1, parent = missing, generation = 0, infection_time = 0.0,
+                n_contacts = missing, open = true, course = nothing,
+            ),
+            (
+                id = 2, parent = 1, generation = 1, infection_time = 2.0,
+                n_contacts = missing, open = true, course = nothing,
+            ),
+        ],
+        contacts = [
+            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+        ],
+        obs_time = 6.0, observed = :infections,
+    )
+    expected = log(1.2) - 1.2 * cdf(gt, 6.0) + logpdf(gt, 2.0) -
+        1.2 * cdf(gt, 4.0)
+    @test logpdf(b, tree) ≈ expected
+
+    # The general count term against closed forms: the Poisson one above and
+    # the negative binomial `m`-th factorial moment generating function.
+    w = ComposedDistributions._thinned_count_logweight
+    general(d, m, p) = invoke(w, Tuple{Any, Int, Any}, d, m, p)
+    @test general(Poisson(2.0), 3, 0.4) ≈ w(Poisson(2.0), 3, 0.4)
+    r, q, m, p = 0.7, 0.3, 2, 0.6
+    nb = log(prod(r + k for k in 0:(m - 1))) + m * log(1 - q) + r * log(q) -
+        (r + m) * log(1 - (1 - q) * (1 - p))
+    @test general(NegativeBinomial(r, q), m, p) ≈ nb
+
+    # A blocker thins the infections through the contact's `:transmit` sub-law.
+    blocked = branching(Poisson(3.0), case, contact)
+    seen = rand(
+        MersenneTwister(10), blocked; max_time = 12.0, observed = :infections
+    )
+    @test seen.observed === :infections
+    @test all(c -> c.outcome === :transmit, seen.contacts)
+    @test isfinite(logpdf(blocked, seen))
+    @test_throws ArgumentError rand(blocked; given = seen, max_time = 20.0)
+    @test_throws ArgumentError rand(blocked; observed = :cases)
+end

@@ -37,7 +37,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _table_uses_event_windows, _table_event_vectors, _table_obs_times,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
-    _throw_logpdf_dimmismatch
+    _throw_logpdf_dimmismatch, _count_cutoff
+using Distributions: DiscreteUnivariateDistribution
 using Mooncake: Mooncake
 
 # The codec's string-machinery shields (see the module docstring).
@@ -53,6 +54,12 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_panel_breaks), Compete, Float64, Float64, Tuple,
+}
+
+# Where a transmission tree's count sum stops is chosen from the offspring
+# law's quantile, like a node count; it carries no derivative.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_count_cutoff), DiscreteUnivariateDistribution,
 }
 
 # A tree's event and value names are built from its edge names with string
