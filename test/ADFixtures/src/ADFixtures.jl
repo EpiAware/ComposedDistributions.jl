@@ -35,7 +35,7 @@ __precompile__(false)
 using ComposedDistributions
 using ComposedDistributions: unflatten, update, reconstruct
 using Distributions: Dirac, Exponential, Gamma, LogNormal, Normal, Uniform,
-    logpdf, probs, truncated, censored
+    cdf, logpdf, probs, truncated, censored
 using ConvolvedDistributions: convolved
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -189,6 +189,43 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), obs
         ),
         [1.5, 2.0, 0.3], (Constant(obs),)
+    )
+
+    # Defective Resolve marginal: a no-event branch makes the scalar density a
+    # sub-density, so the gradient reaches the occurring branch's shape and the
+    # occurrence probability through the same `_one_of_logmix` reduction.
+    _push!(
+        "Resolve defective marginal logpdf",
+        (
+            θ,
+            obs
+        ) -> sum(
+            x -> logpdf(
+                resolve(
+                    :death => (Gamma(θ[1], 1.0), θ[2]),
+                    :none => no_event()
+                ), x
+            ), obs
+        ),
+        [1.5, 0.3], (Constant(obs),)
+    )
+
+    # A chain with a step that may never fire collapses to a defective
+    # convolved total, whose cdf carries the step's occurrence probability.
+    _push!(
+        "Sequential defective collapse cdf",
+        (θ, x) -> cdf(
+            observed_distribution(
+                sequential(
+                    :a => LogNormal(0.5, 0.4),
+                    :b => resolve(
+                        :fire => (Gamma(θ[1], 1.0), θ[2]),
+                        :none => no_event()
+                    )
+                )
+            ), x
+        ),
+        [2.0, 0.7], (Constant(4.0),)
     )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
