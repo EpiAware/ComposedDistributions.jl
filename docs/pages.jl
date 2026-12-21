@@ -47,6 +47,7 @@ pages = [
     "Explanation" => [
         "Concepts" => "explanation/concepts.md",
         "Records, censoring and follow-up" => "explanation/records-and-censoring.md",
+        "Scope and boundary" => "explanation/scope-and-boundary.md",
     ],
     "Reference" => [
         "Public API" => "lib/public.md",
