@@ -740,7 +740,8 @@ end
 
 @doc raw"""
 
-The centred pooled parameters' `(path, param, pool)` triples, in table order.
+The centred pooled parameters' `(path, param, pool)` rows, in table order,
+as a `Tuple`.
 
 Collected from one `_ParamSink` walk (typically at
 `distribution_to_logdensity` construction time) — the same zero-extra-work
@@ -766,13 +767,13 @@ using ComposedDistributions: pool
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
         alpha = pool(:region, Beta(2.0, 3.0))),
     south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
-ComposedDistributions.centred_pool_rows(tree)
+rows = ComposedDistributions.centred_pool_rows(tree)
+foreach(println, rows)
 
 # output
 
-2-element Vector{Tuple{Tuple, Symbol, ComposedDistributions.Pool}}:
- ((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
- ((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
+((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
+((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
@@ -863,7 +864,8 @@ function pool_centred_logprior(rows::Tuple, nt)
 end
 
 function _centred_row_logprior(r::_CentredPoolRow, nt)
-    population = _collapse_population(r.pool.population, _pool_hyper(nt, r.pool))
+    hyper = _pool_hyper(nt, r.pool)
+    population = _collapse_population(r.pool.population, hyper)
     return logpdf(population, _read_row(nt, r))
 end
 
