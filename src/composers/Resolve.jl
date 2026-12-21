@@ -513,9 +513,7 @@ mean(node)
 - [`compose`](@ref): the front-end that nests a `Resolve` as a branch
 - [`Sequential`](@ref), [`Parallel`](@ref): the sibling composers
 """
-Base.@constprop :aggressive function resolve(
-        outcomes::Pair...; covariate::Symbol = :time
-    )
+function resolve(outcomes::Pair...; covariate::Symbol = :time)
     length(outcomes) >= 2 ||
         throw(ArgumentError("resolve needs at least two outcomes"))
     # `map`, not `Tuple(gen)`, to keep the payload tuple type-stable and off the
