@@ -225,3 +225,63 @@ end
     @test_throws ArgumentError rand(blocked; given = seen, max_time = 20.0)
     @test_throws ArgumentError rand(blocked; observed = :cases)
 end
+
+@testitem "branching: index cases arriving by a seeds law" setup = [
+    BranchingTrees,
+] begin
+    # Two index cases arrive at days 1 and 3.5 from exponential gaps, and
+    # none more by day 6; neither has contacts.
+    gap = Exponential(2.0)
+    b = branching(Poisson(0.5), gt; seeds = gap)
+    tree = (
+        cases = [
+            (
+                id = 1, parent = missing, generation = 0, infection_time = 1.0,
+                n_contacts = 0, open = false, course = nothing,
+            ),
+            (
+                id = 2, parent = missing, generation = 0, infection_time = 3.5,
+                n_contacts = 0, open = false, course = nothing,
+            ),
+        ],
+        contacts = NamedTuple[],
+        obs_time = 6.0,
+    )
+    expected = logpdf(gap, 1.0) + logpdf(gap, 2.5) + logccdf(gap, 2.5) +
+        2 * logpdf(Poisson(0.5), 0)
+    @test logpdf(b, tree) ≈ expected
+
+    # Without onward spread the arrivals by day 20 are Poisson with mean 10.
+    quiet = branching(Poisson(0.0), gt; seeds = gap)
+    rng = MersenneTwister(11)
+    counts = [length(rand(rng, quiet; max_time = 20.0).cases) for _ in 1:2000]
+    @test isapprox(sum(counts) / 2000, 10.0; atol = 0.3)
+
+    # A gap law with a `time` covariate is resolved at the previous arrival.
+    rising = branching(
+        Poisson(0.0), gt; seeds = varying(t -> Exponential(1 / (1 + t / 5)))
+    )
+    @test length(rand(MersenneTwister(12), rising; max_time = 10.0).cases) >= 1
+
+    # Arrivals do not stop on their own, so a draw needs a budget.
+    @test_throws ArgumentError rand(b)
+
+    # A forecast continues the arrivals after the observed obs_time.
+    seen = rand(MersenneTwister(13), quiet; max_time = 10.0)
+    later = rand(MersenneTwister(14), quiet; given = seen, max_time = 30.0)
+    @test length(later.cases) >= length(seen.cases)
+    @test all(
+        c -> c.infection_time > 10.0,
+        later.cases[(length(seen.cases) + 1):end]
+    )
+
+    # Fixed index-case times, and the default single index case at 0.
+    fixed = branching(Poisson(0.0), gt; seeds = [5.0, 0.0])
+    @test [c.infection_time for c in rand(fixed; max_time = 3.0).cases] ==
+        [0.0]
+    @test [c.infection_time for c in rand(fixed).cases] == [0.0, 5.0]
+    @test [c.infection_time for c in rand(branching(Poisson(0.0), gt)).cases] ==
+        [0.0]
+    @test_throws ArgumentError branching(Poisson(0.5), gt; seeds = Float64[])
+    @test_throws ArgumentError branching(Poisson(0.5), gt; seeds = :daily)
+end

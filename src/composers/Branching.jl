@@ -24,7 +24,7 @@ struct TransmissionTree <: VariateForm end
 
 @doc """
 
-    Branching{O, C, K}
+    Branching{O, C, K, S}
 
 A distribution over transmission trees, built with [`branching`](@ref).
 
@@ -36,25 +36,29 @@ observed tree with right-censoring at its `obs_time`.
 - `case`: a case's own course from its infection, or `nothing`.
 - `contact`: one potential contact's resolution from its infector's
   infection.
+- `seeds`: how index cases arrive: `nothing` (one at time 0), their times,
+  or the law of the gap between arrivals.
 
 # See also
 - [`branching`](@ref): the constructor.
 """
-struct Branching{O, C, K} <: Distribution{TransmissionTree, Continuous}
+struct Branching{O, C, K, S} <: Distribution{TransmissionTree, Continuous}
     "The number of potential contacts per case."
     offspring::O
     "A case's own course from its infection, or `nothing`."
     case::C
     "One potential contact's resolution from its infector's infection."
     contact::K
+    "How index cases arrive: `nothing`, their times, or the gap law."
+    seeds::S
 end
 
 const _Offspring = Distributions.DiscreteUnivariateDistribution
 
 @doc """
 
-    branching(offspring, case, contact)
-    branching(offspring, contact)
+    branching(offspring, case, contact; seeds = nothing)
+    branching(offspring, contact; seeds = nothing)
 
 Build a [`Branching`](@ref) distribution over transmission trees.
 
@@ -72,6 +76,17 @@ from the infector's infection for `contact`, and from the child's infection for
 `case`.
 An infector event that did not happen, or was not seen, is `Inf`.
 
+Index cases (cases with no infector) arrive by `seeds`: one at time 0 by
+default, at given times when `seeds` is a vector, or, when `seeds` is a
+distribution, at the sums of independent gaps drawn from it, starting from
+time 0.
+A gap law with a `time` covariate (a [`varying`](@ref) leaf) is resolved at the
+previous arrival, which gives a rate that changes over time.
+`logpdf` scores the arrival gaps and the chance that no further index case had
+arrived by `obs_time`.
+A draw with a gap law needs a budget (`max_time`, `max_cases` or
+`max_generations`), since arrivals do not stop on their own.
+
 The composer is the tree law only.
 Right-censoring at an observation time is the tree record's `obs_time`, and
 `truncated(b; on = :infection, upper = T)` is the law of a tree observed to
@@ -82,6 +97,8 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
 - `case`: a composed tree, or a plain distribution, for a case's course.
 - `contact`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:transmit`
   outcome, or a plain distribution of the generation time.
+- `seeds`: `nothing`, a vector of index-case times, or the distribution of
+  the gap between index-case arrivals.
 
 # Examples
 ```jldoctest
@@ -101,11 +118,26 @@ tree = rand(MersenneTwister(1), b)
 - [`open_cases`](@ref ComposedDistributions.open_cases): cases whose onward
   transmission is not fully seen.
 """
-function branching(offspring::_Offspring, case, contact)
-    return Branching(offspring, case, contact)
+function branching(offspring::_Offspring, case, contact; seeds = nothing)
+    return Branching(offspring, case, contact, _check_seeds(seeds))
 end
-function branching(offspring::_Offspring, contact)
-    return Branching(offspring, nothing, contact)
+function branching(offspring::_Offspring, contact; seeds = nothing)
+    return branching(offspring, nothing, contact; seeds)
+end
+
+_check_seeds(::Nothing) = nothing
+_check_seeds(seeds::UnivariateDistribution) = seeds
+function _check_seeds(seeds::AbstractVector{<:Real})
+    isempty(seeds) && throw(ArgumentError("`seeds` needs at least one time"))
+    return sort(float.(seeds))
+end
+function _check_seeds(seeds)
+    throw(
+        ArgumentError(
+            "`seeds` is `nothing`, a vector of index-case times, or the " *
+                "distribution of the gap between arrivals; got $(typeof(seeds))"
+        )
+    )
 end
 
 # --- parent covariates --------------------------------------------------------
@@ -323,25 +355,61 @@ end
 Base.rand(b::Branching; kwargs...) = rand(default_rng(), b; kwargs...)
 
 function _rand_tree(rng, b::Branching, max_cases, max_generations, horizon)
-    infection = Float64[0.0]
-    parent = Union{Int, Missing}[missing]
-    generation = Int[0]
-    courses = Any[_draw_course(rng, b.case)]
-    n_contacts = Union{Int, Missing}[missing]
+    _check_budget(b.seeds, max_cases, max_generations, horizon)
+    infection = Float64[]
+    parent = Union{Int, Missing}[]
+    generation = Int[]
+    courses = Any[]
+    n_contacts = Union{Int, Missing}[]
     contacts = NamedTuple[]
-    # Transmissions waiting to happen, kept sorted by absolute time.
+    # Infections waiting to happen, kept sorted by absolute time. An index
+    # case waits with infector 0.
     pending = Tuple{Float64, Int, Int}[]
-    _draw_contacts!(
-        rng, b, 1, infection, generation, courses, n_contacts,
-        contacts, pending, max_generations
-    )
+    _enqueue_seeds!(rng, pending, b.seeds, -Inf)
     return _grow_tree(
         rng, b, infection, parent, generation, courses, n_contacts,
         contacts, pending, max_cases, max_generations, horizon
     )
 end
 
-# Infect the waiting transmissions in time order, drawing each new case's
+function _check_budget(
+        ::UnivariateDistribution, max_cases, max_generations,
+        horizon
+    )
+    isinf(max_cases) && isinf(max_generations) && isinf(horizon) && throw(
+        ArgumentError(
+            "index cases arriving by a gap law do not stop on their own; " *
+                "give `max_time`, `max_cases` or `max_generations`"
+        )
+    )
+    return nothing
+end
+_check_budget(seeds, max_cases, max_generations, horizon) = nothing
+
+# Queue the index cases: one at time 0, the given times, or (for a gap law)
+# the next arrival after `from` (time 0 at the start), which queues the one
+# after it when it happens.
+_enqueue_seeds!(rng, pending, ::Nothing, from) = _enqueue!(pending, (0.0, 0, 0))
+function _enqueue_seeds!(rng, pending, seeds::AbstractVector, from)
+    for t in seeds
+        t > from && _enqueue!(pending, (Float64(t), 0, 0))
+    end
+    return pending
+end
+function _enqueue_seeds!(rng, pending, seeds::UnivariateDistribution, from)
+    start = isfinite(from) ? from : 0.0
+    gap = _gap_law(seeds, start)
+    return _enqueue!(pending, (Float64(start + rand(rng, gap)), 0, 0))
+end
+
+# The gap after an arrival at `t`: a gap law with covariates is resolved at the
+# time of the arrival it follows.
+function _gap_law(seeds, t)
+    isempty(required_covariates(seeds)) && return seeds
+    return instantiate(seeds; time = t)
+end
+
+# Infect the waiting infections in time order, drawing each new case's
 # course and contacts, until none is left or a budget is reached.
 function _grow_tree(
         rng, b, infection, parent, generation, courses, n_contacts,
@@ -352,16 +420,30 @@ function _grow_tree(
         t, infector, row = popfirst!(pending)
         t > obs_time && break
         push!(infection, t)
-        push!(parent, infector)
-        push!(generation, generation[infector] + 1)
-        covs = _parent_covariates(
-            _course_times(b.case, courses[infector]), t - infection[infector]
-        )
-        child_case = _instantiate_with_parent(b.case, covs)
-        push!(courses, _draw_course(rng, child_case))
+        if infector == 0
+            push!(parent, missing)
+            push!(generation, 0)
+            push!(
+                courses, _draw_course(
+                    rng, _instantiate_with_parent(b.case, (;))
+                )
+            )
+            b.seeds isa UnivariateDistribution &&
+                _enqueue_seeds!(rng, pending, b.seeds, t)
+        else
+            push!(parent, infector)
+            push!(generation, generation[infector] + 1)
+            covs = _parent_covariates(
+                _course_times(b.case, courses[infector]),
+                t - infection[infector]
+            )
+            child_case = _instantiate_with_parent(b.case, covs)
+            push!(courses, _draw_course(rng, child_case))
+        end
         push!(n_contacts, missing)
         id = length(infection)
-        contacts[row] = merge(contacts[row], (infectee = id,))
+        infector == 0 ||
+            (contacts[row] = merge(contacts[row], (infectee = id,)))
         if id >= max_cases
             obs_time = t
             break
@@ -494,10 +576,27 @@ function _forecast_tree(rng, b, given, max_cases, max_generations, horizon)
             contacts, pending, max_generations
         )
     end
+    _check_budget(b.seeds, max_cases, max_generations, horizon)
+    _continue_seeds!(rng, pending, b.seeds, _seed_times(given), seen)
     return _grow_tree(
         rng, b, infection, parent, generation, courses, n_contacts,
         contacts, pending, max_cases, max_generations, horizon
     )
+end
+
+# The index cases still to arrive after the observed `obs_time`: the given
+# times after it, or the next arrival from a gap law, given that none had
+# arrived between the last observed one and `obs_time`.
+_continue_seeds!(rng, pending, ::Nothing, arrivals, seen) = pending
+function _continue_seeds!(rng, pending, seeds::AbstractVector, arrivals, seen)
+    return _enqueue_seeds!(rng, pending, seeds, seen)
+end
+function _continue_seeds!(
+        rng, pending, seeds::UnivariateDistribution, arrivals, seen
+    )
+    last = isempty(arrivals) ? 0.0 : maximum(arrivals)
+    gap = _draw_beyond(rng, _gap_law(seeds, last), seen - last)
+    return _enqueue!(pending, (Float64(last + gap), 0, 0))
 end
 
 # Case `i`'s course tree, instantiated at its infector's observed course.
@@ -638,6 +737,7 @@ An infector's course event not seen enters its children's trees as `Inf`.
 function logpdf(b::Branching, tree::NamedTuple)
     T = _score_type(typeof(b))
     total = zero(T)
+    total = convert(T, total + _seeds_logpdf(b.seeds, tree))::T
     infections = _observed(tree) === :infections
     for i in eachindex(tree.cases)
         term = infections ? _infections_case_logpdf(b, tree, i) :
@@ -722,6 +822,30 @@ function _count_cutoff(offspring)
     law = EpiAwareADTools.primal_distribution(offspring)
     return Int(_break_value(quantile(law, 1 - 1.0e-12)))
 end
+
+# The arrival term of the index cases: none for a fixed start, and for a gap
+# law the density of each gap from time 0 and the chance that no further index
+# case had arrived by `obs_time`.
+_seeds_logpdf(::Union{Nothing, AbstractVector}, tree) = 0.0
+function _seeds_logpdf(seeds::UnivariateDistribution, tree)
+    arrivals = _seed_times(tree)
+    prev = 0.0
+    total = 0.0
+    for t in arrivals
+        total += logpdf(_gap_law(seeds, prev), t - prev)
+        prev = t
+    end
+    return total + logccdf(_gap_law(seeds, prev), _seed_horizon(tree, prev))
+end
+
+# The infection times of the index cases (no infector), in order, read from
+# the data.
+function _seed_times(tree)
+    return sort!(
+        Float64[c.infection_time for c in tree.cases if c.parent isa Missing]
+    )
+end
+_seed_horizon(tree, prev) = Float64(tree.obs_time - prev)
 
 # The type of a tree's log-likelihood: the promoted number type of every
 # parameter the law holds (an AD number when it is being differentiated). The
