@@ -250,8 +250,8 @@ _course_horizon(row, tree) = Float64(tree.obs_time - row.infection_time)
 
 @doc """
 
-    rand(rng, b::Branching; max_cases = Inf, max_generations = Inf,
-         max_time = Inf)
+    rand(rng, b::Branching; given = nothing, max_cases = Inf,
+         max_generations = Inf, max_time = Inf)
 
 Draw one transmission tree from `b`, as `(; cases, contacts, obs_time)`.
 
@@ -264,6 +264,12 @@ not resolved by then are censored.
 `max_generations` leaves the contacts of the last generation undrawn
 (`n_contacts` is `missing`).
 
+With `given`, an observed tree, the draw is a forecast that continues it: the
+observed cases and contacts are kept, what each case had not shown by the
+observed `obs_time` is drawn given that it happens after it, the contacts of
+cases whose contacts were not observed are drawn afresh, and the tree then
+grows as above. `max_time` must not be before the observed `obs_time`.
+
 `cases` has one row per case: `id`, `parent` (`missing` for the index case),
 `generation` (0 for the index case), `infection_time`, `n_contacts`, `open`
 and `course` (the case's course, steps not seen by `obs_time` `missing`).
@@ -275,11 +281,18 @@ infection; both `missing` when not resolved by `obs_time`).
 - [`branching`](@ref), [`open_cases`](@ref ComposedDistributions.open_cases)
 """
 function Base.rand(
-        rng::AbstractRNG, b::Branching; max_cases::Real = Inf,
-        max_generations::Real = Inf, max_time::Real = Inf
+        rng::AbstractRNG, b::Branching; given = nothing,
+        max_cases::Real = Inf, max_generations::Real = Inf,
+        max_time::Real = Inf
     )
-    return _rand_tree(rng, b, max_cases, max_generations, float(max_time))
+    given === nothing &&
+        return _rand_tree(rng, b, max_cases, max_generations, float(max_time))
+    return _forecast_tree(
+        rng, b, given, max_cases, max_generations, float(max_time)
+    )
 end
+
+Base.rand(b::Branching; kwargs...) = rand(default_rng(), b; kwargs...)
 
 function _rand_tree(rng, b::Branching, max_cases, max_generations, horizon)
     infection = Float64[0.0]
@@ -293,6 +306,18 @@ function _rand_tree(rng, b::Branching, max_cases, max_generations, horizon)
     _draw_contacts!(
         rng, b, 1, infection, generation, courses, n_contacts,
         contacts, pending, max_generations
+    )
+    return _grow_tree(
+        rng, b, infection, parent, generation, courses, n_contacts,
+        contacts, pending, max_cases, max_generations, horizon
+    )
+end
+
+# Infect the waiting transmissions in time order, drawing each new case's
+# course and contacts, until none is left or a budget is reached.
+function _grow_tree(
+        rng, b, infection, parent, generation, courses, n_contacts,
+        contacts, pending, max_cases, max_generations, horizon
     )
     obs_time = horizon
     while !isempty(pending)
@@ -377,6 +402,157 @@ function _censored_tree(
         )
     end
     return (cases = cases, contacts = rows, obs_time = obs_time)
+end
+
+# --- continuing an observed tree ---------------------------------------------
+
+# A forecast keeps every observed case and contact, draws what each case had
+# not shown by the observed `obs_time` conditional on that (its unseen course
+# steps and unresolved contacts happen after it), draws afresh the contacts of
+# cases whose contacts were not observed, and then grows the tree as `rand`
+# does.
+function _forecast_tree(rng, b, given, max_cases, max_generations, horizon)
+    seen = given.obs_time
+    horizon >= seen || throw(
+        ArgumentError(
+            "a forecast runs past the observed tree's obs_time $(seen); " *
+                "got max_time = $(horizon)"
+        )
+    )
+    cases = given.cases
+    infection = Float64[c.infection_time for c in cases]
+    parent = Union{Int, Missing}[c.parent for c in cases]
+    generation = Int[c.generation for c in cases]
+    n_contacts = Union{Int, Missing}[c.n_contacts for c in cases]
+    courses = Any[]
+    for (i, c) in enumerate(cases)
+        case_tree = _case_tree_of(b, cases, i)
+        push!(
+            courses, _continue_course(
+                rng, case_tree, c.course,
+                seen - c.infection_time
+            )
+        )
+    end
+    contacts = NamedTuple[]
+    pending = Tuple{Float64, Int, Int}[]
+    for row in given.contacts
+        i = row.infector
+        if row.time isa Missing
+            contact = _instantiate_with_parent(
+                b.contact, _parent_covariates(
+                    _course_times(b.case, courses[i]), 0.0
+                )
+            )
+            outcome, time = _draw_contact_beyond(
+                rng, contact, seen - infection[i]
+            )
+            row = merge(row, (outcome = outcome, time = time))
+            push!(contacts, row)
+            if outcome === :transmit && isfinite(time)
+                _enqueue!(
+                    pending,
+                    (Float64(infection[i] + time), i, length(contacts))
+                )
+            end
+        else
+            push!(contacts, row)
+        end
+    end
+    for i in eachindex(cases)
+        n_contacts[i] isa Missing || continue
+        _draw_contacts!(
+            rng, b, i, infection, generation, courses, n_contacts,
+            contacts, pending, max_generations
+        )
+    end
+    return _grow_tree(
+        rng, b, infection, parent, generation, courses, n_contacts,
+        contacts, pending, max_cases, max_generations, horizon
+    )
+end
+
+# Case `i`'s course tree, instantiated at its infector's observed course.
+function _case_tree_of(b, cases, i)
+    c = cases[i]
+    c.parent isa Missing && return _instantiate_with_parent(b.case, (;))
+    p = cases[c.parent]
+    return _instantiate_with_parent(
+        b.case, _parent_covariates(
+            _course_times(b.case, p.course), c.infection_time - p.infection_time
+        )
+    )
+end
+
+# Continue an observed course: keep the steps seen, and draw the unseen ones
+# given that they had not ended by `horizon` (the observed `obs_time` from the
+# case's infection). In a chain only the first unseen step is conditioned;
+# the steps after it follow it.
+_continue_course(rng, ::Nothing, ::Nothing, horizon) = nothing
+function _continue_course(rng, case::Sequential, course::NamedTuple, horizon)
+    names = component_names(case)
+    vals = Any[]
+    elapsed = 0.0
+    conditioned = false
+    for (n, step) in zip(names, case.components)
+        v = getproperty(course, n)
+        if _slot_time(v) < Inf
+            elapsed += _slot_time(v)
+            push!(vals, v)
+        elseif conditioned
+            push!(vals, rand(rng, step))
+        else
+            conditioned = true
+            push!(vals, _draw_beyond(rng, step, horizon - elapsed))
+        end
+    end
+    return NamedTuple{names}(Tuple(vals))
+end
+function _continue_course(rng, case, course::NamedTuple, horizon)
+    names = keys(course)
+    vals = map(names, values(node_children(case))) do n, branch
+        v = getproperty(course, n)
+        _slot_time(v) < Inf && return v
+        return _draw_beyond(rng, branch, horizon)
+    end
+    return NamedTuple{names}(vals)
+end
+function _continue_course(rng, case, course::Real, horizon)
+    return course
+end
+function _continue_course(rng, case, ::Missing, horizon)
+    return _draw_beyond(rng, case, horizon)
+end
+
+# A draw of `d` given that it had not happened by `h`, by rejection.
+const _MAX_REJECTIONS = 100_000
+
+function _draw_beyond(rng, d, h)
+    h <= 0 && return rand(rng, d)
+    for _ in 1:_MAX_REJECTIONS
+        x = rand(rng, d)
+        _slot_time(x) > h && return x
+    end
+    return _rejection_error(h)
+end
+
+function _draw_contact_beyond(rng, c, h)
+    h <= 0 && return _draw_contact(rng, c)
+    for _ in 1:_MAX_REJECTIONS
+        outcome, time = _draw_contact(rng, c)
+        time > h && return (outcome, time)
+    end
+    return _rejection_error(h)
+end
+
+function _rejection_error(h)
+    throw(
+        ArgumentError(
+            "could not draw an event after $(h) from the infection in " *
+                "$(_MAX_REJECTIONS) tries: the chance it had not happened by " *
+                "then is too small"
+        )
+    )
 end
 
 @doc """
@@ -536,6 +712,10 @@ function Base.rand(
         max_generations::Real = Inf
     )
     return rand(rng, d.tree; max_cases, max_generations, max_time = d.upper)
+end
+
+function Base.rand(d::TruncatedBranching; kwargs...)
+    return rand(default_rng(), d; kwargs...)
 end
 
 function logpdf(d::TruncatedBranching, tree::NamedTuple)
