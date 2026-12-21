@@ -34,7 +34,8 @@ __precompile__(false)
 
 using ComposedDistributions
 using ComposedDistributions: unflatten, update, reconstruct
-using Distributions: Dirac, Exponential, Gamma, LogNormal, Normal, Poisson,
+using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
+    Normal, Poisson,
     Uniform,
     cdf, logpdf, probs, truncated, censored
 using ConvolvedDistributions: convolved
@@ -280,6 +281,39 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), tree
         ),
         [3.0, 5.0, 1.5], (Constant(transmission_tree),)
+    )
+
+    # The same outbreak when only infections are seen: each case's count of
+    # infections by day 4 is scored through the negative binomial's factorial
+    # moment generating function, at the share of contacts the isolation
+    # blocker lets infect by then.
+    infections_tree = (
+        cases = transmission_tree.cases,
+        contacts = [
+            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+            (infector = 1, infectee = 3, outcome = :transmit, time = 2.5),
+        ],
+        obs_time = 4.0, observed = :infections,
+    )
+    _push!(
+        "Branching infections-only tree logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                NegativeBinomial(θ[1], 0.4),
+                sequential(
+                    :onset => LogNormal(1.5, 0.5),
+                    :isolation => Exponential(2.0)
+                ),
+                compete(
+                    :transmit => Exponential(θ[2]),
+                    :isolate => varying(
+                        t -> Dirac(t); covariate = :parent_isolation,
+                        reference = Dirac(Inf)
+                    )
+                )
+            ), tree
+        ),
+        [2.0, 5.0], (Constant(infections_tree),)
     )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through

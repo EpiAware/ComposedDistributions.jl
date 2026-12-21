@@ -251,7 +251,7 @@ _course_horizon(row, tree) = Float64(tree.obs_time - row.infection_time)
 @doc """
 
     rand(rng, b::Branching; given = nothing, max_cases = Inf,
-         max_generations = Inf, max_time = Inf)
+         max_generations = Inf, max_time = Inf, observed = :contacts)
 
 Draw one transmission tree from `b`, as `(; cases, contacts, obs_time)`.
 
@@ -277,19 +277,47 @@ and `course` (the case's course, steps not seen by `obs_time` `missing`).
 (`missing` unless it transmitted), `outcome` and `time` (from the infector's
 infection; both `missing` when not resolved by `obs_time`).
 
+With `observed = :infections` the record keeps only the contacts that infected
+someone, as when only infected cases are seen, and carries
+`observed = :infections` so that `logpdf` scores it that way.
+
 # See also
 - [`branching`](@ref), [`open_cases`](@ref ComposedDistributions.open_cases)
 """
 function Base.rand(
         rng::AbstractRNG, b::Branching; given = nothing,
         max_cases::Real = Inf, max_generations::Real = Inf,
-        max_time::Real = Inf
+        max_time::Real = Inf, observed::Symbol = :contacts
     )
-    given === nothing &&
-        return _rand_tree(rng, b, max_cases, max_generations, float(max_time))
-    return _forecast_tree(
-        rng, b, given, max_cases, max_generations, float(max_time)
+    observed in (:contacts, :infections) || throw(
+        ArgumentError(
+            "`observed` is `:contacts` or `:infections`; got `:$(observed)`"
+        )
     )
+    tree = if given === nothing
+        _rand_tree(rng, b, max_cases, max_generations, float(max_time))
+    else
+        _observed(given) === :contacts || throw(
+            ArgumentError(
+                "a forecast continues the contacts of an observed tree, so " *
+                    "it needs a tree observed with `observed = :contacts`"
+            )
+        )
+        _forecast_tree(
+            rng, b, given, max_cases, max_generations, float(max_time)
+        )
+    end
+    return _observe(tree, observed)
+end
+
+# What a tree's record shows of the contacts: every potential contact
+# (`:contacts`), or only those that infected someone (`:infections`).
+_observed(tree::NamedTuple) = get(tree, :observed, :contacts)
+
+function _observe(tree, observed::Symbol)
+    observed === :contacts && return tree
+    rows = [c for c in tree.contacts if c.outcome === :transmit]
+    return merge(tree, (contacts = rows, observed = :infections))
 end
 
 Base.rand(b::Branching; kwargs...) = rand(default_rng(), b; kwargs...)
@@ -610,10 +638,89 @@ An infector's course event not seen enters its children's trees as `Inf`.
 function logpdf(b::Branching, tree::NamedTuple)
     T = _score_type(typeof(b))
     total = zero(T)
+    infections = _observed(tree) === :infections
     for i in eachindex(tree.cases)
-        total = convert(T, total + _case_logpdf(b, tree, i))::T
+        term = infections ? _infections_case_logpdf(b, tree, i) :
+            _case_logpdf(b, tree, i)
+        total = convert(T, total + term)::T
     end
     return total
+end
+
+# One case's terms when only infections are seen: its course, the density of
+# each infection it caused, and the chance of its count of infections by the
+# tree's `obs_time`. With `n` potential contacts, each infecting by then with
+# probability `p`, `m` labelled infections have weight `n! / (n - m)!` and the
+# rest none by then, so the count term is
+# `Σ_n P(n) n! / (n - m)! (1 - p)^(n - m)`.
+function _infections_case_logpdf(b::Branching, tree, i::Int)
+    case = tree.cases[i]
+    total = _course_logpdf(_case_tree_of(b, tree.cases, i), tree, i)
+    contact = _instantiate_with_parent(
+        b.contact, _parent_covariates(
+            _course_times(b.case, case.course), 0.0
+        )
+    )
+    law = _transmit_law(contact)
+    m = 0
+    for j in eachindex(tree.contacts)
+        tree.contacts[j].infector == case.id || continue
+        m += 1
+        total += _infection_logpdf(law, tree, j)
+    end
+    p = cdf(law, _course_horizon(case, tree))
+    return total + _thinned_count_logweight(b.offspring, m, p)
+end
+
+_infection_logpdf(law, tree, j::Int) = logpdf(law, tree.contacts[j].time)
+
+# The sub-law of a contact's `:transmit` outcome: its density is that of
+# infecting at `t`, and its cdf rises to the chance of ever infecting.
+_transmit_law(c) = c
+function _transmit_law(c::AbstractOneOf)
+    i = findfirst(==(:transmit), component_names(c))
+    i === nothing && throw(
+        ArgumentError(
+            "a branching contact needs a `:transmit` outcome; got " *
+                "$(component_names(c))"
+        )
+    )
+    return _outcome_sublaw(c, Val(i))
+end
+
+# `log Σ_n P(n) n! / (n - m)! q^(n - m)` with `q = 1 - p`: the offspring law's
+# `m`-th factorial moment generating function at `q`.
+function _thinned_count_logweight(
+        offspring::Distributions.Poisson, m::Int, p
+    )
+    λ = mean(offspring)
+    return m * log(λ) - λ * p
+end
+function _thinned_count_logweight(offspring, m::Int, p)
+    logq = log1p(-p)
+    top = _count_cutoff(offspring)
+    acc = oftype(logpdf(offspring, m) + logq, -Inf)
+    logff = 0.0
+    for k in 1:m
+        logff += log(k)
+    end
+    for n in m:max(m, top + m)
+        if n > m
+            logff += log(n) - log(n - m)
+        end
+        term = logpdf(offspring, n) + logff
+        n > m && (term += (n - m) * logq)
+        acc = logaddexp(acc, term)
+    end
+    return acc
+end
+
+# Where the count sum stops: the offspring law's `1 - 1e-12` quantile, past
+# which `n` adds nothing that matters. Like a quadrature node count, it is
+# chosen from the parameters and carries no derivative.
+function _count_cutoff(offspring)
+    law = EpiAwareADTools.primal_distribution(offspring)
+    return Int(_break_value(quantile(law, 1 - 1.0e-12)))
 end
 
 # The type of a tree's log-likelihood: the promoted number type of every

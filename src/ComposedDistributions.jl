@@ -61,7 +61,7 @@ using Distributions: Distributions, UnivariateDistribution, Distribution,
     VariateForm, ValueSupport, MixtureModel, Truncated,
     truncated, censored, Uniform
 
-using LogExpFunctions: log1mexp
+using LogExpFunctions: log1mexp, logaddexp
 using FastGaussQuadrature: gausslegendre
 
 import Tables
