@@ -330,33 +330,11 @@ function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
     return cdf_ad_safe(G, hi) - cdf_ad_safe(G, lo)
 end
 
-# Gauss-Legendre nodes and weights on `[-1, 1]`, by Newton's method on the
-# Legendre polynomial of degree `n`.
-function _gauss_legendre(n::Int)
-    nodes, weights = zeros(n), zeros(n)
-    for i in 1:n
-        z, dp = cos(π * (i - 0.25) / (n + 0.5)), 0.0
-        for _ in 1:100
-            p, dp = _legendre(n, z)
-            step = p / dp
-            z -= step
-            abs(step) < 1.0e-15 && break
-        end
-        nodes[n + 1 - i] = z
-        weights[n + 1 - i] = 2 / ((1 - z^2) * _legendre(n, z)[2]^2)
-    end
-    return (nodes = Tuple(nodes), weights = Tuple(weights))
+# The 32-point Gauss-Legendre rule on `[-1, 1]`, held as tuples so the node
+# maps keep a concrete type.
+const _EVENT_RECORD_RULE = let (nodes, weights) = gausslegendre(32)
+    (nodes = Tuple(nodes), weights = Tuple(weights))
 end
-
-# The Legendre polynomial of degree `n` at `z` and its derivative.
-function _legendre(n::Int, z::Float64)
-    p0, p1 = 1.0, z
-    for k in 2:n
-        p0, p1 = p1, ((2k - 1) * z * p1 - (k - 1) * p0) / k
-    end
-    return p1, n * (z * p1 - p0) / (z^2 - 1)
-end
-const _EVENT_RECORD_RULE = _gauss_legendre(32)
 
 # Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
 function _window_nodes(lo::Float64, hi::Float64)

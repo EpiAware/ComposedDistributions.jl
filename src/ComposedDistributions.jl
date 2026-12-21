@@ -62,6 +62,7 @@ using Distributions: Distributions, UnivariateDistribution, Distribution,
     truncated, censored, Uniform
 
 using LogExpFunctions: log1mexp
+using FastGaussQuadrature: gausslegendre
 
 import Tables
 
