@@ -90,3 +90,25 @@ end
     @inferred reconstruct(leaf, [2.5])
     @test ComposedDistributions._one_leaf_tree(leaf) == compose((x = leaf,))
 end
+
+@testitem "inference: the centred pool prior term is concrete" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: pool, centred_pool_rows, unflatten,
+        pool_centred_logprior
+
+    pop = uncertain(
+        Gamma(2.0, 1.0);
+        alpha = truncated(Normal(2.0, 1.0); lower = 0),
+        theta = truncated(Normal(1.0, 1.0); lower = 0)
+    )
+    model = compose(
+        (
+            a = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, pop)),
+            b = uncertain(Gamma(2.0, 1.0); alpha = pool(:g, pop)),
+        )
+    )
+    rows = centred_pool_rows(model)
+    nt = unflatten(model, [2.5, 1.2, 3.0, 1.5])
+    @inferred pool_centred_logprior(rows, nt)
+    @test isconcretetype(typeof(rows))
+end
