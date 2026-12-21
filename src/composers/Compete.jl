@@ -83,7 +83,9 @@ end
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `compete`/`compose` pass, with
 # no call-site change from the field-based constructor.
-function Compete(names::C, delays::D) where {C <: Tuple, D <: Tuple}
+Base.@constprop :aggressive function Compete(
+        names::C, delays::D
+    ) where {C <: Tuple, D <: Tuple}
     return Compete{names}(delays)
 end
 
@@ -123,7 +125,7 @@ probs(node)
 - [`compete`](@ref): the racing-hazard constructor.
 - [`Resolve`](@ref): the fixed-probability mixture sibling.
 """
-function Compete(outcomes::Pair...)
+Base.@constprop :aggressive function Compete(outcomes::Pair...)
     length(outcomes) >= 2 ||
         throw(ArgumentError("Compete needs at least two outcomes"))
     # `map`, not `Tuple(gen)`: a generator-collect over a heterogeneous outcome

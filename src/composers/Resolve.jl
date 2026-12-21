@@ -577,7 +577,9 @@ mixture where cause is independent of timing) use [`resolve`](@ref) instead.
   name (a `Symbol`) and its cause-specific delay distribution (no branch
   probability). A single named tuple `(name = delay, …)` is the equivalent
   positional spelling for hand-written outcomes; use Pairs for data-driven or
-  computed names.
+  computed names. Literal names, in either spelling, stay in the node's type,
+  so a function building the node infers its type; names computed at run time
+  do not.
 
 # Examples
 ```jldoctest
@@ -609,7 +611,7 @@ probs(node)
 - `Distributions.probs`: the derived per-cause winning probabilities
 - [`compose`](@ref): the front-end that nests the node as a branch
 """
-function compete(outcomes::Pair...)
+Base.@constprop :aggressive function compete(outcomes::Pair...)
     length(outcomes) >= 2 ||
         throw(ArgumentError("compete needs at least two outcomes"))
     # `map`, not `Tuple(gen)`, to keep the payload tuple off the `collect_to!`
@@ -633,8 +635,13 @@ function compete(outcomes::Pair...)
     )
 end
 
-# Positional NamedTuple spelling: `(a = d1, …)` lowers to `:a => d1, …` Pairs.
-compete(outcomes::NamedTuple) = compete(_nt_pairs(outcomes)...)
+# NamedTuple spelling: `(a = d1, …)`. The names come from the NamedTuple's type,
+# so the node's type is known from the argument types alone.
+function compete(outcomes::NamedTuple{names}) where {names}
+    all(_is_bare_payload, values(outcomes)) ||
+        return compete(_nt_pairs(outcomes)...)
+    return Compete{names}(values(outcomes))
+end
 
 # The residual mixture shape: every outcome but the last carries a `(delay,
 # prob)` pair and the last is a bare delay, so the last outcome's probability is
