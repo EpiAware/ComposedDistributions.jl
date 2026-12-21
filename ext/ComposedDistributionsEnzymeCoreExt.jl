@@ -13,7 +13,8 @@ module ComposedDistributionsEnzymeCoreExt
 using ComposedDistributions: _hazard_window, _hazard_panel_breaks,
     _row_event_vector_by_name, _table_uses_event_windows,
     _table_event_vectors, _table_obs_times, _contact_record, _course_record,
-    _course_horizon, _course_times, _parent_covariates, _count_cutoff
+    _course_horizon, _course_times, _parent_covariates, _count_cutoff,
+    _seed_times, _seed_horizon
 using EnzymeCore: EnzymeRules
 
 EnzymeRules.inactive(::typeof(_hazard_window), args...) = nothing
@@ -34,5 +35,7 @@ EnzymeRules.inactive(::typeof(_parent_covariates), args...) = nothing
 
 # Where a count sum stops is chosen from the parameters, like a node count.
 EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
+EnzymeRules.inactive(::typeof(_seed_times), args...) = nothing
+EnzymeRules.inactive(::typeof(_seed_horizon), args...) = nothing
 
 end
