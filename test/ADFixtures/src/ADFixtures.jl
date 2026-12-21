@@ -34,7 +34,8 @@ __precompile__(false)
 
 using ComposedDistributions
 using ComposedDistributions: unflatten, update, reconstruct
-using Distributions: Dirac, Exponential, Gamma, LogNormal, Normal, Uniform,
+using Distributions: Dirac, Exponential, Gamma, LogNormal, Normal, Poisson,
+    Uniform,
     cdf, logpdf, probs, truncated, censored
 using ConvolvedDistributions: convolved
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
@@ -226,6 +227,59 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), x
         ),
         [2.0, 0.7], (Constant(4.0),)
+    )
+
+    # A transmission tree observed to day 4: offspring, case course and
+    # contact terms, with the infector's isolation blocking its contacts
+    # through a `parent_isolation` covariate. The tree is data.
+    transmission_tree = (
+        cases = [
+            (
+                id = 1, parent = missing, generation = 0, infection_time = 0.0,
+                n_contacts = 3, open = false,
+                course = (onset = 1.0, isolation = 2.0),
+            ),
+            (
+                id = 2, parent = 1, generation = 1, infection_time = 2.0,
+                n_contacts = 1, open = true,
+                course = (onset = 1.5, isolation = missing),
+            ),
+            (
+                id = 3, parent = 1, generation = 1, infection_time = 2.5,
+                n_contacts = 0, open = false,
+                course = (onset = missing, isolation = missing),
+            ),
+        ],
+        contacts = [
+            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+            (infector = 1, infectee = 3, outcome = :transmit, time = 2.5),
+            (infector = 1, infectee = missing, outcome = :isolate, time = 3.0),
+            (
+                infector = 2, infectee = missing, outcome = missing,
+                time = missing,
+            ),
+        ],
+        obs_time = 4.0,
+    )
+    _push!(
+        "Branching transmission tree logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson(θ[1]),
+                sequential(
+                    :onset => LogNormal(θ[3], 0.5),
+                    :isolation => Exponential(2.0)
+                ),
+                compete(
+                    :transmit => Exponential(θ[2]),
+                    :isolate => varying(
+                        t -> Dirac(t); covariate = :parent_isolation,
+                        reference = Dirac(Inf)
+                    )
+                )
+            ), tree
+        ),
+        [3.0, 5.0, 1.5], (Constant(transmission_tree),)
     )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through

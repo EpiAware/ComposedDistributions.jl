@@ -186,3 +186,7 @@ public transliterate_param_name
 # `NoPrior` marker. Users build both through verbs (`instantiate(tree; ...)`,
 # `no_prior()`).
 public AbstractContext, NoPrior
+
+# The cases of a transmission tree whose onward transmission is not fully
+# seen, the tree variate, and the law of a tree observed to a horizon.
+public open_cases, TransmissionTree, TruncatedBranching

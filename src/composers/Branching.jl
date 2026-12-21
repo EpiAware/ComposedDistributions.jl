@@ -1,0 +1,574 @@
+# ============================================================================
+# Branching: a distribution over transmission trees
+# ============================================================================
+#
+# Each case draws a number of potential contacts from an offspring law, and each
+# contact is resolved by a per-contact tree whose `:transmit` outcome is the
+# generation time and whose other outcomes are blockers. A case's own course
+# (onset, isolation, ...) is a second tree, drawn once per case, so a blocker
+# shared by all of a case's contacts is drawn once. A child's trees read the
+# parent's course through covariates named `parent_<event>`.
+#
+# The composer defines the tree law only. The observation window is the
+# record's `obs_time` (right-censoring, as for every Composed record), and
+# `truncated(b; on = :infection, upper)` is the law a draw comes from.
+
+@doc """
+
+    TransmissionTree
+
+The variate form of a [`Branching`](@ref) distribution: one transmission tree,
+drawn and scored as `(; cases, contacts, obs_time)`.
+"""
+struct TransmissionTree <: VariateForm end
+
+@doc """
+
+    Branching{O, C, K}
+
+A distribution over transmission trees, built with [`branching`](@ref).
+
+`rand` draws a tree as `(; cases, contacts, obs_time)`, and `logpdf` scores an
+observed tree with right-censoring at its `obs_time`.
+
+# Fields
+- `offspring`: the number of potential contacts per case.
+- `case`: a case's own course from its infection, or `nothing`.
+- `contact`: one potential contact's resolution from its infector's
+  infection.
+
+# See also
+- [`branching`](@ref): the constructor.
+"""
+struct Branching{O, C, K} <: Distribution{TransmissionTree, Continuous}
+    "The number of potential contacts per case."
+    offspring::O
+    "A case's own course from its infection, or `nothing`."
+    case::C
+    "One potential contact's resolution from its infector's infection."
+    contact::K
+end
+
+const _Offspring = Distributions.DiscreteUnivariateDistribution
+
+@doc """
+
+    branching(offspring, case, contact)
+    branching(offspring, contact)
+
+Build a [`Branching`](@ref) distribution over transmission trees.
+
+Each case draws `n ~ offspring` potential contacts.
+Each contact is resolved by the `contact` tree, measured from its infector's
+infection: its `:transmit` outcome infects a new case at that time, and any
+other outcome blocks it.
+A plain distribution as `contact` is a contact that always transmits.
+Each case's own course is one draw of the `case` tree, measured from its
+infection; the two-argument form has no case course.
+
+A child's trees read its infector's course through covariates named
+`parent_<event>`, with [`varying`](@ref) leaves: the infector's event times
+from the infector's infection for `contact`, and from the child's infection for
+`case`.
+An infector event that did not happen, or was not seen, is `Inf`.
+
+The composer is the tree law only.
+Right-censoring at an observation time is the tree record's `obs_time`, and
+`truncated(b; on = :infection, upper = T)` is the law of a tree observed to
+`T`.
+
+# Arguments
+- `offspring`: a discrete distribution of potential contacts per case.
+- `case`: a composed tree, or a plain distribution, for a case's course.
+- `contact`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:transmit`
+  outcome, or a plain distribution of the generation time.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+b = branching(Poisson(0.8), Exponential(5.0))
+tree = rand(MersenneTwister(1), b)
+(length(tree.cases) >= 1, isfinite(logpdf(b, tree)))
+
+# output
+
+(true, true)
+```
+
+# See also
+- [`Branching`](@ref): the distribution type.
+- [`open_cases`](@ref ComposedDistributions.open_cases): cases whose onward
+  transmission is not fully seen.
+"""
+function branching(offspring::_Offspring, case, contact)
+    return Branching(offspring, case, contact)
+end
+function branching(offspring::_Offspring, contact)
+    return Branching(offspring, nothing, contact)
+end
+
+# --- parent covariates --------------------------------------------------------
+
+# Event times of a case's course from its infection, keyed by step: a chain's
+# step ends at the sum of the steps so far, every other node's step from the
+# origin. A nested outcome record contributes the time of the outcome that
+# occurred. A step not seen, or not occurred, is `Inf`.
+_course_times(::Nothing, ::Nothing) = NamedTuple()
+function _course_times(case::Sequential, draw::NamedTuple)
+    names = component_names(case)
+    steps = map(n -> _slot_time(getproperty(draw, n)), names)
+    return NamedTuple{names}(_cumulative(0.0, steps))
+end
+function _course_times(case, draw::NamedTuple)
+    return map(_slot_time, draw)
+end
+_course_times(case, draw::Real) = (case = float(draw),)
+_course_times(case, ::Missing) = (case = Inf,)
+
+_cumulative(t, ::Tuple{}) = ()
+function _cumulative(t, steps::Tuple)
+    next = t + first(steps)
+    return (next, _cumulative(next, Base.tail(steps))...)
+end
+
+_slot_time(x::Real) = float(x)
+_slot_time(::Missing) = Inf
+function _slot_time(x::NamedTuple)
+    for v in values(x)
+        v isa Real && return float(v)
+    end
+    return Inf
+end
+
+# The covariates a child's tree reads: `parent_<event>` for each of the parent's
+# course events, shifted by `shift` (the child's origin from the parent's
+# infection). Covariates a tree requires that the parent does not supply (the
+# root case has no parent) are `Inf`: that parent event never happened.
+function _parent_covariates(times::NamedTuple, shift)
+    names = map(n -> Symbol(:parent_, n), keys(times))
+    return NamedTuple{names}(map(t -> t - shift, values(times)))
+end
+
+function _instantiate_with_parent(tree, covs::NamedTuple)
+    tree isa Nothing && return tree
+    required = keys(required_covariates(tree))
+    isempty(required) && return tree
+    extra = Tuple(n for n in required if !haskey(covs, n))
+    fill = NamedTuple{extra}(map(_ -> Inf, extra))
+    return instantiate(tree; covs..., fill...)
+end
+
+# --- one contact --------------------------------------------------------------
+
+# Draw a contact's outcome and its time from the infector's infection.
+_draw_contact(rng::AbstractRNG, c::AbstractOneOf) = rand(rng, c; outcome = true)
+_draw_contact(rng::AbstractRNG, c) = (:transmit, float(rand(rng, c)))
+
+# The log-likelihood of contact `j` of case `i`: its outcome at its time, or,
+# when its time is `missing`, no outcome by the tree's `obs_time`.
+function _contact_logpdf(c, tree, i::Int, j::Int)
+    return _contact_term(c, tree.contacts[j], tree, i)
+end
+
+function _contact_term(c::AbstractOneOf, row::NamedTuple, tree, i::Int)
+    return logpdf(c, _contact_record(event_names(c), row, tree, i))
+end
+
+# A contact's event record, read from the data: the origin at 0, the outcome
+# that occurred at its time, and the tree's `obs_time` from the infector's
+# infection.
+function _contact_record(names::Tuple, row::NamedTuple, tree, i::Int)
+    horizon = Float64(tree.obs_time - tree.cases[i].infection_time)
+    slots = Base.tail(names)
+    time = row.time
+    vals = map(
+        n -> time isa Missing || n !== row.outcome ? missing : Float64(time),
+        slots
+    )
+    return merge(
+        NamedTuple{(first(names),)}((0.0,)), NamedTuple{slots}(vals),
+        (obs_time = horizon,)
+    )
+end
+function _contact_term(c, row::NamedTuple, tree, i::Int)
+    row.time isa Missing &&
+        return logccdf(c, tree.obs_time - tree.cases[i].infection_time)
+    return logpdf(c, row.time)
+end
+
+# --- one case course ----------------------------------------------------------
+
+_draw_course(::AbstractRNG, ::Nothing) = nothing
+_draw_course(rng::AbstractRNG, case) = rand(rng, case)
+
+# Hide the steps of a drawn course not seen by `horizon` (the observation time
+# from the case's infection): a chain hides every step from the first one that
+# ends after it, any other node each step that ends after it.
+_censor_course(::Nothing, ::Nothing, horizon) = nothing
+function _censor_course(case::Sequential, draw::NamedTuple, horizon)
+    times = _course_times(case, draw)
+    cut = false
+    vals = map(keys(draw), values(draw)) do n, v
+        cut = cut || getproperty(times, n) > horizon
+        return cut ? _hide(v) : v
+    end
+    return NamedTuple{keys(draw)}(vals)
+end
+function _censor_course(case, draw::NamedTuple, horizon)
+    return map(v -> _slot_time(v) > horizon ? _hide(v) : v, draw)
+end
+_censor_course(case, draw::Real, horizon) = draw > horizon ? missing : draw
+_censor_course(case, ::Missing, horizon) = missing
+
+_hide(::Real) = missing
+_hide(::Missing) = missing
+_hide(x::NamedTuple) = map(_ -> missing, x)
+
+function _course_logpdf(case, tree, i::Int)
+    case isa Nothing && return 0.0
+    return _course_term(case, tree.cases[i], tree)
+end
+
+function _course_term(case, row::NamedTuple, tree)
+    record = _course_record(row, tree)
+    record isa NamedTuple && return logpdf(case, record)
+    record isa Missing && return logccdf(case, _course_horizon(row, tree))
+    return logpdf(case, record)
+end
+
+# A case's course record, read from the data, with the tree's `obs_time` from
+# the case's infection.
+function _course_record(row::NamedTuple, tree)
+    course = row.course
+    course isa NamedTuple || return course
+    return merge(course, (obs_time = _course_horizon(row, tree),))
+end
+_course_horizon(row, tree) = Float64(tree.obs_time - row.infection_time)
+
+# --- drawing a tree -----------------------------------------------------------
+
+@doc """
+
+    rand(rng, b::Branching; max_cases = Inf, max_generations = Inf,
+         max_time = Inf)
+
+Draw one transmission tree from `b`, as `(; cases, contacts, obs_time)`.
+
+The keywords are sampling budgets, not part of the law: a draw stops at the
+first one reached, and reports where it stopped as right-censoring that
+`logpdf` reads.
+`max_time` and `max_cases` stop at an observation time, the `max_time` or the
+infection time of the `max_cases`-th case, returned as `obs_time`: contacts
+not resolved by then are censored.
+`max_generations` leaves the contacts of the last generation undrawn
+(`n_contacts` is `missing`).
+
+`cases` has one row per case: `id`, `parent` (`missing` for the index case),
+`generation` (0 for the index case), `infection_time`, `n_contacts`, `open`
+and `course` (the case's course, steps not seen by `obs_time` `missing`).
+`contacts` has one row per potential contact: `infector`, `infectee`
+(`missing` unless it transmitted), `outcome` and `time` (from the infector's
+infection; both `missing` when not resolved by `obs_time`).
+
+# See also
+- [`branching`](@ref), [`open_cases`](@ref ComposedDistributions.open_cases)
+"""
+function Base.rand(
+        rng::AbstractRNG, b::Branching; max_cases::Real = Inf,
+        max_generations::Real = Inf, max_time::Real = Inf
+    )
+    return _rand_tree(rng, b, max_cases, max_generations, float(max_time))
+end
+
+function _rand_tree(rng, b::Branching, max_cases, max_generations, horizon)
+    infection = Float64[0.0]
+    parent = Union{Int, Missing}[missing]
+    generation = Int[0]
+    courses = Any[_draw_course(rng, b.case)]
+    n_contacts = Union{Int, Missing}[missing]
+    contacts = NamedTuple[]
+    # Transmissions waiting to happen, kept sorted by absolute time.
+    pending = Tuple{Float64, Int, Int}[]
+    _draw_contacts!(
+        rng, b, 1, infection, generation, courses, n_contacts,
+        contacts, pending, max_generations
+    )
+    obs_time = horizon
+    while !isempty(pending)
+        t, infector, row = popfirst!(pending)
+        t > obs_time && break
+        push!(infection, t)
+        push!(parent, infector)
+        push!(generation, generation[infector] + 1)
+        covs = _parent_covariates(
+            _course_times(b.case, courses[infector]), t - infection[infector]
+        )
+        child_case = _instantiate_with_parent(b.case, covs)
+        push!(courses, _draw_course(rng, child_case))
+        push!(n_contacts, missing)
+        id = length(infection)
+        contacts[row] = merge(contacts[row], (infectee = id,))
+        if id >= max_cases
+            obs_time = t
+            break
+        end
+        _draw_contacts!(
+            rng, b, id, infection, generation, courses,
+            n_contacts, contacts, pending, max_generations
+        )
+    end
+    return _censored_tree(
+        b, infection, parent, generation, courses,
+        n_contacts, contacts, obs_time
+    )
+end
+
+function _draw_contacts!(
+        rng, b, id, infection, generation, courses,
+        n_contacts, contacts, pending, max_generations
+    )
+    generation[id] >= max_generations && return nothing
+    n = rand(rng, b.offspring)
+    n_contacts[id] = n
+    covs = _parent_covariates(_course_times(b.case, courses[id]), 0.0)
+    contact = _instantiate_with_parent(b.contact, covs)
+    for _ in 1:n
+        outcome, time = _draw_contact(rng, contact)
+        push!(
+            contacts, (
+                infector = id, infectee = missing,
+                outcome = outcome, time = time,
+            )
+        )
+        if outcome === :transmit && isfinite(time)
+            row = (Float64(infection[id] + time), id, length(contacts))
+            _enqueue!(pending, row)
+        end
+    end
+    return nothing
+end
+
+# Keep the waiting transmissions sorted by absolute time.
+function _enqueue!(pending::Vector{Tuple{Float64, Int, Int}}, row)
+    insert!(pending, searchsortedfirst(pending, row), row)
+    return pending
+end
+
+# Apply the observation time: hide each course step and each contact outcome
+# not seen by `obs_time`, and flag the cases whose onward transmission is not
+# fully seen.
+function _censored_tree(
+        b, infection, parent, generation, courses, n_contacts,
+        contacts, obs_time
+    )
+    rows = map(contacts) do c
+        seen = infection[c.infector] + c.time <= obs_time
+        return seen ? c : merge(c, (outcome = missing, time = missing))
+    end
+    unresolved = Set(c.infector for c in rows if c.time isa Missing)
+    cases = map(eachindex(infection)) do i
+        horizon = obs_time - infection[i]
+        return (
+            id = i, parent = parent[i], generation = generation[i],
+            infection_time = infection[i], n_contacts = n_contacts[i],
+            open = n_contacts[i] isa Missing || i in unresolved,
+            course = _censor_course(b.case, courses[i], horizon),
+        )
+    end
+    return (cases = cases, contacts = rows, obs_time = obs_time)
+end
+
+@doc """
+
+    open_cases(tree)
+
+The ids of the cases in a drawn or observed transmission tree whose onward
+transmission is not fully seen: their contacts were not drawn, or some were
+not resolved by the tree's `obs_time`.
+
+# Arguments
+- `tree`: a transmission tree, `(; cases, contacts, obs_time)`, from
+  `rand` of a [`Branching`](@ref) or built from data.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+using ComposedDistributions: open_cases
+
+b = branching(Poisson(0.5), Exponential(5.0))
+tree = rand(MersenneTwister(2), b)
+open_cases(tree)
+
+# output
+
+Int64[]
+```
+
+# See also
+- [`branching`](@ref)
+"""
+open_cases(tree) = [c.id for c in tree.cases if c.open]
+
+# --- scoring a tree -----------------------------------------------------------
+
+@doc """
+
+    logpdf(b::Branching, tree)
+
+The log-likelihood of an observed transmission tree, right-censored at its
+`obs_time`.
+
+Each case contributes its course, scored with the case tree instantiated at its
+infector's course, and, when its contacts are known (`n_contacts` not
+`missing`), the offspring term and one term per contact.
+A contact resolved by `obs_time` scores its outcome at its time; one not
+resolved scores the probability that no outcome had happened by then.
+A case course step not seen by `obs_time` scores its survival, as for any
+Composed record.
+An infector's course event not seen enters its children's trees as `Inf`.
+
+# See also
+- [`branching`](@ref)
+"""
+function logpdf(b::Branching, tree::NamedTuple)
+    T = _score_type(typeof(b))
+    total = zero(T)
+    for i in eachindex(tree.cases)
+        total = convert(T, total + _case_logpdf(b, tree, i))::T
+    end
+    return total
+end
+
+# The type of a tree's log-likelihood: the promoted number type of every
+# parameter the law holds (an AD number when it is being differentiated). The
+# rows of a tree are only known at run time, so the score is accumulated in this
+# type to keep its type known.
+Base.@assume_effects :foldable function _score_type(::Type{B}) where {B}
+    R = _promoted_real(B, 0)
+    return R === Union{} ? Float64 : float(promote_type(R, Float64))
+end
+
+Base.@assume_effects :foldable function _promoted_real(
+        T::Type, depth::Int
+    )
+    T <: Real && return T
+    depth > 16 && return Union{}
+    T <: AbstractArray && return _promoted_real(eltype(T), depth + 1)
+    isconcretetype(T) || return Union{}
+    R = Union{}
+    for F in fieldtypes(T)
+        S = _promoted_real(F, depth + 1)
+        R = S === Union{} ? R : R === Union{} ? S : promote_type(R, S)
+    end
+    return R
+end
+
+# One case's terms. The calls below read the record's times themselves from
+# `tree` and integer indices, rather than taking them as arguments: the rows'
+# types are only known at run time, and Enzyme cannot pass a time into such a
+# call and then build a record from it.
+function _case_logpdf(b::Branching, tree, i::Int)
+    case = tree.cases[i]
+    case_tree = if case.parent isa Missing
+        _instantiate_with_parent(b.case, NamedTuple())
+    else
+        p = tree.cases[case.parent]
+        _instantiate_with_parent(
+            b.case, _parent_covariates(
+                _course_times(b.case, p.course),
+                case.infection_time - p.infection_time
+            )
+        )
+    end
+    total = _course_logpdf(case_tree, tree, i)
+    case.n_contacts isa Missing && return total
+    total += logpdf(b.offspring, case.n_contacts)
+    contact = _instantiate_with_parent(
+        b.contact, _parent_covariates(
+            _course_times(b.case, case.course), 0.0
+        )
+    )
+    for j in eachindex(tree.contacts)
+        tree.contacts[j].infector == case.id || continue
+        total += _contact_logpdf(contact, tree, i, j)
+    end
+    return total
+end
+
+# --- the law of a tree observed to a horizon ----------------------------------
+
+@doc """
+
+    truncated(b::Branching; on = :infection, upper)
+
+The law of a transmission tree observed to time `upper`: only infections by
+`upper` are in the tree, and its record is right-censored at `obs_time =
+upper`.
+
+`rand` draws to `upper`.
+For one outbreak observed to `upper`, the censoring at `obs_time` is already its
+likelihood, so `logpdf` is that of `b` on a tree whose `obs_time` is at most
+`upper`.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+b = branching(Poisson(1.5), Exponential(5.0))
+seen = truncated(b; on = :infection, upper = 10.0)
+tree = rand(MersenneTwister(3), seen)
+(tree.obs_time, all(c -> c.infection_time <= 10.0, tree.cases))
+
+# output
+
+(10.0, true)
+```
+"""
+function Distributions.truncated(
+        b::Branching; on::Symbol = :infection, upper::Real
+    )
+    on === :infection || throw(
+        ArgumentError(
+            "a transmission tree is truncated on `:infection`, the time each " *
+                "case is infected; got `on = :$(on)`"
+        )
+    )
+    return TruncatedBranching(b, float(upper))
+end
+
+@doc """
+
+    TruncatedBranching
+
+A [`Branching`](@ref) observed to a horizon, from
+`truncated(b; on = :infection, upper)`.
+
+# Fields
+- `tree`: the tree law.
+- `upper`: the observation horizon.
+"""
+struct TruncatedBranching{B <: Branching} <:
+    Distribution{TransmissionTree, Continuous}
+    "The tree law."
+    tree::B
+    "The observation horizon."
+    upper::Float64
+end
+
+function Base.rand(
+        rng::AbstractRNG, d::TruncatedBranching; max_cases::Real = Inf,
+        max_generations::Real = Inf
+    )
+    return rand(rng, d.tree; max_cases, max_generations, max_time = d.upper)
+end
+
+function logpdf(d::TruncatedBranching, tree::NamedTuple)
+    tree.obs_time <= d.upper || throw(
+        ArgumentError(
+            "the tree's obs_time $(tree.obs_time) is after the horizon " *
+                "$(d.upper)"
+        )
+    )
+    return logpdf(d.tree, tree)
+end

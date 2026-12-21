@@ -1,0 +1,136 @@
+@testsnippet BranchingTrees begin
+    using ComposedDistributions, Distributions, Random
+    using ComposedDistributions: open_cases
+
+    gt = Exponential(5.0)
+    # Isolation of the infector blocks its contacts from then on.
+    blocker = varying(
+        t -> Dirac(t); covariate = :parent_isolation, reference = Dirac(Inf)
+    )
+    contact = compete(:transmit => gt, :isolate => blocker)
+    case = sequential(
+        :onset => LogNormal(1.5, 0.5), :isolation => Exponential(2.0)
+    )
+end
+
+@testitem "branching: a hand-built three-case tree" setup = [
+    BranchingTrees,
+] begin
+    b = branching(Poisson(3.0), case, contact)
+    tree = (
+        cases = [
+            (
+                id = 1, parent = missing, generation = 0, infection_time = 0.0,
+                n_contacts = 3, open = false,
+                course = (onset = 1.0, isolation = 2.0),
+            ),
+            (
+                id = 2, parent = 1, generation = 1, infection_time = 2.0,
+                n_contacts = 1, open = true,
+                course = (onset = 1.5, isolation = missing),
+            ),
+            (
+                id = 3, parent = 1, generation = 1, infection_time = 2.5,
+                n_contacts = 0, open = false,
+                course = (onset = missing, isolation = missing),
+            ),
+        ],
+        contacts = [
+            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+            (infector = 1, infectee = 3, outcome = :transmit, time = 2.5),
+            (infector = 1, infectee = missing, outcome = :isolate, time = 3.0),
+            (
+                infector = 2, infectee = missing, outcome = missing,
+                time = missing,
+            ),
+        ],
+        obs_time = 4.0,
+    )
+    onset = LogNormal(1.5, 0.5)
+    iso = Exponential(2.0)
+    # Case 1 isolates at 3.0, which blocks its third contact; case 2's
+    # isolation is not seen by day 4, so it does not block its contact.
+    expected = logpdf(onset, 1.0) + logpdf(iso, 2.0) +
+        logpdf(Poisson(3.0), 3) +
+        logpdf(gt, 2.0) + logpdf(gt, 2.5) + logccdf(gt, 3.0) +
+        logpdf(onset, 1.5) + logccdf(iso, 0.5) +
+        logpdf(Poisson(3.0), 1) + logccdf(gt, 2.0) +
+        logccdf(onset, 1.5) + logpdf(Poisson(3.0), 0)
+    @test logpdf(b, tree) ≈ expected
+    @test open_cases(tree) == [2]
+end
+
+@testitem "branching: a plain contact and no case course" setup = [
+    BranchingTrees,
+] begin
+    b = branching(Poisson(0.8), gt)
+    tree = (
+        cases = [
+            (
+                id = 1, parent = missing, generation = 0, infection_time = 0.0,
+                n_contacts = 1, open = false, course = nothing,
+            ),
+            (
+                id = 2, parent = 1, generation = 1, infection_time = 3.0,
+                n_contacts = 0, open = false, course = nothing,
+            ),
+        ],
+        contacts = [
+            (infector = 1, infectee = 2, outcome = :transmit, time = 3.0),
+        ],
+        obs_time = Inf,
+    )
+    @test logpdf(b, tree) ≈ logpdf(Poisson(0.8), 1) + logpdf(gt, 3.0) +
+        logpdf(Poisson(0.8), 0)
+end
+
+@testitem "branching: draws stop at their sampling budget" setup = [
+    BranchingTrees,
+] begin
+    b = branching(Poisson(3.0), case, contact)
+    tree = rand(MersenneTwister(2), b; max_cases = 30)
+    @test length(tree.cases) == 30
+    @test tree.obs_time == last(tree.cases).infection_time
+    @test all(c -> c.infection_time <= tree.obs_time, tree.cases)
+    # Contacts not resolved by the cut are censored, and their infectors open.
+    unresolved = [c for c in tree.contacts if c.time isa Missing]
+    @test !isempty(unresolved)
+    @test all(c -> c.infector in open_cases(tree), unresolved)
+    @test isfinite(logpdf(b, tree))
+
+    gens = rand(MersenneTwister(4), b; max_generations = 2)
+    last_gen = [c for c in gens.cases if c.generation == 2]
+    @test all(c -> c.n_contacts isa Missing && c.open, last_gen)
+    @test maximum(c -> c.generation, gens.cases) <= 2
+    @test isfinite(logpdf(b, gens))
+end
+
+@testitem "branching: truncated to a horizon" setup = [BranchingTrees] begin
+    b = branching(Poisson(1.5), case, contact)
+    seen = truncated(b; on = :infection, upper = 10.0)
+    tree = rand(MersenneTwister(3), seen)
+    @test tree.obs_time == 10.0
+    @test all(c -> c.infection_time <= 10.0, tree.cases)
+    @test logpdf(seen, tree) == logpdf(b, tree)
+    @test_throws ArgumentError truncated(b; on = :onset, upper = 10.0)
+    @test_throws ArgumentError logpdf(
+        truncated(b; on = :infection, upper = 5.0), tree
+    )
+end
+
+@testitem "branching: extinction share matches the offspring law" setup = [
+    BranchingTrees,
+] begin
+    # Poisson(1.5) offspring with no blockers: the extinction probability q
+    # solves q = exp(1.5 (q - 1)). An outbreak reaching 200 cases is taken
+    # as not going extinct.
+    b = branching(Poisson(1.5), gt)
+    q = foldl((x, _) -> exp(1.5 * (x - 1)), 1:200; init = 0.5)
+    rng = MersenneTwister(5)
+    n = 2000
+    extinct = count(1:n) do _
+        tree = rand(rng, b; max_cases = 200)
+        isempty(open_cases(tree)) && length(tree.cases) < 200
+    end
+    @test isapprox(extinct / n, q; atol = 0.03)
+end

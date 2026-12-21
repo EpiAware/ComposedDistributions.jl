@@ -12,7 +12,8 @@ module ComposedDistributionsEnzymeCoreExt
 
 using ComposedDistributions: _hazard_window, _hazard_panel_breaks,
     _row_event_vector_by_name, _table_uses_event_windows,
-    _table_event_vectors, _table_obs_times
+    _table_event_vectors, _table_obs_times, _contact_record, _course_record,
+    _course_horizon, _course_times, _parent_covariates
 using EnzymeCore: EnzymeRules
 
 EnzymeRules.inactive(::typeof(_hazard_window), args...) = nothing
@@ -23,5 +24,12 @@ EnzymeRules.inactive(::typeof(_row_event_vector_by_name), args...) = nothing
 EnzymeRules.inactive(::typeof(_table_uses_event_windows), args...) = nothing
 EnzymeRules.inactive(::typeof(_table_event_vectors), args...) = nothing
 EnzymeRules.inactive(::typeof(_table_obs_times), args...) = nothing
+
+# A transmission tree's records and its infectors' event times are data too.
+EnzymeRules.inactive(::typeof(_contact_record), args...) = nothing
+EnzymeRules.inactive(::typeof(_course_record), args...) = nothing
+EnzymeRules.inactive(::typeof(_course_horizon), args...) = nothing
+EnzymeRules.inactive(::typeof(_course_times), args...) = nothing
+EnzymeRules.inactive(::typeof(_parent_covariates), args...) = nothing
 
 end

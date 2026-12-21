@@ -120,6 +120,9 @@ export shared
 # Timing a leaf from a named earlier event.
 export from_event
 
+# A distribution over transmission trees: offspring, case course and contact.
+export branching, Branching
+
 # Parameter uncertainty: a leaf whose parameters are themselves distributions
 # (nestable). `rand` draws the marginal; `update(tree, params)` collapses an
 # uncertain leaf to its concrete template. `has_uncertain` flags a tree that
@@ -284,6 +287,7 @@ include("composers/event_records.jl")
 include("composers/outcome_records.jl")
 include("composers/truncated_records.jl")
 include("composers/from_event.jl")
+include("composers/Branching.jl")
 # `flat_dimension` / `reconstruct` for a plain or truncated distribution and
 # for this package's wrappers standing on their own. After every wrapper type.
 include("composers/fit_codec.jl")
