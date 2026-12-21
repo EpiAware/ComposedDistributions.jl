@@ -130,7 +130,7 @@ function Distributions.truncated(
     )
     return _lower(d, x -> truncated(x, nothing, nothing), "truncated")
 end
-function Distributions.truncated(
+Base.@constprop :aggressive function Distributions.truncated(
         d::AbstractComposedDistribution;
         lower::Union{Real, Nothing} = nothing,
         upper::Union{Real, Nothing} = nothing,

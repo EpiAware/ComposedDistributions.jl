@@ -42,3 +42,51 @@
     ) == Tuple{Symbol, Union{Missing, Float64}}
     @test event_names(chain) == (:onset, :admit, :death)
 end
+
+@testitem "inference: builders keep literal names in the type" begin
+    using ComposedDistributions, Distributions, Test
+
+    # Each builder is called with literal names inside a function of the
+    # parameters, as an objective does, so the names must stay in the type.
+    split(θ) = resolve(
+        :death => (Gamma(θ[1], 3.0), θ[2]), :recover => no_event()
+    )
+    anchored(θ) = from_event(:onset, Exponential(θ[1]))
+    chain(θ) = sequential(
+        :onset_admit => Gamma(θ[1], 1.0), :admit_death => LogNormal(θ[2], 0.4)
+    )
+    cut(θ) = truncated(chain(θ); on = :admit)
+    θ = [2.0, 0.3]
+    @inferred split(θ)
+    @inferred anchored(θ)
+    @inferred cut(θ)
+
+    # A windowed record scored end to end, from building the tree on.
+    rec = (onset = 1.0, admit = 3.0, death = missing, interval = 1.0)
+    score(θ, r) = logpdf(chain(θ), r)
+    @inferred score(θ, rec)
+    trunc_rec = merge(rec, (obs_time = 5.0,))
+    @inferred logpdf(cut(θ), trunc_rec)
+    follow_up = (
+        event_1 = 2.0, death = missing, recover = missing, interval = 1.0,
+        obs_time = 9.0,
+    )
+    @inferred logpdf(split(θ), follow_up)
+end
+
+@testitem "inference: rebuilding a truncated tree or uncertain leaf" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: reconstruct
+
+    leaf = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.7, 0.2))
+    chain = sequential(
+        :onset_admit => leaf, :admit_death => LogNormal(0.5, 0.4)
+    )
+    cut = truncated(chain; on = :admit)
+    @inferred reconstruct(cut, [2.5])
+    rebuilt = reconstruct(cut, [2.5])
+    @test rebuilt isa ComposedDistributions.TruncatedTree{:admit}
+
+    @inferred reconstruct(leaf, [2.5])
+    @test ComposedDistributions._one_leaf_tree(leaf) == compose((x = leaf,))
+end

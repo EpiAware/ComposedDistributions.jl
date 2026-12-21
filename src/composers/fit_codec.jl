@@ -62,7 +62,9 @@ end
 
 # A bare uncertain leaf is fitted as a one-leaf tree, and the fitted leaf is
 # taken back out of the rebuilt tree.
-_one_leaf_tree(d::Uncertain) = compose((x = d,))
+# Built as a concrete one-leaf `Parallel` so its type, and so the fitted
+# leaf's, is inferred.
+_one_leaf_tree(d::Uncertain) = Parallel{(:x,)}((d,))
 flat_dimension(d::Uncertain) = flat_dimension(_one_leaf_tree(d))
 function reconstruct(d::Uncertain, x::AbstractVector)
     return only(reconstruct(_one_leaf_tree(d), x).components)
@@ -72,5 +74,7 @@ end
 # truncation is put back on the rebuilt tree.
 flat_dimension(d::TruncatedTree) = flat_dimension(d.tree)
 function reconstruct(d::TruncatedTree{on}, x::AbstractVector) where {on}
-    return truncated(reconstruct(d.tree, x); on = on)
+    # Built from the type, so `on` stays in the inferred type.
+    r = reconstruct(d.tree, x)
+    return TruncatedTree{on, typeof(r)}(r)
 end

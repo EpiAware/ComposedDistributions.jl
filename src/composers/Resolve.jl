@@ -226,7 +226,7 @@ end
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `resolve`/`compose` pass, with
 # no call-site change from the field-based constructor.
-function Resolve(
+Base.@constprop :aggressive function Resolve(
         names::C, delays::D, branch_probs::P,
         branch_prob_prior::S
     ) where {C <: Tuple, D <: Tuple, P <: Tuple, S}
@@ -290,7 +290,9 @@ end
 # form keeps every existing construction path (the `Pair...` constructor,
 # `node_rebuild`, `prune`, equality round-trips) building a fixed node
 # unchanged.
-function Resolve(names::Tuple, delays::Tuple, branch_probs::Tuple)
+Base.@constprop :aggressive function Resolve(
+        names::Tuple, delays::Tuple, branch_probs::Tuple
+    )
     return Resolve(names, delays, branch_probs, nothing)
 end
 
@@ -403,7 +405,7 @@ mean(node)
 - [`Resolve`](@ref): the composer type
 - [`as_mixture`](@ref): the `MixtureModel` lowering
 """
-function Resolve(outcomes::Pair...)
+Base.@constprop :aggressive function Resolve(outcomes::Pair...)
     length(outcomes) >= 2 ||
         throw(ArgumentError("Resolve needs at least two outcomes"))
     # `map` over the outcome tuple, not `Tuple(gen)`: a generator-collect lowers
@@ -511,7 +513,9 @@ mean(node)
 - [`compose`](@ref): the front-end that nests a `Resolve` as a branch
 - [`Sequential`](@ref), [`Parallel`](@ref): the sibling composers
 """
-function resolve(outcomes::Pair...; covariate::Symbol = :time)
+Base.@constprop :aggressive function resolve(
+        outcomes::Pair...; covariate::Symbol = :time
+    )
     length(outcomes) >= 2 ||
         throw(ArgumentError("resolve needs at least two outcomes"))
     # `map`, not `Tuple(gen)`, to keep the payload tuple type-stable and off the

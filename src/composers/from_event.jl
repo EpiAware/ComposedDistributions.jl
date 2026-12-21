@@ -70,7 +70,9 @@ true
 
 See also: [`FromEvent`](@ref)
 """
-from_event(name::Symbol, d) = FromEvent{name}(d)
+from_event(name::Symbol, d) = FromEvent{name, typeof(d)}(d)
+# Both type parameters are given above, so a literal anchor name stays in
+# the inferred type.
 from_event(name::Symbol, d::Uncertain) =
     Uncertain(from_event(name, d.template), d.specs)
 
