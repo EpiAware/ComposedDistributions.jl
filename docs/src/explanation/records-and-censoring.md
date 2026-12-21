@@ -46,6 +46,8 @@ For a `Resolve`, that delay is scaled by the outcome's branch probability.
 For a `Compete`, the delay is the cause's share of the race.
 An observed non-occurrence (a [`no_event`](@ref) outcome) scores its probability alone.
 
+Pass records of different types as a Tuple, not a Vector, so the score stays type-stable.
+
 ## Follow-up: `obs_time`
 
 `obs_time` is the date the record was assembled: its follow-up time `D`.

@@ -479,13 +479,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # (`interval = 1`), so every event is a window and the likelihood
     # integrates the admission time over its day by Gauss-Legendre and the
     # onset by a closed-form uniform-window convolution.
-    daily_records = [
+    # A tuple, not a vector: the records differ in type, and a tuple keeps
+    # each one's type so the objective infers a concrete return.
+    daily_records = (
         (onset = 0.0, admit = 2.0, death = 3.0, interval = 1.0),
         (
             onset = 1.0, admit = 4.0, death = missing, interval = 1.0,
             obs_time = 8.0,
         ),
-    ]
+    )
     _push!(
         "Chain event-time record, daily windows",
         (θ, data) -> begin
@@ -517,7 +519,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # race: a missing step between an exact onset and a windowed admission,
     # and daily windows with the admission missing before the outcome, so the
     # race outcome is integrated against the step before it.
-    mixed_records = [
+    # A tuple, not a vector: the records differ in type, and a tuple keeps
+    # each one's type so the objective infers a concrete return.
+    mixed_records = (
         (
             onset = 0.0, report = missing, admit = missing, admit_lower = 1.0,
             admit_upper = 3.0, death = 5.5, recover = missing,
@@ -526,7 +530,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             onset = 0.0, report = 1.0, admit = missing, death = missing,
             recover = 4.0, interval = 1.0,
         ),
-    ]
+    )
     _push!(
         "Chain event-time records, mixed exact, windowed and missing",
         (θ, data) -> begin
@@ -544,7 +548,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # A race between a delay from onset and a delay from infection, scored by
     # event time: exact, windowed and unseen outcomes with exact onsets.
-    anchored_records = [
+    # A tuple, not a vector: the records differ in type, and a tuple keeps
+    # each one's type so the objective infers a concrete return.
+    anchored_records = (
         (infection = 0.0, onset = 4.0, self = 5.0, traced = missing),
         (
             infection = 0.0, onset = 3.0, self = missing,
@@ -554,7 +560,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             infection = 0.0, onset = 2.0, self = missing, traced = missing,
             obs_time = 8.0,
         ),
-    ]
+    )
     _push!(
         "Anchored race, a delay from onset against one from infection",
         (θ, data) -> begin
@@ -573,7 +579,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # A death probability logistic in age, instantiated at each record's age.
-    aged_records = [
+    # A tuple, not a vector: the records differ in type, and a tuple keeps
+    # each one's type so the objective infers a concrete return.
+    aged_records = (
         (
             (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
             72.0,
@@ -585,7 +593,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ),
             35.0,
         ),
-    ]
+    )
     _push!(
         "Resolve with an age-dependent death probability",
         (θ, data) -> begin
@@ -657,13 +665,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # A death-or-no-event split scored by event time: a daily-windowed death,
     # and a case with no outcome by its follow-up time (the at-risk term).
-    cfr_records = [
+    # A tuple, not a vector: the records differ in type, and a tuple keeps
+    # each one's type so the objective infers a concrete return.
+    cfr_records = (
         (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
         (
             event_1 = 2.0, death = missing, recover = missing, interval = 1.0,
             obs_time = 9.0,
         ),
-    ]
+    )
     _push!(
         "Resolve event-time record with follow-up",
         (θ, data) -> begin

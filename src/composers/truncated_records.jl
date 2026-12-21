@@ -23,7 +23,8 @@ struct TruncatedTree{on, T}
     tree::T
 end
 
-function _truncated_tree(d, on::Symbol)
+# Aggressive constant propagation keeps a literal `on` in the type.
+Base.@constprop :aggressive function _truncated_tree(d, on::Symbol)
     on in event_names(d) || throw(
         ArgumentError(
             "truncated(tree; on = $(repr(on))): $(repr(on)) is not an " *

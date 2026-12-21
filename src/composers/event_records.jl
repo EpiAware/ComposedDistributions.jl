@@ -382,8 +382,15 @@ _scalar(m::Real) = m
 _anchor_message(L, o::_Exact, nxt, m) = _message_at(L, o.t, nxt, m)
 function _anchor_message(L, o::_Window, nxt, m)
     us, _ = _window_nodes(o)
-    return map(u -> _message_at(L, u, nxt, m), us)
+    return _node_map(u -> _message_at(L, u, nxt, m), us)
 end
+
+# `map` over the window's nodes: over a tuple as long as the rule, `map`
+# infers only `Tuple`, so build it with `ntuple` to keep the element type.
+function _node_map(f::F, us::NTuple{N, Any}) where {F, N}
+    return ntuple(i -> f(us[i]), Val(N))
+end
+_node_map(f::F, us::AbstractVector) where {F} = map(f, us)
 
 _message_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u) * _scalar(m)
 function _message_at(L, u::Real, nxt::_Window, ::_One)
@@ -406,7 +413,7 @@ end
 _at_risk(T, o::_Exact, D::Float64) = 1 - cdf_ad_safe(T, D - o.t)
 function _at_risk(T, o::_Window, D::Float64)
     us, _ = _window_nodes(o)
-    return map(u -> 1 - cdf_ad_safe(T, D - u), us)
+    return _node_map(u -> 1 - cdf_ad_safe(T, D - u), us)
 end
 
 # The first anchor's total: its time is exact, or uniform on its window.
