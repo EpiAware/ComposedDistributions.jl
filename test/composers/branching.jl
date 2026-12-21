@@ -134,3 +134,45 @@ end
     end
     @test isapprox(extinct / n, q; atol = 0.03)
 end
+
+@testitem "branching: a forecast continues an observed tree" setup = [
+    BranchingTrees,
+] begin
+    b = branching(Poisson(1.5), case, contact)
+    seen = rand(MersenneTwister(6), b; max_time = 8.0)
+    future = rand(MersenneTwister(7), b; given = seen, max_time = 20.0)
+    @test future.obs_time == 20.0
+    n = length(seen.cases)
+    @test length(future.cases) >= n
+    # The observed cases keep their infection times, links and seen steps.
+    for i in 1:n
+        s, f = seen.cases[i], future.cases[i]
+        @test isequal(
+            (f.id, f.parent, f.infection_time),
+            (s.id, s.parent, s.infection_time)
+        )
+        for k in keys(s.course)
+            v = getproperty(s.course, k)
+            v isa Missing || @test getproperty(f.course, k) == v
+        end
+    end
+    # Contacts seen by day 8 are kept, and those unresolved then resolve
+    # after it.
+    for (s, f) in zip(seen.contacts, future.contacts)
+        if s.time isa Missing
+            f.time isa Missing ||
+                @test seen.cases[f.infector].infection_time + f.time > 8.0
+        else
+            @test (f.outcome, f.time) == (s.outcome, s.time)
+        end
+    end
+    @test all(c -> c.infection_time > 8.0, future.cases[(n + 1):end])
+    @test isfinite(logpdf(b, future))
+    @test_throws ArgumentError rand(b; given = seen, max_time = 5.0)
+
+    # A case whose contacts were not observed has them drawn afresh.
+    gens = rand(MersenneTwister(8), b; max_generations = 1)
+    more = rand(MersenneTwister(9), b; given = gens, max_generations = 2)
+    first_cases = more.cases[1:length(gens.cases)]
+    @test all(c -> !(c.n_contacts isa Missing), first_cases)
+end
