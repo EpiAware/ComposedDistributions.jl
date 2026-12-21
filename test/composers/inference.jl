@@ -56,6 +56,13 @@ end
         :onset_admit => Gamma(θ[1], 1.0), :admit_death => LogNormal(θ[2], 0.4)
     )
     cut(θ) = truncated(chain(θ); on = :admit)
+    # A race keeps literal names in its type, from pairs or a NamedTuple.
+    race(θ) = compete(:a => Exponential(θ[1]), :b => Gamma(2.0, θ[2]))
+    race3(θ) = compete(
+        :a => Exponential(θ[1]), :b => Gamma(2.0, θ[2]),
+        :c => LogNormal(0.5, 0.4)
+    )
+    race_nt(θ) = compete((a = Exponential(θ[1]), b = Gamma(2.0, θ[2])))
     # Three or more outcomes build without the compiler stalling on them.
     split3(θ) = resolve(
         :a => (Gamma(θ[1], 1.0), 0.3), :b => (Gamma(5.0, 1.0), θ[2]),
@@ -64,6 +71,9 @@ end
     θ = [2.0, 0.3]
     @inferred split(θ)
     @inferred split3(θ)
+    @inferred race(θ)
+    @inferred race3(θ)
+    @inferred race_nt(θ)
     @inferred anchored(θ)
     @inferred cut(θ)
 
