@@ -316,6 +316,32 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 5.0], (Constant(infections_tree),)
     )
 
+    # Index cases arriving with exponential gaps: two arrive by day 6, one of
+    # them infects a third case, and no more arrive by then.
+    seeded_tree = (
+        cases = [
+            (id = 1, parent = missing, generation = 0, infection_time = 1.0,
+                n_contacts = 1, open = false, course = nothing),
+            (id = 2, parent = missing, generation = 0, infection_time = 3.5,
+                n_contacts = 0, open = false, course = nothing),
+            (id = 3, parent = 1, generation = 1, infection_time = 3.0,
+                n_contacts = 0, open = false, course = nothing),
+        ],
+        contacts = [
+            (infector = 1, infectee = 3, outcome = :transmit, time = 2.0),
+        ],
+        obs_time = 6.0,
+    )
+    _push!(
+        "Branching seeded arrivals logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson(θ[1]), Exponential(θ[2]); seeds = Exponential(θ[3])
+            ), tree
+        ),
+        [0.8, 5.0, 2.0], (Constant(seeded_tree),)
+    )
+
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `_logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
     # its shape/scale.
