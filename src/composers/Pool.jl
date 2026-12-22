@@ -426,8 +426,7 @@ function _pool_hyper_rows!(sink, p::Pool)
     inner = free_leaf(tmpl)
     pnames = leaf_param_names(tmpl)
     vals = params(inner)
-    sup = (minimum(inner), maximum(inner))
-    for (pname, v) in zip(pnames, vals)
+    for (pname, v, sup) in zip(pnames, vals, param_supports(inner))
         # A leaf's parameter names are `Symbol`s by contract, but the element
         # type of `leaf_param_names(tmpl)` is not inferable for a population
         # template whose type is not concrete here. The assertion states the

@@ -145,3 +145,82 @@ end
     u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     @test u isa ComposedDistributions.Uncertain
 end
+
+@testitem "param_supports: the ranges the constructors accept" begin
+    using ComposedDistributions: param_supports
+    using Distributions
+
+    families = (
+        Normal(0.5, 1.2), LogNormal(0.5, 0.4), LogitNormal(0.5, 1.2),
+        NormalCanon(0.5, 1.2), Cauchy(0.5, 1.2), Laplace(0.5, 1.2),
+        Logistic(0.5, 1.2), Gumbel(0.5, 1.2), Levy(0.5, 1.2), Gamma(2.0, 1.2),
+        Weibull(2.0, 1.2), InverseGamma(2.0, 1.2), InverseGaussian(2.0, 1.2),
+        Frechet(2.0, 1.2), LogLogistic(2.0, 1.2), Pareto(2.0, 1.2),
+        Beta(2.0, 1.2), BetaPrime(2.0, 1.2),
+        FDist(2.0, 1.2), Skellam(2.0, 1.2), Exponential(2.0), Rayleigh(2.0),
+        Chi(2.0), Chisq(2.0), TDist(2.0), Poisson(2.0), Geometric(0.3),
+        Bernoulli(0.3), NegativeBinomial(2.0, 0.3),
+        GeneralizedExtremeValue(0.5, 1.2, 0.1),
+        GeneralizedPareto(0.5, 1.2, 0.1),
+        SkewNormal(0.5, 1.2, 0.1), Dirac(2.0),
+    )
+    function accepts(d, i, value)
+        args = Base.setindex(params(d), value, i)
+        return try
+            Base.typename(typeof(d)).wrapper(args...)
+            true
+        catch
+            false
+        end
+    end
+    for d in families
+        supports = param_supports(d)
+        @test length(supports) == length(params(d))
+        for (i, (lower, upper)) in enumerate(supports)
+            # Just inside each bound is accepted, and past it is not.
+            @test accepts(d, i, isfinite(lower) ? lower + 1.0e-3 : -50.0)
+            @test accepts(d, i, isfinite(upper) ? upper - 1.0e-3 : 50.0)
+            isfinite(lower) && @test !accepts(d, i, lower - 1.0e-3)
+            isfinite(upper) && @test !accepts(d, i, upper + 1.0e-3)
+        end
+    end
+    @test param_supports(Uniform(0.0, 1.0)) == ((-Inf, Inf), (-Inf, Inf))
+end
+
+@testitem "param_supports: wrappers, unknown families and the table" begin
+    using ComposedDistributions
+    using ComposedDistributions: param_supports, pool, update
+    using Distributions
+    using ModifiedDistributions: thin
+
+    range = ((-Inf, Inf), (0.0, Inf))
+    delay = LogNormal(-0.5, 0.4)
+    for leaf in (
+            truncated(delay; upper = 9.0), censored(delay; upper = 9.0),
+            shared(:g, delay), uncertain(delay; mu = Normal()),
+            thin(delay, 0.4),
+        )
+        @test param_supports(leaf) == range
+    end
+    # A family with no ranges says so, and does not report its own support.
+    @test param_supports(Semicircle(2.0)) == (nothing,)
+
+    # The table has the range of the parameter, not the support of the delay.
+    member() = uncertain(
+        delay; mu = pool(
+            :site, uncertain(Normal(-0.5, 0.3); mu = Normal());
+            noncentred = false
+        )
+    )
+    tree = compose((north = member(), south = thin(delay, 0.4)))
+    table = composed_to_table(tree)
+    function support(edge, param)
+        rows = (table.edge .== edge) .& (table.param .== param)
+        return only(table.support[rows .& (table.role .== :param)])
+    end
+    @test support(:north, :mu) == (-Inf, Inf)
+    @test support(:site, :mu) == (-Inf, Inf)
+    @test support(:south, :mu) == (-Inf, Inf)
+    @test support(:south, :sigma) == (0.0, Inf)
+    @test support(:south, :thin) == (0.0, 1.0)
+end

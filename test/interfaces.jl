@@ -164,12 +164,7 @@ Distributions.jl-conforming leaf" begin
     # `Distributions.jl` built-in, and implements only the methods
     # `Distributions.jl` itself requires of a univariate distribution --
     # `params`, `logpdf`, `rand`, and `minimum`/`maximum` -- no
-    # `ComposedDistributions` method of its own. `minimum`/`maximum` are not
-    # optional here: `composed_to_table`'s `support` column reads them
-    # directly, and a leaf without them composes and scores but throws
-    # (`MethodError: no method matching iterate(::Zilch)`, from
-    # `Distributions.jl`'s own default `support` machinery) the first time it
-    # is tabled.
+    # `ComposedDistributions` method of its own.
     struct Zilch <: ContinuousUnivariateDistribution
         m::Float64
         s::Float64
@@ -184,7 +179,7 @@ Distributions.jl-conforming leaf" begin
     @test ComposedDistributions.param_names(Zilch(1.0, 2.0)) == (:m, :s)
 
     # It composes and tables: one `:node` row for the leaf plus one `:param`
-    # row per field, at the right edge, value and (unbounded) support.
+    # row per field, at the right edge and value. A new type has no known range.
     tree = compose((onset = Zilch(1.0, 2.0), admit = LogNormal(0.5, 0.4)))
     tbl = composed_to_table(tree)
     onset_params = [
@@ -194,7 +189,7 @@ Distributions.jl-conforming leaf" begin
     ]
     @test tbl.param[onset_params] == [:m, :s]
     @test tbl.value[onset_params] == [1.0, 2.0]
-    @test all(==((-Inf, Inf)), tbl.support[onset_params])
+    @test all(isnothing, tbl.support[onset_params])
     onset_node = findfirst(
         i -> tbl.role[i] == :node && tbl.edge[i] == :onset, eachindex(tbl.edge)
     )
@@ -658,8 +653,8 @@ end
     @test length(onset_rows) == 2
     @test tbl.param[onset_rows] == [:alpha, :theta]
     @test tbl.value[onset_rows] == [2.0, 3.0]
-    # The support is the untruncated/uncensored Gamma's own support, not the
-    # censoring bounds.
+    # The support is the range of the Gamma's parameters, not the censoring
+    # bounds.
     @test all(==((0.0, Inf)), tbl.support[onset_rows])
 end
 

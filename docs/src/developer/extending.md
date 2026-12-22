@@ -31,7 +31,6 @@ Downstream extension packages (CensoredDistributions and its siblings) dispatch 
 
 Any type conforming to the `Distributions.jl` univariate interface is a valid leaf with no `ComposedDistributions` method of its own.
 Conformance here means implementing `Distributions.params`, `logpdf`, `rand`, and `minimum`/`maximum`: methods `Distributions.jl` itself requires of a univariate distribution, not a `ComposedDistributions`-specific hook.
-`composed_to_table`'s `support` column reads `minimum`/`maximum` directly, so a leaf missing either composes and scores but cannot table.
 It composes, ties, gets wrapped in `uncertain`, and scores through the flat codec, unchanged.
 Its estimable parameter names come from its own type, so a named parameter table row needs no method either; see [Parameter names](@ref parameter-names) below for the one case that does.
 
@@ -118,6 +117,7 @@ Override one only when the wrapper does.
 | [`free_leaf`](@ref ComposedDistributions.free_leaf) | peel to the innermost free delay | recursion through `get_dist` |
 | [`node_attributes`](@ref ComposedDistributions.node_attributes) | the layer's own fixed, non-parameter structure | `(;)` (none) |
 | [`param_names`](@ref ComposedDistributions.param_names) | the inner delay's native parameter names | positional (`:param_1`, ...) |
+| [`param_supports`](@ref ComposedDistributions.param_supports) | the range of each native parameter | unknown (`nothing`), so code that needs a bound can stop |
 | [`leaf_param_names`](@ref ComposedDistributions.leaf_param_names) | the estimable names, native then extra | `param_names` alone |
 | [`leaf_ctor`](@ref ComposedDistributions.leaf_ctor) | the constructor that rebuilds the inner delay | the type's own constructor |
 | [`uncertain_specs`](@ref ComposedDistributions.uncertain_specs) | attached priors, or `nothing` when fixed | `nothing` (fixed) |
@@ -217,6 +217,14 @@ ComposedDistributions.leaf_param_names(MomentLeaf{LogNormal}((8.0, 2.0)))
 ```
 
 The names come from the `param_names` override, not from the fields.
+
+[`param_supports`](@ref ComposedDistributions.param_supports) gives the range of each of these parameters.
+A new type has no known ranges, and code that needs one, such as the transform of a centred pool, can then stop with an error.
+Define it when the parameters are bounded:
+
+```@example extending
+ComposedDistributions.param_supports(::MomentLeaf) = ((0.0, Inf), (0.0, Inf))
+```
 
 ## [Writing a new composer node](@id new-composer-node)
 
