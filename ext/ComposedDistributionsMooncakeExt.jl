@@ -33,7 +33,8 @@ module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _check_parallel_branches, Sequential, Parallel, Compete,
-    _hazard_window, _hazard_panel_breaks, _row_event_vector_by_name,
+    _hazard_window, _hazard_panel_breaks, _hazard_starts,
+    _row_event_vector_by_name,
     _table_uses_event_windows, _table_event_vectors, _table_obs_times,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
@@ -48,6 +49,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
 # chosen from its causes' quantiles and supports; they carry no derivative.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_window), Compete,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_hazard_starts), Compete,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_panel_breaks), Compete, Float64, Float64,

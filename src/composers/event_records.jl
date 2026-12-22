@@ -320,7 +320,9 @@ function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
         c, _break_value(left), _break_value(right), map(_break_value, kinks)
     )
     f = y -> exp(_hazard_cause_logpdf(c, j, y)) * g(y)
-    return _hazard_integrate_over_breaks(f, left, right, breaks)
+    return _hazard_integrate_over_breaks(
+        f, left, right, breaks, _hazard_starts(c)
+    )
 end
 
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the

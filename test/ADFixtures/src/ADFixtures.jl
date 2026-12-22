@@ -490,6 +490,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.5, 2.0], (Constant(obs),)
     )
 
+    # Shapes below one give a density that is infinite at zero.
+    _push!(
+        "Compete share of delays with shape below one",
+        (
+            θ,
+            obs
+        ) -> log(
+            probs(
+                compete(:a => Gamma(θ[1], θ[2]), :b => Gamma(θ[3], 2.0))
+            ).a
+        ) + sum(x -> logpdf(Gamma(θ[1], θ[2]), x), obs),
+        [0.4, 2.0, 0.6], (Constant(obs),)
+    )
+
     # Resolve with an uncertain branch-probability simplex: the estimated stick
     # coordinate `θ[3]` reconstructs the branch probabilities through the
     # stick-breaking map, so the gradient of the mixture marginal flows through

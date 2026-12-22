@@ -11,6 +11,7 @@ still flows through the integrand evaluated on that window.
 module ComposedDistributionsEnzymeCoreExt
 
 using ComposedDistributions: _hazard_window, _hazard_panel_breaks,
+    _hazard_starts,
     _row_event_vector_by_name, _table_uses_event_windows,
     _table_event_vectors, _table_obs_times, _contact_record, _course_record,
     _course_horizon, _course_times, _parent_covariates, _count_cutoff,
@@ -19,6 +20,7 @@ using EnzymeCore: EnzymeRules
 
 EnzymeRules.inactive(::typeof(_hazard_window), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_panel_breaks), args...) = nothing
+EnzymeRules.inactive(::typeof(_hazard_starts), args...) = nothing
 
 # A record's event times are read as data (converted to `Float64`), and so is a
 # record whose fields may be `missing`.
