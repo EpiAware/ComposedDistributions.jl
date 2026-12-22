@@ -37,9 +37,9 @@ EnzymeRules.inactive(::typeof(_score_type), args...) = nothing
 
 # Whether any argument is being fitted. Enzyme passes one that holds no
 # parameter as constant, or with itself as its derivative.
-# In reverse mode a number read from constant data can still be `Active`, so it is
-# taken for data and its derivative is `NaN`: that goes nowhere if it is data, and
-# shows in the gradient if it is not.
+# In reverse mode a number read from constant data can still be `Active`, so it
+# is taken for data and its derivative is `NaN`: that goes nowhere if it is
+# data, and shows in the gradient if it is not.
 _is_data(x::Const) = true
 _is_data(x::Active{<:Real}) = true
 _is_data(x) = false
