@@ -298,8 +298,8 @@ composed_to_table(tied)  # the tied `inc` parameters appear once
 # output
 
 composed table (15 rows)
-  edge         param     node       role       value  support     prior
-  ───────────  ────────  ─────────  ─────────  ─────  ──────────  ─────
+  edge         param     node       role       value  support      prior
+  ───────────  ────────  ─────────  ─────────  ─────  ───────────  ─────
                          Choose     node
                selector  Choose     attribute  kind
   index                  Parallel   node
@@ -310,7 +310,7 @@ composed table (15 rows)
   inc          theta     Gamma      param      1.0    (0.0, Inf)
   sourced                Parallel   node
   sourced.src            LogNormal  node
-  sourced.src  mu        LogNormal  param      0.5    (0.0, Inf)
+  sourced.src  mu        LogNormal  param      0.5    (-Inf, Inf)
   sourced.src  sigma     LogNormal  param      0.4    (0.0, Inf)
   sourced.inc            Shared     node
   sourced.inc  tag       Shared     attribute  inc
