@@ -109,17 +109,23 @@ end
 @testitem "Enzyme reverse differentiates Resolve/Compete construction" setup = [
     OneOfConstructionAD,
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
-    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
-    @test gradient(fresolve, backend, θ_oneof) ≈ gref_resolve
-    @test gradient(fcompete, backend, θ_oneof) ≈ gref_compete
+    # Runtime activity is off by default, and gives the same answer when on.
+    for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
+        backend = AutoEnzyme(; mode)
+        @test gradient(fresolve, backend, θ_oneof) ≈ gref_resolve
+        @test gradient(fcompete, backend, θ_oneof) ≈ gref_compete
+    end
 end
 
 @testitem "Enzyme forward differentiates Resolve/Compete construction" setup = [
     OneOfConstructionAD,
 ] tags = [:ad, :enzyme, :enzyme_forward] begin
-    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
-    @test gradient(fresolve, backend, θ_oneof) ≈ gref_resolve
-    @test gradient(fcompete, backend, θ_oneof) ≈ gref_compete
+    # Runtime activity is off by default, and gives the same answer when on.
+    for mode in (Enzyme.Forward, Enzyme.set_runtime_activity(Enzyme.Forward))
+        backend = AutoEnzyme(; mode)
+        @test gradient(fresolve, backend, θ_oneof) ≈ gref_resolve
+        @test gradient(fcompete, backend, θ_oneof) ≈ gref_compete
+    end
 end
 
 # `unflatten` (`src/composers/codec_gen.jl`) must differentiate under Mooncake,
@@ -268,7 +274,7 @@ end
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ADTypes: AutoEnzyme
     using Enzyme
-    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+    backend = AutoEnzyme(mode = Enzyme.Reverse)
     @test gradient(f_rebuild, backend, θ_rebuild) ≈ gref_rebuild
 end
 
@@ -277,7 +283,7 @@ end
 ] tags = [:ad, :enzyme, :enzyme_forward] begin
     using ADTypes: AutoEnzyme
     using Enzyme
-    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
+    backend = AutoEnzyme(mode = Enzyme.Forward)
     @test gradient(f_rebuild, backend, θ_rebuild) ≈ gref_rebuild
 end
 
@@ -384,7 +390,7 @@ end
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
     using ADTypes: AutoEnzyme
     using Enzyme
-    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+    backend = AutoEnzyme(mode = Enzyme.Reverse)
     @test open_gradients_match(backend)
 end
 
@@ -393,6 +399,6 @@ end
 ] tags = [:ad, :enzyme, :enzyme_forward] begin
     using ADTypes: AutoEnzyme
     using Enzyme
-    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
+    backend = AutoEnzyme(mode = Enzyme.Forward)
     @test open_gradients_match(backend)
 end
