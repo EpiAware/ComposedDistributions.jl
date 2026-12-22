@@ -1238,9 +1238,32 @@ end
 
 # Score a vector or column table of standalone one_of records.
 function logpdf(c::AbstractOneOf, rows::AbstractVector{<:NamedTuple})
-    isconcretetype(eltype(rows)) && _has_open_field(eltype(rows)) ||
-        return sum(r -> logpdf(c, r), rows)
-    return _data_term(rows) + _one_of_table_logpdf(c, eltype(rows), rows)
+    R = eltype(rows)
+    isconcretetype(R) || return _sum_mixed_rows(_score_type(typeof(c)), c, rows)
+    _has_open_field(R) || return sum(r -> logpdf(c, r), rows)
+    return _data_term(rows) + _one_of_table_logpdf(c, R, rows)
+end
+
+# The type of each row is only known at run time, so the score takes its type
+# `T` from the node: Enzyme's forward mode can be wrong, without an error, for a
+# score whose type is not known.
+function _sum_mixed_rows(::Type{T}, c::AbstractOneOf, rows) where {T}
+    total = zero(T)
+    for r in rows
+        total += _score_term(T, logpdf(c, r))::T
+    end
+    return total
+end
+_score_term(::Type{T}, x) where {T} = convert(T, x)::T
+_score_term(::Type{Float64}, x::AbstractFloat) = Float64(x)
+function _score_term(::Type{Float64}, x::Real)
+    throw(
+        ArgumentError(
+            "the records hold a fitted time and differ in type, which " *
+                "ForwardDiff and ReverseDiff cannot follow; score each " *
+                "record on its own and add the results"
+        )
+    )
 end
 function _one_of_columns_logpdf(c::AbstractOneOf, cols::NamedTuple)
     R = _row_type(typeof(cols))

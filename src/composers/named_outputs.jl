@@ -183,7 +183,8 @@ Base.@assume_effects :foldable function _has_open_field(
 end
 _settle(v) = v
 _settle(x::NamedTuple{K}) where {K} = NamedTuple{K}(map(_settle, values(x)))
-function _settled_logpdf(d, x::NamedTuple)
+# Inlined because Mooncake cannot pass such a record to a function call.
+@inline function _settled_logpdf(d, x::NamedTuple)
     checked = _data_term(x)
     return checked + _data_logpdf(d, x)
 end
