@@ -11,11 +11,11 @@ still flows through the integrand evaluated on that window.
 module ComposedDistributionsEnzymeCoreExt
 
 using ComposedDistributions: _hazard_window, _hazard_panel_breaks,
-    _hazard_starts,
-    _row_event_vector_by_name, _table_uses_event_windows,
-    _table_event_vectors, _table_obs_times, _contact_record, _course_record,
-    _course_horizon, _course_times, _parent_covariates, _count_cutoff,
-    _seed_times, _seed_horizon, _settle
+    _hazard_starts, _row_event_vector_by_name, _table_uses_event_windows,
+    _table_event_vectors, _table_obs_times, _settle, _case_covariates,
+    _contact_covariates, _course_record, _case_horizon, _contact_count,
+    _contacts_of, _contact_time, _contact_record, _count_cutoff, _seed_times,
+    _seed_horizon, _score_type, _tree_data
 using EnzymeCore: EnzymeRules
 
 EnzymeRules.inactive(::typeof(_hazard_window), args...) = nothing
@@ -30,16 +30,22 @@ EnzymeRules.inactive(::typeof(_table_uses_event_windows), args...) = nothing
 EnzymeRules.inactive(::typeof(_table_event_vectors), args...) = nothing
 EnzymeRules.inactive(::typeof(_table_obs_times), args...) = nothing
 
-# A transmission tree's records and its infectors' event times are data too.
-EnzymeRules.inactive(::typeof(_contact_record), args...) = nothing
+# So is everything read from the rows of a transmission tree.
+EnzymeRules.inactive(::typeof(_tree_data), args...) = nothing
+EnzymeRules.inactive(::typeof(_case_covariates), args...) = nothing
+EnzymeRules.inactive(::typeof(_contact_covariates), args...) = nothing
 EnzymeRules.inactive(::typeof(_course_record), args...) = nothing
-EnzymeRules.inactive(::typeof(_course_horizon), args...) = nothing
-EnzymeRules.inactive(::typeof(_course_times), args...) = nothing
-EnzymeRules.inactive(::typeof(_parent_covariates), args...) = nothing
-
-# Where a count sum stops is chosen from the parameters, like a node count.
-EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
+EnzymeRules.inactive(::typeof(_case_horizon), args...) = nothing
+EnzymeRules.inactive(::typeof(_contact_count), args...) = nothing
+EnzymeRules.inactive(::typeof(_contacts_of), args...) = nothing
+EnzymeRules.inactive(::typeof(_contact_time), args...) = nothing
+EnzymeRules.inactive(::typeof(_contact_record), args...) = nothing
 EnzymeRules.inactive(::typeof(_seed_times), args...) = nothing
 EnzymeRules.inactive(::typeof(_seed_horizon), args...) = nothing
+
+# Where a count sum stops is chosen from the parameters, like a node count, and
+# a number type is read off the type of the law.
+EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
+EnzymeRules.inactive(::typeof(_score_type), args...) = nothing
 
 end
