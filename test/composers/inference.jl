@@ -107,6 +107,64 @@ end
     @test ComposedDistributions._one_leaf_tree(leaf) == compose((x = leaf,))
 end
 
+@testitem "inference: rebuilding a tree from a flat vector" begin
+    using ComposedDistributions, ConvolvedDistributions, Distributions, Test
+    using ComposedDistributions: flat_dimension, pool, reconstruct, update
+
+    # The compiler can lose the type only once trees nest, so most shapes here
+    # put a tree inside a tree.
+    G, L = Gamma(2.0, 1.0), LogNormal(0.5, 0.4)
+    u = uncertain(G; alpha = LogNormal(0.7, 0.2))
+    chain = sequential(:onset_admit => u, :admit_death => L)
+    race = compete(:death => u, :recover => chain)
+    split = resolve(:death => (u, 0.3), :recover => L)
+    fitted_split = update(split, (branch_probs = Dirichlet([1.0, 1.0]),))
+    pooled = uncertain(G; alpha = pool(:g))
+    trees = (
+        nested = compose((x = chain, y = L)),
+        deep = compose((w = compose((x = chain, y = race)), z = u)),
+        chosen = choose(:index => u, :sourced => chain),
+        nested_choice = compose((x = choose(:a => u, :b => chain), y = L)),
+        split = sequential(:onset_admit => u, :admit_out => fitted_split),
+        no_event = compose(
+            (x = resolve(:death => (u, 0.3), :none => no_event()), y = L)
+        ),
+        by_age = compose(
+            (
+                x = resolve(
+                    :death => (u, age -> 0.3), :recover => L; covariate = :age
+                ),
+                y = L,
+            )
+        ),
+        tied = compose(
+            (
+                x = sequential(:a_b => shared(:g, u), :b_c => L),
+                y = shared(:g, u),
+            )
+        ),
+        pooled = compose(
+            (x = sequential(:a_b => pooled, :b_c => L), y = pooled)
+        ),
+        cut = compose(
+            (
+                x = sequential(
+                    :a_b => truncated(u; upper = 10.0),
+                    :b_c => censored(L; upper = 9.0)
+                ),
+                y = L,
+            )
+        ),
+        summed = compose((x = convolved(u, L), y = difference(u, L))),
+    )
+    for (name, tree) in pairs(trees)
+        x = fill(0.7, flat_dimension(tree))
+        @testset "$name" begin
+            @inferred reconstruct(tree, x)
+        end
+    end
+end
+
 @testitem "inference: the centred pool prior term is concrete" begin
     using ComposedDistributions, Distributions, Test
     using ComposedDistributions: pool, centred_pool_rows, unflatten,

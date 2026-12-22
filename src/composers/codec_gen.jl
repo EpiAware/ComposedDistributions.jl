@@ -845,9 +845,8 @@ flat-vector primary a per-gradient hot path routes through
 (DistributionsInference.jl's `distribution_to_logdensity` and
 `distribution_to_turing`).
 
-Being that composition rather than a generated function of its own,
-`reconstruct` is not independently shown `@inferred`-concrete; the guarantee
-is [`unflatten`](@ref)'s, and `update`'s inferrability is inherited from it.
+The type of the result follows from the types of `d` and `x`, so a fitting loop
+that calls it on every evaluation stays type-stable.
 
 # Arguments
 - `d`: the composed distribution to rebuild.
