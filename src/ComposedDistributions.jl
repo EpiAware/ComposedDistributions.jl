@@ -67,6 +67,7 @@ using LogExpFunctions: log1mexp, logaddexp
 using FastGaussQuadrature: gausslegendre
 
 import Tables
+using PrecompileTools: @compile_workload, @setup_workload
 
 # The convolution and quadrature names this package extends or uses. They are
 # not re-exported: a user loads ConvolvedDistributions for them.

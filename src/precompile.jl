@@ -1,8 +1,6 @@
 # Compile the first draw, score and print of a chain, a tree with a probability
 # split and a race, so they are quick in a new session.
 
-using PrecompileTools: @compile_workload, @setup_workload
-
 @setup_workload begin
     rng = Random.Xoshiro(1)
     @compile_workload begin
