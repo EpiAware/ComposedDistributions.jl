@@ -161,30 +161,9 @@ struct _OneOfTime{C <: AbstractOneOf} <: UnivariateDistribution{Continuous}
     node::C
 end
 
-_one_of_time_pdf(c::Compete, x::Real) = pdf(c, x)
-_one_of_time_cdf(c::Compete, x::Real) = cdf(c, x)
-function _one_of_time_pdf(c::Resolve, x::Real)
-    return _branch_sum((d, p) -> p * pdf(d, x), c)
+for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf)
+    @eval $f(d::_OneOfTime, x::Real) = $f(d.node, x)
 end
-function _one_of_time_cdf(c::Resolve, x::Real)
-    return _branch_sum((d, p) -> p * cdf_ad_safe(d, x), c)
-end
-function _branch_sum(f, c::Resolve)
-    total = zero(float(eltype(c.branch_probs)))
-    for k in 1:_n_branches(c)
-        d = c.delays[k]
-        _is_no_event(d) && continue
-        total += f(d, c.branch_probs[k])
-    end
-    return total
-end
-
-pdf(d::_OneOfTime, x::Real) = _one_of_time_pdf(d.node, x)
-logpdf(d::_OneOfTime, x::Real) = log(pdf(d, x))
-cdf(d::_OneOfTime, x::Real) = _one_of_time_cdf(d.node, x)
-logcdf(d::_OneOfTime, x::Real) = log(cdf(d, x))
-ccdf(d::_OneOfTime, x::Real) = 1 - cdf(d, x)
-logccdf(d::_OneOfTime, x::Real) = log1p(-cdf(d, x))
 quantile(d::_OneOfTime, p::Real) = quantile(d.node, p)
 occurrence_probability(d::_OneOfTime) = occurrence_probability(d.node)
 function minimum(d::_OneOfTime)
@@ -215,10 +194,99 @@ Base.rand(rng::AbstractRNG, d::_DefectiveTime) = rand(rng, d.law)
 
 const _MayNotOccur = Union{_OneOfTime, _DefectiveTime}
 
-# A draw from a truncated or censored defective time. An outcome that never
-# happens lies beyond every upper bound: truncation redraws it, and censoring
-# reports it at the upper bound (or `missing` with none).
-function Base.rand(rng::AbstractRNG, d::Truncated{<:_MayNotOccur})
+# Truncation conditions on the event happening within the bounds, so it divides
+# by the mass between them and leaves out an event that never happens.
+function Distributions.truncated(
+        d::_MayNotOccur, l::T, u::T
+    ) where {T <: Real}
+    l <= u || throw(ArgumentError("the lower bound $l is above the upper $u"))
+    return _truncated_time(d, l, u)
+end
+function Distributions.truncated(d::_MayNotOccur, l::Real, ::Nothing)
+    return _truncated_time(d, l, nothing)
+end
+function Distributions.truncated(d::_MayNotOccur, ::Nothing, u::Real)
+    return _truncated_time(d, nothing, u)
+end
+
+function _truncated_time(d, l, u)
+    total = log(occurrence_probability(d))
+    below = l === nothing ? oftype(total, -Inf) : logcdf(d, l)
+    upto = u === nothing ? total : logcdf(d, u)
+    # Each difference is taken in the tail where its terms are small.
+    mass = if l === nothing
+        upto
+    elseif below < total - log(2)
+        logsubexp(upto, below)
+    elseif u === nothing
+        _log_happens_after(d, l)
+    else
+        logsubexp(_log_happens_after(d, l), _log_happens_after(d, u))
+    end
+    isfinite(mass) || throw(
+        ArgumentError(
+            "the event has no probability between the truncation bounds " *
+                "$l and $u"
+        )
+    )
+    fields = promote(below, exp(below), exp(upto), exp(mass), mass)
+    T = promote_type(eltype(fields), map(_bound_type, (l, u))...)
+    return Truncated(d, _bound(T, l), _bound(T, u), map(T, fields)...)
+end
+_bound_type(::Nothing) = Union{}
+_bound_type(x) = typeof(x)
+_bound(::Type, ::Nothing) = nothing
+_bound(::Type{T}, x) where {T} = T(x)
+
+# The log probability that the event happens, but later than `x`.
+function _log_happens_after(d::_OneOfTime{<:Resolve}, x::Real)
+    c = d.node
+    logs = map(c.delays) do delay
+        _is_no_event(delay) ? -Inf : _log_happens_after(delay, x)
+    end
+    return _log_weighted_sum(c.branch_probs, logs)
+end
+_log_happens_after(d::_OneOfTime, x::Real) = _log_happens_after(d.node, x)
+function _log_happens_after(d, x::Real)
+    never = 1 - occurrence_probability(d)
+    later = logccdf_ad_safe(d, x)
+    return never > 0 ? logsubexp(later, log(never)) : later
+end
+
+# A draw inverts the survival (or the cdf, below the median) between the
+# bounds by bisection, so it works however far out the bounds are.
+function Base.rand(rng::AbstractRNG, d::Truncated{<:_OneOfTime})
+    v = log(rand(rng))
+    law = d.untruncated
+    # The log probability that the event happens after the draw, or before it.
+    late = d.loglcdf > log(occurrence_probability(law)) - log(2)
+    edge = late ? d.upper : d.lower
+    rest = if edge === nothing
+        -Inf
+    else
+        late ? _log_happens_after(law, edge) : d.loglcdf
+    end
+    target = logaddexp(v + d.logtp, rest)
+    lo = something(d.lower, float(minimum(law)))
+    hi = something(d.upper, float(maximum(law)))
+    before = late ? x -> _log_happens_after(law, x) > target :
+        x -> logcdf(law, x) < target
+    if !isfinite(hi)
+        step = one(lo)
+        while before(lo + step)
+            step *= 2
+        end
+        hi = lo + step
+    end
+    for _ in 1:_QUANTILE_BISECT_STEPS
+        mid = (lo + hi) / 2
+        lo < mid < hi || break
+        before(mid) ? (lo = mid) : (hi = mid)
+    end
+    return (lo + hi) / 2
+end
+# A chain's draw is redrawn until its event happens within the bounds.
+function Base.rand(rng::AbstractRNG, d::Truncated{<:_DefectiveTime})
     lo = something(d.lower, -Inf)
     hi = something(d.upper, Inf)
     while true
@@ -228,6 +296,8 @@ function Base.rand(rng::AbstractRNG, d::Truncated{<:_MayNotOccur})
     end
     return
 end
+# An event that never happens lies beyond every upper bound, so censoring
+# reports it there (or as `missing` with none).
 function Base.rand(rng::AbstractRNG, d::Distributions.Censored{<:_MayNotOccur})
     x = rand(rng, d.uncensored)
     ismissing(x) && return d.upper === nothing ? missing : d.upper
@@ -241,10 +311,7 @@ function _scalar_time(d::Sequential, ::String)
     law = observed_distribution(d)
     return occurrence_probability(d) < 1 ? _DefectiveTime(law) : law
 end
-function _scalar_time(d::Resolve, ::String)
-    return occurrence_probability(d) < 1 ? _OneOfTime(d) : as_mixture(d)
-end
-_scalar_time(d::Compete, ::String) = _OneOfTime(d)
+_scalar_time(d::AbstractOneOf, ::String) = _OneOfTime(d)
 function _scalar_time(d::AbstractComposedDistribution, verb::String)
     return _throw_no_single_time(d, verb)
 end

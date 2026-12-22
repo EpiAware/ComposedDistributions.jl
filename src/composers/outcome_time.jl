@@ -83,8 +83,24 @@ pdf(d::_OutcomeTime, x::Real) = pdf(d.law, x) / d.mass
 logpdf(d::_OutcomeTime, x::Real) = logpdf(d.law, x) - log(d.mass)
 cdf(d::_OutcomeTime, x::Real) = min(cdf_ad_safe(d.law, x) / d.mass, one(d.mass))
 logcdf(d::_OutcomeTime, x::Real) = log(cdf(d, x))
-ccdf(d::_OutcomeTime, x::Real) = 1 - cdf(d, x)
-logccdf(d::_OutcomeTime, x::Real) = log1p(-cdf(d, x))
+ccdf(d::_OutcomeTime, x::Real) = exp(logccdf(d, x))
+function logccdf(d::_OutcomeTime{<:Resolve}, x::Real)
+    return _log_happens_after(d.law, x) - log(d.mass)
+end
+# The cause's sub-density over the times after `x`, on a window as wide as the
+# race's own.
+function logccdf(d::_OutcomeTime{<:Compete}, x::Real)
+    c, k = d.node, d.cause
+    cdf(d, x) < 0.5 && return log1p(-cdf(d, x))
+    _point_mass(c.delays[k]) === nothing || return oftype(log(d.mass), -Inf)
+    lo, hi = _hazard_window(c)
+    top = min(max(hi, x + (hi - lo)), _hazard_support_ceiling(c))
+    x < top || return oftype(log(d.mass), -Inf)
+    after = _hazard_panelled_integrate(
+        u -> exp(_hazard_cause_logpdf(c, k, u)), float(x), top, c
+    )
+    return log(after) - log(d.mass)
+end
 occurrence_probability(::_OutcomeTime) = 1.0
 minimum(d::_OutcomeTime) = minimum(d.law)
 maximum(d::_OutcomeTime) = maximum(d.law)

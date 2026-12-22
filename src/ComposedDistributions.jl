@@ -1,9 +1,10 @@
 @doc raw"""
     ComposedDistributions
 
-The verb grammar for n-ary composition over any `Distributions.jl`
-`UnivariateDistribution`. Compose delays into chains ([`Sequential`](@ref)),
-independent branches ([`Parallel`](@ref)), fixed-probability or racing one_of
+Join the delays between events, such as symptom onset, admission and death, into
+one distribution that you can simulate from and fit to data. Any univariate
+distribution from `Distributions.jl` works as a delay. Compose delays into
+chains ([`Sequential`](@ref)), independent branches ([`Parallel`](@ref)), fixed-probability or racing one_of
 outcomes ([`Resolve`](@ref) / [`Compete`](@ref)) and data-selected disjunctions
 ([`Choose`](@ref)); the [`compose`](@ref) front-end lowers a NamedTuple, a
 Tables.jl table, or a nested matrix to the same stack. Read the structure with
@@ -63,22 +64,31 @@ using Distributions: Distributions, UnivariateDistribution, Distribution,
     VariateForm, ValueSupport, MixtureModel, Truncated,
     truncated, censored, Uniform
 
-using LogExpFunctions: log1mexp, logaddexp
+using LogExpFunctions: log1mexp, logaddexp, logsubexp
 using FastGaussQuadrature: gausslegendre
 
 import Tables
+using PrecompileTools: @compile_workload, @setup_workload
 
 # The convolution and quadrature names this package extends or uses. They are
 # not re-exported: a user loads ConvolvedDistributions for them.
 using ConvolvedDistributions: ConvolvedDistributions, convolved,
     Difference, difference,
     GaussLegendre, integrate, Convolved
+
+# A leaf made of other delays: a sum, a difference, a product or a ratio.
+const _PairLeaf{X, Y} = Union{
+    Difference{X, Y}, ConvolvedDistributions.Product{X, Y},
+    ConvolvedDistributions.Ratio{X, Y},
+}
+const _CompositeLeaf = Union{Convolved, _PairLeaf}
+
 # AD-safe survival helpers, owned by EpiAwareADTools.
 # `logccdf_ad_safe` is called by the racing-hazard node and both it and
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
-using EpiAwareADTools: EpiAwareADTools, cdf_ad_safe, logccdf_ad_safe,
-    pdf_ad_safe, primal
+using EpiAwareADTools: EpiAwareADTools, ccdf_ad_safe, cdf_ad_safe,
+    logccdf_ad_safe, pdf_ad_safe, primal
 # Shared distribution vocabulary owned by ConvolvedDistributions, so every
 # EpiAware package extends one function rather than exporting its own.
 import ConvolvedDistributions: get_dist, occurrence_probability
@@ -296,5 +306,7 @@ include("TestUtils.jl")
 
 # Public API - functions that are part of the public interface but not exported.
 include("public.jl")
+
+include("precompile.jl")
 
 end # module ComposedDistributions
