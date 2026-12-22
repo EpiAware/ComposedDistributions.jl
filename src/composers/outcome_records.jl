@@ -177,7 +177,7 @@ function _outcome_rand!(vals, rng::AbstractRNG, d::Varying)
 end
 function _outcome_rand!(vals, rng::AbstractRNG, c::AbstractOneOf)
     _is_nonterminal(c) && _throw_nonterminal_nesting(c)
-    push!(vals, Base.tail(rand(rng, c)))
+    push!(vals, _settle(Base.tail(rand(rng, c))))
     return vals
 end
 function _outcome_rand!(vals, rng::AbstractRNG, c)

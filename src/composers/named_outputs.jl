@@ -162,10 +162,31 @@ function logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     # labelled draw (scalar fields) scores below. Mirrors `Choose`'s table path.
     Tables.istable(x) &&
         return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
+    _has_open_field(typeof(x)) && return _settled_logpdf(d, x)
     E = Val(_flat_event_names(d))
     V = Val(_value_names(d))
     d isa Sequential && return _sequential_record_logpdf(d, E, V, x)
     return _parallel_record_logpdf(d, E, V, x)
+end
+
+# A field typed `Union{Missing, Float64}`, as in a table row or a vector of
+# draws, leaves which events were observed unknown until run time. The record is
+# rebuilt with the type of each value and then scored, because Enzyme's forward
+# mode returns a wrong gradient, without an error, when the scorer itself
+# branches on such a field. The rebuilt values are data to Enzyme, so times that
+# are themselves fitted belong in a record with a plain type for each field.
+Base.@assume_effects :foldable function _has_open_field(
+        ::Type{<:NamedTuple{K, T}}
+    ) where {K, T}
+    return any(fieldtypes(T)) do F
+        !isconcretetype(F) || F <: NamedTuple && _has_open_field(F)
+    end
+end
+_settle(v) = v
+_settle(x::NamedTuple{K}) where {K} = NamedTuple{K}(map(_settle, values(x)))
+function _settled_logpdf(d, x::NamedTuple)
+    T = _score_type(Tuple{typeof(d), typeof(x)})
+    return convert(T, logpdf(d, _settle(x)))::T
 end
 
 @doc raw"""

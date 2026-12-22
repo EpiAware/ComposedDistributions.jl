@@ -39,6 +39,7 @@ using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Uniform,
     cdf, logpdf, probs, truncated, censored
 using ConvolvedDistributions: convolved
+using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -649,6 +650,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [2.0, 0.6],
         (Constant(nested_tree), Constant([[0.5, 2.0, 1.0], [1.0, 3.0, 2.5]]))
+    )
+
+    # Records as `rand` draws them, not written out by hand: an outcome's record
+    # holds a time or `missing`, and which one is known only once it is drawn.
+    drawn_model(θ) = sequential(
+        :onset_admit => Gamma(θ[1], 1.0),
+        :admit_end => resolve(
+            :death => (Gamma(1.5, 1.0), 0.3), :recover => Gamma(2.0, θ[2])
+        )
+    )
+    draws = Tuple(rand(Xoshiro(i), drawn_model([1.5, 2.0])) for i in 1:6)
+    _push!(
+        "Chain ending in a Resolve, drawn records",
+        (θ, model, data) -> begin
+            tree = model(θ)
+            sum(record -> logpdf(tree, record), data)
+        end,
+        [1.5, 2.0], (Constant(drawn_model), Constant(draws))
     )
 
     # Event-time records for a chain: whole-day onset, admission and death
