@@ -38,7 +38,7 @@ using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Normal, Poisson,
     Uniform,
     cdf, logpdf, probs, truncated, censored
-using ConvolvedDistributions: convolved
+using ConvolvedDistributions: convolved, product
 using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -507,6 +507,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.5, 2.0], (Constant(obs),)
     )
 
+    # A Resolve's time truncated far out, where the selection probability is
+    # the sum of the branches' survivals, and one outcome may never happen.
+    _push!(
+        "Truncated Resolve time, far lower bound",
+        (
+            θ,
+            obs
+        ) -> begin
+            node = resolve(
+                :death => (Gamma(θ[1], θ[2]), θ[3]),
+                :recover => (LogNormal(θ[4], 0.4), 0.3), :none => no_event()
+            )
+            law = truncated(node; lower = 30.0)
+            sum(x -> logpdf(law, 30.0 + x), obs)
+        end,
+        [1.5, 1.0, 0.4, 0.5], (Constant(obs),)
+    )
+
     # Shapes below one give a density that is infinite at zero.
     _push!(
         "Compete share of delays with shape below one",
@@ -662,6 +680,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(record -> logpdf(d, record), data)
         end,
         [0.6], (Constant(trunc_tree), Constant(records))
+    )
+
+    # A delay multiplied by a random factor: the estimated parameter sits on one
+    # component of the product.
+    scaled = product(
+        uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)), Gamma(2.0, 1.0)
+    )
+    scaled_tree = compose((onset = scaled, admit = Gamma(2.0, 1.0)))
+    _push!(
+        "Product leaf unflatten/update codec",
+        (θ, tree, data) -> begin
+            d = update(tree, unflatten(tree, θ))
+            sum(record -> logpdf(d, record), data)
+        end,
+        [0.6], (Constant(scaled_tree), Constant(records))
     )
 
     # A chain nested in a tree, rebuilt through two levels of `reconstruct`.

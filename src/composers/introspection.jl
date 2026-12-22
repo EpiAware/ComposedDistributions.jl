@@ -1506,8 +1506,8 @@ table (`Tables.columns(d) == Tables.columns(composed_to_table(d))`), so
 for the parameter-only projection.
 
 Only an in-memory (DataFrame) round trip is supported: the `node` column holds
-types, and a `Varying` leaf's `map` attribute, a `Convolved`/`Difference`
-composite's `method` solver and a pooled parameter's [`pool`](@ref) spec are
+types, and a `Varying` leaf's `map` attribute, a combined delay's `method`
+solver and a pooled parameter's [`pool`](@ref) spec are
 live objects — none are values a text format (CSV) can carry.
 
 # Arguments
@@ -2825,7 +2825,8 @@ the root origin event followed by one target event per leaf edge.
 An inner composer's events are exposed, so `compose((path = [a, b],))` lists the
 inner `(:onset, ...)` events rather than just the `(:path,)` edge. Event names
 are derived from the edge names (an edge `:onset_admit` gives origin `:onset` and
-target `:admit`); a positional default edge contributes `:event_i`. These event
+target `:admit`). An edge name that is not two words joined by an underscore,
+such as `:onset` or the default `:step_1`, contributes `:event_i`. These event
 names key a data row, distinct from the nested edge/child structure of
 [`event_tree`](@ref) (whose first level is the top-level child names).
 
