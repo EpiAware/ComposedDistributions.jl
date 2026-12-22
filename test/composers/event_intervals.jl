@@ -85,6 +85,19 @@ end
     @test elapsed_between(tree, :death) == convolved(G, E)
     @test elapsed_between(tree, :onset, :death) == E
 
+    # The result infers when a tree is built inside a `sum` over records.
+    function total(θ, data)
+        return sum(data) do r
+            path = sequential(
+                :a_b => Gamma(θ, 1.0), :b_c => LogNormal(0.5, 0.4)
+            )
+            tree = compose((path = path, a_d = Gamma(θ, 2.0)))
+            logpdf(elapsed_between(tree, :b, :c), r) +
+                logpdf(elapsed_between(tree, :d, :c), r)
+        end
+    end
+    @test @inferred(total(2.0, (1.0, 1.5))) isa Float64
+
     # The spread is that of the simulated gap.
     rng = Xoshiro(1)
     gaps = map(1:20_000) do _
