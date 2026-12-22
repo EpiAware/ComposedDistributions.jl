@@ -33,7 +33,7 @@ event tree: the multivariate [`Sequential`](@ref) / [`Parallel`](@ref) /
 variate form so the one supertype spans both.
 
 Required methods a concrete subtype implements (the node interface; see
-[Adding a valid composer node](@ref new-composer-node) for the full contract
+[Writing a new composer node](@ref new-composer-node) for the full contract
 and a worked example):
 
 - [`node_children`](@ref)`(node)` and [`node_rebuild`](@ref)`(node, children)`
@@ -52,10 +52,9 @@ mixture) overrides `child_nleaves`/`child_logpdf`/`child_rand!` directly, as
 needs the node's own child names and children's types as its first two type
 parameters — see [`node_children`](@ref)'s docstring for why.
 
-Not yet part of the generic contract: a
-downstream node's `event_names`/`event_tree` (flat/nested event naming),
-top-level `rand`/`logpdf` when the node is used as a standalone root
-distribution, and `Base.show`.
+The generic contract does not cover `event_names`/`event_tree`, top-level
+`rand`/`logpdf` when the node is the root of a tree, or `Base.show`; a new node
+defines its own methods for those it needs.
 
 Verify a subtype with
 `ComposedDistributions.TestUtils.test_node_interface` (the node contract) and

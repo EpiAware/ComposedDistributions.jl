@@ -298,9 +298,8 @@ end
 # The `flat_dimension` invariant: the codec's estimated-parameter count
 # must agree with the table's estimated-row count (the `composed_to_table`
 # `:param` rows carrying an attached `uncertain` prior), so a node that
-# silently drops an uncertain leaf from the flat-vector codec (rather than
-# raising a loud error for a layout it cannot handle) is caught here instead
-# of shipping green. Skipped for a bare leaf (`flat_dimension` is defined
+# silently drops an uncertain leaf from the flat-vector codec is
+# caught here. Skipped for a bare leaf (`flat_dimension` is defined
 # only over `AbstractComposedDistribution`).
 function _check_estimation_dimension(d)
     d isa AbstractComposedDistribution || return nothing

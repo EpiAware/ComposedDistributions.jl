@@ -2,8 +2,7 @@
 
 A composed tree is *stationary* by default: every leaf is a fixed `Distributions.jl` distribution.
 Real delays are often **non-stationary**: an onset→admission delay shortens over a wave, a case-fatality ratio drifts, a delay differs by region.
-The package models this by generalising the **leaf**, not by adding a new composer verb.
-A leaf becomes a map from a *context* to a distribution, and [`instantiate`](@ref) resolves a whole tree against a context.
+A leaf can be a map from a *context* to a distribution, and [`instantiate`](@ref) resolves a whole tree against a context.
 
 !!! note "Two cases of one concept"
     [`Varying`](@ref ComposedDistributions.Varying) and [`Uncertain`](@ref ComposedDistributions.Uncertain) are the two *deferred leaves*.

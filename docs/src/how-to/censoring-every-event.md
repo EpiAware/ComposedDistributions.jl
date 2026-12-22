@@ -1,8 +1,7 @@
 # [Censoring every event of a tree](@id censoring-every-event)
 
 Line lists record each event of a case to a day, leave some events blank, and stop at the date they were assembled.
-This page shows how to score such records with one composed tree, keyed by event times.
-Every event can be exact, a window or missing, so double interval censoring, missing intermediate events and right censoring are all handled by the same record.
+One composed tree scores such records: every event can be exact, a window or missing.
 See [Records, censoring and follow-up](@ref records-and-censoring) for what each record field means.
 
 ## The tree
@@ -92,11 +91,7 @@ The cost of a record follows what it observes, not the size of the tree.
 - A missing event convolves the steps either side of it into one delay.
 - A follow-up time adds the survival of the next step.
 
-Exact records cost about a microsecond.
-Records with daily windows on a chain of leaf delays cost tens of microseconds.
-A race outcome, such as death or recovery here, is integrated against its own density, so daily records ending in a race cost under a millisecond.
 The slowest records have two or more consecutive missing events between delays of different families, because their convolution has no closed form.
-The `Event records` benchmark group tracks these shapes.
 
 ## See also
 

@@ -4,7 +4,7 @@ Each step of a tree is timed from the event before it.
 Some delays run on another clock.
 A case may self-isolate a few days after onset, or be quarantined after tracing, which is timed from infection.
 The two race, but they start from different events.
-This page shows how [`from_event`](@ref) times a delay from a named earlier event of the same record.
+[`from_event`](@ref) times a delay from a named earlier event of the same record.
 
 ## The tree
 
@@ -60,4 +60,4 @@ The outcome can also be a window, or neither can be seen by a follow-up time, as
 
 The anchor and the anchored delay's own origin must be observed exactly in the record.
 A windowed or missing anchor, a record keyed by step and the anchored leaf's own `logpdf` throw an error.
-Sharing an event across cases, such as an infector's onset, is not covered here.
+An event cannot be shared across cases, such as an infector's onset.
