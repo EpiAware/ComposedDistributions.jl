@@ -101,8 +101,6 @@ ComposedDistributions.leaf_var(Gamma(2.0, 1.0))
 leaf_var(leaf) = var(free_leaf(leaf))
 leaf_var(leaf::Truncated) = _wrapper_moment(var, leaf)
 leaf_var(leaf::Distributions.Censored) = _wrapper_moment(var, leaf)
-# The underscored aliases retained for internal callers and the modifier
-# extension's overrides; `const` makes each the same function object.
 
 # --- overall observed-level moments on the composer itself ------------------
 

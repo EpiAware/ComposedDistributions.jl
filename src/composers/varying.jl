@@ -435,9 +435,7 @@ end
 # it is after one -- an un-resolved `Varying` behaves as its reference
 # throughout, matching the rest of this file's delegation, not a special
 # case for the composite reference. All are unconstrained on the reference
-# type (not narrowed to `D <: AbstractOneOf`): for a plain leaf reference
-# they resolve to the same generic leaf method as before, so this changes
-# nothing there.
+# type: for a plain leaf reference they reach the same generic leaf method.
 
 # The node-interface trio (`component_names`/`event_names`/`event_tree`):
 # stable BEFORE resolution, reading the reference's own outcome/branch

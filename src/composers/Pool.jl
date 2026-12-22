@@ -470,9 +470,8 @@ end
 
 # The `x`-slot count a `Pool` spec's population contributes when it is this
 # leaf-visit's first (group-materialising) occurrence: its own spec'd
-# (estimated) parameter count, `0` for a fully fixed population. A count, not
-# an order, so (unlike the removed `_pool_hyper_unflatten_expr`) it needs no
-# instance and stays safe to call from `codec_gen.jl`'s generation-time walk.
+# (estimated) parameter count, `0` for a fully fixed population. It is read
+# from the type, so `codec_gen.jl` can call it at generation time.
 function _pool_hyper_count(specT::Type{<:Pool})
     P = specT.parameters[3]
     P <: Uncertain || return 0
@@ -566,12 +565,10 @@ end
     return _hyper_walk(Base.tail(pnames), specs, slots)
 end
 
-# flatten direction: the dual of `_leaf_entry_grouped`, reading `entry` (this
-# leaf's already-`unflatten`ed sub-tree) and each materialising group's hyper
-# `NamedTuple` (read off the root `nt`, where `unflatten` root-lifts it,
-# exactly like `_pool_hyper_flatten_reads!`'s removed matching read) back out
-# as a flat value sequence in the SAME interleaved order `_leaf_entry_grouped`
-# consumes, so the two stay inverse.
+# flatten direction: the dual of `_leaf_entry_grouped`. Reads `entry` (this
+# leaf's `unflatten`ed sub-tree) and each materialising group's hyper
+# `NamedTuple` (from the root `nt`, where `unflatten` puts it) back out as flat
+# values, in the order `_leaf_entry_grouped` consumes them.
 #
 # The walk order comes from `entry`'s own `keys` (via `Val`) rather than from
 # a fresh `leaf_param_names(leaf)` call, and the whole recursion dispatches on
