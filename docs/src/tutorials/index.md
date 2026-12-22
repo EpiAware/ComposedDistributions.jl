@@ -1,7 +1,6 @@
 # [Getting started](@id getting-started)
 
 This page is the quickstart for the `ComposedDistributions` documentation.
-The home page is generated from the README, so it stays short; put the walkthrough a new user needs here and grow it into tutorials as the package develops.
 
 ## Installation
 
@@ -79,12 +78,6 @@ composed_to_table(admission)
 event(admission, :path, :admit_outcome, :death)
 ```
 
-The tree still has an [`uncertain`](@ref) leaf, so it estimates rather than scores at one fixed value until that leaf is pinned or fitted.
-
-```@example overview
-has_uncertain(admission)
-```
-
 Pinning `onset_admit` to a concrete delay collapses the admission chain to one convolved total via [`observed_distribution`](@ref), integrating the intermediate admission event out.
 
 ```@example overview
@@ -104,11 +97,10 @@ Both spellings lower to the same pairs and build the identical node.
 ```@example spellings
 using ComposedDistributions, Distributions
 
-arrow = sequential(:onset_admit => Gamma(2.0, 1.0),
+sequential(:onset_admit => Gamma(2.0, 1.0),
     :admit_death => LogNormal(0.5, 0.4))
-equals = sequential((onset_admit = Gamma(2.0, 1.0),
+sequential((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
-arrow == equals
 ```
 
 Use the equals form for hand-written, fixed names, and the arrow form for data-driven or computed names (a `Symbol` built programmatically).

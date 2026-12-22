@@ -63,6 +63,7 @@ function outcome_time(node::AbstractOneOf, name::Symbol)
 end
 
 function _outcome_time(c::Compete, k::Int)
+    _check_no_discrete_cause(c, "`outcome_time`")
     law = _HazardCauseDelay(c, k)
     return _OutcomeTime(c, k, law, occurrence_probability(law))
 end
