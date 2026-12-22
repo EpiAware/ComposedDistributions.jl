@@ -21,9 +21,11 @@ _has_outcome_record(::Type{<:NamedTuple{K, T}}) where {K, T} = any(
 # at zero). A `missing` slot adds nothing. Reading each slot on its own keeps
 # numbers and `missing` out of one shared value vector, which Enzyme and
 # Mooncake cannot differentiate through.
-function _slot_record_logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
-    _check_record_slots(d, x)
-    return _slot_terms(d.components, component_names(d), (), x)
+function _slot_record_logpdf(
+        d::Union{Sequential, Parallel}, ::Val{V}, x::NamedTuple
+    ) where {V}
+    _check_record_slots(Val(V), x)
+    return _slot_terms(d.components, Val(component_names(d)), Val(()), x)
 end
 
 # Whether a record goes slot by slot: it holds a nested outcome record, or
@@ -39,26 +41,28 @@ _slot_walkable(::AbstractOneOf) = true
 _slot_walkable(::AbstractComposedDistribution) = false
 _slot_walkable(::Any) = true
 
-_slot_terms(::Tuple{}, ::Tuple{}, ::Tuple, x) = false
-function _slot_terms(cs::Tuple, ns::Tuple, path::Tuple, x)
-    return _slot_term(first(cs), (path..., first(ns)), x) +
-        _slot_terms(Base.tail(cs), Base.tail(ns), path, x)
+# The child names and the path to a slot are type parameters, so the slot's name
+# is a compile-time constant rather than a string joined for every record.
+_slot_terms(::Tuple{}, ::Val{()}, ::Val, x) = false
+function _slot_terms(cs::Tuple, ::Val{N}, ::Val{path}, x) where {N, path}
+    return _slot_term(first(cs), Val((path..., first(N))), x) +
+        _slot_terms(Base.tail(cs), Val(Base.tail(N)), Val(path), x)
 end
-function _slot_term(d::Union{Sequential, Parallel}, path::Tuple, x)
-    return _slot_terms(d.components, component_names(d), path, x)
+function _slot_term(d::Union{Sequential, Parallel}, path::Val, x)
+    return _slot_terms(d.components, Val(component_names(d)), path, x)
 end
-_slot_term(d::Varying, path::Tuple, x) = _slot_term(d.reference, path, x)
-function _slot_term(c::AbstractComposedDistribution, ::Tuple, x)
+_slot_term(d::Varying, path::Val, x) = _slot_term(d.reference, path, x)
+function _slot_term(c::AbstractComposedDistribution, ::Val, x)
     return _throw_unsupported_outcome_slot(c)
 end
-function _slot_term(c, path::Tuple, x)
-    k = _join_value_path(path)
+_slot_term(c, path::Val, x) = _slot_value_term(c, path, x)
+_slot_term(c::AbstractOneOf, path::Val, x) = _slot_value_term(c, path, x)
+function _slot_value_term(c, path::Val, x)
+    k = _slot_name(path)
     return _value_logpdf(c, k, x[k])
 end
-function _slot_term(c::AbstractOneOf, path::Tuple, x)
-    k = _join_value_path(path)
-    return _value_logpdf(c, k, x[k])
-end
+Base.@assume_effects :foldable _slot_name(::Val{path}) where {path} =
+    _join_value_path(path)
 
 _value_logpdf(c, k, ::Missing) = false
 _value_logpdf(c, k, v::Real) = logpdf(c, v)
@@ -67,7 +71,8 @@ function _value_logpdf(c::AbstractOneOf, k, v::NamedTuple)
     t = coalesce(values(v)...)
     t === missing && return false
     names = component_names(c)
-    issetequal(keys(v), names) && count(!ismissing, values(v)) == 1 ||
+    (keys(v) === names || issetequal(keys(v), names)) &&
+        count(!ismissing, values(v)) == 1 ||
         return _event_record_logpdf(c, v)
     j = findfirst(!ismissing, values(NamedTuple{names}(v)))
     return _outcome_logpdf(c, j, t)
@@ -90,8 +95,8 @@ function _event_record_logpdf(c::AbstractOneOf, v::NamedTuple)
 end
 
 # The record's keys must be exactly the composer's value names.
-function _check_record_slots(d, x::NamedTuple)
-    vnames = _value_names(d)
+_check_record_slots(::Val{V}, ::NamedTuple{V}) where {V} = nothing
+function _check_record_slots(::Val{vnames}, x::NamedTuple) where {vnames}
     for k in keys(x)
         k in vnames || _throw_not_a_value_slot(k, vnames)
     end

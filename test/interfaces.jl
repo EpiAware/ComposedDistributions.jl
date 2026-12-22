@@ -281,14 +281,8 @@ end
     @test isfinite(lp)
     @test child_logpdf(node, out[2:3], 0, 2) ≈ lp
 
-    # The underscored aliases still resolve the same public methods, for callers
-    # that reached the contract before it was made public.
-    @test ComposedDistributions.child_nleaves === child_nleaves
-    @test ComposedDistributions.child_logpdf === child_logpdf
-    @test ComposedDistributions.child_rand! === child_rand!
-
     # `Both` nests as a named child of a built-in: construction accepts it
-    # (the `_is_composable` structural check), the flat-vector `logpdf` scores
+    # (the `is_composable` structural check), the flat-vector `logpdf` scores
     # through it (positional, no naming needed), and `has_varying`/
     # `has_uncertain` walk through its `node_children`.
     tree = sequential(:pair => node, :tail => Gamma(1.0, 1.0))
@@ -676,7 +670,7 @@ end
         node_children, AbstractComposedDistribution
 
     # `compose`'s own `_compose_child` lowering has to widen alongside
-    # `_is_composable` (`Sequential`/`Parallel`/`Choose`'s inner-constructor
+    # `is_composable` (`Sequential`/`Parallel`/`Choose`'s inner-constructor
     # guard), since it is a second, separate closed-type check on the same
     # front door.
     struct Pair2{A, B} <: AbstractComposedDistribution{Multivariate, Continuous}

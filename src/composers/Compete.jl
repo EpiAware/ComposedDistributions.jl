@@ -551,16 +551,9 @@ end
 # carries the mass -- the returned answer can be badly wrong (off by 100%,
 # including the wrong cause winning) while still looking like a valid split.
 #
-# ConvolvedDistributions solves the identical problem for its own convolution
-# quadrature by splitting the window at the integration component's quantile
-# breaks (`_panel_integrate`/`_panel_breaks`): node density
-# then follows the mass rather than the raw window width. Those helpers are
-# ConvolvedDistributions internals (not part of its public surface), so this
-# mirrors the same idea directly against the public `GaussLegendre`/
-# `integrate` API rather than reaching into them, adapted for a race: the
-# mass can concentrate around ANY cause's own scale, not just the one whose
-# quantile happened to set the window, so breaks are collected from every
-# cause, not only the "last" one.
+# So the window is split at each cause's own quantiles, and node density follows
+# the mass rather than the window width. Breaks come from every cause, because
+# the mass can sit at any cause's scale, not only the one that set the window.
 
 # Interior panel breaks for one cause: its own quantile ladder when
 # available, filtered to those strictly inside `(lo, hi)`, else a

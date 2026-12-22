@@ -11,10 +11,7 @@
 
 # Collapse a composed chain operand to its observed total delay; a bare
 # distribution (including a univariate `Resolve` / `Compete` marginal) is
-# already the observed quantity and passes through unchanged. After collapsing,
-# both operands are univariate, so the univariate ConvolvedDistributions
-# `difference` runs and there is no dispatch recursion (the collapsed operands
-# are no longer `Sequential`).
+# already the observed quantity and passes through unchanged.
 _observed_operand(d::Sequential) = observed_distribution(d)
 _observed_operand(d) = d
 

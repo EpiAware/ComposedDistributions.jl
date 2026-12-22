@@ -686,7 +686,7 @@ function _parallel_record_logpdf(
     end
     _has_anchor(d) && _throw_anchored_step_record()
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
-    _slot_scorable(d, x) && return _slot_record_logpdf(d, x)
+    _slot_scorable(d, x) && return _slot_record_logpdf(d, Val(V), x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -710,7 +710,7 @@ function _sequential_record_logpdf(
     end
     _has_anchor(d) && _throw_anchored_step_record()
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
-    _slot_scorable(d, x) && return _slot_record_logpdf(d, x)
+    _slot_scorable(d, x) && return _slot_record_logpdf(d, Val(V), x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -727,7 +727,7 @@ end
 function _step_follow_up_logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     _check_leaf_steps(d)
     rest = Base.structdiff(x, NamedTuple{(:obs_time,)})
-    _check_record_slots(d, rest)
+    _check_record_slots(Val(_value_names(d)), rest)
     vals = values(NamedTuple{component_names(d)}(rest))
     return _step_follow_up_terms(d, Tuple(d.components), vals, x.obs_time)
 end

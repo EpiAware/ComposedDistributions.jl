@@ -278,10 +278,7 @@ end
 # methods below are the contract a new node implements; they are public (see
 # `public.jl`) and documented in `docs/src/developer/extending.md`. They are
 # reached by the qualified name (`ComposedDistributions.child_nleaves` etc.), as
-# the leaf hooks `free_leaf` / `rewrap_leaf` are. The underscored aliases
-# (`child_nleaves` / `child_logpdf` / `child_rand!`) defined alongside each
-# are retained for the package's existing internal callers, so dropping the
-# underscore is source-compatible.
+# the leaf hooks `free_leaf` / `rewrap_leaf` are.
 #
 #   - `child_nleaves(node)`: how many flat slots the node occupies.
 #   - `child_logpdf(node, x, offset, n)`: the node's contribution to the joint
@@ -349,18 +346,9 @@ function child_nleaves(c::Choose)
     return n
 end
 
-# Backward-compatible internal alias: the package's existing callers reach the
-# node contract by the underscored name.
-
-# Total leaf count over a tuple of children. A head/tail recursion, not
-# `sum(child_nleaves, components)`: `sum(f, ::Tuple)` over a heterogeneous tuple
-# is inferred `Any` on the CI compilers (`lts`/`1`) -- it lowers to a generic
-# `mapreduce` whose accumulator type the older inference cannot resolve -- which
-# poisons every downstream `Vector{...}(undef, _nleaves(...) + 1)` constructor
-# (its length argument becomes `Any`, so the constructed array type widens to
-# `Any` and the whole sampling/scoring path infers `Any`). Julia 1.12 happens to
-# constant-fold the `sum` and so masks the problem locally. The recursion
-# below resolves to a concrete `Int` per step on every supported version.
+# Total leaf count over a tuple of children. Head/tail recursion rather than
+# `sum`, whose result over a mixed tuple can infer `Any` and widen the arrays
+# sized by it.
 _nleaves(::Tuple{}) = 0
 function _nleaves(components::Tuple)
     return child_nleaves(first(components)) + _nleaves(Base.tail(components))
@@ -455,11 +443,7 @@ function _event_child_nleaves(c::Choose)
 end
 
 # Total event-slot count over a tuple of children (the flat event vector minus
-# its shared origin). head/tail recursion for the same reason as `_nleaves`:
-# `sum(_event_child_nleaves, ::Tuple)` infers `Any` on the CI compilers and
-# widens the `Vector{Union{Missing, T}}(missing, _event_nleaves(...) + 1)`
-# constructor in `_tree_event_vector` to `Any`, breaking `@inferred` on the
-# sampling walk on every version except the one that constant-folds it (1.12).
+# its shared origin), recursive for the same reason as `_nleaves`.
 _event_nleaves(::Tuple{}) = 0
 function _event_nleaves(components::Tuple)
     return _event_child_nleaves(first(components)) +
@@ -570,17 +554,9 @@ function child_logpdf(
     )
 end
 
-# Backward-compatible internal alias (see `child_nleaves`).
-
 # The alternative a nested Choose commits to on the data-free path: the first.
-# The row/record path overrides this by the row's selector value (`_pick` /
-# `_resolve_selects`). This is the single source of the "Choose routes to its
-# first alternative" rule shared by every tree walk -- the flat value path here,
-# the event-name walk (`tree_events.jl`), the per-event moment / discretisation
-# / sampling walks (`composed_moments.jl` / `censored_rand.jl`), and the AD'd
-# scorer (`censored_scoring_tree.jl` / `censored_one_of.jl`). It is a pure
-# structural accessor (no leaf values, no closures), so the scorer routing
-# through it stays AD-safe (it inlines to the bare `first(c.alternatives)`).
+# A record picks its alternative by its own selector value instead. Every tree
+# walk that has no record uses this one rule.
 _flat_select_alternative(c::Choose) = first(c.alternatives)
 
 # Concatenate the per-child draws into one flat vector of element type `T`.
@@ -700,8 +676,6 @@ function child_rand!(
     end
     return nothing
 end
-
-# Backward-compatible internal alias (see `child_nleaves`).
 
 # The recursive indented-tree printing and the `params`/`composed_to_table`
 # traversal share the hand-rolled, type-stable helpers defined in
