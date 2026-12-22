@@ -948,10 +948,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Where a cause's density starts, stops or sits is fitted: a shift, a bound
     # and a fixed time, in the winning probability, the density and `cdf` of the
     # time to an outcome, and the mean.
-    late = Exponential(5.0)
+    slow = Exponential(5.0)
     edge_races = (
-        "shift" => m -> compete(:a => m + Gamma(2.0, 1.0), :b => late),
-        "bound" => m -> compete(:a => Uniform(0.0, m), :b => late),
+        "shift" => m -> compete(:a => m + Gamma(2.0, 1.0), :b => slow),
+        "bound" => m -> compete(:a => Uniform(0.0, m), :b => slow),
         "fixed time" => m -> compete(:a => Gamma(2.5, 2.0), :b => Dirac(m)),
     )
     for (what, edge_race) in edge_races
