@@ -26,6 +26,8 @@ of the node is one minus that. ModifiedDistributions' `thin` and `gate` are
 defective laws of this kind, so either is a race cause. A point-mass cause
 such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause
 is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes.
+A race takes at most one other discrete delay, because two can tie, and then
+scores records but has no [`probs`](@ref) or [`outcome_time`](@ref).
 A custom cause type also defines `EpiAwareADTools.primal_distribution` when its
 `params` do not match its constructor, because censoring the race on a grid
 rebuilds each cause from AD-stripped parameters (see the extending guide).
@@ -74,9 +76,27 @@ struct Compete{names, D <: Tuple} <: AbstractOneOf
                     "an explicit no-event mass"
             )
         )
+        count(_can_tie, delays) > 1 && throw(
+            ArgumentError(
+                "a race takes at most one discrete delay, because two can " *
+                    "tie. Race continuous delays, and mark daily records " *
+                    "with `interval = 1`"
+            )
+        )
         return new{names, D}(delays)
     end
 end
+
+# Whether a delay takes several separate values, so that another such delay can
+# tie with it. A fixed time does not count, whatever wraps it.
+function _can_tie(d)
+    value_support(typeof(d)) === Discrete || return false
+    return !_is_fixed_time(free_leaf(d))
+end
+_is_fixed_time(::Distributions.Dirac) = true
+_is_fixed_time(d::Distributions.DiscreteAffineDistribution) =
+    _is_fixed_time(d.ρ)
+_is_fixed_time(d) = false
 
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `compete`/`compose` pass, with
@@ -421,6 +441,7 @@ See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
 """
 function probs(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("probs")
+    _check_no_discrete_cause(c, "`probs`")
     lo, hi = _hazard_window(c)
     n = _n_branches(c)
     # Computed once and shared across every cause's integral below: the
@@ -456,7 +477,27 @@ end
 
 # The location of a point-mass cause, or `nothing` for a cause with a density.
 _point_mass(d::Distributions.Dirac) = d.value
+function _point_mass(d::Distributions.DiscreteAffineDistribution)
+    at = _point_mass(d.ρ)
+    return at === nothing ? nothing : d.μ + d.σ * at
+end
 _point_mass(d) = nothing
+
+# The winning probabilities integrate each cause's density, which a discrete
+# delay does not have. A fixed time is handled without one.
+function _has_no_density(d)
+    return value_support(typeof(d)) === Discrete && _point_mass(d) === nothing
+end
+function _check_no_discrete_cause(c::Compete, what)
+    any(_has_no_density, c.delays) && throw(
+        ArgumentError(
+            "$what of a race needs continuous delays, and one here is " *
+                "discrete (a count, an interval-censored delay or a " *
+                "modified fixed time)"
+        )
+    )
+    return nothing
+end
 
 # The log probability that every cause other than `j` is still waiting at `t`.
 function _others_logsurvival(c::Compete, j::Int, t::Real)

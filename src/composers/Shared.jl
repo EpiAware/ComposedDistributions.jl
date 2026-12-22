@@ -168,6 +168,7 @@ cdf(d::Shared, x::Real) = cdf(d.dist, x)
 logcdf(d::Shared, x::Real) = logcdf(d.dist, x)
 ccdf(d::Shared, x::Real) = ccdf(d.dist, x)
 logccdf(d::Shared, x::Real) = logccdf(d.dist, x)
+_point_mass(d::Shared) = _point_mass(d.dist)
 quantile(d::Shared, p::Real) = quantile(d.dist, p)
 # The moments are the wrapped leaf's, so a sum of tied delays (a `convolved`
 # with a shared component) can choose its method from them.
