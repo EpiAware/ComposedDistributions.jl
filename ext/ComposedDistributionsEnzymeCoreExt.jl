@@ -9,7 +9,7 @@ checked first and is an error otherwise.
 """
 module ComposedDistributionsEnzymeCoreExt
 
-using ComposedDistributions: _hazard_window, _hazard_panel_breaks,
+using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _contact_record, _course_record,
     _course_horizon, _course_times, _parent_covariates, _count_cutoff,
@@ -17,9 +17,10 @@ using ComposedDistributions: _hazard_window, _hazard_panel_breaks,
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
-EnzymeRules.inactive(::typeof(_hazard_window), args...) = nothing
+EnzymeRules.inactive(::typeof(_hazard_bounds), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_panel_breaks), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_starts), args...) = nothing
+EnzymeRules.inactive(::typeof(_has_edge), args...) = nothing
 
 # Which outcome a record saw is an index.
 EnzymeRules.inactive(::typeof(_recorded_outcome), args...) = nothing

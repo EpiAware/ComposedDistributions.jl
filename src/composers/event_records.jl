@@ -321,7 +321,7 @@ function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
     )
     f = y -> exp(_hazard_cause_logpdf(c, j, y)) * g(y)
     return _hazard_integrate_over_breaks(
-        f, left, right, breaks, _hazard_starts(c)
+        f, left, right, breaks, _hazard_starts(c), _density_edges(c)
     )
 end
 

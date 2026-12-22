@@ -33,7 +33,7 @@ module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _check_parallel_branches, Sequential, Parallel, Compete,
-    _hazard_window, _hazard_panel_breaks, _hazard_starts,
+    _hazard_bounds, _hazard_panel_breaks, _hazard_starts, _has_edge,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, AbstractOneOf,
     _throw_unflatten_dimmismatch,
@@ -48,11 +48,12 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_split_edge), Symbol}
 # A race's quadrature window and panel breaks are points on the time axis
 # chosen from its causes' quantiles and supports; they carry no derivative.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_hazard_window), Compete,
+    typeof(_hazard_bounds), Compete,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_starts), Compete,
 }
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_has_edge), Any, Any}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_panel_breaks), Compete, Float64, Float64,
 }
