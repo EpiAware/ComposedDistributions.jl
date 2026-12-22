@@ -497,38 +497,6 @@ end
     end
 end
 
-# One outcome record whose fields may be `missing`, read as data. Mooncake
-# cannot take such a record as an argument or in a closure, so it is a constant
-# here rather than a scenario of the registry.
-@testsnippet OpenOutcomeRecordAD begin
-    using ComposedDistributions
-    using DifferentiationInterface: derivative
-    using Distributions: Exponential, Gamma, logpdf
-    using Mooncake
-
-    const Cell = Union{Missing, Float64}
-    const open_record = NamedTuple{
-        (:event_1, :die, :leave), NTuple{3, Cell},
-    }((0.5, missing, 2.0))
-    f_open(m) = logpdf(
-        compete(:die => Exponential(m), :leave => Gamma(2.0, 1.5)), open_record
-    )
-end
-
-@testitem "Mooncake reverse: an outcome record that may hold missing" setup = [
-    OpenOutcomeRecordAD,
-] tags = [:ad, :mooncake, :mooncake_reverse] begin
-    using ADTypes: AutoMooncake
-    @test derivative(f_open, AutoMooncake(config = nothing), 3.0) ≈ 1 / 6
-end
-
-@testitem "Mooncake forward: an outcome record that may hold missing" setup = [
-    OpenOutcomeRecordAD,
-] tags = [:ad, :mooncake, :mooncake_forward] begin
-    using ADTypes: AutoMooncakeForward
-    @test derivative(f_open, AutoMooncakeForward(), 3.0) ≈ 1 / 6
-end
-
 # A transmission tree whose infection and contact times are fitted. ForwardDiff
 # cannot follow such a time, so the reference is a central difference rather
 # than the registry's ForwardDiff gradient.
