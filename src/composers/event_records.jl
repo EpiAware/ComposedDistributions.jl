@@ -410,10 +410,10 @@ function _tail_message(o, D::Float64, after)
     after === nothing && return _One()
     return _at_risk(after, o, D)
 end
-_at_risk(T, o::_Exact, D::Float64) = 1 - cdf_ad_safe(T, D - o.t)
+_at_risk(T, o::_Exact, D::Float64) = ccdf_ad_safe(T, D - o.t)
 function _at_risk(T, o::_Window, D::Float64)
     us, _ = _window_nodes(o)
-    return _node_map(u -> 1 - cdf_ad_safe(T, D - u), us)
+    return _node_map(u -> ccdf_ad_safe(T, D - u), us)
 end
 
 # The first anchor's total: its time is exact, or uniform on its window.

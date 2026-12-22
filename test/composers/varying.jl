@@ -765,3 +765,13 @@ end
     @test resolve(:a => (Gamma(2.0, 1.0), 0.4), :b => no_event()).delays[2] ===
         no_event()
 end
+
+@testitem "varying: an uncertain leaf needs an uncertain reference" begin
+    using ComposedDistributions, Distributions, Test
+
+    free(t) = uncertain(Gamma(2.0, 1.0 + t); alpha = LogNormal(0.7, 0.2))
+    tree(; kw...) = sequential(:a => varying(free; kw...), :b => Gamma())
+    resolved = instantiate(tree(); time = 1.0)
+    @test has_uncertain(resolved)
+    @test_throws "reference" instantiate(tree(reference = Gamma()); time = 1.0)
+end

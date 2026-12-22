@@ -57,13 +57,13 @@ function ConvolvedDistributions.difference(
     return difference(_observed_operand(a), _observed_operand(b); kwargs...)
 end
 
-# --- Convolved / Difference as a see-through composite leaf ------------------
+# --- A combined delay as a see-through composite leaf ------------------------
 #
-# A `Convolved` / `Difference` node used as a leaf is a pre-formed composite
-# delay whose parameters *are* its components' parameters. The prior/params
-# interface sees through it to the component leaves: `composed_to_table`
-# inventories each component's scalar parameters under a `component_i` path
-# segment (so a two-Gamma `Convolved` at edge `:total` lists
+# A `Convolved`, `Difference`, `Product` or `Ratio` used as a leaf is a
+# composite delay whose parameters *are* its components' parameters. The
+# prior/params interface sees through it to the component leaves:
+# `composed_to_table` inventories each component's scalar parameters under a
+# `component_i` path segment (so a two-Gamma `Convolved` at edge `:total` lists
 # `total.component_1.shape`, `total.component_1.scale`,
 # `total.component_2.shape`, ...), and `update` rebuilds the composite from the
 # updated components. A component may itself be an [`uncertain`](@ref) /
@@ -85,14 +85,16 @@ end
 # Pairing these lets the composite ride every `node_children` / `node_rebuild`
 # walk.
 node_children(d::Convolved) = d.components
-node_children(d::Difference) = (d.x, d.y)
+node_children(d::_PairLeaf) = (d.x, d.y)
 node_rebuild(d::Convolved, comps::Tuple) = Convolved(comps; method = d.method)
-function node_rebuild(d::Difference, comps::Tuple)
-    return Difference(
-        comps[1], comps[2];
-        method = d.method
-    )
+function node_rebuild(d::_PairLeaf, comps::Tuple)
+    return _pair_type(typeof(d))(comps...; method = d.method)
 end
+_pair_type(::Type{<:Difference}) = Difference
+_pair_type(::Type{<:ConvolvedDistributions.Product}) =
+    ConvolvedDistributions.Product
+_pair_type(::Type{<:ConvolvedDistributions.Ratio}) =
+    ConvolvedDistributions.Ratio
 
 # The solver is the composite's fixed structure -- the one thing `node_rebuild`
 # above preserves that is not a component -- so it rides an `:attribute` row,
@@ -101,8 +103,7 @@ end
 # dropped the solver, which is the only piece of a composite that cannot be
 # re-derived from the rest of the table. Like a `Varying`'s map it is a live
 # object, so the table stays an in-memory round trip.
-node_attributes(d::Convolved) = (; method = d.method)
-node_attributes(d::Difference) = (; method = d.method)
+node_attributes(d::_CompositeLeaf) = (; method = d.method)
 
 # The reverse: a composite takes its components positionally with the solver as
 # a keyword, not the `(children, names)` the default `from_table` calls.
@@ -115,10 +116,9 @@ function from_table(
     return Convolved(children; method = attrs.method)
 end
 function from_table(
-        ::Type{<:Difference}, ::Tuple, children::Tuple,
-        attrs::NamedTuple
-    )
-    return Difference(children[1], children[2]; method = attrs.method)
+        ::Type{T}, ::Tuple, children::Tuple, attrs::NamedTuple
+    ) where {T <: _PairLeaf}
+    return _pair_type(T)(children...; method = attrs.method)
 end
 
 # The `component_i` path segment names for an `n`-component composite leaf,
@@ -133,7 +133,7 @@ end
 # `component_i` segment, reusing the generic leaf walk for each component (so
 # a plain, censored, uncertain, or nested-composite component is inventoried
 # exactly as it would be as a standalone leaf, one row-group per component).
-function _walk_rows!(sink, seen, d::Union{Convolved, Difference}, path)
+function _walk_rows!(sink, seen, d::_CompositeLeaf, path)
     edge = _join_path(path)
     kind = _node_kind(d)
     _push_node!(sink, edge, kind)
@@ -149,14 +149,14 @@ end
 # `update` rebuilds a composite from its updated components: the nested
 # NamedTuple is keyed by `component_i`, one entry per component, each recursing
 # through the leaf update (strict replace or merge-mode uncertainty). Mirrors
-# the `Sequential`/`Parallel` recursion but rebuilds a `Convolved`/`Difference`,
-# keeping the composite an atomic (single-slot) leaf everywhere else. A value
+# the `Sequential`/`Parallel` recursion but rebuilds the composite,
+# keeping it an atomic (single-slot) leaf everywhere else. A value
 # aimed at the composite's own level (no `component_i` segment, whether a `Real`
 # or a distribution) hits the shared unexpected-key check and errors
 # informatively listing the component keys, rather than vanishing as a silent
 # no-op.
 function _update(
-        d::Union{Convolved, Difference}, params::NamedTuple, shared,
+        d::_CompositeLeaf, params::NamedTuple, shared,
         merge::Val
     )
     children = node_children(d)
@@ -173,14 +173,14 @@ end
 # un-resolved component), and `instantiate` resolves each component against the
 # context and reassembles the composite. These win over the univariate-leaf base
 # cases (`false` / identity) because the concrete-type union is more specific.
-has_uncertain(d::Union{Convolved, Difference}) = any(
+has_uncertain(d::_CompositeLeaf) = any(
     has_uncertain,
     node_children(d)
 )
-has_varying(d::Union{Convolved, Difference}) = any(
+has_varying(d::_CompositeLeaf) = any(
     has_varying,
     node_children(d)
 )
-function instantiate(d::Union{Convolved, Difference}, ctx::AbstractContext)
+function instantiate(d::_CompositeLeaf, ctx::AbstractContext)
     return node_rebuild(d, map(c -> instantiate(c, ctx), node_children(d)))
 end

@@ -129,7 +129,7 @@ struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
             ArgumentError(
                 "the template of an Uncertain must have scalar " *
                     "parameters; $(template) has composite (non-scalar) " *
-                    "parameters $(tvals) (e.g. a Convolved/Difference leaf, " *
+                    "parameters $(tvals) (e.g. a sum or product of delays, " *
                     "whose parameters are its components' own parameter " *
                     "tuples); make an individual component uncertain instead " *
                     "— build the composite from uncertain components, or " *

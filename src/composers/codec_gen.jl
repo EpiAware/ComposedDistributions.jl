@@ -69,7 +69,7 @@ _wrapped_uncertain(leaf) = uncertain_specs(leaf) !== nothing
 _wrapped_uncertain(::Uncertain) = false
 _wrapped_uncertain(d::Shared) = _wrapped_uncertain(d.dist)
 function _wrapped_uncertain(
-        d::Union{AbstractComposedDistribution, Convolved, Difference}
+        d::Union{AbstractComposedDistribution, _CompositeLeaf}
     )
     return any(_wrapped_uncertain, node_children(d))
 end
@@ -120,7 +120,7 @@ _CodecCtx() = _CodecCtx(
 function _unflatten_expr(access, ::Type{T}, ctx::_CodecCtx) where {T}
     if T <: Resolve
         return _resolve_unflatten_expr(access, T, ctx)
-    elseif T <: Union{Convolved, Difference}
+    elseif T <: _CompositeLeaf
         return _composite_unflatten_expr(access, T, ctx)
     elseif T <: AbstractComposedDistribution
         return _generic_node_unflatten_expr(access, T, ctx)
@@ -208,7 +208,7 @@ end
 # components are `C`'s own type parameters; `Difference{X, Y, Method}` has
 # exactly the two fixed operand types.
 _composite_child_types(::Type{<:Convolved{C}}) where {C} = Tuple(C.parameters)
-_composite_child_types(::Type{<:Difference{X, Y}}) where {X, Y} = (X, Y)
+_composite_child_types(::Type{<:_PairLeaf{X, Y}}) where {X, Y} = (X, Y)
 
 # A composite leaf's node children are namespaced `component_1, component_2,
 # ...` (mirroring `_composite_component_names` in `convolved_interop.jl`,
@@ -606,7 +606,7 @@ function _flatten_reads!(
     ) where {T}
     if T <: Resolve
         _resolve_flatten_reads!(exprs, d_access, nt_access, T, ctx)
-    elseif T <: Union{Convolved, Difference}
+    elseif T <: _CompositeLeaf
         _composite_flatten_reads!(exprs, d_access, nt_access, T, ctx)
     elseif T <: AbstractComposedDistribution
         _generic_node_flatten_reads!(exprs, d_access, nt_access, T, ctx)
