@@ -126,7 +126,10 @@ end
 
 # The `component_i` path segment names for an `n`-component composite leaf,
 # mirroring the edge/param naming the composers use for their named children.
-_composite_component_names(n::Int) = ntuple(i -> Symbol(:component_, i), n)
+# Generated so the names are constants, which `update` needs to infer.
+@generated function _composite_component_names(::NTuple{N, Any}) where {N}
+    return QuoteNode(ntuple(i -> Symbol(:component_, i), N))
+end
 
 # Composed-table rows: the composite's own `:node`/`:attribute` rows (like any
 # other composer node), then recurse into each component under a
@@ -139,7 +142,7 @@ function _walk_rows!(sink, seen, d::Union{Convolved, Difference}, path)
     _push_node!(sink, edge, kind)
     _push_attr_rows!(sink, edge, kind, node_attributes(d))
     children = node_children(d)
-    names = _composite_component_names(length(children))
+    names = _composite_component_names(children)
     for (name, child) in zip(names, children)
         _walk_rows!(sink, seen, child, (path..., name))
     end
@@ -160,11 +163,9 @@ function _update(
         merge::Val
     )
     children = node_children(d)
-    names = _composite_component_names(length(children))
+    names = _composite_component_names(children)
     _check_child_keys(params, names, nameof(typeof(d)), shared)
-    updated = ntuple(length(names)) do i
-        _update(children[i], _child_params(params, names[i]), shared, merge)
-    end
+    updated = _update_children(children, Val(names), params, shared, merge)
     return node_rebuild(d, updated)
 end
 

@@ -877,7 +877,9 @@ A leaf type whose free parameters are not aligned with its own fields overrides
 this explicitly, in step with [`leaf_ctor`](@ref): the two together fix the
 coordinates that `composed_to_table`, `uncertain` and the flat codec work in. A
 moment-parameterised wrapper naming a mean and a standard deviation, rather
-than a shape and a scale, is the motivating case.
+than a shape and a scale, is the motivating case. The override returns a
+constant tuple: names that depend on a value make `unflatten` and `reconstruct`
+type-unstable.
 
 # Arguments
 - the leaf distribution whose parameter names are read.
@@ -2209,49 +2211,13 @@ _is(::Val{b}) where {b} = b
 # already tolerates absent children), only the leaf method and the `Resolve`
 # branch-probability block branch on it.
 
-function _update(
-        d::Union{Sequential, Parallel}, params::NamedTuple, shared,
-        merge::Val
-    )
-    names = component_names(d)
-    _check_child_keys(params, names, nameof(typeof(d)), shared)
-    # A structurally-recursive `map` over the paired (heterogeneous) children/
-    # names tuples, not an `ntuple(...) do i ... end` closure indexing
-    # `d.components[i]`: each element is built by direct tuple destructuring
-    # rather than an index-driven loop body, which is what an `ntuple` closure
-    # lowers to before full inlining. Same result, but reverse-differentiating
-    # the closure form can crash Enzyme/LLVM internally on CI runners (not
-    # reproducible locally).
-    parts = map(d.components, names) do child, name
-        @inline
-        _update(child, _child_params(params, name), shared, merge)
-    end
-    return node_rebuild(d, parts)
-end
-
-# A `Choose` updates each alternative; a tag shared across alternatives reads
-# one entry from `shared` and is placed in every occurrence.
-function _update(d::Choose, params::NamedTuple, shared, merge::Val)
-    names = component_names(d)
-    _check_child_keys(params, names, :Choose, shared)
-    alts = ntuple(length(names)) do i
-        _update(
-            d.alternatives[i], _child_params(params, names[i]), shared,
-            merge
-        )
-    end
-    return node_rebuild(d, alts)
-end
-
 function _update(c::Resolve, params::NamedTuple, shared, merge::Val)
     names = component_names(c)
     _check_child_keys(
         params, names, :Resolve, shared;
         optional = (:branch_probs,)
     )
-    delays = ntuple(length(names)) do i
-        _update(c.delays[i], _child_params(params, names[i]), shared, merge)
-    end
+    delays = _update_children(c.delays, Val(names), params, shared, merge)
     return _update_branch_probs(c, delays, params, merge)
 end
 
@@ -2354,34 +2320,36 @@ function _reconstruct_branch_probs(c::Resolve, sticks::NamedTuple)
     return _stick_to_simplex(v)
 end
 
-# A racing-hazard node updates each outcome delay; there is no `branch_probs`
-# block to update (the winning probability is derived).
-function _update(c::Compete, params::NamedTuple, shared, merge::Val)
-    names = component_names(c)
-    _check_child_keys(params, names, :Compete, shared)
-    delays = ntuple(length(names)) do i
-        _update(c.delays[i], _child_params(params, names[i]), shared, merge)
-    end
-    return node_rebuild(c, delays)
-end
-
-# Any OTHER composer node updates its children generically through
-# `component_names`/`node_children`/`node_rebuild`, exactly mirroring the
-# `Sequential`/`Parallel` method above. See the matching `_walk_rows!` method
-# for why dispatching on the shared supertype (rather than a closed Union)
-# matters: a node missing a required method gets a `MethodError` here, not a
-# silently-wrong update.
+# Every other node updates its children and is rebuilt around them. A tag
+# shared across children reads one entry from `shared` and is placed in every
+# occurrence.
 function _update(
         d::AbstractComposedDistribution, params::NamedTuple, shared,
         merge::Val
     )
     names = component_names(d)
     _check_child_keys(params, names, nameof(typeof(d)), shared)
-    parts = map(node_children(d), names) do child, name
-        @inline
-        _update(child, _child_params(params, name), shared, merge)
-    end
+    parts = _update_children(
+        node_children(d), Val(names), params, shared, merge
+    )
     return node_rebuild(d, parts)
+end
+
+# The updated children of a node, as a tuple. A child with no entry in `params`
+# gets an empty one: the values of a shared leaf are in `shared`, under its tag.
+#
+# Generated because inference gives up on `update` calling itself through a
+# `map` or `ntuple` closure when trees nest, and `reconstruct` then returns an
+# abstract type on every evaluation of a fit.
+@generated function _update_children(
+        children::Tuple, ::Val{names}, params::NamedTuple, shared, merge::Val
+    ) where {names}
+    parts = map(enumerate(names)) do (i, name)
+        child_params = hasfield(params, name) ?
+            :(getfield(params, $(QuoteNode(name)))) : :(NamedTuple())
+        :(_update(getfield(children, $i), $child_params, shared, merge))
+    end
+    return :(($(parts...),))
 end
 
 # A no-event marker carries no parameters, so `update` leaves it unchanged.
@@ -2438,14 +2406,6 @@ function _check_merge_keys(updates::NamedTuple, expected::Tuple, what)
         )
     end
     return nothing
-end
-
-# A child's per-occurrence params: a shared-tagged child carries no
-# per-occurrence entry (its values live at the top level under its tag), so an
-# absent key is fine and an empty NamedTuple is threaded down (the leaf then
-# reads `shared`).
-function _child_params(params::NamedTuple, name::Symbol)
-    return haskey(params, name) ? params[name] : NamedTuple()
 end
 
 # The top-level shared entry for a tag, erroring clearly when it is absent.
@@ -2565,8 +2525,8 @@ function node_rebuild(c::Resolve, delays::Tuple)
     )
 end
 node_rebuild(c::Compete, delays::Tuple) = Compete(component_names(c), delays)
-function node_rebuild(d::Choose, alts::Tuple)
-    return Choose(component_names(d), alts, d.selector, d.rules)
+function node_rebuild(d::Choose{names}, alts::Tuple) where {names}
+    return Choose{names}(alts, d.selector, d.rules)
 end
 
 @doc """
