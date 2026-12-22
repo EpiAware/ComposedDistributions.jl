@@ -131,7 +131,12 @@ function _survival_mean(d)
     isfinite(lo) || throw(
         ArgumentError("the mean of $(d) needs a finite lower support bound")
     )
-    total, a, width = zero(lo), lo, one(lo)
+    # The first panel is on the scale of the law, so short delays are resolved.
+    width = one(lo)
+    while ccdf(d, lo + width) < 0.5 && lo + width / 2 > lo
+        width /= 2
+    end
+    total, a = zero(lo), lo
     for _ in 1:60
         total += integrate(_HAZARD_PANEL_GL, t -> ccdf(d, t), a, a + width)
         ccdf(d, a + width) < 1.0e-12 && break
@@ -156,7 +161,7 @@ function quantile(d::_OutcomeTime, p::Real)
     for _ in 1:200
         mid = (lo + hi) / 2
         cdf(d, mid) < p ? (lo = mid) : (hi = mid)
-        hi - lo <= 1.0e-10 * max(1.0, abs(hi)) && break
+        hi - lo <= 1.0e-10 * max(abs(lo), abs(hi)) && break
     end
     return (lo + hi) / 2
 end

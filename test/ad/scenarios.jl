@@ -298,3 +298,101 @@ end
     @test gradient(f_rebuild, AutoMooncakeForward(), θ_rebuild) ≈
         gref_rebuild
 end
+
+# A table row or a vector of records types a field that can be missing as
+# `Union{Missing, Float64}`. The scores are the same as with a plain type for
+# each field, so the gradients must be too. Mooncake refuses such an argument,
+# whatever the function does with it, so the items are for the other backends.
+@testsnippet OpenRecordAD begin
+    using ADTypes: AutoForwardDiff
+    using ComposedDistributions
+    using DifferentiationInterface: Constant, gradient
+    using Distributions: Gamma, LogNormal, logpdf, truncated
+    using ForwardDiff
+
+    const Cell = Union{Missing, Float64}
+    open_type(v) = Cell
+    open_type(v::NamedTuple{K}) where {K} =
+        NamedTuple{K, Tuple{map(open_type, values(v))...}}
+    open_record(v) = v
+    open_record(v::NamedTuple) = open_type(v)(map(open_record, values(v)))
+
+    chain(θ) = sequential(
+        :onset_admit => Gamma(θ[1], 1.0), :admit_death => LogNormal(0.5, θ[2])
+    )
+    split(θ) = sequential(
+        :onset_admit => Gamma(θ[1], 1.0),
+        :admit_end => resolve(
+            :death => (Gamma(1.5, 1.0), 0.3), :recover => Gamma(2.0, θ[2])
+        )
+    )
+    race(θ) = compose(
+        (
+            onset = Gamma(θ[1], 1.0),
+            contact = compete(
+                :transmit => Gamma(1.5, 1.0), :isolate => Gamma(2.0, θ[2])
+            ),
+        )
+    )
+    ended = (death = missing, recover = 2.0)
+    won = (transmit = 1.2, isolate = missing)
+    open_cases = (
+        (split, (onset_admit = 1.0, admit_end = ended)),
+        (race, (onset = 1.0, contact = won)),
+        (chain, (onset_admit = 1.0, admit_death = missing)),
+        (chain, (onset_admit = 1.0, admit_death = missing, obs_time = 4.0)),
+        (chain, (onset = 0.0, admit = missing, death = 3.0)),
+        (
+            θ -> truncated(chain(θ); on = :admit),
+            (onset = 0.0, admit = 1.0, death = missing, obs_time = 6.0),
+        ),
+    )
+    score(θ, model, data) = sum(r -> logpdf(model(θ), r), data)
+    θ_open = [1.5, 0.4]
+    function open_gradients_match(backend)
+        return all(open_cases) do (model, record)
+            exact = gradient(
+                score, AutoForwardDiff(), θ_open, Constant(model),
+                Constant((record,))
+            )
+            isapprox(
+                exact, gradient(
+                    score, backend, θ_open, Constant(model),
+                    Constant([open_record(record)])
+                )
+            )
+        end
+    end
+end
+
+@testitem "ForwardDiff: records with fields that may be missing" setup = [
+    OpenRecordAD,
+] tags = [:ad, :forwarddiff] begin
+    @test open_gradients_match(AutoForwardDiff())
+end
+
+@testitem "ReverseDiff: records with fields that may be missing" setup = [
+    OpenRecordAD,
+] tags = [:ad, :reversediff] begin
+    using ADTypes: AutoReverseDiff
+    using ReverseDiff
+    @test open_gradients_match(AutoReverseDiff())
+end
+
+@testitem "Enzyme reverse: records with fields that may be missing" setup = [
+    OpenRecordAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using ADTypes: AutoEnzyme
+    using Enzyme
+    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+    @test open_gradients_match(backend)
+end
+
+@testitem "Enzyme forward: records with fields that may be missing" setup = [
+    OpenRecordAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    using ADTypes: AutoEnzyme
+    using Enzyme
+    backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
+    @test open_gradients_match(backend)
+end
