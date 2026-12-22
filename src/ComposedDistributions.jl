@@ -297,4 +297,6 @@ include("TestUtils.jl")
 # Public API - functions that are part of the public interface but not exported.
 include("public.jl")
 
+include("precompile.jl")
+
 end # module ComposedDistributions
