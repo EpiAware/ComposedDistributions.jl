@@ -36,51 +36,57 @@ A verb grammar for n-ary composition over any `Distributions.jl` distribution.
 
 See [documentation](https://composeddistributions.epiaware.org/stable/) for a worked example.
 
-A hospital pathway with an uncertain admission delay, followed by a
-death-versus-discharge split governed by the case-fatality ratio.
-Alongside it sit a reporting delay truncated at 21 days (later reports
-excluded) and a referral delay censored at 14 days (pending referrals recorded
-at day 14), both using plain `Distributions.jl` wrappers as leaves.
+A patient is admitted some time after symptom onset, and dies some time after admission.
+Each step is a delay from Distributions.jl, and `sequential` joins them into one distribution.
 
 ```julia
 using ComposedDistributions, Distributions, Random
 
-cfr = 0.12   # case-fatality ratio among admitted cases
+pathway = sequential(
+    :onset_admit => LogNormal(1.5, 0.5),
+    :admit_death => Gamma(2.0, 4.0))
+```
 
-admission = @uncertain compose((
+It simulates a record, and scores one.
+
+```julia
+record = rand(Xoshiro(1), pathway)
+```
+
+```julia
+logpdf(pathway, record)
+```
+
+Not every patient dies, and the case is also reported.
+`resolve` ends a chain in one of several outcomes, each with a probability, and `compose` runs branches from the same onset.
+
+```julia
+tree = compose((
     path = sequential(
-        :onset_admit => LogNormal(Normal(0.0, 0.2), 0.4),
-        :admit_outcome => resolve(:death => (Gamma(1.5, 1.0), cfr),
-            :discharge => Gamma(2.0, 1.5))),
-    onset_report = truncated(Gamma(1.5, 1.0); upper = 21.0),
-    onset_referral = censored(Gamma(1.0, 2.0); upper = 14.0)))
+        :onset_admit => LogNormal(1.5, 0.5),
+        :admit_outcome => resolve(
+            :death => (Gamma(2.0, 4.0), 0.12),
+            :discharge => Gamma(3.0, 3.0))),
+    onset_report = Gamma(1.5, 1.0)))
 ```
 
-`admission` prints as the tree it is, with three branches off the onset.
-The admission branch is a two-step chain ending in the death/discharge split,
-and the reporting and referral branches keep their `truncated()` and
-`censored()` wrappers visible in the printed tree.
+`rand` and `logpdf` work on it in the same way.
 
 ```julia
-admission
+logpdf(tree, rand(Xoshiro(1), tree))
 ```
 
-The same object simulates a structured record.
-Scoring needs every uncertain parameter resolved, so `onset_admit` is pinned to a concrete delay before the record is scored.
+A parameter that is not known exactly can be a distribution.
+`rand` then draws the parameter before the delays.
 
 ```julia
-record = rand(Xoshiro(1), admission)
+uncertain_pathway = @uncertain sequential(
+    :onset_admit => LogNormal(Normal(1.5, 0.2), 0.5),
+    :admit_death => Gamma(2.0, 4.0))
+rand(Xoshiro(1), uncertain_pathway)
 ```
 
-```julia
-using ComposedDistributions: update
-resolved = update(admission, (:path, :onset_admit) => LogNormal(0.0, 0.4))
-logpdf(resolved, record)
-```
-
-The [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/)
-carries this same tree further: reading its parameter table, editing a
-node, collapsing a chain to its observed total, and fitting it.
+The [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/) uses a larger tree to read the parameter table, edit a node and collapse a chain to its total.
 
 ## Relationship to Distributions.jl
 
@@ -95,7 +101,7 @@ A leaf is any type implementing the Distributions.jl univariate methods the pack
 | **Builds on** | — | any type implementing the Distributions.jl univariate methods as a leaf |
 | **Adds** | — | `compose`, the five composers, a parameter table and structural edits |
 
-Standard Distributions.jl wrappers slot in as leaves inside a tree: both `truncated()` and `censored()` work as ordinary leaves, as `onset_report` and `onset_referral` show above.
+`truncated()` and `censored()` delays from Distributions.jl work as leaves inside a tree.
 Wrapping a whole composed tree in `truncated()`/`censored()` is a different question.
 An event tree does not have a single scalar support to truncate or censor, so that path raises a clear error rather than silently doing the wrong thing.
 
