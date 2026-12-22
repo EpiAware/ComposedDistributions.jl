@@ -23,10 +23,14 @@ struct _Unseen end
 struct _Exact
     t::Float64
 end
-struct _Window
+# `mesh` is `nothing` for a window on one quadrature rule, or its nodes, their
+# weights and where they start (see event_mesh.jl).
+struct _Window{M}
     lo::Float64
     hi::Float64
+    mesh::M
 end
+_Window(lo, hi) = _Window(lo, hi, nothing)
 const _Anchor = Union{_Exact, _Window}
 _start(o::_Exact) = o.t
 _start(o::_Window) = o.lo
@@ -237,23 +241,37 @@ struct _QuadratureConvolution{A, B} <: UnivariateDistribution{Continuous}
     second::B
 end
 function pdf(d::_QuadratureConvolution, x::Real)
-    x <= 0 && return zero(_quadrature_eltype(d, x))
-    us, ws = _window_nodes(0.0, Float64(x))
-    return sum(
-        ws[n] * pdf(d.first, us[n]) * pdf_ad_safe(d.second, x - us[n])
-            for n in eachindex(us)
-    )
+    return _over_first(u -> pdf_ad_safe(d.second, x - u), d, x)
 end
 cdf(d::_QuadratureConvolution, x::Real) = _quadrature_cdf(d, x)
 function _quadrature_cdf(d::_QuadratureConvolution, x::Real)
-    x <= 0 && return zero(_quadrature_eltype(d, x))
-    us, ws = _window_nodes(0.0, Float64(x))
-    return sum(
-        ws[n] * pdf(d.first, us[n]) * cdf_ad_safe(d.second, x - us[n])
-            for n in eachindex(us)
-    )
+    return _over_first(u -> cdf_ad_safe(d.second, x - u), d, x)
 end
-_quadrature_eltype(d::_QuadratureConvolution, x) = typeof(pdf(d.first, one(x)))
+# `∫ f_X(u) g(u) du` over the times `u` of the first law that leave the second
+# at least its shortest time by `x`.
+function _over_first(g::F, d::_QuadratureConvolution, x::Real) where {F}
+    X, Y = d.first, d.second
+    kinks = (x - _shortest(Y), x - _longest(Y), _longest(X))
+    a = _first_from(X, kinks[1])
+    b = min(first(kinks), _longest(X), _far_quantile(X))
+    f = u -> pdf_ad_safe(X, u) * g(u)
+    scale = min(_law_scale(X), _law_scale(Y))
+    a < b || return zero(f(a))
+    return _mesh_integral(f, a, b, kinks, scale)
+end
+# The earliest time that matters of a first step that must end by `stop`: where
+# its support starts, or, for one with no start, where its density has died away.
+function _first_from(X, stop)
+    start = _shortest(X)
+    isfinite(start) && return start
+    return min(_deep_quantile(X), _break_value(stop) - 10 * _law_scale(X))
+end
+@noinline _deep_quantile(X) = _break_value(quantile(X, 1.0e-16))
+@noinline function _far_quantile(X)
+    isfinite(_break_value(_shortest(X))) && return Inf
+    return _break_value(quantile(X, 1 - 1.0e-16))
+end
+
 function _uniform_window_mass(
         L::Union{_QuadratureConvolution, _HazardCauseDelay},
         w::Real, hi::Real, lo::Real
@@ -262,10 +280,10 @@ function _uniform_window_mass(
 end
 # The same mass by Gauss-Legendre over the uniform start.
 function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
-    us, ws = _window_nodes(0.0, Float64(w))
-    return sum(
-        ws[n] * _window_mass(L, lo - us[n], hi - us[n]) for n in eachindex(us)
-    ) / w
+    near, far = _shortest(L), _longest(L)
+    kinks = (lo - near, hi - near, lo - far, hi - far)
+    mass = u -> _window_mass(L, lo - u, hi - u)
+    return _mesh_integral(mass, 0.0, Float64(w), kinks, _law_scale(L)) / w
 end
 
 # The mass of `L` on `(a, b]`: a cdf difference.
@@ -340,13 +358,16 @@ const _EVENT_RECORD_RULE = let (nodes, weights) = gausslegendre(32)
 end
 
 # Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
-function _window_nodes(lo::Float64, hi::Float64)
+function _window_nodes(lo::Real, hi::Real)
     rule = _EVENT_RECORD_RULE
     h = (hi - lo) / 2
     m = (lo + hi) / 2
     return m .+ h .* rule.nodes, h .* rule.weights
 end
-_window_nodes(o::_Window) = _window_nodes(o.lo, o.hi)
+_window_nodes(o::_Window{Nothing}) = _window_nodes(o.lo, o.hi)
+_window_nodes(o::_Window) = (o.mesh[1], o.mesh[2])
+_nodes_start(o::_Window{Nothing}) = o.lo
+_nodes_start(o::_Window) = o.mesh[3]
 
 # --- messages between anchors -------------------------------------------------
 
@@ -392,7 +413,7 @@ end
 # (https://github.com/epinowcast/epidisttree).
 function _overlap_message(L, u::Real, nxt::_Window, m::_NodeValues)
     _, ws = _window_nodes(nxt)
-    edge = nxt.lo
+    edge = _nodes_start(nxt)
     below = cdf_ad_safe(L, edge - u)
     total = zero(below * first(m))
     for n in eachindex(ws)
@@ -453,7 +474,9 @@ end
 # event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
 function _anchored_likelihood(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
-    return _from_tail(obs, steps, D, nothing, _Total())
+    return _on_mesh(steps, obs, D) do placed
+        _from_tail(placed, steps, D, nothing, _Total())
+    end
 end
 
 # Where the walk ends: the record's total likelihood, or the message at the
@@ -465,7 +488,11 @@ struct _AtFirst end
 # shared origin first) linked by `steps`.
 function _message_to_first(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
-    return _from_tail(obs, steps, D, nothing, _AtFirst())
+    # The first event is shared with other branches, so its nodes are kept.
+    return _on_mesh(steps, obs, D) do placed
+        shared = (first(obs), Base.tail(placed)...)
+        _from_tail(shared, steps, D, nothing, _AtFirst())
+    end
 end
 
 # Before the last anchor is reached: a trailing missing event drops its step,
@@ -609,8 +636,12 @@ function _parallel_event_logpdf(
     origin isa _Unseen && _throw_unseen_origin()
     D = _follow_up(row)
     branches = _anchor_parallel(d, obs, _record_clock(Val(E), obs))
-    msg = _branch_messages(branches, origin, Base.tail(obs), D)
-    return log(_first_total(origin, msg))
+    rest = Base.tail(obs)
+    reaches = _branch_reaches(branches, origin, rest, D)
+    # Called in two places so that each is compiled for one kind of window.
+    return _needs_panels(origin, reaches) ?
+        _parallel_total(branches, _with_panels(origin, reaches), rest, D) :
+        _parallel_total(branches, origin, rest, D)
 end
 
 @noinline function _throw_unseen_origin()
@@ -619,6 +650,41 @@ end
             "a Parallel event-time record needs its origin observed, " *
                 "exactly or by a window: its branches share the origin's time"
         )
+    )
+end
+
+function _parallel_total(branches::Tuple, origin, rest::Tuple, D)
+    msg = _branch_messages(branches, origin, rest, D)
+    return log(_first_total(origin, msg))
+end
+
+# What each branch's events say about when the origin was.
+_branch_reaches(::Tuple{}, origin, rest::Tuple{}, D) = ()
+function _branch_reaches(branches::Tuple, origin, rest::Tuple, D)
+    b = first(branches)
+    n = _branch_nevents(b)
+    block = ntuple(i -> rest[i], Val(n))
+    others = ntuple(i -> rest[n + i], Val(length(rest) - n))
+    return (
+        _branch_reach(b, origin, block, D),
+        _branch_reaches(Base.tail(branches), origin, others, D)...,
+    )
+end
+function _branch_reach(b, origin, block::Tuple, D)
+    steps = _branch_steps(b)
+    return first(_reach_back(_reach_type(steps), (origin, block...), steps, D))
+end
+function _branch_reach(b::AbstractOneOf, origin, block::Tuple, D)
+    return _one_of_reach(b, origin, block, D, _observed_outcome(block))
+end
+function _one_of_reach(b, origin, block, D, ::Val{0})
+    return first(_reach_back(_reach_type((b,)), (origin, _Unseen()), (b,), D))
+end
+function _one_of_reach(b, origin, block, D, ::Val{i}) where {i}
+    b isa Resolve && b.delays[i] isa NoEvent && return _no_reach(Float64)
+    steps = (_outcome_sublaw(b, Val(i)),)
+    return first(
+        _reach_back(_reach_type(steps), (origin, block[i]), steps, D)
     )
 end
 
