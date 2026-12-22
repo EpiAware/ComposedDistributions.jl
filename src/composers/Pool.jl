@@ -426,8 +426,7 @@ function _pool_hyper_rows!(sink, p::Pool)
     inner = free_leaf(tmpl)
     pnames = leaf_param_names(tmpl)
     vals = params(inner)
-    sup = (minimum(inner), maximum(inner))
-    for (pname, v) in zip(pnames, vals)
+    for (pname, v, sup) in zip(pnames, vals, param_supports(inner))
         # A leaf's parameter names are `Symbol`s by contract, but the element
         # type of `leaf_param_names(tmpl)` is not inferable for a population
         # template whose type is not concrete here. The assertion states the
@@ -455,8 +454,7 @@ end
 # generator. `codec_gen.jl` only needs to know, at generation time, how many
 # `x` slots a leaf-visit occupies (`speckeys` count plus each newly-seen
 # group's population `speckeys` count, `_pool_hyper_count` below): a sum, not
-# an order, so it stays generation-time-safe without reviving the removed
-# registry.
+# an order, so it stays generation-time-safe.
 #
 # `speckeys` are this leaf's own estimated names; `materialize` (a `Val` of
 # the subset of `speckeys` whose pool group is first-seen ACROSS THE WHOLE
@@ -570,21 +568,8 @@ end
 # `NamedTuple` (from the root `nt`, where `unflatten` puts it) back out as flat
 # values, in the order `_leaf_entry_grouped` consumes them.
 #
-# The walk order comes from `entry`'s own `keys` (via `Val`) rather than from
-# a fresh `leaf_param_names(leaf)` call, and the whole recursion dispatches on
-# `Val{names}` rather than looping over a runtime `Tuple` -- the same move
-# `_leaf_extract` (introspection.jl) and `_hyper_flatten_walk` (below) already
-# made, for the same reason: relying on `leaf_param_names(leaf)` folding to a
-# compile-time constant is fragile. It holds for every built-in leaf
-# tested here only because `param_names` happens to return a literal tuple;
-# a leaf whose native names come from anything less trivially foldable (a
-# `Ref`, a field read behind a branch) breaks the fold, and `pname` stops
-# being a `Core.Const`. `specs[pname]` then can't resolve which field of a
-# heterogeneous `NamedTuple` it is indexing, and the whole walk (and `flatten`
-# after it) widens to `Union`/`Any` -- silently, with no error, only a slower
-# and boxed gradient. Driving the recursion off `Val{names}` sidesteps this
-# entirely: `pname` is part of the TYPE at every step, so it is a `Core.Const`
-# regardless of whether `leaf_param_names` itself folds.
+# The names are walked as a `Val`, so each is a constant and the walk infers
+# even where `leaf_param_names(leaf)` does not fold.
 function _leaf_flatten_grouped(
         leaf, ::Val{speckeys}, ::Val{pool_names},
         ::Val{materialize}, entry::NamedTuple{names},

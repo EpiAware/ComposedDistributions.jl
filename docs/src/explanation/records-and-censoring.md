@@ -1,7 +1,6 @@
 # [Records, censoring and follow-up](@id records-and-censoring)
 
-This page explains how a composed tree scores an observed record when some event times are only known to a window, some are not recorded, and follow-up stops at a cut-off date.
-It is for readers fitting delays to line-list data who need to know exactly what each record field means.
+A composed tree can score a record in which some event times are only known to a window, some are not recorded, and follow-up stops at a cut-off date.
 
 ## Two record shapes
 
@@ -107,14 +106,12 @@ Scoring it before those parameters are resolved would use the template's values 
 
 ## Choices made here
 
-These are design choices, stated so they can be reviewed.
-
 - A bare `obs_time` means follow-up (right censoring); truncation needs `truncated(tree; on = …)`, with `obs_window` narrowing its selection to a window.
 - A missing event after the last observed one, with `obs_time` set, means "had not happened by `obs_time`".
 - Windows are written as `<event>_lower`/`<event>_upper` keys, with `interval` for a shared width.
 - Censoring set on a leaf inside a tree is the default for that event, and a record's own window overrides it.
 - A likelihood weight on a step that is integrated over (a windowed or missing intermediate event) is refused, because a power of a density inside an integral is not defined.
-- Windowed intermediate events are integrated with 32-point Gauss-Legendre quadrature, and closed-form cdf differences are used wherever no later event depends on the windowed time.
+- Windowed intermediate events are integrated by quadrature, and closed-form cdf differences are used wherever no later event depends on the windowed time.
 
 ## See also
 

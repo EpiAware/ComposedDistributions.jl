@@ -896,6 +896,88 @@ function param_names(d)
 end
 
 @doc raw"""
+
+The range each parameter of a leaf distribution can take, matched to
+`params(leaf)`.
+
+`param_supports(leaf)` returns a tuple with a `(lower, upper)` pair for each
+parameter. A parameter whose range is not known has `nothing` in its place.
+
+The common `Distributions.jl` families have their ranges here. For any other
+type each entry is `nothing`, so that code needing a bound can stop instead of
+using a wrong one. Give a type its ranges with a method:
+
+```julia
+ComposedDistributions.param_supports(::MyDelay) = ((0.0, Inf), (-Inf, Inf))
+```
+
+A wrapper (`Truncated`, `Uncertain`, `Shared`, a censoring or modifier layer)
+has the ranges of its inner leaf.
+
+# Arguments
+- the leaf distribution whose parameter ranges are read.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.param_supports(LogNormal(1.5, 0.4))
+
+# output
+
+((-Inf, Inf), (0.0, Inf))
+```
+
+# See also
+- [`param_names`](@ref): the names of the same parameters.
+- [`composed_to_table`](@ref): lists each range in its `support` column.
+"""
+function param_supports(d)
+    inner = _peel(d)
+    _peeled(d, inner) && return param_supports(inner)
+    return map(_ -> nothing, params(d))
+end
+
+const _REAL_LINE = (-Inf, Inf)
+const _POSITIVE = (0.0, Inf)
+const _UNIT = (0.0, 1.0)
+for (families, supports) in (
+        (
+            (
+                :Normal, :LogNormal, :LogitNormal, :NormalCanon, :Cauchy,
+                :Laplace, :Logistic, :Gumbel, :Levy,
+            ),
+            (_REAL_LINE, _POSITIVE),
+        ),
+        (
+            (
+                :Gamma, :Erlang, :Weibull, :InverseGamma, :InverseGaussian,
+                :Frechet, :LogLogistic, :Pareto, :Beta, :BetaPrime,
+                :FDist, :Skellam,
+            ),
+            (_POSITIVE, _POSITIVE),
+        ),
+        (
+            (:Exponential, :Rayleigh, :Chi, :Chisq, :TDist, :Poisson),
+            (_POSITIVE,),
+        ),
+        ((:Geometric, :Bernoulli), (_UNIT,)),
+        ((:NegativeBinomial, :Binomial), (_POSITIVE, _UNIT)),
+        ((:Uniform,), (_REAL_LINE, _REAL_LINE)),
+        (
+            (:GeneralizedExtremeValue, :GeneralizedPareto, :SkewNormal),
+            (_REAL_LINE, _POSITIVE, _REAL_LINE),
+        ),
+        ((:Dirac,), (_REAL_LINE,)),
+    )
+    for T in families
+        # An older Distributions has fewer of these.
+        isdefined(Distributions, T) || continue
+        @eval param_supports(::Distributions.$T) = $supports
+    end
+end
+
+@doc raw"""
 The estimable parameter names of a (possibly wrapped) leaf.
 
 The inner free delay's `param_names`, padding with positional fallbacks
@@ -1468,10 +1550,11 @@ attribute, and per scalar free parameter. Columns:
 - `role`: one of `:node`, `:attribute`, `:param`.
 - `value`: the current value (a `:param`/`:attribute` row), or `nothing` (a
   `:node` row).
-- `support`: the parameter's domain (a `:param` row), else `nothing`.
+- `support`: the range the parameter can take (a `:param` row), or `nothing`
+  when it is not known (see [`param_supports`](@ref)) and on other rows.
 - `prior`: the attached spec of an [`uncertain`](@ref) parameter (a `:param`
   row) — a distribution, a [`pool`](@ref)`(...)` group, or the
-  [`no_prior`](@ref)`()` marker (free, no prior yet) — or `nothing` for a
+  [`no_prior`](@ref)`()` marker (free, with no prior) — or `nothing` for a
   fixed parameter.
 
 The parameter-only view (the `role == :param` rows, minus the `node`/`role`
@@ -1732,7 +1815,7 @@ end
 
 # Leaf distribution: one `:node`/`:attribute` row per `_leaf_layers` layer,
 # then one `:param` row per scalar free parameter. A censored leaf shows only
-# its inner free delay's params and that delay's support (the censoring
+# its inner free delay's params (the censoring
 # bounds are fixed structure, see `free_leaf`); its wrapper layer still gets
 # its own node/attribute rows via `_leaf_layers`. A shared-tagged leaf
 # (`shared_tag`) is inventoried once under its tag as the PARAM edge: the
@@ -1751,11 +1834,8 @@ function _walk_rows!(sink, seen, leaf, path)
     inner = free_leaf(leaf)
     pnames = leaf_param_names(leaf)
     specs = uncertain_specs(leaf)
-    sup = (minimum(inner), maximum(inner))
-    # The native delay params take the inner leaf's own support; each
-    # modifier-owned extra parameter (e.g. a thinned leaf's `:thin` factor)
-    # appends its current value and its own declared support. With no extras
-    # attached this is exactly the plain per-param walk.
+    # Each modifier-owned extra parameter (e.g. a thinned leaf's `:thin` factor)
+    # follows the delay's own, with its current value and declared range.
     extras = extra_leaf_params(leaf)
     native = params(inner)
     all(v -> v isa Real, native) || throw(
@@ -1769,10 +1849,7 @@ function _walk_rows!(sink, seen, leaf, path)
         )
     )
     vals = (native..., map(e -> e.value, extras)...)
-    sups = (
-        ntuple(_ -> sup, length(native))...,
-        map(e -> e.support, extras)...,
-    )
+    sups = (param_supports(inner)..., map(e -> e.support, extras)...)
     edge = tag === nothing ? edge_path : tag
     tag === nothing || push!(seen, tag)
     leaf_kind = _node_kind(inner)
@@ -1875,11 +1952,8 @@ collapses the node to concrete probabilities summing to one (read them with
 `Distributions.probs`). `uncertain(tree)` (bare) marks the simplex
 `no_prior()` per `Resolve`, no prior chosen.
 
-Read a fitted chain back onto a template with
-`DistributionsInference.point_estimate` (or `readback_draws` for every draw)
-— this package stays fit-protocol-agnostic, so chain readback lives in
-DistributionsInference.jl rather than here; the NamedTuple it returns pairs
-directly with `update`.
+DistributionsInference.jl fits a tree and reads the fitted chain back as a
+NamedTuple that `update` takes.
 
 ## Arguments
 - `d`: the composed distribution (or bare leaf) to update.

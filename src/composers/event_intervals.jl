@@ -71,33 +71,28 @@ function elapsed_between end
 
 const _Tree = Union{Sequential, Parallel}
 
-function elapsed_between(tree::_Tree, to::Symbol)
+Base.@constprop :aggressive function elapsed_between(tree::_Tree, to::Symbol)
     return elapsed_between(tree, first(event_names(tree)), to)
 end
 
-function elapsed_between(tree::_Tree, from::Symbol, to::Symbol)
+# Which delays to add is read from the type of the tree, so with literal event
+# names the type of the result is known.
+Base.@constprop :aggressive function elapsed_between(
+        tree::_Tree, from::Symbol, to::Symbol
+    )
     has_uncertain(tree) && throw(
         ArgumentError(
             "cannot read the time between events of a tree with uncertain " *
                 "leaves; set the parameters with `update(tree, params)` first"
         )
     )
-    before, after = _event_path(tree, from), _event_path(tree, to)
-    shared = 0
-    for (x, y) in zip(before, after)
-        x === y || break
-        shared += 1
-    end
-    before, after = before[(shared + 1):end], after[(shared + 1):end]
-    isempty(after) && throw(
-        ArgumentError(
-            "elapsed_between: `from` ($(repr(from))) must come before `to` " *
-                "($(repr(to))), or be on another branch; the events in order " *
-                "are $(collect(event_names(tree)))"
-        )
-    )
-    isempty(before) && return _path_total(after)
-    return difference(_path_total(after), _path_total(before))
+    before, after = _elapsed_paths(typeof(tree), from, to)
+    before isa Tuple && after isa Tuple && !isempty(after) ||
+        _throw_no_elapsed(tree, from, to)
+    leaves = _tree_leaves(tree)
+    total = _path_total(leaves, Val(after))
+    isempty(before) && return total
+    return difference(total, _path_total(leaves, Val(before)))
 end
 
 function elapsed_between(d, ::Symbol, ::Symbol...)
@@ -109,55 +104,97 @@ function elapsed_between(d, ::Symbol, ::Symbol...)
     )
 end
 
-function _path_total(path)
-    leaves = map(last, path)
-    return length(leaves) == 1 ? only(leaves) : convolved(Tuple(leaves))
+@noinline function _throw_no_elapsed(tree, from, to)
+    enames = event_names(tree)
+    for name in (from, to)
+        path = _event_path(typeof(tree), name)
+        path === missing && throw(
+            ArgumentError(
+                "elapsed_between: $(repr(name)) is not an event of this " *
+                    "tree; the events in order are $(collect(enames))"
+            )
+        )
+        path === nothing && throw(
+            ArgumentError(
+                "elapsed_between: $(repr(name)) is an outcome of a " *
+                    "branching node, or follows one, so its time has no " *
+                    "single law; use `outcome_time` for the time of an outcome"
+            )
+        )
+    end
+    throw(
+        ArgumentError(
+            "elapsed_between: `from` ($(repr(from))) must come before `to` " *
+                "($(repr(to))), or be on another branch; the events in order " *
+                "are $(collect(enames))"
+        )
+    )
 end
 
-# The delays from the first event to `name`, each paired with its position in
-# the tree so that two equal delays stay distinct.
-function _event_path(tree, name::Symbol)
-    enames = event_names(tree)
-    i = findfirst(==(name), enames)
-    i === nothing && throw(
-        ArgumentError(
-            "elapsed_between: $(repr(name)) is not an event of this tree; " *
-                "the events in order are $(collect(enames))"
-        )
-    )
-    paths = Any[Pair{Int, Any}[]]
-    _walk_paths!(paths, tree, only(paths))
-    paths[i] === nothing && throw(
-        ArgumentError(
-            "elapsed_between: $(repr(name)) is an outcome of a branching " *
-                "node, or follows one, so its time has no single law; use " *
-                "`outcome_time` for the time of an outcome"
-        )
-    )
+function _path_total(leaves, ::Val{path}) where {path}
+    length(path) == 1 && return leaves[only(path)]
+    return convolved(map(i -> leaves[i], path))
+end
+
+# The delays of a tree in the order the walk below numbers them. A branching
+# node takes one place.
+_tree_leaves(d::_Tree) = _flat_tree_leaves(d.components...)
+_tree_leaves(d) = (d,)
+_flat_tree_leaves() = ()
+function _flat_tree_leaves(c, rest...)
+    return (_tree_leaves(c)..., _flat_tree_leaves(rest...)...)
+end
+
+# The numbers of the delays from the last event two events share to each.
+Base.@assume_effects :foldable function _elapsed_paths(
+        ::Type{T}, from::Symbol, to::Symbol
+    ) where {T}
+    before, after = _event_path(T, from), _event_path(T, to)
+    before isa Tuple && after isa Tuple || return before, after
+    shared = 0
+    for (x, y) in zip(before, after)
+        x === y || break
+        shared += 1
+    end
+    return before[(shared + 1):end], after[(shared + 1):end]
+end
+
+# The numbers of the delays from the first event to `name`: `missing` when it is
+# not an event, and `nothing` when a branching node is on the way.
+Base.@assume_effects :foldable function _event_path(
+        ::Type{T}, name::Symbol
+    ) where {T}
+    i = findfirst(==(name), _event_names_of(T))
+    i === nothing && return missing
+    paths = Any[()]
+    _walk_paths!(paths, Ref(0), T, ())
     return paths[i]
 end
 
-# Add the path of each event of `d`, in the order of `event_names`, and return
-# the path a following step continues from. A path is `nothing` once it passes
-# a branching node.
-function _walk_paths!(paths, d::Sequential, path)
-    for c in d.components
-        path = _walk_paths!(paths, c, path)
+# Add the path of each event below a node of type `T`, in the order of
+# `event_names`, and return the path a following step continues from.
+function _walk_paths!(paths, count, ::Type{T}, path) where {T <: Sequential}
+    for C in _child_types(T)
+        path = _walk_paths!(paths, count, C, path)
     end
     return path
 end
-function _walk_paths!(paths, d::Parallel, path)
-    foreach(c -> _walk_paths!(paths, c, path), d.components)
+function _walk_paths!(paths, count, ::Type{T}, path) where {T <: Parallel}
+    foreach(C -> _walk_paths!(paths, count, C, path), _child_types(T))
     return path
 end
-function _walk_paths!(paths, d::Union{AbstractOneOf, Choose}, path)
+function _walk_paths!(
+        paths, count, ::Type{T}, path
+    ) where {T <: Union{AbstractOneOf, Choose}}
+    count[] += 1
     names = Symbol[]
-    _walk_edge!(names, :outcome, typeof(d), :origin, Ref(0))
+    _walk_edge!(names, :outcome, T, :origin, Ref(0))
     append!(paths, map(_ -> nothing, names))
     return nothing
 end
-function _walk_paths!(paths, leaf, path)
-    here = path === nothing ? nothing : [path; (length(paths) => leaf)]
+function _walk_paths!(paths, count, ::Type, path)
+    count[] += 1
+    here = path === nothing ? nothing : (path..., count[])
     push!(paths, here)
     return here
 end

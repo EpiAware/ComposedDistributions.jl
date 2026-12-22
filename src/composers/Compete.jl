@@ -36,10 +36,8 @@ Three views must agree: `rand` draws a latent time per cause (a
 `missing` draw is a cause that does not fire) and returns the winning cause's
 named event record, with every time `missing` when no cause fires;
 [`logpdf`](@ref) is the one_of-risks likelihood (marginal or cause-resolved);
-and each outcome's cause-resolved sub-density is sub-stochastic (not
-renormalised). `Compete`
-ships against plain `Distributions.ccdf`/`logccdf`, so any stock univariate
-leaf races without a package-specific interface.
+and each outcome's sub-density integrates to the probability that it wins. Any
+continuous univariate distribution can race.
 
 # Fields
 - the one_of outcome names (`Symbol`s) live in the `names` type parameter
@@ -261,10 +259,9 @@ end
 # `integrate(::GaussLegendre, f, lo, hi)` (no reach into the internal rule). The
 # convolution quadrature default (192 nodes) is tuned for the batched-window
 # convolution path; these smooth density-weighted integrals over one window
-# converge at far fewer nodes, so a fixed 64-node solver threads through them
-# for speed with no loss of accuracy -- PROVIDED the window is narrow enough
-# that the density's mass isn't starved of nodes (see
-# `_hazard_panelled_integrate` below for the wide-window case).
+# converge at far fewer nodes, so they use a fixed 64-node solver, which is
+# accurate when the window is narrow enough (see `_hazard_panelled_integrate`
+# below for the wide-window case).
 const _PRIMARY = GaussLegendre(; n = 64)
 
 # A defective race has no finite mean: with probability `∏_k (1 - p_k)` no
@@ -361,27 +358,27 @@ See also: `rand`, [`event_names`](@ref),
 [`reserved_record_fields`](@ref)
 """
 function logpdf(c::Compete, x::NamedTuple)
-    Tables.istable(x) && return _one_of_table_logpdf(c, x)
+    Tables.istable(x) && return _one_of_columns_logpdf(c, x)
+    _has_open_field(typeof(x)) && return _settled_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
-    _uses_event_windows(Val(_flat_event_names(c)), typeof(x)) &&
+    enames = _flat_event_names(c)
+    _uses_event_windows(Val(enames), typeof(x)) &&
         return _one_of_event_logpdf(c, x)
-    events = _row_event_vector_by_name(_flat_event_names(c), x)
-    return _one_of_events_logpdf(c, events, _row_obs_time(x))
+    obs_i = _recorded_outcome(c, enames, x)
+    T = _score_type(typeof(x))
+    times = _event_times(T, Val(enames), x)
+    return _one_of_times_logpdf(
+        c, obs_i, first(times), times[obs_i + 1],
+        _time_or_nan(T, get(x, :obs_time, missing))
+    )
 end
 
-# Score one record of a `Compete` from its event-time vector and its
-# follow-up time `D` (`nothing` when it has none).
-function _one_of_events_logpdf(c::Compete, events, D)
-    obs_i = _observed_one_of_outcome(c, events)
-    obs_i == 0 && return _one_of_at_risk_logpdf(c, events[1], D)
-    y = events[obs_i + 1]
-    o = events[1]
-    D === nothing || y === missing ||
-        _check_within_follow_up(y, D, component_names(c)[obs_i])
-    # `obs_i > 0` guarantees the winning slot and the origin are observed; the
-    # guard narrows the `Union{Missing, Float64}` cells to `Float64` for the
-    # scorer (the branch is unreachable for a `rand`-shaped record).
-    (y === missing || o === missing) && return 0.0
+# Score one record of a `Compete` from the outcome `obs_i` it observed (`0` for
+# none), its origin `o`, that outcome's time `y` and its follow-up time `D`,
+# each `NaN` when not seen.
+function _one_of_times_logpdf(c::Compete, obs_i, o, y, D)
+    obs_i == 0 && return _one_of_at_risk_logpdf(c, o, D)
+    isnan(o) && return 0.0
     return _hazard_cause_logpdf(c, obs_i, y - o, logpdf)
 end
 

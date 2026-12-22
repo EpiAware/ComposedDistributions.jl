@@ -35,15 +35,15 @@ composed_to_table(tree)
 # output
 
 composed table (8 rows)
-  edge                param  node        role   value  support     prior
-  ──────────────────  ─────  ──────────  ─────  ─────  ──────────  ─────
+  edge                param  node        role   value  support      prior
+  ──────────────────  ─────  ──────────  ─────  ─────  ───────────  ─────
                              Parallel    node
   onset_admit                Sequential  node
   onset_admit.step_1         Gamma       node
   onset_admit.step_1  alpha  Gamma       param  2.0    (0.0, Inf)
   onset_admit.step_1  theta  Gamma       param  1.0    (0.0, Inf)
   onset_admit.step_2         LogNormal   node
-  onset_admit.step_2  mu     LogNormal   param  0.5    (0.0, Inf)
+  onset_admit.step_2  mu     LogNormal   param  0.5    (-Inf, Inf)
   onset_admit.step_2  sigma  LogNormal   param  0.4    (0.0, Inf)
 ```
 """

@@ -212,3 +212,19 @@ end
         @test @inferred(total(f, [2.0, 0.6], (1.0, 1.5))) isa Float64
     end
 end
+
+# Rows that saw different outcomes have different types, so the element type of
+# their vector says nothing about the score.
+@testitem "logpdf of outcome rows of different types infers" begin
+    using ComposedDistributions, Distributions, Test
+
+    race = compete(:die => Gamma(2.0, 1.0), :leave => LogNormal(0.5, 0.6))
+    split = resolve(:die => (Gamma(2.0, 1.0), 0.3), :leave => Exponential(2.0))
+    rows = [
+        (event_1 = 0.0, die = 1.0, leave = missing),
+        (event_1 = 0.0, die = missing, leave = 1.5),
+    ]
+    for node in (race, split)
+        @test @inferred(logpdf(node, rows)) ≈ sum(r -> logpdf(node, r), rows)
+    end
+end

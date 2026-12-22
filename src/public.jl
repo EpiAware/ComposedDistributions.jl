@@ -99,7 +99,7 @@ public validate_pool_groups, validate_tree_names
 # a mean and a standard deviation rather than a shape and a scale — overrides
 # both, so a prior lands on the moment rather than on the native parameter that
 # only implies it.
-public param_names, leaf_ctor
+public param_names, param_supports, leaf_ctor
 
 # The reconstruction/tie-identity split: `_update_leaf` (the
 # value-tuple rebuild `update`, `reconstruct` and `uncertain`'s pinning path

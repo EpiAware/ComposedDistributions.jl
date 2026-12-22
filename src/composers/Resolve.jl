@@ -192,14 +192,12 @@ struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
     #
     # The bounds (each prob in `[0, 1]`) and structure (at least two outcomes;
     # names, delays and branch_probs of equal length) hold on every path,
-    # including an external caller (e.g. DistributionsInference's
-    # `point_estimate`/`distribution_to_turing`) that rebuilds a `Resolve`
-    # through `update` from branch probabilities sampled independently from
-    # priors. Those sampled probs are in `[0, 1]` but need not sum to one (the
-    # AD-safe `_one_of_logmix` scorer handles an unnormalised weight set), so
-    # the sum-to-one requirement is enforced at the user-facing `Pair...`
-    # constructor and at `as_mixture` (which does need a normalised
-    # `Categorical`), not here.
+    # including a fit that rebuilds a `Resolve` through `update` from branch
+    # probabilities sampled independently from priors. Those sampled probs are
+    # in `[0, 1]` but need not sum to one (the AD-safe `_one_of_logmix` scorer
+    # handles an unnormalised weight set), so the sum-to-one requirement is
+    # enforced at the user-facing `Pair...` constructor and at `as_mixture`
+    # (which does need a normalised `Categorical`), not here.
     function Resolve{names}(
             delays::D, branch_probs::P,
             branch_prob_prior::S
@@ -1206,17 +1204,15 @@ function _promote_outcome_eltype(delays::Tuple)
     return _is_no_event(d) ? rest : promote_type(eltype(d), rest)
 end
 
-# The observed outcome index of a standalone (terminal) one_of record: the
-# single outcome slot carrying a time (slots `2 … k + 1`, one per outcome). `0`
-# when none is observed (a no-event / latent non-occurrence record). At most one
-# outcome may be observed. The standalone record is always terminal (a
-# non-terminal node is rejected upstream), so every outcome is one slot at
-# `i + 1`.
-function _observed_one_of_outcome(c::AbstractOneOf, events)
-    obs_i = 0
+# The index of the outcome a standalone record observed, or `0` when it saw
+# none, once the record is checked. The node is terminal, so each outcome is
+# one event, after the origin.
+function _recorded_outcome(c::AbstractOneOf, enames::Tuple, row::NamedTuple)
+    _check_event_fields(enames, row)
     names = component_names(c)
-    @inbounds for i in 1:_n_branches(c)
-        events[i + 1] === missing && continue
+    obs_i = 0
+    for i in 1:_n_branches(c)
+        row[enames[i + 1]] === missing && continue
         obs_i == 0 || throw(
             ArgumentError(
                 "a standalone one_of record may observe at most one " *
@@ -1225,60 +1221,87 @@ function _observed_one_of_outcome(c::AbstractOneOf, events)
         )
         obs_i = i
     end
+    D = _row_obs_time(row)
+    D === nothing && return obs_i
+    if obs_i == 0
+        o = row[first(enames)]
+        o === missing || o <= D || throw(
+            ArgumentError(
+                "the record's obs_time $D is before its origin event at $o"
+            )
+        )
+    elseif !_is_no_event(c.delays[obs_i])
+        _check_within_follow_up(row[enames[obs_i + 1]], D, names[obs_i])
+    end
     return obs_i
 end
 
-# Score a table / vector of standalone one_of records: the sum of each record's
-# single-record log density. A standalone one_of node carries no per-record
-# routing, so the table is scored by summing the per-row scorer directly.
+# Score a vector or column table of standalone one_of records.
 function logpdf(c::AbstractOneOf, rows::AbstractVector{<:NamedTuple})
-    return _one_of_table_logpdf(c, rows)
+    R = eltype(rows)
+    isconcretetype(R) || return _sum_mixed_rows(_score_type(typeof(c)), c, rows)
+    _has_open_field(R) || return sum(r -> logpdf(c, r), rows)
+    return _data_term(rows) + _one_of_table_logpdf(c, R, rows)
 end
 
-# The records are read as data before any scoring: their event times become
-# `Float64` vectors and their follow-up times a vector, so no record with
-# `missing` fields reaches differentiated code. Records with interval windows,
-# and a nonterminal node, keep the per-row scorer.
-function _one_of_table_logpdf(c::AbstractOneOf, table)
+# The type of each row is only known at run time, so the score takes its type
+# `T` from the node: Enzyme's forward mode can be wrong, without an error, for a
+# score whose type is not known.
+function _sum_mixed_rows(::Type{T}, c::AbstractOneOf, rows) where {T}
+    total = zero(T)
+    for r in rows
+        total += _score_term(T, logpdf(c, r))::T
+    end
+    return total
+end
+function _one_of_columns_logpdf(c::AbstractOneOf, cols::NamedTuple)
+    R = _row_type(typeof(cols))
+    _has_open_field(R) || return _sum_rows(c, cols)
+    return _data_term(values(cols)...) + _one_of_table_logpdf(c, R, cols)
+end
+
+# Score a table whose fields may be `missing`, with row type `R`. Its times are
+# read in one step, because Mooncake cannot read such a record.
+function _one_of_table_logpdf(c::AbstractOneOf, ::Type{R}, table) where {R}
     enames = _flat_event_names(c)
-    (_is_nonterminal(c) || _table_uses_event_windows(enames, table)) &&
-        return sum(logpdf(c, r) for r in Tables.namedtupleiterator(table))
-    events = _table_event_vectors(enames, table)
-    obs_times = _table_obs_times(table)
-    return sum(
-        i -> _one_of_events_logpdf(c, events[i], obs_times[i]),
-        eachindex(events)
+    (_is_nonterminal(c) || _uses_event_windows(Val(enames), R)) &&
+        return sum(r -> _data_logpdf(c, r), Tables.namedtupleiterator(table))
+    outcomes = _recorded_outcomes(c, enames, table)
+    times = _recorded_times(_score_type(R), Val(enames), table)
+    return sum(eachindex(outcomes)) do i
+        k = outcomes[i]
+        _one_of_times_logpdf(
+            c, k, _time_at(times, i, 1), _time_at(times, i, k + 1),
+            _time_at(times, i, size(times, 2))
+        )
+    end
+end
+
+# Which outcome each record of a table observed, and a row for each record with
+# its event times and then its follow-up time. Each time is read by `_time_at`,
+# which is data to Enzyme: read in place, a constant time can be taken for its
+# own derivative in Enzyme's forward mode, without an error.
+_time_at(times, i, k) = times[i, k]
+function _recorded_outcomes(c::AbstractOneOf, enames::Tuple, cols::NamedTuple)
+    return Int[
+        _recorded_outcome(c, enames, map(col -> col[i], cols))
+            for i in eachindex(first(cols))
+    ]
+end
+function _recorded_outcomes(
+        c::AbstractOneOf, enames::Tuple, rows::AbstractVector
+    )
+    return _recorded_outcomes(c, enames, Tables.columntable(rows))
+end
+function _recorded_times(::Type{T}, ::Val{E}, cols::NamedTuple) where {T, E}
+    unseen = map(_ -> missing, first(cols))
+    times = (values(NamedTuple{E}(cols))..., get(cols, :obs_time, unseen))
+    return reduce(
+        hcat, map(col -> T[_time_or_nan(T, v) for v in col], times)
     )
 end
-
-# The records of `table` as a column table, and its `i`-th record. Reading
-# rows by index keeps the record type known from the columns.
-_record_columns(table) = Tables.columntable(table)
-_record_at(cols::NamedTuple, i::Int) = map(c -> c[i], cols)
-_record_count(cols::NamedTuple) = length(first(cols))
-
-# Whether any record of `table` carries an interval window.
-function _table_uses_event_windows(enames::Tuple, table)
-    cols = _record_columns(table)
-    _record_count(cols) == 0 && return false
-    return _uses_event_windows(Val(enames), typeof(_record_at(cols, 1)))
-end
-
-# Each record's event times, matched to the node's event names by name.
-function _table_event_vectors(enames::Tuple, table)
-    cols = _record_columns(table)
-    return [
-        _row_event_vector_by_name(enames, _record_at(cols, i))
-            for i in 1:_record_count(cols)
-    ]
-end
-
-# Each record's follow-up time, or `nothing` when it has none.
-function _table_obs_times(table)
-    cols = _record_columns(table)
-    return Union{Nothing, Float64}[
-        _row_obs_time(_record_at(cols, i)) for i in 1:_record_count(cols)
-    ]
+function _recorded_times(::Type{T}, E::Val, rows::AbstractVector) where {T}
+    return _recorded_times(T, E, Tables.columntable(rows))
 end
 
 # A record with no outcome by its follow-up time `obs_time = D` is still at
@@ -1286,12 +1309,7 @@ end
 # `log(1 - cdf(c, D - o))`, which keeps any no-event or defective mass. With no
 # follow-up time, or no origin, the record carries no information (`0`).
 function _one_of_at_risk_logpdf(c::AbstractOneOf, o, D)
-    (D === nothing || o === missing) && return 0.0
-    D < o && throw(
-        ArgumentError(
-            "the record's obs_time $D is before its origin event at $o"
-        )
-    )
+    (isnan(D) || isnan(o)) && return 0.0
     return _one_of_logsurvival(c, D - o)
 end
 
@@ -1314,29 +1332,29 @@ See also: `rand`, [`event_names`](@ref),
 [`reserved_record_fields`](@ref)
 """
 function logpdf(c::Resolve, x::NamedTuple)
-    Tables.istable(x) && return _one_of_table_logpdf(c, x)
+    Tables.istable(x) && return _one_of_columns_logpdf(c, x)
+    _has_open_field(typeof(x)) && return _settled_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
-    _uses_event_windows(Val(_flat_event_names(c)), typeof(x)) &&
+    enames = _flat_event_names(c)
+    _uses_event_windows(Val(enames), typeof(x)) &&
         return _one_of_event_logpdf(c, x)
-    events = _row_event_vector_by_name(_flat_event_names(c), x)
-    return _one_of_events_logpdf(c, events, _row_obs_time(x))
+    obs_i = _recorded_outcome(c, enames, x)
+    T = _score_type(typeof(x))
+    times = _event_times(T, Val(enames), x)
+    return _one_of_times_logpdf(
+        c, obs_i, first(times), times[obs_i + 1],
+        _time_or_nan(T, get(x, :obs_time, missing))
+    )
 end
 
-# Score one record of a `Resolve` from its event-time vector and its
-# follow-up time `D` (`nothing` when it has none).
-function _one_of_events_logpdf(c::Resolve, events, D)
-    obs_i = _observed_one_of_outcome(c, events)
-    obs_i == 0 && return _one_of_at_risk_logpdf(c, events[1], D)
+# Score one record of a `Resolve` from the outcome `obs_i` it observed (`0` for
+# none), its origin `o`, that outcome's time `y` and its follow-up time `D`,
+# each `NaN` when not seen.
+function _one_of_times_logpdf(c::Resolve, obs_i, o, y, D)
+    obs_i == 0 && return _one_of_at_risk_logpdf(c, o, D)
     # An observed non-occurrence scores the no-event mass `log q` alone.
     _is_no_event(c.delays[obs_i]) && return log(c.branch_probs[obs_i])
-    y = events[obs_i + 1]
-    o = events[1]
-    D === nothing || y === missing ||
-        _check_within_follow_up(y, D, component_names(c)[obs_i])
-    # `obs_i > 0` guarantees the outcome slot and the origin are observed; the
-    # guard narrows the `Union{Missing, Float64}` cells to `Float64` for the
-    # scorer (the branch is unreachable for a `rand`-shaped record).
-    (y === missing || o === missing) && return 0.0
+    isnan(o) && return 0.0
     gap = y - o
     return _one_of_condition_logpdf(c.branch_probs, c.delays[obs_i], gap, obs_i)
 end

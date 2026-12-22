@@ -402,3 +402,251 @@ end
     backend = AutoEnzyme(mode = Enzyme.Forward)
     @test open_gradients_match(backend)
 end
+
+# The registry checks the other backends against ForwardDiff, so its gradient at
+# a fitted event time is checked here against a central difference.
+@testitem "ForwardDiff: a fitted event time in an outcome record" tags = [
+    :ad, :forwarddiff,
+] begin
+    using ADTypes: AutoForwardDiff
+    using ComposedDistributions
+    using DifferentiationInterface: derivative
+    using Distributions: Exponential, Gamma, logpdf
+    using ForwardDiff
+
+    race = compete(:die => Exponential(5.0), :leave => Gamma(2.0, 1.5))
+    split = resolve(:die => (Exponential(5.0), 0.3), :leave => Gamma(2.0, 1.5))
+    record(t) = (event_1 = 0.0, die = t, leave = missing)
+    # The race's density has the hazard of leaving at 3, which is 4 / 9.
+    for (node, exact) in ((race, -1 / 5 - 4 / 9), (split, -1 / 5))
+        f(t) = logpdf(node, record(t))
+        slope = (f(3.0 + 1.0e-5) - f(3.0 - 1.0e-5)) / 2.0e-5
+        @test derivative(f, AutoForwardDiff(), 3.0) ≈ exact
+        @test slope ≈ exact rtol = 1.0e-6
+    end
+    rows(t) = [record(t), (event_1 = 0.0, die = missing, leave = 2.0)]
+    @test_throws "differ in type" derivative(
+        t -> logpdf(race, rows(t)), AutoForwardDiff(), 3.0
+    )
+end
+
+# Enzyme reads a record whose fields may be `missing` as data, so a fitted time
+# there is an error, not a zero gradient. Records that are data score as usual,
+# with runtime activity on or off.
+@testsnippet OutcomeRowsAD begin
+    using ADTypes: AutoEnzyme
+    using ComposedDistributions
+    using DifferentiationInterface: gradient
+    using Distributions: Exponential, Gamma, logpdf
+    using Enzyme
+
+    const Cell = Union{Missing, Float64}
+    const Row = NamedTuple{(:event_1, :die, :leave), NTuple{3, Cell}}
+    race(θ) = compete(:die => Exponential(θ[1]), :leave => Gamma(2.0, 1.5))
+    mixed = [
+        (event_1 = 0.0, die = 3.0, leave = missing),
+        (event_1 = 0.5, die = missing, leave = 2.0),
+    ]
+    columns = (
+        event_1 = [0.0, 0.5], die = [3.0, missing], leave = [missing, 2.0],
+    )
+    # `(3 - θ) / θ^2 + 1.5 / θ^2` at `θ = 3`.
+    tables = (mixed, Row[Row(values(r)) for r in mixed], columns)
+    data_match(mode) = all(tables) do d
+        f = Enzyme.Const(θ -> logpdf(race(θ), d))
+        only(only(Enzyme.gradient(mode, f, [3.0]))) ≈ 1 / 6
+    end
+    fitted_rows(θ) = logpdf(
+        race([5.0]), [Row((0.0, θ[1], missing)), Row((0.5, missing, 2.0))]
+    )
+    fitted_columns(θ) = logpdf(
+        race([5.0]),
+        (event_1 = [0.0, 0.5], die = [θ[1], missing], leave = [missing, 2.0])
+    )
+    fitted_record(θ) = logpdf(race([5.0]), Row((0.0, θ[1], missing)))
+    fitted_chain(θ) = logpdf(
+        sequential(:onset => Gamma(2.0, 1.0), :death => Gamma(3.0, 1.0)),
+        NamedTuple{(:onset, :death), NTuple{2, Cell}}((θ[1], missing))
+    )
+    fitted = (fitted_rows, fitted_columns, fitted_record, fitted_chain)
+end
+
+@testitem "Enzyme reverse: outcome rows as data and as parameters" setup = [
+    OutcomeRowsAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
+        @test data_match(mode)
+        for f in fitted
+            @test_throws "may also be `missing`" gradient(
+                f, AutoEnzyme(; mode), [3.0]
+            )
+        end
+    end
+end
+
+@testitem "Enzyme forward: outcome rows as data and as parameters" setup = [
+    OutcomeRowsAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    for mode in (Enzyme.Forward, Enzyme.set_runtime_activity(Enzyme.Forward))
+        @test data_match(mode)
+        for f in fitted
+            @test_throws "may also be `missing`" gradient(
+                f, AutoEnzyme(; mode), [3.0]
+            )
+        end
+    end
+end
+
+# One outcome record whose fields may be `missing`, read as data. Mooncake
+# cannot take such a record as an argument or in a closure, so it is a constant
+# here rather than a scenario of the registry.
+@testsnippet OpenOutcomeRecordAD begin
+    using ComposedDistributions
+    using DifferentiationInterface: derivative
+    using Distributions: Exponential, Gamma, logpdf
+    using Mooncake
+
+    const Cell = Union{Missing, Float64}
+    const open_record = NamedTuple{
+        (:event_1, :die, :leave), NTuple{3, Cell},
+    }((0.5, missing, 2.0))
+    f_open(m) = logpdf(
+        compete(:die => Exponential(m), :leave => Gamma(2.0, 1.5)), open_record
+    )
+end
+
+@testitem "Mooncake reverse: an outcome record that may hold missing" setup = [
+    OpenOutcomeRecordAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ADTypes: AutoMooncake
+    @test derivative(f_open, AutoMooncake(config = nothing), 3.0) ≈ 1 / 6
+end
+
+@testitem "Mooncake forward: an outcome record that may hold missing" setup = [
+    OpenOutcomeRecordAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using ADTypes: AutoMooncakeForward
+    @test derivative(f_open, AutoMooncakeForward(), 3.0) ≈ 1 / 6
+end
+
+# A transmission tree whose infection and contact times are fitted. ForwardDiff
+# cannot follow such a time, so the reference is a central difference rather
+# than the registry's ForwardDiff gradient.
+@testsnippet FittedTreeAD begin
+    using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
+    using ADTypes: AutoMooncakeForward, AutoReverseDiff
+    using ComposedDistributions
+    using DifferentiationInterface: gradient
+    using Distributions: Dirac, Exponential, LogNormal, Poisson, logpdf
+
+    law(m) = branching(
+        Poisson(3.0),
+        sequential(
+            :onset => LogNormal(1.5, 0.5), :isolation => Exponential(2.0)
+        ),
+        compete(
+            :transmit => Exponential(m),
+            :isolate => varying(
+                t -> Dirac(t); covariate = :parent_isolation,
+                reference = Dirac(Inf)
+            )
+        )
+    )
+    case(id, parent, generation, time, onset, isolation) = (;
+        id, parent, generation, infection_time = time, n_contacts = 1,
+        open = false, course = (; onset, isolation),
+    )
+    function infections_tree(t)
+        return (
+            cases = [
+                case(1, missing, 0, 0.0, 1.0, 2.0),
+                case(2, 1, 1, t, 1.0, missing),
+            ],
+            contacts = [
+                (infector = 1, infectee = 2, outcome = :transmit, time = t),
+            ],
+            obs_time = 4.0, observed = :infections,
+        )
+    end
+    function contacts_tree(t)
+        (; cases, contacts, obs_time) = infections_tree(t)
+        unseen = (
+            infector = 2, infectee = missing, outcome = missing, time = missing,
+        )
+        return (; cases, contacts = [contacts; unseen], obs_time)
+    end
+    fitted_infections(θ) = logpdf(law(θ[2]), infections_tree(θ[1]))
+    fitted_contacts(θ) = logpdf(law(θ[2]), contacts_tree(θ[1]))
+    θ_tree = [1.7, 5.0]
+    function slopes(f)
+        h = 1.0e-5
+        return map(([h, 0.0], [0.0, h])) do e
+            (f(θ_tree + e) - f(θ_tree - e)) / 2h
+        end
+    end
+    function tree_gradient_matches(f, backend)
+        exact = collect(slopes(f))
+        return isapprox(gradient(f, backend, θ_tree), exact; rtol = 1.0e-6)
+    end
+end
+
+@testitem "ForwardDiff: a fitted time in a tree is an error" setup = [
+    FittedTreeAD,
+] tags = [:ad, :forwarddiff] begin
+    using ForwardDiff
+    @test_throws "a fitted time in a transmission tree" gradient(
+        fitted_infections, AutoForwardDiff(), θ_tree
+    )
+end
+
+@testitem "ReverseDiff: a fitted time in a tree is an error" setup = [
+    FittedTreeAD,
+] tags = [:ad, :reversediff] begin
+    using ReverseDiff
+    @test_throws "a fitted time in a transmission tree" gradient(
+        fitted_infections, AutoReverseDiff(), θ_tree
+    )
+end
+
+@testitem "Mooncake reverse: fitted times in a tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using Mooncake
+    backend = AutoMooncake(config = nothing)
+    @test tree_gradient_matches(fitted_infections, backend)
+    @test tree_gradient_matches(fitted_contacts, backend)
+end
+
+@testitem "Mooncake forward: fitted times in a tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using Mooncake
+    @test tree_gradient_matches(fitted_infections, AutoMooncakeForward())
+    @test tree_gradient_matches(fitted_contacts, AutoMooncakeForward())
+end
+
+@testitem "Enzyme reverse: fitted times in a tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using Enzyme
+    @test tree_gradient_matches(
+        fitted_infections, AutoEnzyme(mode = Enzyme.Reverse)
+    )
+    active = Enzyme.set_runtime_activity(Enzyme.Reverse)
+    @test_throws "runtime activity" gradient(
+        fitted_infections, AutoEnzyme(mode = active), θ_tree
+    )
+end
+
+@testitem "Enzyme forward: fitted times in a tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    using Enzyme
+    plain = AutoEnzyme(mode = Enzyme.Forward)
+    @test tree_gradient_matches(fitted_infections, plain)
+    @test tree_gradient_matches(fitted_contacts, plain)
+    active = Enzyme.set_runtime_activity(Enzyme.Forward)
+    @test_throws "runtime activity" gradient(
+        fitted_infections, AutoEnzyme(mode = active), θ_tree
+    )
+end

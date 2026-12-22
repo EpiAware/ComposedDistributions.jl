@@ -88,6 +88,23 @@ function backends()
     ]
 end
 
+@doc raw"""
+The scenarios the docs benchmark page times, one for each kind of tree. The
+gradient tests run them all.
+"""
+function benchmark_scenario_names()
+    return [
+        "Sequential Gamma+LogNormal logpdf",
+        "Resolve mixture marginal logpdf",
+        "Compete racing-hazard marginal logpdf",
+        "Choose selected-branch logpdf",
+        "Parallel step-keyed record logpdf",
+        "Chain event-time record, missing intermediate",
+        "Branching transmission tree logpdf",
+        "Censored leaf marginal logpdf",
+    ]
+end
+
 "Scenario names broken on every backend."
 broken_scenario_names() = String[]
 
@@ -926,6 +943,46 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             data
         ),
         [2.0, 3.0], (Constant(drawn_records),)
+    )
+
+    # Times that are themselves fitted: in a race's and a split's record, alone
+    # and nested, the outcome's time, the origin and the follow-up time.
+    race = compete(:die => Exponential(5.0), :leave => Gamma(2.0, 1.5))
+    split = resolve(:die => (Exponential(5.0), 0.3), :leave => Gamma(2.0, 1.5))
+    seen(o, t) = (event_1 = o, die = t, leave = missing)
+    for (name, node) in (("Compete", race), ("Resolve", split))
+        _push!(
+            "$name record with fitted times",
+            θ -> logpdf(node, seen(θ[2], θ[1])) +
+                logpdf(
+                node, (
+                    event_1 = θ[2], die = missing, leave = missing,
+                    obs_time = θ[1],
+                )
+            ),
+            [3.0, 0.5], ()
+        )
+        _push!(
+            "$name nested in a chain and a split record with fitted times",
+            θ -> logpdf(
+                sequential(:onset => Gamma(2.0, 1.0), :stay => node),
+                (onset = θ[2], stay = (die = θ[1], leave = missing))
+            ) + logpdf(
+                parallel(:onset => Gamma(2.0, 1.0), :stay => node),
+                (onset = θ[2], stay = (die = missing, leave = θ[1]))
+            ),
+            [3.0, 0.5], ()
+        )
+    end
+    # Records that saw different outcomes, one of them at a fitted time.
+    _push!(
+        "Compete rows of two outcomes with a fitted time",
+        θ -> logpdf(
+            compete(:die => Exponential(θ[2]), :leave => Gamma(2.0, 1.5)), [
+                seen(0.0, θ[1]), (event_1 = 0.5, die = missing, leave = 2.0),
+            ]
+        ),
+        [3.0, 5.0], ()
     )
 
     # A death-or-no-event split scored by event time: a daily-windowed death,

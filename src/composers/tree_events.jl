@@ -251,12 +251,6 @@ function _next_event_name(counter)
     return Symbol(:event_, counter[])
 end
 
-# Whether a tuple of event names is the all-positional default layout (so a row
-# is matched positionally, the documented fallback rather than by name).
-function _all_positional_event_names(enames::Tuple)
-    return all(n -> _has_positional_suffix(string(n), "event_"), enames)
-end
-
 # --- pure row -> event-vector / reserved-field parsing ----------------------
 #
 # These map a `NamedTuple` table row to the flat event vector and read the
@@ -264,8 +258,8 @@ end
 # same way.
 
 # Reserved row fields that are not events: a multiplicity weight (`weight` /
-# `count`), a per-record observation horizon (`obs_time`, the hanta
-# right-truncation observation time D), a per-record δ-bounded
+# `count`), a per-record observation horizon (`obs_time`, the
+# follow-up cut-off), a per-record δ-bounded
 # observation-window width (`obs_window`, which adds a lower edge a width δ
 # below the horizon, giving the finite window `[obs_time - δ, obs_time]`), and a
 # per-record Resolve branch-probability override (`branch_probs`) that rides a
@@ -352,36 +346,9 @@ function _reserved_near_miss(k::Symbol)
     return bestd <= 2 ? best : nothing
 end
 
-# The event values of a row in field order, dropping the reserved weight/count
-# fields, as a `Vector{Union{Missing, Float64}}` (one entry per event, `missing`
-# admitted). The `Missing`-admitting element type keeps the censored composer
-# `logpdf` specialisation selected even for an all-observed row. This is
-# the positional fallback, used only when a composer carries no derivable event
-# names (its edges are positional defaults).
-function _row_event_vector(row::NamedTuple)
-    ks = filter(k -> !(k in _RESERVED_ROW_FIELDS), keys(row))
-    out = Vector{Union{Missing, Float64}}(undef, length(ks))
-    for (i, k) in enumerate(ks)
-        v = row[k]
-        out[i] = v === missing ? missing : Float64(v)
-    end
-    return out
-end
-
-# The event vector for a composer `d` from a `row`, matched to the tree's flat
-# event names by name: `row.onset, row.admit, row.death` land in their
-# slots regardless of field order, `missing` fields drive the dispatch, and a
-# reserved field is excluded. When the tree's event names are all positional
-# defaults (`:event_i`), the row is matched positionally (the fallback).
-function _row_event_vector(d::Union{Sequential, Parallel}, row::NamedTuple)
-    enames = _flat_event_names(d)
-    _all_positional_event_names(enames) && return _row_event_vector(row)
-    return _row_event_vector_by_name(enames, row)
-end
-
-# Build the by-name event vector: validate every non-reserved row field is a
-# known event, then place each event by name (a missing required event errors).
-function _row_event_vector_by_name(enames::Tuple, row::NamedTuple)
+# Check that every non-reserved row field is a known event, and that no event
+# is left out.
+function _check_event_fields(enames::Tuple, row::NamedTuple)
     for k in keys(row)
         k in _RESERVED_ROW_FIELDS && continue
         k in enames && continue
@@ -400,26 +367,30 @@ function _row_event_vector_by_name(enames::Tuple, row::NamedTuple)
             )
         )
     end
-    out = Vector{Union{Missing, Float64}}(undef, length(enames))
-    for (i, name) in enumerate(enames)
+    for name in enames
         haskey(row, name) || throw(
             ArgumentError(
                 "row is missing required event $(repr(name)); expected " *
                     "events $(collect(enames))"
             )
         )
-        v = row[name]
-        out[i] = v === missing ? missing : Float64(v)
     end
-    return out
+    return nothing
 end
 
+# A row's times of the events `E` as the number type `T`, so that they can be
+# indexed, with `NaN` for an event not seen.
+function _event_times(::Type{T}, ::Val{E}, row::NamedTuple) where {T, E}
+    return map(v -> _time_or_nan(T, v), values(NamedTuple{E}(row)))
+end
+_time_or_nan(::Type{T}, v) where {T} = v === missing ? T(NaN) : T(v)
+
 # The follow-up horizon `obs_time` carried by a row, or `nothing` when the row
-# has none (or it is `missing`). Record data, so it is read as `Float64`.
+# has none (or it is `missing`).
 function _row_obs_time(row::NamedTuple)
     haskey(row, :obs_time) || return nothing
     D = row.obs_time
-    return D === missing ? nothing : Float64(D)
+    return D === missing ? nothing : float(D)
 end
 
 # An observed event later than the record's follow-up horizon contradicts it.

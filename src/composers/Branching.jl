@@ -687,9 +687,17 @@ An infector's course event not seen enters its children's trees as `Inf`.
 function logpdf(b::Branching, record::NamedTuple)
     T = _score_type(typeof(b))
     (; cases, contacts, obs_time) = record
+    fitted = _fitted(cases, contacts, obs_time)
+    fitted > 1 && throw(
+        ArgumentError(
+            "Enzyme cannot differentiate a fitted time in a transmission " *
+                "tree with runtime activity on; turn it off, or, if the tree " *
+                "is data, build it outside the differentiated function"
+        )
+    )
     # Two calls rather than one on either kind of tree, so each is compiled for
     # a known type.
-    return iszero(_fitted_rows(cases, contacts, obs_time)) ?
+    return iszero(fitted) ?
         _tree_logpdf(T, b, _tree_data(record), _observed(record)) :
         _tree_logpdf(T, b, FittedTree(record), _observed(record))
 end
@@ -704,11 +712,6 @@ function _tree_logpdf(::Type{T}, b::Branching, tree, observed) where {T}
     end
     return total
 end
-
-# A term of the score in its type `T`, which is `Float64` when only the tree
-# holds a parameter.
-_score_term(::Type{T}, x) where {T} = convert(T, x)::T
-_score_term(::Type{Float64}, x) = _data_float(x)
 
 # One case's terms: its course and, when its contacts are known, the offspring
 # count and each contact.
@@ -783,25 +786,6 @@ struct FittedTree{T <: NamedTuple}
     record::T
 end
 Base.getindex(tree::FittedTree) = tree.record
-
-# Zero, unless Enzyme is differentiating the rows, which only it can tell (see
-# the EnzymeCore extension). It is a number that depends on the arguments, so
-# that neither Julia nor Enzyme drops the call.
-@noinline function _fitted_rows(cases, contacts, obs_time)
-    return 0.0 * length(cases) * length(contacts)
-end
-
-# A time read from a tree, which ForwardDiff and ReverseDiff cannot follow.
-_data_float(x::Union{AbstractFloat, Integer, Rational}) = Float64(x)
-function _data_float(x::Real)
-    throw(
-        ArgumentError(
-            "the times in a transmission tree are read as data, so " *
-                "ForwardDiff and ReverseDiff cannot differentiate a tree " *
-                "with a fitted time; got a $(nameof(typeof(x)))"
-        )
-    )
-end
 
 # The covariates of case `i`'s course tree, from its infector's course.
 function _case_covariates(b::Branching, tree, i::Int)

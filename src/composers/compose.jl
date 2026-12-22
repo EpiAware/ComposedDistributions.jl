@@ -78,7 +78,7 @@ function compose end
 # --- NamedTuple front-end --------------------------------------------------
 # A NamedTuple maps to a Parallel over its values, each value lowered by
 # `_compose_child`. The keys become the branch names, threaded into the
-# `Parallel` so `params`/`composed_to_table`/`show` are name-keyed (Option A).
+# `Parallel` so `params`/`composed_to_table`/`show` are name-keyed.
 # Structurally this still matches the table and matrix forms (`==` ignores
 # names); only the labels differ.
 #
@@ -145,7 +145,7 @@ end
 # and a one-row matrix is a single Sequential chain (the lone row's columns),
 # matching the NamedTuple/table forms for the same structure.
 #
-# Names thread through optional keyword arguments (Option A): `names`
+# Names thread through optional keyword arguments: `names`
 # labels the row branches and `step_names` labels the columns within each
 # multi-step row. Both fall back to positional defaults (`:branch_i` /
 # `:step_j`) when omitted, so the matrix form still works name-free.
@@ -358,7 +358,7 @@ end
 # one Sequential branch (in row order); a zero/`missing` group is a leaf branch.
 # Branches appear in first-seen group order, matching the NamedTuple value
 # order. Each branch is named by the first row of its group; the steps within a
-# chained branch are named by their own rows' `name` entries (Option A).
+# chained branch are named by their own rows' `name` entries.
 function _compose_table_chained(dists, row_names, groups)
     # Group ids must be non-negative: a zero/`missing` group is a unique leaf,
     # to which a fresh negative id is assigned, so a negative user group would
