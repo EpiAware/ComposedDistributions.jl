@@ -375,10 +375,30 @@ function _message_at(L, u::Real, nxt::_Window, ::_One)
     return _window_mass(L, nxt.lo - u, nxt.hi - u)
 end
 function _message_at(L, u::Real, nxt::_Window, m::_NodeValues)
+    u >= nxt.lo && return _overlap_message(L, u, nxt, m)
     vs, ws = _window_nodes(nxt)
     # Two windows on the same day share nodes, so a gap can be exactly zero:
     # the AD-safe density is zero there with a zero derivative, not NaN.
     return sum(ws[n] * pdf_ad_safe(L, vs[n] - u) * m[n] for n in eachindex(vs))
+end
+
+# The same integral when the step starts inside the next window, as when two
+# events share a day. The step's density jumps, or is infinite, at a gap of
+# zero, so each node stands for its own cell of the window and is weighted by
+# the probability that the step ends in that cell. The cells follow epidisttree
+# (https://github.com/epinowcast/epidisttree).
+function _overlap_message(L, u::Real, nxt::_Window, m::_NodeValues)
+    _, ws = _window_nodes(nxt)
+    edge = nxt.lo
+    below = cdf_ad_safe(L, edge - u)
+    total = zero(below * first(m))
+    for n in eachindex(ws)
+        edge += ws[n]
+        upto = cdf_ad_safe(L, edge - u)
+        total += (upto - below) * m[n]
+        below = upto
+    end
+    return total
 end
 
 # The last anchor's message from what follows it: nothing, or (with a
@@ -414,7 +434,14 @@ function _first_segment(L, o::_Window, nxt::_Window, ::_One)
     return _uniform_window_mass(L, o.hi - o.lo, nxt.hi - o.lo, nxt.lo - o.lo)
 end
 function _first_segment(L, o::_Window, nxt::_Window, m::_NodeValues)
-    return _first_total(o, _anchor_message(L, o, nxt, m))
+    # The start is uniform on its window, so it integrates out exactly and only
+    # the next event's time is left to the nodes.
+    vs, ws = _window_nodes(nxt)
+    total = sum(
+        ws[n] * _window_mass(L, vs[n] - o.hi, vs[n] - o.lo) * m[n]
+            for n in eachindex(vs)
+    )
+    return total / (o.hi - o.lo)
 end
 
 # --- the walk from the last event back to the first --------------------------
