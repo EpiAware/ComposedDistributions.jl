@@ -145,7 +145,7 @@ No benchmark is skipped or known-broken. The performance-history _timeline_ is, 
 `ComposedDistributions` benchmarks its composition algebra to track performance over time.
 
 ## What the suite covers
-- **Composition**: construction, `rand`, and scoring (`logpdf`/`logccdf`) for one representative tree per composer — [`Sequential`](/lib/public#ComposedDistributions.Sequential), [`Parallel`](/lib/public#ComposedDistributions.Parallel), [`Resolve`](/lib/public#ComposedDistributions.Resolve), [`Compete`](/lib/public#ComposedDistributions.Compete), and [`Choose`](/lib/public#ComposedDistributions.Choose) — plus the [`compose`](/lib/public#ComposedDistributions.compose) front-end lowering a `NamedTuple` into a small nested (Parallel-of-Sequential/Resolve) tree, the shape of a typical onset → admission → outcome model.
+- **Composition**: construction, `rand`, and scoring (`logpdf`/`logccdf`) for one representative tree per composer — [`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref), and [`Choose`](@ref) — plus the [`compose`](/lib/public#ComposedDistributions.compose) front-end lowering a `NamedTuple` into a small nested (Parallel-of-Sequential/Resolve) tree, the shape of a typical onset → admission → outcome model.
 
 - **AD gradients**: the same scenarios `test/ad/runtests.jl` exercises (a `Sequential` chain, a `Resolve` mixture marginal, and a `Compete` racing-hazard marginal), timed per AD backend (ForwardDiff, ReverseDiff, Mooncake, Enzyme). A (scenario, backend) pair is only benchmarked once its gradient is confirmed finite, so a backend that cannot yet handle a scenario is silently omitted rather than failing the run.
 

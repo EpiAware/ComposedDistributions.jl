@@ -8,7 +8,7 @@ It uses three features of record scoring, described in [Records, censoring and f
 
 |                                Modelling concept |                                                 Composed primitive |
 | ------------------------------------------------:| ------------------------------------------------------------------:|
-| death with probability `cfr`, otherwise no event |           `resolve(:death => (delay, cfr), :recover => NoEvent())` |
+| death with probability `cfr`, otherwise no event |          `resolve(:death => (delay, cfr), :recover => no_event())` |
 |                 onset and death known to the day |                           the reserved record field `interval = 1` |
 |               follow-up ends at the cut-off date |                               the reserved record field `obs_time` |
 |                      a CFR that changes with age | `resolve(:death => (delay, age -> cfr(age)), …; covariate = :age)` |
@@ -68,7 +68,7 @@ At cut-off day `T` the line list holds every case with onset before `T`. Onset a
 The record's fields are the node's [`event_names`](/lib/public#ComposedDistributions.event_names): the origin `event_1` (onset) and one field per outcome.
 
 ```julia
-model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => NoEvent())
+model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => no_event())
 event_names(model_of(true_cfr, true_delay))
 
 function records_at(T)
@@ -140,7 +140,7 @@ fit_at(30)
 ```
 
 ```ansi
-(T = 30, naive = 0.1278538812785388, fitted = 0.26992676958560846, mean_delay = 9.752501782677443)
+(T = 30, naive = 0.1278538812785388, fitted = 0.26992676958560835, mean_delay = 9.752501782677447)
 ```
 
 At day 30 the naive estimate is well below the true 0.3, while the fitted CFR is close to it, and the fitted mean delay is near the true 12 days.
@@ -166,7 +166,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-![](dacpiom.png){width=700px height=400px}
+![](jzrubdc.png){width=700px height=400px}
 
 The naive estimate is biased low early, when many recent cases are still within the delay to death. The fitted estimate uses each unresolved case's chance of dying later, so it is close to the truth from the first cut-off.
 
@@ -213,12 +213,12 @@ A branch probability can be a function of a covariate. Instantiating the node at
 ```julia
 function age_model_of(α, β, delay)
     return resolve(
-        :death => (delay, age -> cfr_at(age, α, β)), :recover => NoEvent();
+        :death => (delay, age -> cfr_at(age, α, β)), :recover => no_event();
         covariate = :age
     )
 end
 node = age_model_of(true_α, true_β, true_delay)
-probs(instantiate(node, Context(age = 80.0)))
+probs(instantiate(node; age = 80.0))
 ```
 
 ```ansi
@@ -250,7 +250,7 @@ The likelihood instantiates the node at each record's age before scoring it. The
 ```julia
 function age_negloglik(θ, records)
     node = age_model_of(θ[1], θ[2], Gamma(exp(θ[3]), exp(θ[4])))
-    score(r, a) = logpdf(instantiate(node, Context(age = a)), r)
+    score(r, a) = logpdf(instantiate(node; age = a), r)
     return -sum(score(r, a) for (r, a) in records)
 end
 
@@ -262,7 +262,7 @@ problem = OptimizationProblem(f, [0.0, 0.0, log(2.0), log(5.0)], age_records)
 ```
 
 ```ansi
-(α = -0.8490692033429794, β = 1.17649904732702, mean_delay = 12.109807713984937)
+(α = -0.8490692033412626, β = 1.1764990473276355, mean_delay = 12.109807714009165)
 ```
 
 The fitted curve follows the true one across ages, from records cut off at day 60.
@@ -286,10 +286,10 @@ axislegend(ax_age; position = :lt)
 fig_age
 ```
 
-![](mtxbnyh.png){width=700px height=400px}
+![](acqrebt.png){width=700px height=400px}
 
 ## Summary
-- `resolve(:death => (delay, cfr), :recover => NoEvent())` is a death that happens with probability `cfr` after a delay.
+- `resolve(:death => (delay, cfr), :recover => no_event())` is a death that happens with probability `cfr` after a delay.
 
 - `interval = 1` scores whole-day onset and death times.
 

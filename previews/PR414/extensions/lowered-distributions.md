@@ -1,0 +1,82 @@
+# LoweredDistributions extension
+
+`ComposedDistributionsLoweredDistributionsExt` is loaded automatically when ComposableRecurrences and LoweredDistributions are both available alongside ComposedDistributions.
+
+## Scope
+
+It adds the LoweredDistributions `Expectation` target for composed trees. `lower(tree, Expectation)` returns one ComposableRecurrences `Convolution` per output event, keyed by event name. Each delay's kernel has its own length: its `1 - cutoff` quantile by default, its upper bound when it is truncated, and at most `max_delay` when that is set. `Expectation` is public but not exported from LoweredDistributions, so import it by name.
+
+## Public API
+
+ComposedDistributionsLoweredDistributionsExt.ComposedDistributionsLoweredDistributionsExt
+
+```julia
+ComposedDistributionsLoweredDistributionsExt
+```
+
+Gives composed trees the LoweredDistributions `Expectation` target.
+- `LoweredDistributions.lower(tree, Expectation; max_delay, cutoff, width)`, one ComposableRecurrences `Convolution` per output event.
+
+It loads with both ComposableRecurrences and LoweredDistributions, and the operators are built by the ComposableRecurrences extension.
+
+LoweredDistributions.lower
+
+```julia
+LoweredDistributions.lower(
+    tree, ::Type{Expectation}; max_delay = nothing, cutoff = 1e-3,
+    width = 1
+)
+```
+
+Lower a composed tree to its expected-value form: one ComposableRecurrences `Convolution` per output event.
+
+`lower(tree, Expectation)` compiles `tree` into a `NamedTuple` of `ComposableRecurrences.Convolution` operators keyed by the tree's non-origin [`event_names`](@ref). Applying each to an input series gives the expected series at that event, `map(op -> op(x), lower(tree, Expectation))`. It needs ComposableRecurrences and LoweredDistributions loaded; continuous leaves also need CensoredDistributions, which ComposableRecurrences uses to censor them.
+
+Each event's kernel is the chain of delays from the root origin to it: each delay is censored on the lag grid on its own kernel length, and the links are convolved, so the kernel is as long as the chain needs:
+- a [`Sequential`](/lib/internals#ComposedDistributions.Sequential) step extends the chain;
+
+- a [`Parallel`](/lib/internals#ComposedDistributions.Parallel) branch starts from the chain to the branch origin;
+
+- a [`Resolve`](@ref) outcome adds a one-element link `[p]` that scales the chain by the outcome probability; a [`NoEvent`](@ref) outcome has no event, and its mass is left out rather than renormalised;
+
+- a [`Compete`](@ref) cause adds its cause-resolved (defective) delay.
+
+Each delay's kernel length comes from the delay itself:
+- by default it reaches the delay's `1 - cutoff` quantile, so it holds all but `cutoff` of the delay's mass (of the mass it holds, for a defective delay);
+
+- a delay with a finite upper bound, such as `truncated(d; upper = 20)`, uses that bound, which is how to set one delay's maximum;
+
+- `max_delay`, if given, caps every delay, and an error names the event whose delay it would cut by more than `cutoff`, with the `max_delay` that delay needs.
+
+This is the per-link model. To censor a chain's collapsed total once instead, use `ComposableRecurrences.delay_masses(observed_distribution(chain), lags)`, or [`elapsed_between`](@ref) for an intermediate event. A tree is also a ComposableRecurrences delay with a single output: `ComposableRecurrences.delay_masses(tree, lags)` is the kernel of its terminal event (summed over one_of outcomes; intermediate events are not included), so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it.
+
+A tree with an uncertain or varying leaf is rejected: pin it with [`update`](@ref) or resolve it with [`instantiate`](@ref) first (per time, inside a `ComposableRecurrences.TimeVarying`). A [`Choose`](/lib/internals#ComposedDistributions.Choose), a `Compete` whose cause is itself a tree, and a chain step after a `Parallel` or one_of node are rejected too. A single delay is not a tree, so it has no `Expectation` lowering; use `Convolution(d; lags)` for it.
+
+**Arguments**
+- `tree`: a composed distribution from [`compose`](@ref).
+
+**Keyword Arguments**
+- `max_delay`: the largest delay any kernel reaches, in the delays' own unit; `nothing` (the default) sets no cap.
+
+- `cutoff`: the share of each delay's mass its kernel may leave out; `1e-3` by default.
+
+- `width`: the width of a lag in the delays' own unit; `1` by default.
+
+**Examples**
+
+```julia
+using ComposedDistributions, ComposableRecurrences, CensoredDistributions
+using Distributions
+using LoweredDistributions: lower, Expectation
+
+chain = sequential(:onset_admit => Gamma(2.0, 1.0),
+    :admit_death => LogNormal(0.5, 0.4))
+ops = lower(chain, Expectation; max_delay = 20)
+infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
+map(op -> op(infections), ops)  # (admit = [...], death = [...])
+```
+
+**See also**
+- [`observed_distribution`](@ref): the collapsed total of a chain.
+
+- [`event_names`](@ref): the event names the result is keyed by.

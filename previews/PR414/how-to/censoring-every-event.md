@@ -85,7 +85,7 @@ loglik(1.5)
 ```
 
 ```ansi
--432.80868528789676
+-432.8086852878968
 ```
 
 Profiling the onset-to-admission scale peaks close to 1.5, the value the records were drawn with.

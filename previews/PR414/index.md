@@ -17,7 +17,7 @@ A verb grammar for n-ary composition over any `Distributions.jl` distribution.
 
 ## Getting started
 
-See [documentation](https://composeddistributions.epiaware.org/stable/) for a full walkthrough.
+See [documentation](https://composeddistributions.epiaware.org/stable/) for a worked example.
 
 A hospital pathway with an uncertain admission delay, followed by a death-versus-discharge split governed by the case-fatality ratio. Alongside it sit a reporting delay truncated at 21 days (later reports excluded) and a referral delay censored at 14 days (pending referrals recorded at day 14), both using plain `Distributions.jl` wrappers as leaves.
 
@@ -47,7 +47,7 @@ Parallel (3 branches)
 
 ```
 
-`admission` prints as the tree it is: three branches off the onset, the admission branch itself a two-step chain ending in the death/discharge split, and the reporting and referral branches keeping their `truncated()` and `censored()` wrappers visible in the printed tree.
+`admission` prints as the tree it is, with three branches off the onset. The admission branch is a two-step chain ending in the death/discharge split, and the reporting and referral branches keep their `truncated()` and `censored()` wrappers visible in the printed tree.
 
 ```julia
 admission
@@ -98,7 +98,7 @@ ComposedDistributions builds on Distributions.jl rather than replacing it. A com
 | **Builds on** |                     — | any type implementing the Distributions.jl univariate methods as a leaf |
 |      **Adds** |                     — |   `compose`, the five composers, a parameter table and structural edits |
 
-Standard Distributions.jl wrappers slot in as leaves inside a tree: both `truncated()` and `censored()` work as ordinary leaves, as `onset_report` and `onset_referral` show above. Wrapping a whole composed tree in `truncated()`/`censored()` is a different question: an event tree does not have a single scalar support to truncate or censor, so that path raises a clear error rather than silently doing the wrong thing.
+Standard Distributions.jl wrappers slot in as leaves inside a tree: both `truncated()` and `censored()` work as ordinary leaves, as `onset_report` and `onset_referral` show above. Wrapping a whole composed tree in `truncated()`/`censored()` is a different question. An event tree does not have a single scalar support to truncate or censor, so that path raises a clear error rather than silently doing the wrong thing.
 
 ## Related packages
 - [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/) rescales, shifts, weights and reshapes the hazard of any distribution (`affine`, `weight`, `modify`); its modifiers apply across composed chains as well as plain leaves.
@@ -109,18 +109,18 @@ Standard Distributions.jl wrappers slot in as leaves inside a tree: both `trunca
 
 - [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/dev/) builds convolutions, differences and products of independent delays; ComposedDistributions depends on it, so a chain collapses to its convolved total with `observed_distribution` (load it with `using ConvolvedDistributions` to use its own verbs).
 
-- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/) builds renewal and convolution operators for timeseries; its extension here turns a tree into one delay kernel per output event with `event_convolutions`.
+- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/) builds renewal and convolution operators for timeseries; with LoweredDistributions.jl also loaded, `lower(tree, Expectation)` turns a tree into one delay kernel per output event, each delay with its own kernel length.
 
 - [DistributionsInference.jl](https://github.com/EpiAware/DistributionsInference.jl) is the fit-protocol and PPL-integration layer (Turing.jl, DynamicPPL, Bijectors); its extension here reads a composed tree's generated codec directly, so an uncertain leaf (including pooled and shared parameters) is fittable with no extra glue.
 
 ## Where to learn more
-- Want to get started running code? See the [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/).
+- To start running code, see the [getting started guide](https://composeddistributions.epiaware.org/stable/tutorials/).
 
-- Want the right verb by intent? See the [Concepts](https://composeddistributions.epiaware.org/stable/explanation/concepts) page.
+- To find the right verb for a task, see the [Concepts](https://composeddistributions.epiaware.org/stable/explanation/concepts) page.
 
-- Want to understand the API? See the [API reference](https://composeddistributions.epiaware.org/stable/lib/public).
+- For the API, see the [API reference](https://composeddistributions.epiaware.org/stable/lib/public).
 
-- Want to see the code? Check out our [GitHub repository](https://github.com/EpiAware/ComposedDistributions.jl).
+- For the code, see the [GitHub repository](https://github.com/EpiAware/ComposedDistributions.jl).
 
 ## Getting help
 
@@ -136,7 +136,7 @@ We welcome contributions and new contributors! Please open an issue or pull requ
 
 ## How to cite
 
-If you use ComposedDistributions in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/ComposedDistributions.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
+If you use ComposedDistributions in your work, please cite it. Citation metadata lives in `CITATION.cff` in the repository root, which GitHub renders as a "Cite this repository" button on the [repository page](https://github.com/EpiAware/ComposedDistributions.jl).
 
 ## Code of conduct
 

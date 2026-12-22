@@ -4,7 +4,7 @@
 
 ## Scope
 
-It lets a composed tree act as a ComposableRecurrences delay, and builds one `Convolution` per output event with `event_convolutions`. Load ComposableRecurrences to use it.
+It lets a composed tree act as a ComposableRecurrences delay, and builds the per-event `Convolution` operators behind `lower(tree, Expectation)`. Load ComposableRecurrences to use it; the [LoweredDistributions extension](/extensions/lowered-distributions#extension-lowered-distributions) exposes the operators.
 
 ## Public API
 
@@ -17,7 +17,7 @@ ComposedDistributionsComposableRecurrencesExt
 Makes composed trees work inside ComposableRecurrences (CR) operators.
 - `ComposableRecurrences.delay_masses` on a tree, so a tree is a CR delay with a single output (its terminal event).
 
-- `event_convolutions(tree; lags, width)`, one CR `Convolution` per output event.
+- the per-event `Convolution` operators behind `LoweredDistributions.lower(tree, Expectation; max_delay, cutoff, width)`, which the LoweredDistributions extension exposes; each delay's kernel gets its own length.
 
 Both compile the tree to CR tuple chains: each event's kernel is the tuple of delays from the root origin to it, so CR censors each link on the lag grid and convolves the links. A `Resolve` outcome adds a one-element link `[p]`, which scales the chain by the outcome probability. No convolution code lives here.
 

@@ -9,7 +9,7 @@ ComposedDistributions.jl composes per-event delay distributions into one object 
 Each section is a small runnable example rather than a full analysis. We:
 1. Compose a record from per-event delays with [`compose`](/lib/public#ComposedDistributions.compose), starting from plain [Distributions.jl](https://juliastats.org/Distributions.jl) leaves.
 
-2. Build the five composers directly ([`Sequential`](/lib/public#ComposedDistributions.Sequential), [`Parallel`](/lib/public#ComposedDistributions.Parallel), [`Resolve`](/lib/public#ComposedDistributions.Resolve), [`Compete`](/lib/public#ComposedDistributions.Compete), [`Choose`](/lib/public#ComposedDistributions.Choose)) and see how they nest.
+2. Build the five composers directly ([`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref), [`Choose`](@ref)) and see how they nest.
 
 3. Score and simulate from one composed object.
 
@@ -36,7 +36,7 @@ using Random
 
 ## Composing a record
 
-A record is a set of events linked by delays. [`compose`](/lib/public#ComposedDistributions.compose) is the front-end: it takes a friendly description and lowers it to a nested stack of the composers, without introducing a new tree type. A NamedTuple of bare distributions names each branch off one shared origin (a [`Parallel`](/lib/public#ComposedDistributions.Parallel)); a `Vector` value is a chain of steps (a [`Sequential`](/lib/public#ComposedDistributions.Sequential)).
+A record is a set of events linked by delays. [`compose`](/lib/public#ComposedDistributions.compose) is the front-end: it takes a friendly description and lowers it to a nested stack of the composers, without introducing a new tree type. A NamedTuple of bare distributions names each branch off one shared origin (a [`Parallel`](@ref)); a `Vector` value is a chain of steps (a [`Sequential`](@ref)).
 
 ```julia
 onset_admit = LogNormal(1.5, 0.4);
@@ -93,7 +93,7 @@ event_names(chain)
 (:event_1, :event_2, :event_3)
 ```
 
-The same stack also lowers from an explicit Tables.jl table, so a column-oriented data source builds a composer without a hand-written NamedTuple. A table has `name` and `dist` columns, one row per branch. A `chain` column folds rows sharing a non-zero id into a [`Sequential`](/lib/public#ComposedDistributions.Sequential), and a `compete`/`prob` column pair folds rows into a [`Resolve`](/lib/public#ComposedDistributions.Resolve) node whose `prob` entries are the branch probabilities.
+The same stack also lowers from an explicit Tables.jl table, so a column-oriented data source builds a composer without a hand-written NamedTuple. A table has `name` and `dist` columns, one row per branch. A `chain` column folds rows sharing a non-zero id into a [`Sequential`](@ref), and a `compete`/`prob` column pair folds rows into a [`Resolve`](@ref) node whose `prob` entries are the branch probabilities.
 
 ```julia
 table = [
@@ -118,19 +118,19 @@ event_names(table_stack)
 
 Each front-end lowers to these composers, which can also be built directly. They differ in how the branches relate.
 
-[`Sequential`](/lib/public#ComposedDistributions.Sequential) is a conjunctive chain: each step adds an independent delay onto the previous event. The lowercase [`sequential`](/lib/public#ComposedDistributions.sequential) verb is the public constructor; name the steps with `name => dist` pairs.
+[`Sequential`](@ref) is a conjunctive chain: each step adds an independent delay onto the previous event. The lowercase [`sequential`](/lib/public#ComposedDistributions.sequential) verb is the public constructor; name the steps with `name => dist` pairs.
 
 ```julia
 seq = sequential(:onset_admit => onset_admit, :admit_death => admit_death);
 ```
 
-[`Parallel`](/lib/public#ComposedDistributions.Parallel) places independent branches off one shared origin, built with the [`parallel`](/lib/public#ComposedDistributions.parallel) verb.
+[`Parallel`](@ref) places independent branches off one shared origin, built with the [`parallel`](/lib/public#ComposedDistributions.parallel) verb.
 
 ```julia
 par = parallel(:onset_admit => onset_admit, :onset_notif => admit_death);
 ```
 
-[`Resolve`](/lib/public#ComposedDistributions.Resolve) is a disjunction where exactly one outcome occurs, governed by fixed branch probabilities that sum to one. A death-versus-discharge split makes the death probability the case-fatality ratio.
+[`Resolve`](@ref) is a disjunction where exactly one outcome occurs, governed by fixed branch probabilities that sum to one. A death-versus-discharge split makes the death probability the case-fatality ratio.
 
 ```julia
 cfr = 0.3;
@@ -170,7 +170,7 @@ event_names(resolution)
 (:event_1, :death, :discharge)
 ```
 
-[`Compete`](/lib/public#ComposedDistributions.Compete) is the racing-hazard sibling of `Resolve`, built with the [`compete`](/lib/public#ComposedDistributions.compete) verb from bare `name => delay` outcomes (no probabilities). The cause-specific delays race, the first to fire wins, and which outcome wins is coupled to when it fires. Where `resolve` takes the winning probability as a fixed parameter, `compete` derives it from the hazards: the marginal any-event time is `min` of the racing delays, with survival the product of the per-cause survivals.
+[`Compete`](@ref) is the racing-hazard sibling of `Resolve`, built with the [`compete`](/lib/public#ComposedDistributions.compete) verb from bare `name => delay` outcomes (no probabilities). The cause-specific delays race, the first to fire wins, and which outcome wins is coupled to when it fires. Where `resolve` takes the winning probability as a fixed parameter, `compete` derives it from the hazards: the marginal any-event time is `min` of the racing delays, with survival the product of the per-cause survivals.
 
 ```julia
 racing = compete(:death => Gamma(1.5, 1.0), :discharge => Gamma(2.0, 1.5));
@@ -178,7 +178,7 @@ racing = compete(:death => Gamma(1.5, 1.0), :discharge => Gamma(2.0, 1.5));
 
 [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes) works through `resolve` versus `compete` in full, including when to reach for each.
 
-[`Choose`](/lib/public#ComposedDistributions.Choose) is a data-selected disjunction: the alternatives are independent sub-models with different origins, and a data field picks which one applies to a record. Neither `Parallel` nor `Resolve` (both shared origin) expresses this.
+[`Choose`](@ref) is a data-selected disjunction: the alternatives are independent sub-models with different origins, and a data field picks which one applies to a record. Neither `Parallel` nor `Resolve` (both shared origin) expresses this.
 
 ```julia
 selector = choose(:index => onset_admit, :sourced => admit_death);
@@ -284,7 +284,7 @@ rand(Xoshiro(7), resolution; outcome = true)
 
 ## Combining whole delays
 
-Where the composers wire named branches into a tree, the combinators join two whole delays algebraically. `convolved` forms the sum `X + Y` (the total of two independent delays), and `difference` forms the dual `X - Y`. Both are ConvolvedDistributions' own verbs, extended here for composed tree operands (a bare distribution works unchanged too).
+Where the composers wire named branches into a tree, the combinators join two whole delays algebraically. The `convolved` verb forms the sum `X + Y` (the total of two independent delays), and `difference` forms the dual `X - Y`. Both are ConvolvedDistributions' own verbs, extended here for composed tree operands (a bare distribution works unchanged too).
 
 ```julia
 total = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4));
@@ -301,7 +301,7 @@ total = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4));
 
 ## Reading the composed marginal
 
-A composed chain has a marginal delay from its origin to its final event. The moments are additive over the steps, so `mean` and `var` of a [`Sequential`](/lib/public#ComposedDistributions.Sequential) sum the per-step moments.
+A composed chain has a marginal delay from its origin to its final event. The moments are additive over the steps, so `mean` and `var` of a [`Sequential`](@ref) sum the per-step moments.
 
 ```julia
 chain_moments = sequential(
@@ -463,7 +463,7 @@ Parameters:
   θ = 1.5
 ```
 
-Two edits that change the tree shape are kept separate. [`prune`](/lib/public#ComposedDistributions.prune) drops a branch from a node (renormalising a [`Resolve`](/lib/public#ComposedDistributions.Resolve) arm's remaining probabilities), and [`splice`](/lib/public#ComposedDistributions.splice) inserts a step around a node.
+Two edits that change the tree shape are kept separate. [`prune`](/lib/public#ComposedDistributions.prune) drops a branch from a node (renormalising a [`Resolve`](@ref) arm's remaining probabilities), and [`splice`](/lib/public#ComposedDistributions.splice) inserts a step around a node.
 
 ```julia
 three_way = resolve(
@@ -521,15 +521,52 @@ unique(tied_tbl.edge[tied_tbl.role .== :param])
 ## Syntax reference
 
 Every public composition form on one object, with whether it preserves the tree shape.
+- `compose((a = d1, b = d2))` (builds): NamedTuple front-end; a `Vector` value is a chain.
 
-| Syntax | What it does | Shape | |—|—|—| | `compose((a = d1, b = d2))` | NamedTuple front-end; a `Vector` value is a chain | builds | | `compose(table)` | Tables.jl `name`/`dist` source; a `chain` column folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve` | builds | | `sequential(:a => d1, :b => d2)` | a [`Sequential`](/lib/public#ComposedDistributions.Sequential) chain (steps add up) | builds | | `parallel(:a => d1, :b => d2)` | a [`Parallel`](/lib/public#ComposedDistributions.Parallel) branch set (shared origin) | builds | | `resolve(:a => (d1, p1), :b => (d2, p2))` | a [`Resolve`](/lib/public#ComposedDistributions.Resolve) node; the last prob may be omitted as the residual | builds | | `compete(:a => d1, :b => d2)` | a [`Compete`](/lib/public#ComposedDistributions.Compete) racing-hazard node (the winning probability derived from the hazards) | builds | | `choose(:a => d1, :b => d2)` | a [`Choose`](/lib/public#ComposedDistributions.Choose) disjunction (data picks the branch) | builds | | `convolved(d1, d2)` | a `Convolved` sum `X + Y` | builds | | `difference(d1, d2)` | a `Difference` `X - Y` | builds | | `shared(:tag, d)` | tag a leaf as a tied parameter group | leaf wrap | | `tie(d, paths...; name)` | tie leaves at `paths` into one group | yes | | `update(d, (a = (alpha = 3,),))` | replace free parameter values | yes | | `update(d, path => new_node)` | replace a whole node | yes | | `prune(d, path...)` | drop a branch (renormalise a `Resolve` arm) | no (topology) | | `splice(d, path; before, after)` | insert a step at a node | no (topology) | | `event(d, path...)` | fetch a child or descend a name path | read | | `event_tree(d)` | the nested tree of event names | read | | `event_names(d)` | the per-record key names | read | | `observed_distribution(d)` | collapse a chain to its convolved total | read | | `composed_to_table(d)` | the full node/attribute/parameter inventory; filter `role == :param` for parameters only | read |
+- `compose(table)` (builds): Tables.jl `name`/`dist` source; a `chain` column folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve`.
 
-The address `path` in `event` / `update` / `prune` / `splice` / `tie` is the same in all: a bare `Symbol`, a dotted `Symbol` (`:a.b`), or a tuple of edge names. `shared(:tag, d)` and `tie(d, paths...; name = :tag)` are two spellings of the same tie: `shared` tags a leaf where it is built, `tie` walks the tree to the named leaves and wraps each in the same tie. Both make the tagged occurrences one free parameter.
+- `sequential(:a => d1, :b => d2)` (builds): a [`Sequential`](@ref) chain (steps add up).
+
+- `parallel(:a => d1, :b => d2)` (builds): a [`Parallel`](@ref) branch set (shared origin).
+
+- `resolve(:a => (d1, p1), :b => (d2, p2))` (builds): a [`Resolve`](@ref) node; the last prob may be omitted as the residual.
+
+- `compete(:a => d1, :b => d2)` (builds): a [`Compete`](@ref) racing-hazard node (the winning probability derived from the hazards).
+
+- `choose(:a => d1, :b => d2)` (builds): a [`Choose`](@ref) disjunction (data picks the branch).
+
+- `convolved(d1, d2)` (builds): a `Convolved` sum `X + Y`.
+
+- `difference(d1, d2)` (builds): a `Difference` `X - Y`.
+
+- `shared(:tag, d)` (leaf wrap): tag a leaf as a tied parameter group.
+
+- `tie(d, paths...; name)` (keeps shape): tie leaves at `paths` into one group.
+
+- `update(d, (a = (alpha = 3,),))` (keeps shape): replace free parameter values.
+
+- `update(d, path => new_node)` (keeps shape): replace a whole node.
+
+- `prune(d, path...)` (changes topology): drop a branch (renormalise a `Resolve` arm).
+
+- `splice(d, path; before, after)` (changes topology): insert a step at a node.
+
+- `event(d, path...)` (read): fetch a child or descend a name path.
+
+- `event_tree(d)` (read): the nested tree of event names.
+
+- `event_names(d)` (read): the per-record key names.
+
+- `observed_distribution(d)` (read): collapse a chain to its convolved total.
+
+- `composed_to_table(d)` (read): the full node/attribute/parameter inventory; filter `role == :param` for parameters only.
+
+The address `path` in `event` / `update` / `prune` / `splice` / `tie` is the same in all: a bare `Symbol`, a dotted `Symbol` (`:a.b`), or a tuple of edge names. The calls `shared(:tag, d)` and `tie(d, paths...; name = :tag)` are two spellings of the same tie: `shared` tags a leaf where it is built, `tie` walks the tree to the named leaves and wraps each in the same tie. Both make the tagged occurrences one free parameter.
 
 ## Summary
 - [`compose`](/lib/public#ComposedDistributions.compose) lowers a NamedTuple, table, or matrix to the same composer stack.
 
-- [`Sequential`](/lib/public#ComposedDistributions.Sequential), [`Parallel`](/lib/public#ComposedDistributions.Parallel), [`Resolve`](/lib/public#ComposedDistributions.Resolve), [`Compete`](/lib/public#ComposedDistributions.Compete) and [`Choose`](/lib/public#ComposedDistributions.Choose) are conjunctive chains, shared-origin branches, fixed-probability disjunctions, racing-hazard disjunctions and data-selected disjunctions.
+- [`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref) and [`Choose`](@ref) are conjunctive chains, shared-origin branches, fixed-probability disjunctions, racing-hazard disjunctions and data-selected disjunctions.
 
 - The composers nest, including a composer as a chain step.
 

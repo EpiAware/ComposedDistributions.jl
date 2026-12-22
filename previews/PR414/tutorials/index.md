@@ -1,6 +1,6 @@
 # Getting started
 
-Welcome to the `ComposedDistributions` documentation. This page is the quickstart. The home page is generated from the README, so it stays short; put the walkthrough a new user needs here and grow it into tutorials as the package develops.
+This page is the quickstart for the `ComposedDistributions` documentation. The home page is generated from the README, so it stays short; put the walkthrough a new user needs here and grow it into tutorials as the package develops.
 
 ## Installation
 
@@ -23,7 +23,7 @@ A composed distribution is a multi-state event process: named events linked by d
 
 ## A first example
 
-A hospital pathway: an admission delay with literature uncertainty on its typical duration, then a death-versus-discharge split where the death probability is the case-fatality ratio, alongside a reporting delay truncated at a 21-day cutoff (reports arriving later are excluded) and a referral delay censored at 14 days (a referral still pending at day 14 is recorded as arriving then). Both are plain Distributions.jl wrappers, used here as ordinary leaves.
+A hospital pathway: an admission delay with literature uncertainty on its typical duration, then a death-versus-discharge split where the death probability is the case-fatality ratio. Alongside it sit a reporting delay truncated at a 21-day cutoff (reports arriving later are excluded) and a referral delay censored at 14 days (a referral still pending at day 14 is recorded as arriving then). Both are plain Distributions.jl wrappers, used here as ordinary leaves.
 
 ```julia
 using ComposedDistributions
@@ -54,7 +54,7 @@ Parallel (3 branches)
 
 ```
 
-`admission` prints as the tree it is: three branches off the onset, the admission branch itself a two-step chain ending in the death/discharge split, and the reporting and referral branches keeping their `truncated()` and `censored()` wrappers visible in the printed tree.
+`admission` prints as the tree it is, with three branches off the onset. The admission branch is a two-step chain ending in the death/discharge split, and the reporting and referral branches keep their `truncated()` and `censored()` wrappers visible in the printed tree.
 
 The same object simulates a structured record. Scoring needs every uncertain parameter resolved, so `onset_admit` is pinned to a concrete delay before the record is scored.
 
@@ -77,7 +77,7 @@ logpdf(resolved, record)
 -3.855699061098239
 ```
 
-Its full structure reads as a flat table, keyed by edge and parameter name; `onset_admit`'s `mu` carries the uncertainty prior attached above (its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre), and the death/discharge split shows up as its own `branch_probs` rows.
+Its full structure reads as a flat table, keyed by edge and parameter name. The `mu` of `onset_admit` carries the uncertainty prior attached above. Its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre. The death/discharge split shows up as its own `branch_probs` rows.
 
 ```julia
 composed_to_table(admission)
@@ -151,7 +151,7 @@ mean(total)
 7.674955811237434
 ```
 
-Fitting `admission` itself, by estimating the uncertain leaf from data rather than pinning it by hand, is DistributionsInference.jl's job. See its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for the full walkthrough.
+Fitting `admission` itself, by estimating the uncertain leaf from data rather than pinning it by hand, is DistributionsInference.jl's job. See its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for a worked example.
 
 ## Two spellings for named children
 
@@ -177,7 +177,7 @@ Use the equals form for hand-written, fixed names, and the arrow form for data-d
 
 A literature-reported delay rarely comes with exact parameters. Write the uncertainty inline with [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) (as `onset_admit` does above): a distribution literal in a parameter slot reads as that parameter's prior, the natural spelling of the positional [`uncertain`](/lib/public#ComposedDistributions.uncertain) family form. The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call). Scoring refuses until concrete values are pinned with [`update`](/lib/public#ComposedDistributions.update), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
 
-An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf is one of two _deferred leaves_, resolved to a concrete distribution later rather than fixed at build time. See [Concepts](/explanation/concepts#concepts) for how it relates to its sibling [`Varying`](/lib/public#ComposedDistributions.Varying).
+An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf is one of two _deferred leaves_, resolved to a concrete distribution later rather than fixed at build time. See [Concepts](/explanation/concepts#concepts) for how it relates to its sibling [`Varying`](@ref).
 
 ## Learning more
 - Find the right verb by intent on the [Concepts](/explanation/concepts#concepts) page.

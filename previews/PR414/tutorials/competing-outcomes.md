@@ -83,12 +83,12 @@ count(==(:death), draws) / length(draws)     # ≈ cfr
 
 ## An outcome that only sometimes occurs
 
-A [`NoEvent`](/lib/public#ComposedDistributions.NoEvent) branch carries the mass of cases that never resolve, so its probability is the residual and a draw of that branch has no event time.
+A [`no_event`](/lib/public#ComposedDistributions.no_event) branch carries the mass of cases that never resolve, so its probability is the residual and a draw of that branch has no event time.
 
 ```julia
 with_survivors = resolve(
     :death => (Gamma(1.5, 1.0), 0.2),
-    :recover => (Gamma(2.0, 1.5), 0.5), :survive => NoEvent()
+    :recover => (Gamma(2.0, 1.5), 0.5), :survive => no_event()
 )
 ```
 
@@ -96,7 +96,7 @@ with_survivors = resolve(
 Resolve (3 outcomes)
 ├─ death (p = 0.2): Gamma(1.5, 1.0)
 ├─ recover (p = 0.5): Gamma(2.0, 1.5)
-└─ survive (p = 0.30000000000000004): NoEvent()
+└─ survive (p = 0.30000000000000004): no_event()
 
 ```
 
@@ -190,7 +190,7 @@ rand(Xoshiro(1), history)
 ```
 
 ## Summary
-- [`resolve`](/lib/public#ComposedDistributions.resolve) sets the outcome split as fixed probabilities; a [`NoEvent`](/lib/public#ComposedDistributions.NoEvent) branch carries cases that never resolve.
+- [`resolve`](/lib/public#ComposedDistributions.resolve) sets the outcome split as fixed probabilities; a [`no_event`](/lib/public#ComposedDistributions.no_event) branch carries cases that never resolve.
 
 - [`compete`](/lib/public#ComposedDistributions.compete) derives the split from racing hazards, coupling which outcome occurs to when.
 

@@ -36,7 +36,7 @@ Parallel (2 branches)
 
 ```
 
-The template still carries varying leaves, so it is not yet ready to score.
+The template still carries varying leaves, so it cannot be scored yet.
 
 ```julia
 (template = has_varying(template),)
@@ -48,17 +48,15 @@ The template still carries varying leaves, so it is not yet ready to score.
 
 ## Resolving per stratum
 
-[`instantiate`](/lib/public#ComposedDistributions.instantiate) resolves a whole tree against a [`Context`](/lib/public#ComposedDistributions.Context). We combine an observed time and region with [`with_covariates`](/lib/public#ComposedDistributions.with_covariates) and resolve one concrete tree per stratum.
+[`instantiate`](/lib/public#ComposedDistributions.instantiate) resolves a whole tree at named covariate values. We pass an observed time and region and resolve one concrete tree per stratum.
 
 ```julia
 north = instantiate(
-    template,
-    with_covariates(Context(region = :north); time = 5.0)
+    template; region = :north, time = 5.0
 )
 
 south = instantiate(
-    template,
-    with_covariates(Context(region = :south); time = 5.0)
+    template; region = :south, time = 5.0
 )
 ```
 
@@ -69,7 +67,7 @@ Parallel (2 branches)
 
 ```
 
-Each resolved tree is concrete and ready to score.
+Each resolved tree is concrete and can be scored.
 
 ```julia
 (north = has_varying(north), south = has_varying(south))
@@ -91,7 +89,7 @@ The region-varying admission delay differs between the two strata.
 
 ## Sharing a parameter across strata
 
-Some parameters are common to every stratum, such as a reporting delay recorded the same way everywhere. [`shared`](/lib/public#ComposedDistributions.shared) tags a leaf so its occurrences are one free parameter, and the tag survives [`instantiate`](/lib/public#ComposedDistributions.instantiate), so the leaf is identical in every resolved stratum.
+Some parameters are common to every stratum, such as a reporting delay recorded the same way everywhere. The [`shared`](/lib/public#ComposedDistributions.shared) verb tags a leaf so its occurrences are one free parameter, and the tag survives [`instantiate`](/lib/public#ComposedDistributions.instantiate), so the leaf is identical in every resolved stratum.
 
 ```julia
 report = shared(:report, Gamma(1.5, 1.0))
@@ -104,13 +102,11 @@ tied_template = compose(
 )
 
 north_tied = instantiate(
-    tied_template,
-    with_covariates(Context(region = :north); time = 5.0)
+    tied_template; region = :north, time = 5.0
 )
 
 south_tied = instantiate(
-    tied_template,
-    with_covariates(Context(region = :south); time = 5.0)
+    tied_template; region = :south, time = 5.0
 )
 ```
 
@@ -172,7 +168,7 @@ Parallel (2 branches)
 Resolving the stratum leaves the uncertain leaf in place: `instantiate` fills the observed covariates, and the uncertain parameter is resolved later by a fit.
 
 ```julia
-resolved = instantiate(est_template, Context(time = 5.0))
+resolved = instantiate(est_template; time = 5.0)
 
 (has_varying = has_varying(resolved), has_uncertain = has_uncertain(resolved))
 ```
@@ -206,7 +202,7 @@ rand(Xoshiro(1), resolved)
 (onset_admit = 1.7349142774838144, admit_death = 3.7487635604187353)
 ```
 
-Every other query — `logpdf`, `mean`, and the rest — silently uses the template value while a leaf is still uncertain, so guard a scoring or fitting loop with [`has_uncertain`](/lib/public#ComposedDistributions.has_uncertain). [`update`](/lib/public#ComposedDistributions.update) collapses the uncertain leaf to a concrete one, and the guard then passes.
+Every other query — `logpdf`, `mean`, and the rest — silently uses the template value while a leaf is still uncertain, so guard a scoring or fitting loop with [`has_uncertain`](/lib/public#ComposedDistributions.has_uncertain). The [`update`](/lib/public#ComposedDistributions.update) verb collapses the uncertain leaf to a concrete one, and the guard then passes.
 
 ```julia
 fitted = update(
@@ -246,7 +242,7 @@ flat = ComposedDistributions.flat_dimension(resolved)
 (estimated_parameters = 1,)
 ```
 
-[`uncertain`](/lib/public#ComposedDistributions.uncertain) is the verb that moves the estimation boundary on an already-built tree: `uncertain(tree, params)` promotes just the named parameters (a targeted promotion, built on `update`'s merge mode); bare `uncertain(tree)` marks every free parameter [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` instead — free, no prior chosen — the explicit estimate-everything path. ComposedDistributions does not guess a prior; attach one afterwards with a targeted `uncertain(tree; param = prior, ...)` call.
+[`uncertain`](/lib/public#ComposedDistributions.uncertain) is the verb that moves the estimation boundary on an already-built tree. The call `uncertain(tree, params)` promotes just the named parameters (a targeted promotion, built on `update`'s merge mode). A bare `uncertain(tree)` marks every free parameter [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` instead — free, no prior chosen — the explicit estimate-everything path. ComposedDistributions does not guess a prior; attach one afterwards with a targeted `uncertain(tree; param = prior, ...)` call.
 
 ```julia
 promoted = uncertain(resolved)
@@ -262,7 +258,7 @@ promoted = uncertain(resolved)
 
 ## Partial pooling across strata
 
-Between the extremes above — a parameter estimated independently per stratum (each an [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf, unlinked) or tied across every stratum (one [`shared`](/lib/public#ComposedDistributions.shared) value) — sits partial pooling: each stratum's parameter is drawn from one common _population_ distribution whose own parameters are estimated, so a data-poor stratum shrinks towards the population while a data-rich one moves freely. A [`pool`](/lib/public#ComposedDistributions.pool) spec, placed inside [`uncertain`](/lib/public#ComposedDistributions.uncertain) where a prior would go, declares that. The population is an ordinary distribution — usually an [`uncertain`](/lib/public#ComposedDistributions.uncertain) one, so its free parameters carry their priors like any other uncertain leaf. The strata are the leaves that name the same group.
+Partial pooling sits between the extremes above: a parameter estimated independently per stratum (each an [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf, unlinked), or tied across every stratum (one [`shared`](/lib/public#ComposedDistributions.shared) value). Under partial pooling, each stratum's parameter is drawn from one common _population_ distribution whose own parameters are estimated. A data-poor stratum then shrinks towards the population while a data-rich one moves freely. A [`pool`](/lib/public#ComposedDistributions.pool) spec, placed inside [`uncertain`](/lib/public#ComposedDistributions.uncertain) where a prior would go, declares that. The population is an ordinary distribution — usually an [`uncertain`](/lib/public#ComposedDistributions.uncertain) one, so its free parameters carry their priors like any other uncertain leaf. The strata are the leaves that name the same group.
 
 ```julia
 pooled = compose(
@@ -344,9 +340,7 @@ gamma_pool = compose(
 One edit to the `alpha` spec moves along the whole pooling spectrum: a [`shared`](/lib/public#ComposedDistributions.shared)/[`tie`](/lib/public#ComposedDistributions.tie) gives one tied value, an independent [`uncertain`](/lib/public#ComposedDistributions.uncertain) gives unlinked per-stratum values, and [`pool`](/lib/public#ComposedDistributions.pool) gives the population hyperparameters plus the linked per-stratum latents.
 
 ## Summary
-- A [`varying`](/lib/public#ComposedDistributions.varying) leaf reads an observed covariate; [`instantiate`](/lib/public#ComposedDistributions.instantiate) with a [`Context`](/lib/public#ComposedDistributions.Context) resolves a whole tree per stratum.
-
-- [`with_covariates`](/lib/public#ComposedDistributions.with_covariates) threads several covariates (time and region) together; [`has_varying`](/lib/public#ComposedDistributions.has_varying) guards a tree that is not yet resolved.
+- A [`varying`](/lib/public#ComposedDistributions.varying) leaf reads an observed covariate; [`instantiate`](/lib/public#ComposedDistributions.instantiate) with named covariates resolves a whole tree per stratum, and takes several at once (time and region); [`has_varying`](/lib/public#ComposedDistributions.has_varying) guards a tree that is not yet resolved.
 
 - [`shared`](/lib/public#ComposedDistributions.shared) ties a parameter across strata, and the tie survives `instantiate`.
 

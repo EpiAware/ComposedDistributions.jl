@@ -14,7 +14,7 @@ ComposedDistributionsCensoredDistributionsExt.ComposedDistributionsCensoredDistr
 ComposedDistributionsCensoredDistributionsExt
 ```
 
-Makes CensoredDistributions' censoring wrappers (`PrimaryCensored`, `IntervalCensored`) leaves of a composed tree, through ComposedDistributions' leaf protocol (`inner_dist`, `rewrap_leaf`, `node_attributes`, `from_table`, `has_varying`, `instantiate`, `set_extra_leaf_params`, `leaf_mean`, `leaf_var`, `leaf_detail_lines`).
+Makes CensoredDistributions' censoring wrappers (`PrimaryCensored`, `IntervalCensored`) leaves of a composed tree, through ComposedDistributions' leaf protocol (`get_dist`, `rewrap_leaf`, `node_attributes`, `from_table`, `has_varying`, `instantiate`, `set_extra_leaf_params`, `leaf_mean`, `leaf_var`, `leaf_detail_lines`).
 
 Censoring an `Uncertain` or `Shared` leaf pushes that wrapper outside the censoring, so the codec sees the estimated or tied parameters directly. The primary event and solver method of a `PrimaryCensored`, and the boundaries of an `IntervalCensored`, are static leaf metadata (table attributes).
 

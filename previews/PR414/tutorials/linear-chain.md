@@ -2,7 +2,7 @@
 
 ## Introduction
 
-A multi-step delay is a chain: each step adds an independent delay onto the previous event. [`Sequential`](/lib/public#ComposedDistributions.Sequential) composes the steps, and the chain is one distribution over the whole origin-to-final gap. When every step is an `Exponential` with the same rate, the total is an Erlang (a `Gamma` with integer shape), the linear chain trick.
+A multi-step delay is a chain: each step adds an independent delay onto the previous event. [`Sequential`](@ref) composes the steps, and the chain is one distribution over the whole origin-to-final gap. When every step is an `Exponential` with the same rate, the total is an Erlang (a `Gamma` with integer shape), the linear chain trick.
 
 This tutorial builds a chain, reads its structure and moments, and collapses it to its total. It builds on [Composing distributions](/tutorials/composing-distributions#composing-distributions).
 
@@ -95,7 +95,7 @@ event_names(tree)
 ```
 
 ## Summary
-- A [`Sequential`](/lib/public#ComposedDistributions.Sequential) chain composes per-step delays into one distribution over the whole gap.
+- A [`Sequential`](@ref) chain composes per-step delays into one distribution over the whole gap.
 
 - The overall `mean` and `var` are additive over the steps.
 

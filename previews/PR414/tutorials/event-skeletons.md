@@ -4,12 +4,12 @@
 
 The composers in [Composing distributions](/tutorials/composing-distributions#composing-distributions) build one tree in one call: name each branch, wire it, and its distributions are baked in on the spot. That is fine for a single fit, but a natural-history topology is often shared: the same onset-admission-outcome pathway describes several pathogens, or the same reporting structure repeats across regions, each time with different delay parameters. Rebuilding the nested `sequential`/`resolve` calls for every variant duplicates the topology and buries it inside the distribution literals.
 
-[`@events`](/lib/public#ComposedDistributions.@events) separates the two: write the topology once as a readable operator diagram, an [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton) with named holes and no distributions, then fill the holes with [`update`](/lib/public#ComposedDistributions.update) as many times as there are settings. This tutorial builds a hospital pathway skeleton and fills it several ways: two pathogens, a racing-hazard outcome, a parallel branch, a nested outcome path, a delay tied across branches, a literature-uncertain delay, and a region-varying delay. It then edits a filled tree and bulk-updates it from its parameter table. It builds on [Composing distributions](/tutorials/composing-distributions#composing-distributions) and [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes).
+[`@events`](/lib/public#ComposedDistributions.@events) separates the two: write the topology once as a readable operator diagram, a skeleton with named holes and no distributions, then fill the holes with [`fill_events`](/lib/public#ComposedDistributions.fill_events) as many times as there are settings. This tutorial builds a hospital pathway skeleton and fills it several ways: two pathogens, a racing-hazard outcome, a parallel branch, a nested outcome path, a delay tied across branches, a literature-uncertain delay, and a region-varying delay. It then edits a filled tree and bulk-updates it from its parameter table. It builds on [Composing distributions](/tutorials/composing-distributions#composing-distributions) and [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes).
 
 ```julia
 using ComposedDistributions
 using ComposedDistributions: event, prune, splice
-using ComposedDistributions: update
+using ComposedDistributions: update, fill_events
 using Distributions
 using Random
 ```
@@ -28,7 +28,7 @@ end
 EventSkeleton(onset → admission → (death | discharge))
 ```
 
-`@events` lowers this straight to an [`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton): a bare identifier becomes a named hole (the fill key), and `show` renders it back as the same operator diagram.
+`@events` lowers this straight to a skeleton: a bare identifier becomes a named hole (the fill key), and `show` renders it back as the same operator diagram.
 
 ```julia
 skeleton
@@ -40,12 +40,12 @@ EventSkeleton(onset → admission → (death | discharge))
 
 ## Filling the skeleton
 
-[`update`](/lib/public#ComposedDistributions.update)`(skeleton; name = fill, ...)` substitutes every hole and builds the concrete tree through the ordinary composer verbs: the `→` chain becomes a [`Sequential`](/lib/public#ComposedDistributions.Sequential) and the `|` group a [`Resolve`](/lib/public#ComposedDistributions.Resolve) or [`Compete`](/lib/public#ComposedDistributions.Compete), decided by the fill value type (see [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes)). Filling `death` with a `(dist, prob)` tuple and leaving `discharge` bare — the residual form used in [Composing distributions](/tutorials/composing-distributions#composing-distributions) — makes this a fixed-probability `Resolve`, the death probability the case-fatality ratio.
+[`fill_events`](/lib/public#ComposedDistributions.fill_events)`(skeleton; name = fill, ...)` substitutes every hole and builds the concrete tree through the ordinary composer verbs: the `→` chain becomes a [`Sequential`](@ref) and the `|` group a [`Resolve`](@ref) or [`Compete`](@ref), decided by the fill value type (see [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes)). Filling `death` with a `(dist, prob)` tuple and leaving `discharge` bare — the residual form used in [Composing distributions](/tutorials/composing-distributions#composing-distributions) — makes this a fixed-probability `Resolve`, the death probability the case-fatality ratio.
 
 ```julia
 cfr = 0.12
 
-pathogen_a = update(
+pathogen_a = fill_events(
     skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -109,7 +109,7 @@ probs(outcome)
 The point of separating topology from fill: the same `skeleton` builds a second pathogen's tree with no change to the diagram, only the numbers.
 
 ```julia
-pathogen_b = update(
+pathogen_b = fill_events(
     skeleton;
     onset = Gamma(2.3, 0.9),
     admission = LogNormal(0.7, 0.3),
@@ -128,7 +128,7 @@ Every fill still goes through the same validation: an unfilled hole is rejected 
 
 ```julia
 incomplete = try
-    update(skeleton; onset = Gamma(2.0, 1.0), admission = LogNormal(0.5, 0.4))
+    fill_events(skeleton; onset = Gamma(2.0, 1.0), admission = LogNormal(0.5, 0.4))
     nothing
 catch err
     err
@@ -143,10 +143,10 @@ sprint(showerror, incomplete)
 
 ## A racing-hazard fill
 
-The same `|` group becomes a [`Compete`](/lib/public#ComposedDistributions.Compete) instead when every branch is filled with a bare distribution, no probabilities: the split then follows from which cause-specific delay fires first, not a fixed rate.
+The same `|` group becomes a [`Compete`](@ref) instead when every branch is filled with a bare distribution, no probabilities: the split then follows from which cause-specific delay fires first, not a fixed rate.
 
 ```julia
-racing = update(
+racing = fill_events(
     skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -173,7 +173,7 @@ parallel_skeleton = @events begin
     onset → (admission & notification)
 end
 
-parallel_tree = update(
+parallel_tree = fill_events(
     parallel_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -219,10 +219,10 @@ end
 EventSkeleton(onset → admission → (icu → death | discharge))
 ```
 
-A branch that is itself a multi-step chain has no single probability to carry, so the fill can only read it as a racing hazard: a `|` group with any nested chain builds a [`Compete`](/lib/public#ComposedDistributions.Compete), and the death arm contributes its own icu and death steps.
+A branch that is itself a multi-step chain has no single probability to carry, so the fill can only read it as a racing hazard. A `|` group with any nested chain builds a [`Compete`](@ref), and the death arm contributes its own icu and death steps.
 
 ```julia
-nested_tree = update(
+nested_tree = fill_events(
     nested_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -246,7 +246,7 @@ Sequential (2 steps)
 When two branches share one delay parameter, fill both holes with a [`shared`](/lib/public#ComposedDistributions.shared) leaf carrying the same tag. The two occurrences are then treated as one free parameter: [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table)'s `:param` rows list the `delay` group once rather than once per branch.
 
 ```julia
-tied = update(
+tied = fill_events(
     parallel_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = shared(:delay, Gamma(1.0, 1.0)),
@@ -280,7 +280,7 @@ composed table (13 rows)
 A fill value is any valid leaf, not only a plain distribution: an [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) leaf carries literature uncertainty on a parameter, and it fills a hole exactly like a bare distribution. Here the onset delay's shape is uncertain rather than fixed at `2.0`.
 
 ```julia
-uncertain_tree = update(
+uncertain_tree = fill_events(
     skeleton;
     onset = (@uncertain Gamma(Normal(2.0, 0.3), 1.0)),
     admission = LogNormal(0.5, 0.4),
@@ -334,7 +334,7 @@ regional = varying(
     covariate = :region, reference = Gamma(2.0, 1.0)
 )
 
-varying_tree = update(
+varying_tree = fill_events(
     skeleton;
     onset = regional,
     admission = LogNormal(0.5, 0.4),
@@ -349,10 +349,10 @@ has_varying(varying_tree)
 true
 ```
 
-[`instantiate`](/lib/public#ComposedDistributions.instantiate) resolves the tree against a [`Context`](/lib/public#ComposedDistributions.Context), looking the covariate up and swapping in the level's distribution.
+[`instantiate`](/lib/public#ComposedDistributions.instantiate) resolves the tree at a named covariate value, looking the covariate up and swapping in the level's distribution.
 
 ```julia
-south = instantiate(varying_tree, Context(region = :south))
+south = instantiate(varying_tree; region = :south)
 
 event(south, :onset)
 ```
@@ -366,7 +366,7 @@ Parameters:
 
 ## Editing a filled tree
 
-A filled skeleton is an ordinary composed tree, so the topology edits apply to it directly: reuse a skeleton for the common case, then adjust the one tree that differs rather than writing a new diagram. [`splice`](/lib/public#ComposedDistributions.splice) inserts a step around a node, here a reporting delay after admission.
+A filled skeleton is an ordinary composed tree, so the topology edits apply to it directly. Reuse a skeleton for the common case, then adjust the one tree that differs rather than writing a new diagram. The [`splice`](/lib/public#ComposedDistributions.splice) verb inserts a step around a node, here a reporting delay after admission.
 
 ```julia
 with_report = splice(
@@ -406,7 +406,7 @@ triage_skeleton = @events begin
     onset → admission → (death | discharge | transfer)
 end
 
-triage = update(
+triage = fill_events(
     triage_skeleton;
     onset = Gamma(2.0, 1.0),
     admission = LogNormal(0.5, 0.4),
@@ -426,7 +426,7 @@ probs(event(dropped, :death_or_discharge_or_transfer))
 
 ## Bulk edits through the parameter table
 
-[`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) is a Tables.jl table, and [`update`](/lib/public#ComposedDistributions.update)`(tree, table)` folds one back in (its `:node`/`:attribute` rows are filtered out first), so the table is a round-trip edit surface: read it, change a `value` (or a whole column, in a `DataFrame` or a spreadsheet), and apply it in one call. Re-applying the unchanged table is a no-op.
+[`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) is a Tables.jl table, and [`update`](/lib/public#ComposedDistributions.update)`(tree, table)` folds one back in. Its `:node`/`:attribute` rows are filtered out first, so the table is a round-trip edit surface: read it, change a `value` (or a whole column, in a `DataFrame` or a spreadsheet), and apply it in one call. Re-applying the unchanged table is a no-op.
 
 ```julia
 tbl = composed_to_table(pathogen_a)
@@ -461,9 +461,17 @@ Parameters:
 ```
 
 ## Summary
-- [`@events`](/lib/public#ComposedDistributions.@events) lowers a `→`/`|`/`&` operator diagram to an
+- [`@events`](/lib/public#ComposedDistributions.@events) lowers a `→`/`|`/`&` operator diagram to a skeleton: names and structure, no distributions.
 
-[`EventSkeleton`](/lib/public#ComposedDistributions.EventSkeleton): names and structure, no distributions. - [`update`](/lib/public#ComposedDistributions.update)`(skeleton; name = fill, ...)` fills every hole and builds the concrete tree through the ordinary composer verbs, validating that every hole is filled and every fill key names a hole. - The `|` group becomes a [`Resolve`](/lib/public#ComposedDistributions.Resolve) or a [`Compete`](/lib/public#ComposedDistributions.Compete) depending on whether the fill values carry probabilities; a branch that is itself a nested chain has no probability to carry, so it forces a `Compete`. - A fill value is any valid leaf — a plain distribution, a [`shared`](/lib/public#ComposedDistributions.shared) leaf, an [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) leaf, a [`varying`](/lib/public#ComposedDistributions.varying) leaf, or a pre-built subtree — so one skeleton reuses across pathogens, regions or scenarios by filling it differently each time. - A filled skeleton is an ordinary composed tree, so [`splice`](/lib/public#ComposedDistributions.splice), [`prune`](/lib/public#ComposedDistributions.prune) and [`update`](/lib/public#ComposedDistributions.update) edit it, and [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) with `update(tree, table)` is a round-trip bulk-edit surface. - A group's auto-name (`_or_` for one_of, `_and_` for parallel) is structural; a fill names only the branch holes, never the group.
+- [`fill_events`](/lib/public#ComposedDistributions.fill_events), called as `fill_events(skeleton; name = fill, ...)`, fills every hole and builds the concrete tree through the ordinary composer verbs, validating that every hole is filled and every fill key names a hole.
+
+- The `|` group becomes a [`Resolve`](@ref) or a [`Compete`](@ref) depending on whether the fill values carry probabilities; a branch that is itself a nested chain has no probability to carry, so it forces a `Compete`.
+
+- A fill value is any valid leaf: a plain distribution, a [`shared`](/lib/public#ComposedDistributions.shared) leaf, an [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) leaf, a [`varying`](/lib/public#ComposedDistributions.varying) leaf, or a pre-built subtree. One skeleton is reused across pathogens, regions or scenarios by filling it differently each time.
+
+- A filled skeleton is an ordinary composed tree, so [`splice`](/lib/public#ComposedDistributions.splice), [`prune`](/lib/public#ComposedDistributions.prune) and [`update`](/lib/public#ComposedDistributions.update) edit it, and [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) with `update(tree, table)` is a round-trip bulk-edit surface.
+
+- A group's auto-name (`_or_` for one_of, `_and_` for parallel) is structural; a fill names only the branch holes, never the group.
 
 ## Where next
 - [Composing distributions](/tutorials/composing-distributions#composing-distributions) is the full verb walkthrough behind the tree `update` builds.

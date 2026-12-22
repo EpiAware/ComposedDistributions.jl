@@ -1,6 +1,6 @@
 # Frequently asked questions
 
-Short answers to the questions this package tends to raise. For a full walkthrough see [Composing distributions](/tutorials/composing-distributions#composing-distributions), and for the verb map see the [Concepts](/explanation/concepts#concepts) page.
+Short answers to the questions this package tends to raise. For a worked example see [Composing distributions](/tutorials/composing-distributions#composing-distributions), and for the verb map see the [Concepts](/explanation/concepts#concepts) page.
 
 ## Where did censoring go?
 
@@ -36,19 +36,20 @@ The first form keeps which outcome fired; the second keeps only the time.
 
 ## I'm migrating from CensoredDistributions' `compose`: what changed?
 
-CensoredDistributions' `compose` took varargs pairs, `compose(:a => d1, :b => d2)`. This package's `compose` takes a `NamedTuple`, `compose((a = d1, b = d2))`, as its primary spelling, because a `NamedTuple` also carries recursively-nested branch names for tables and matrices, where a flat pairs list cannot. The varargs-pairs spelling still works: `compose(:a => d1, :b => d2, ...)` is a thin convenience method that lowers to the `NamedTuple` form and returns the identical stack, so existing CensoredDistributions-style call sites keep working unmodified. Prefer the `NamedTuple` form in new code.
+CensoredDistributions' `compose` took varargs pairs, `compose(:a => d1, :b => d2)`. This package's `compose` takes a `NamedTuple`, `compose((a = d1, b = d2))`, because a `NamedTuple` also carries recursively-nested branch names for tables and matrices, where a flat pairs list cannot. There is no pairs spelling. For names computed at run time, build the `NamedTuple` first: `compose(NamedTuple(pairs))`.
 
 ## How do I get the total-delay distribution of a chain?
 
-A [`Sequential`](/lib/public#ComposedDistributions.Sequential) chain models each step separately; to collapse it to the single distribution of its origin-to-final gap, use [`observed_distribution`](/lib/public#ComposedDistributions.observed_distribution), which convolves the steps into one delay. For two standalone delays that are not part of a tree, ConvolvedDistributions.jl's `convolved` gives their sum `X + Y` directly. See [Delay chains, additive moments, and collapsing](/tutorials/linear-chain#linear-chain) for a worked example.
+A [`Sequential`](@ref) chain models each step separately; to collapse it to the single distribution of its origin-to-final gap, use [`observed_distribution`](/lib/public#ComposedDistributions.observed_distribution), which convolves the steps into one delay. For two standalone delays that are not part of a tree, ConvolvedDistributions.jl's `convolved` gives their sum `X + Y` directly. See [Delay chains, additive moments, and collapsing](/tutorials/linear-chain#linear-chain) for a worked example.
 
 ## How do I push a time series through a tree?
 
-Load ComposableRecurrences and call [`event_convolutions`](/lib/public#ComposedDistributions.event_convolutions) on the tree. It returns one `Convolution` operator per output event, keyed by event name, and each applies to a series of origin events:
+Load ComposableRecurrences and LoweredDistributions and call `lower(tree, Expectation)`, from the [LoweredDistributions extension](/extensions/lowered-distributions#extension-lowered-distributions). It returns one `Convolution` operator per output event, keyed by event name, and each applies to a series of origin events:
 
 ```julia
 using ComposedDistributions, ComposableRecurrences, CensoredDistributions
 using Distributions
+using LoweredDistributions: lower, Expectation
 
 tree = sequential(
     :onset_admit => Gamma(2.0, 1.5),
@@ -57,12 +58,12 @@ tree = sequential(
         :discharge => (Gamma(3.0, 1.0), 0.8)
     )
 )
-ops = event_convolutions(tree; lags = 20)
+ops = lower(tree, Expectation; max_delay = 40)
 onsets = fill(10.0, 40)
 expected = map(op -> op(onsets), ops)   # admit, death and discharge series
 ```
 
-Each link of a chain is censored on the grid and the links are convolved, so loading CensoredDistributions supplies the default double interval censoring. A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay. A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly. Resolve uncertain or varying leaves first with [`update`](/lib/public#ComposedDistributions.update) or [`instantiate`](/lib/public#ComposedDistributions.instantiate).
+Each link of a chain is censored on the grid and the links are convolved, so loading CensoredDistributions supplies the default double interval censoring. Each delay's kernel reaches its 0.999 quantile by default (set `cutoff` to change the share left out), and a truncated delay uses its upper bound. `max_delay` caps every delay, and an error names any delay it would cut by more than `cutoff`. A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay. A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly. Resolve uncertain or varying leaves first with [`update`](/lib/public#ComposedDistributions.update) or [`instantiate`](/lib/public#ComposedDistributions.instantiate).
 
 ## How do I fix a parameter across branches?
 
@@ -70,11 +71,11 @@ Use [`shared`](/lib/public#ComposedDistributions.shared) or [`tie`](/lib/public#
 
 ## Why is my `logpdf` `-Inf`?
 
-A composed `logpdf` is `-Inf` when a value falls outside a leaf's support. The commonest cause is a negative or zero value scored against a positive-support delay, such as a `Gamma` or `LogNormal`. When scoring a whole record, check that every value sits in its own leaf's support and that the record is laid out in the tree's event order (see [`event_names`](/lib/public#ComposedDistributions.event_names)); a value in the wrong slot can land outside the leaf that scores it.
+A composed `logpdf` is `-Inf` when a value falls outside a leaf's support. The commonest cause is a negative or zero value scored against a positive-support delay, such as a `Gamma` or `LogNormal`. When scoring a whole record, check that every value sits in its own leaf's support and that the record is laid out in the tree's event order (see [`event_names`](/lib/public#ComposedDistributions.event_names)). A value in the wrong slot can land outside the leaf that scores it.
 
 ## How do I fit a composed distribution to data?
 
-Mark the parameters to estimate by building a leaf with [`uncertain`](/lib/public#ComposedDistributions.uncertain), or promote a leaf/subtree/whole tree already in place with [`uncertain`](/lib/public#ComposedDistributions.uncertain)`(tree, ...)` / `uncertain(tree)`, then hand the tree and data to DistributionsInference.jl's `distribution_to_logdensity` for a `LogDensityProblems`-conformant posterior, or its `distribution_to_turing` to wrap it as a `DynamicPPL` model for direct sampling with Turing.jl. Its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) covers the full pipeline, including reading a fitted chain back onto the tree.
+Mark the parameters to estimate by building a leaf with [`uncertain`](/lib/public#ComposedDistributions.uncertain), or promote a leaf/subtree/whole tree already in place with [`uncertain`](/lib/public#ComposedDistributions.uncertain)`(tree, ...)` / `uncertain(tree)`. Then hand the tree and data to DistributionsInference.jl's `distribution_to_logdensity` for a `LogDensityProblems`-conformant posterior, or its `distribution_to_turing` to wrap it as a `DynamicPPL` model for direct sampling with Turing.jl. Its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) covers the full pipeline, including reading a fitted chain back onto the tree.
 
 ## Is a composed distribution really a `Distribution`?
 
