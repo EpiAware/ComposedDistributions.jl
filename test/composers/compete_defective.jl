@@ -329,3 +329,29 @@ end
     sub_2, _ = quadgk(t -> pdf(g, t) * ccdf(other, t), 0.5, 2.0; rtol = 1.0e-12)
     @test cdf(gt, 2.0) ≈ sub_2 / p_gated_ref atol = 1.0e-10
 end
+
+@testitem "Compete: discrete causes and fixed cut-offs" begin
+    using ComposedDistributions, Distributions, Test
+    using ModifiedDistributions: thin
+
+    E = Exponential(2.0)
+    @test_throws "at most one discrete delay" compete(
+        :a => Poisson(2.0), :b => Geometric(0.3)
+    )
+
+    # One discrete delay scores a record exactly: its mass, and the other cause
+    # still waiting. It has no density to integrate.
+    race = compete(:a => Geometric(0.3), :b => E)
+    rec = (event_1 = 0.0, a = 2.0, b = missing)
+    @test logpdf(race, rec) ≈ logpdf(Geometric(0.3), 2) + logccdf(E, 2.0)
+    @test_throws "needs continuous delays" probs(race)
+    @test_throws "needs continuous delays" outcome_time(race, :b)
+
+    # A fixed cut-off wins when the other cause is still waiting.
+    for cut in (Dirac(3.0), shared(:cut, Dirac(3.0)), Dirac(1.0) + 2.0)
+        @test probs(compete(:a => E, :b => cut)).b ≈ ccdf(E, 3.0)
+    end
+    # One that may not happen can race, but its share has no closed form here.
+    maybe = compete(:a => E, :b => thin(Dirac(3.0), 0.5), :c => Dirac(4.0))
+    @test_throws "needs continuous delays" probs(maybe)
+end
