@@ -545,6 +545,9 @@ end
     end
     fitted_infections(θ) = logpdf(law(θ[2]), infections_tree(θ[1]))
     fitted_contacts(θ) = logpdf(law(θ[2]), contacts_tree(θ[1]))
+    fitted_end(θ) = logpdf(
+        law(θ[2]), merge(infections_tree(1.7), (obs_time = 2.3 + θ[1],))
+    )
     θ_tree = [1.7, 5.0]
     function slopes(f)
         h = 1.0e-5
@@ -583,6 +586,7 @@ end
     backend = AutoMooncake(config = nothing)
     @test tree_gradient_matches(fitted_infections, backend)
     @test tree_gradient_matches(fitted_contacts, backend)
+    @test tree_gradient_matches(fitted_end, backend)
 end
 
 @testitem "Mooncake forward: fitted times in a tree" setup = [
@@ -591,15 +595,19 @@ end
     using Mooncake
     @test tree_gradient_matches(fitted_infections, AutoMooncakeForward())
     @test tree_gradient_matches(fitted_contacts, AutoMooncakeForward())
+    @test tree_gradient_matches(fitted_end, AutoMooncakeForward())
 end
 
 @testitem "Enzyme reverse: fitted times in a tree" setup = [
     FittedTreeAD,
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
     using Enzyme
-    @test tree_gradient_matches(
-        fitted_infections, AutoEnzyme(mode = Enzyme.Reverse)
-    )
+    plain = AutoEnzyme(mode = Enzyme.Reverse)
+    @test tree_gradient_matches(fitted_infections, plain)
+    # A fitted `obs_time` alone gives the right gradient or `NaN`, never zero.
+    slope = first(gradient(fitted_end, plain, θ_tree))
+    exact = first(slopes(fitted_end))
+    @test isnan(slope) || isapprox(slope, exact; rtol = 1.0e-6)
     active = Enzyme.set_runtime_activity(Enzyme.Reverse)
     @test_throws "runtime activity" gradient(
         fitted_infections, AutoEnzyme(mode = active), θ_tree
@@ -613,6 +621,7 @@ end
     plain = AutoEnzyme(mode = Enzyme.Forward)
     @test tree_gradient_matches(fitted_infections, plain)
     @test tree_gradient_matches(fitted_contacts, plain)
+    @test tree_gradient_matches(fitted_end, plain)
     active = Enzyme.set_runtime_activity(Enzyme.Forward)
     @test_throws "runtime activity" gradient(
         fitted_infections, AutoEnzyme(mode = active), θ_tree

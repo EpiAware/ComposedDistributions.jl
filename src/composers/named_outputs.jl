@@ -233,8 +233,9 @@ end
 # A term of the score in its type `T`, for records whose type is only known at
 # run time. `T` comes from the law, so it is `Float64` when only a record holds
 # a parameter.
-_score_term(::Type{T}, x) where {T} = convert(T, x)::T
-_score_term(::Type{Float64}, x) = _data_float(x)
+_score_term(::Type{T}, x) where {T} = _as_score(T, x)::T
+_as_score(::Type{T}, x) where {T} = convert(T, x)
+_as_score(::Type{Float64}, x) = _data_float(x)
 
 # A time read from such a record, or a score of one, as a `Float64`.
 _data_float(x::Union{AbstractFloat, Integer, Rational}) = Float64(x)

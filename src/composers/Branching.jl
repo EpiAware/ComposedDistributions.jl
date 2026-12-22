@@ -764,7 +764,8 @@ end
 function _contact_logpdf(
         ::Type{T}, c::AbstractOneOf, tree, i::Int, j::Int
     ) where {T}
-    return _score_term(T, logpdf(c, _contact_record(event_names(c), tree, i, j)))
+    record = _contact_record(event_names(c), tree, i, j)
+    return _score_term(T, logpdf(c, record))
 end
 function _contact_logpdf(::Type{T}, c, tree, i::Int, j::Int) where {T}
     time = _contact_time(tree, j)

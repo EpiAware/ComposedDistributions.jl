@@ -1250,7 +1250,7 @@ end
 function _sum_mixed_rows(::Type{T}, c::AbstractOneOf, rows) where {T}
     total = zero(T)
     for r in rows
-        total += _score_term(T, logpdf(c, r))::T
+        total += _score_term(T, logpdf(c, r))
     end
     return total
 end

@@ -228,3 +228,14 @@ end
         @test @inferred(logpdf(node, rows)) ≈ sum(r -> logpdf(node, r), rows)
     end
 end
+
+@testitem "logpdf of a transmission tree infers" begin
+    using ComposedDistributions, Distributions, Random, Test
+
+    law = branching(
+        Poisson(1.5), sequential(:onset => Gamma(2.0, 1.0)), Exponential(5.0);
+        seeds = Exponential(4.0)
+    )
+    tree = rand(Xoshiro(1), law; max_time = 10.0)
+    @test @inferred(logpdf(law, tree)) isa Float64
+end
