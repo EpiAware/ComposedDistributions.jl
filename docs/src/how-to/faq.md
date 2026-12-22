@@ -22,7 +22,7 @@ node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => Gamma(2.0, 1.5))
 rand(Xoshiro(1), node)
 ```
 
-For the compact `(outcome, time)` pair pass [`rand`](@ref)`(node; outcome = true)`; for the marginal time to resolution alone (discarding which outcome fired) sample [`as_mixture`](@ref)`(node)`.
+For the compact `(outcome, time)` pair pass `rand(node; outcome = true)`; for the marginal time to resolution alone (discarding which outcome fired) sample [`as_mixture`](@ref)`(node)`.
 
 ```@example faq
 rand(Xoshiro(1), node; outcome = true),
@@ -40,7 +40,7 @@ For names computed at run time, build the `NamedTuple` first: `compose(NamedTupl
 
 ## How do I get the total-delay distribution of a chain?
 
-A [`Sequential`](@ref) chain models each step separately; to collapse it to the single distribution of its origin-to-final gap, use [`observed_distribution`](@ref), which convolves the steps into one delay.
+A [`Sequential`](@ref ComposedDistributions.Sequential) chain models each step separately; to collapse it to the single distribution of its origin-to-final gap, use [`observed_distribution`](@ref), which convolves the steps into one delay.
 For two standalone delays that are not part of a tree, ConvolvedDistributions.jl's `convolved` gives their sum `X + Y` directly.
 See [Delay chains, additive moments, and collapsing](@ref linear-chain) for a worked example.
 

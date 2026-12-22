@@ -8,7 +8,7 @@ This page maps the modelling concepts to the verbs that build them, so you can f
 The package has four layers, each building on the one before.
 
 - **Leaves** are any type implementing the `Distributions.jl` univariate interface, used directly as the per-event delays.
-  A leaf can also resolve later: a [`Varying`](@ref) leaf maps an observed covariate to a distribution, and an [`Uncertain`](@ref) leaf carries distribution-valued parameters.
+  A leaf can also resolve later: a [`Varying`](@ref ComposedDistributions.Varying) leaf maps an observed covariate to a distribution, and an [`Uncertain`](@ref ComposedDistributions.Uncertain) leaf carries distribution-valued parameters.
 - **Composers** wire named leaves into an event tree ([`compose`](@ref) and the five composers).
 - **Combination and lowering** join or collapse whole delays (`convolved`, `difference`, [`observed_distribution`](@ref)).
 - **Parameters and edits** read and reshape an assembled tree ([`composed_to_table`](@ref), [`update`](@ref ComposedDistributions.update), [`prune`](@ref ComposedDistributions.prune), [`splice`](@ref ComposedDistributions.splice)).
@@ -24,11 +24,11 @@ See the [Getting started](@ref getting-started) walkthrough for a side-by-side e
 | Verb | What it does | Returns |
 |---|---|---|
 | `compose` | lowers a NamedTuple, table or matrix to the stack | a composer |
-| `sequential` | a conjunctive chain, where steps add up | [`Sequential`](@ref) |
-| `parallel` | independent branches off one shared origin | [`Parallel`](@ref) |
-| `resolve` | one outcome occurs by a fixed probability | [`Resolve`](@ref) |
-| `compete` | racing hazards, the first to fire wins | [`Compete`](@ref) |
-| `choose` | a data field picks the branch | [`Choose`](@ref) |
+| `sequential` | a conjunctive chain, where steps add up | [`Sequential`](@ref ComposedDistributions.Sequential) |
+| `parallel` | independent branches off one shared origin | [`Parallel`](@ref ComposedDistributions.Parallel) |
+| `resolve` | one outcome occurs by a fixed probability | [`Resolve`](@ref ComposedDistributions.Resolve) |
+| `compete` | racing hazards, the first to fire wins | [`Compete`](@ref ComposedDistributions.Compete) |
+| `choose` | a data field picks the branch | [`Choose`](@ref ComposedDistributions.Choose) |
 | `shared` | tags a leaf as a tied parameter group at build time | a tied leaf |
 | `tie` | ties leaves at named paths into one parameter group | a tied tree |
 | `@events` | a readable `→`/`\|`/`&` operator diagram of a topology, structure only, filled later with `fill_events` | [`@events`](@ref) |
@@ -83,11 +83,11 @@ The deferred-leaf verbs are worked through in [Multi-strata trees and parameter 
 
 | Modelling concept | Primitive | What it builds |
 |---|---|---|
-| Steps in series (a chain) | `sequential` / `compose` with a `Vector` value | [`Sequential`](@ref) |
-| Branches off one shared origin | `parallel` / `compose` with a `NamedTuple` | [`Parallel`](@ref) |
-| One outcome by fixed probability | `resolve` | [`Resolve`](@ref) |
-| Racing outcomes (first to fire wins) | `compete` | [`Compete`](@ref) |
-| A data field selects the sub-model | `choose` | [`Choose`](@ref) |
+| Steps in series (a chain) | `sequential` / `compose` with a `Vector` value | [`Sequential`](@ref ComposedDistributions.Sequential) |
+| Branches off one shared origin | `parallel` / `compose` with a `NamedTuple` | [`Parallel`](@ref ComposedDistributions.Parallel) |
+| One outcome by fixed probability | `resolve` | [`Resolve`](@ref ComposedDistributions.Resolve) |
+| Racing outcomes (first to fire wins) | `compete` | [`Compete`](@ref ComposedDistributions.Compete) |
+| A data field selects the sub-model | `choose` | [`Choose`](@ref ComposedDistributions.Choose) |
 | Tie a leaf across branches | `shared` / `tie` | one shared parameter group |
 | A topology reused across pathogens or settings | `@events` + `fill_events(skeleton; ...)` | [`@events`](@ref) |
 | Sum of two independent delays | `convolved` | `Convolved` |
@@ -99,8 +99,8 @@ The deferred-leaf verbs are worked through in [Multi-strata trees and parameter 
 | Flat / nested event names | `event_names` / `event_tree` | the record key names |
 | Replace values or whole nodes | `update` | a same-shape tree |
 | Drop or insert a branch | `prune` / `splice` | an edited tree |
-| A leaf that varies with a covariate | `varying`, resolved by `instantiate` | [`Varying`](@ref) |
-| A leaf with parameter uncertainty | `uncertain`, collapsed by `update` | [`Uncertain`](@ref) |
+| A leaf that varies with a covariate | `varying`, resolved by `instantiate` | [`Varying`](@ref ComposedDistributions.Varying) |
+| A leaf with parameter uncertainty | `uncertain`, collapsed by `update` | [`Uncertain`](@ref ComposedDistributions.Uncertain) |
 | Guard a fitting loop against unresolved leaves | `has_varying` / `has_uncertain` | a `Bool` |
 
 Read [Composing distributions](@ref composing-distributions) for each verb worked through end to end.

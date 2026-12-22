@@ -175,7 +175,7 @@ The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the m
    The built-in overrides in `composed_moments.jl` show the fallback rule when the underlying family has no closed form.
 4. Implement `extra_leaf_params` and `set_extra_leaf_params` only when the wrapper owns a free parameter beyond the inner delay's native ones.
 5. Add a `leaf_detail_lines` method when the wrapper's raw struct dump would clutter an `inspect` tree.
-6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(get_dist(w), ctx)` when the wrapper can hold a [`Varying`](@ref) leaf.
+6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(get_dist(w), ctx)` when the wrapper can hold a [`Varying`](@ref ComposedDistributions.Varying) leaf.
    The default returns a leaf unchanged, so without it a varying delay under the wrapper is never resolved.
 7. Add a `ComposableRecurrences.delay_masses(w, lags; width = 1)` method, in your package's ComposableRecurrences extension, when the wrapper's masses on a grid are not those of censoring its own `cdf` (a series scaling, say).
    A tree's kernels then use those masses in a chain or a `Resolve` outcome.
@@ -349,7 +349,7 @@ A node with exactly one flat slot (occupying a single named position, like the o
 
 ## The one_of-outcome family: `AbstractOneOf`
 
-The two one_of-outcome nodes share the supertype `AbstractOneOf`: [`Resolve`](@ref) (the fixed-probability mixture, cause and timing independent) and [`Compete`](@ref) (racing hazards, with the winning probability derived from the hazards).
+The two one_of-outcome nodes share the supertype `AbstractOneOf`: [`Resolve`](@ref ComposedDistributions.Resolve) (the fixed-probability mixture, cause and timing independent) and [`Compete`](@ref ComposedDistributions.Compete) (racing hazards, with the winning probability derived from the hazards).
 `AbstractOneOf` subtypes `AbstractComposedDistribution{Univariate, Continuous}`, so the one_of family is the univariate arm of the composer hierarchy.
 Both are univariate marginals, so each occupies a single flat slot and satisfies the node contract through the univariate-leaf base case, and is not subject to the "what this does not yet cover" gap above.
 
@@ -367,7 +367,7 @@ Both nodes are members of the one_of family.
 
 ### A custom delay as a `Compete` cause
 
-A cause of a [`Compete`](@ref) can be any univariate delay, including a custom leaf or wrapper type.
+A cause of a [`Compete`](@ref ComposedDistributions.Compete) can be any univariate delay, including a custom leaf or wrapper type.
 A defective cause follows the ecosystem convention that ConvolvedDistributions owns: its `cdf` and `pdf` are already scaled by its occurrence probability `p`, so `cdf(d, Inf) == p`.
 The race uses each cause's survival `1 - cdf` and density as they are, so it is defective too, with occurrence probability `1 - ∏ (1 - p_k)`.
 Such a type provides these methods on top of the univariate interface:
@@ -385,7 +385,7 @@ ModifiedDistributions' `thin` and `gate` follow this convention: each is a defec
 
 ### A branch whose `logpdf` is not its density
 
-A [`Resolve`](@ref) mixture and a [`Compete`](@ref) race form their model quantities (marginal density, `cdf`, `quantile`, `probs` and the cause kernels behind `lower(tree, Expectation)`) from each branch's density, read through [`ComposedDistributions.branch_logdensity`](@ref).
+A [`Resolve`](@ref ComposedDistributions.Resolve) mixture and a [`Compete`](@ref ComposedDistributions.Compete) race form their model quantities (marginal density, `cdf`, `quantile`, `probs` and the cause kernels behind `lower(tree, Expectation)`) from each branch's density, read through [`ComposedDistributions.branch_logdensity`](@ref).
 The default is the branch's own `logpdf`.
 A wrapper whose `logpdf` is not the density of its `cdf`, such as a likelihood weight, adds a `branch_logdensity` method returning the density underneath, so the model quantities ignore the weight.
 The record likelihood of an observed outcome, `logpdf(node, record)`, still uses the branch's own `logpdf`, so a weight there still weights that record.

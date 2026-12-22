@@ -10,7 +10,7 @@ A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_nam
 Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record.
 [`event_record`](@ref) converts a step draw from a chain into an event-time record.
 
-In a step-keyed record, a [`Resolve`](@ref) or [`Compete`](@ref) node nested as a step or branch takes one slot.
+In a step-keyed record, a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) node nested as a step or branch takes one slot.
 A draw fills that slot with a nested record keyed by the node's outcomes: the outcome that occurred holds its time and the others are `missing`.
 For example, `(contact = (transmit = missing, isolate = 1.29), onset = 3.73)`.
 `logpdf` scores a nested record as the time and the outcome jointly.
@@ -41,7 +41,7 @@ The observed events (exact or windowed) anchor the likelihood.
 Between two anchors, the steps act as one delay: when an intermediate event is missing, the steps on either side of it are convolved.
 A windowed anchor's time is integrated over its window, and the first anchor's time is taken as uniform on its window.
 
-For a [`Resolve`](@ref) or [`Compete`](@ref) node, the observed outcome's delay links the origin to the outcome.
+For a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) node, the observed outcome's delay links the origin to the outcome.
 For a `Resolve`, that delay is scaled by the outcome's branch probability.
 For a `Compete`, the delay is the cause's share of the race.
 An observed non-occurrence (a [`no_event`](@ref) outcome) scores its probability alone.
@@ -84,14 +84,14 @@ Every record must have an `obs_time`, an observed origin, and an observed select
 
 `truncated`, `censored`, `primary_censored` and `interval_censored` act on a single observed time.
 Applied to a tree, they act on the tree's own observed time when it has one.
-For a [`Sequential`](@ref) chain that is the total time from origin to the last event.
-For a [`Resolve`](@ref) or [`Compete`](@ref) it is the time the node resolves.
+For a [`Sequential`](@ref ComposedDistributions.Sequential) chain that is the total time from origin to the last event.
+For a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) it is the time the node resolves.
 The result is an ordinary censored or truncated distribution of that time, so the outcome label and the intermediate events are not kept.
 A tree that may end with no event gives a defective time, whose cdf tops out at the tree's occurrence probability.
 Truncation conditions on the event happening within its bounds, and censoring places a never-occurring event beyond the upper bound.
 A tree with an uncertain or varying leaf stays a tree until it is resolved with [`update`](@ref ComposedDistributions.update) or [`instantiate`](@ref).
 Until then a draw resolves the uncertain leaves afresh each time, scoring an uncertain tree is an error, and a varying leaf scores at its reference.
-A tree with several endpoints, such as a [`Parallel`](@ref), has no single observed time, and these verbs refuse it.
+A tree with several endpoints, such as a [`Parallel`](@ref ComposedDistributions.Parallel), has no single observed time, and these verbs refuse it.
 Censor its leaves instead, or score its records with `obs_time` and `truncated(tree; on = event)`.
 
 ## Laws that may not occur
@@ -102,7 +102,7 @@ A tree draw leaves an event that did not occur `missing`, and in a chain every l
 
 ## Unresolved uncertain leaves
 
-An [`Uncertain`](@ref) leaf carries distributions for its parameters.
+An [`Uncertain`](@ref ComposedDistributions.Uncertain) leaf carries distributions for its parameters.
 Scoring it before those parameters are resolved would use the template's values rather than the marginal, so scoring refuses until the leaf is resolved, for example with `update(tree, unflatten(tree, θ))`.
 
 ## Choices made here

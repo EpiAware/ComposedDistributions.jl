@@ -4,7 +4,7 @@
 #
 # A multi-step delay is a chain: each step adds an independent delay onto the
 # previous event.
-# [`Sequential`](@ref) composes the steps, and the chain is one distribution over
+# [`Sequential`](@ref ComposedDistributions.Sequential) composes the steps, and the chain is one distribution over
 # the whole origin-to-final gap.
 # When every step is an `Exponential` with the same rate, the total is an Erlang
 # (a `Gamma` with integer shape), the linear chain trick.
@@ -68,7 +68,7 @@ event_names(tree)
 
 # ## Summary
 #
-# - A [`Sequential`](@ref) chain composes per-step delays into one distribution
+# - A [`Sequential`](@ref ComposedDistributions.Sequential) chain composes per-step delays into one distribution
 #   over the whole gap.
 # - The overall `mean` and `var` are additive over the steps.
 # - [`observed_distribution`](@ref) collapses the chain to its convolved total.

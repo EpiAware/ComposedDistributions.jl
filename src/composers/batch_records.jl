@@ -36,10 +36,10 @@ the flat single-record `logpdf(d, ::AbstractVector{<:Real})` method, so a
 scalar-valued record vector is never mistaken for a batch (and vice versa). The
 concrete `Sequential`/`Parallel` methods (rather than a `Union`) keep this
 strictly more specific than the flat per-type methods, so dispatch is
-unambiguous. A column table (as [`rand`](@ref)`(d, n)` returns) is scored by the
+unambiguous. A column table (as `rand(d, n)` returns) is scored by the
 `NamedTuple` method's table branch.
 
-See also: [`rand`](@ref), [`event_names`](@ref)
+See also: `rand`, [`event_names`](@ref)
 """
 function logpdf(d::Sequential, x::AbstractVector{<:NamedTuple})
     return sum(logpdf(d, r) for r in x)
@@ -76,7 +76,7 @@ logpdf(d, rand(Xoshiro(1), d, 4))
 -7.008792454665993
 ```
 
-See also: [`rand`](@ref), [`Choose`](@ref)
+See also: `rand`, [`Choose`](@ref)
 """
 function logpdf(
         d::Choose, x::AbstractVector{<:NamedTuple};

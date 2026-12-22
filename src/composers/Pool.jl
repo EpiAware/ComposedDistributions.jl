@@ -1072,7 +1072,7 @@ Base.rand(rng::AbstractRNG, p::Pool) = rand(rng, p.population)
 @doc """
 Draw `n` independent marginal draws of one pooled parameter.
 
-Mirrors the single-draw [`rand`](@ref)`(::Pool)`: delegates to the
+Mirrors the single-draw `rand(::Pool)`: delegates to the
 population's own multi-draw `rand(rng, population, n)`. As with the
 single-draw form, this is the marginal of one pooled parameter in isolation,
 not the joint prior-predictive of a whole pooled tree.

@@ -48,7 +48,9 @@ composed table (8 rows)
 """
 module ComposedDistributions
 
-using Random: AbstractRNG, default_rng
+# `Random` is bound so a method signature naming `Random.AbstractRNG` reads
+# back in this module (the docs build checks each documented signature).
+using Random: Random, AbstractRNG, default_rng
 
 # Functions extended with new methods.
 import Distributions: params, insupport, pdf, logpdf, cdf, logcdf,

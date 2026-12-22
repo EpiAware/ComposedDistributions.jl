@@ -6,7 +6,7 @@ The package models this by generalising the **leaf**, not by adding a new compos
 A leaf becomes a map from a *context* to a distribution, and [`instantiate`](@ref) resolves a whole tree against a context.
 
 !!! note "Two cases of one concept"
-    [`Varying`](@ref) and [`Uncertain`](@ref) are the two *deferred leaves*.
+    [`Varying`](@ref ComposedDistributions.Varying) and [`Uncertain`](@ref ComposedDistributions.Uncertain) are the two *deferred leaves*.
     See [Concepts](@ref concepts) for how they differ (observed covariate vs latent parameter) and share one resolution walk.
 
 ## The two pieces
@@ -16,7 +16,7 @@ A leaf becomes a map from a *context* to a distribution, and [`instantiate`](@re
   It is the identity on fixed leaves, so existing stationary trees are untouched.
 
 !!! warning "Always `instantiate` before scoring or sampling"
-    A [`Varying`](@ref) leaf behaves as its `reference` distribution (e.g. the `t = 0` delay) until you call [`instantiate`](@ref).
+    A [`Varying`](@ref ComposedDistributions.Varying) leaf behaves as its `reference` distribution (e.g. the `t = 0` delay) until you call [`instantiate`](@ref).
     Scoring or sampling a raw tree that still holds a `Varying` leaf, with `logpdf(tree, x)` or `rand(tree)`, does **not** error.
     It silently uses the reference, which is a wrong answer against real per-record times.
     Always resolve first (`resolved = instantiate(tree; time = t)`) and score the resolved tree.
@@ -68,7 +68,7 @@ The context's region picks the southern delay.
 
 ## Node-level variation (a time-varying CFR)
 
-Because a [`Resolve`](@ref) is itself univariate, a whole node can vary with no new machinery.
+Because a [`Resolve`](@ref ComposedDistributions.Resolve) is itself univariate, a whole node can vary with no new machinery.
 Here the case-fatality ratio rises over time:
 
 ```@example varying
@@ -83,7 +83,7 @@ The resolved node is an ordinary `Resolve` with the CFR at `t = 10`.
 
 ## `Choose` resolves the same way
 
-A [`Choose`](@ref) already selects an alternative by an observed data field.
+A [`Choose`](@ref ComposedDistributions.Choose) already selects an alternative by an observed data field.
 That is the categorical case of covariate indexing, so it resolves the same way: give the selector in the context and `instantiate` collapses to the chosen branch.
 
 ```@example varying
@@ -125,7 +125,7 @@ instantiate(latent; time = 4.0, inc_shape = 2.5)  # a sampler fills θ
 This is the same generalisation as [`uncertain`](@ref), along a different index:
 
 - A `Varying` leaf keyed on a sampled parameter is the bare bridge, resolved once the sampler fills the slot.
-- [`Uncertain`](@ref) is the richer latent leaf: it also carries each parameter's **prior** (so [`composed_to_table`](@ref) rides it on the `prior` column), draws the marginal with `rand`, and collapses via [`update`](@ref ComposedDistributions.update).
+- [`Uncertain`](@ref ComposedDistributions.Uncertain) is the richer latent leaf: it also carries each parameter's **prior** (so [`composed_to_table`](@ref) rides it on the `prior` column), draws the marginal with `rand`, and collapses via [`update`](@ref ComposedDistributions.update).
 - Both are deferred leaves resolved by one machinery, so a leaf keyed on an observed covariate whose per-level parameter is itself `uncertain` is both cases at once.
 
 ## Feeding a recurrent / renewal operator

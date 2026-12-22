@@ -14,8 +14,8 @@
 # 1. Compose a record from per-event delays with [`compose`](@ref), starting
 #    from plain [Distributions.jl](https://juliastats.org/Distributions.jl)
 #    leaves.
-# 2. Build the five composers directly ([`Sequential`](@ref), [`Parallel`](@ref),
-#    [`Resolve`](@ref), [`Compete`](@ref), [`Choose`](@ref)) and see how they
+# 2. Build the five composers directly ([`Sequential`](@ref ComposedDistributions.Sequential), [`Parallel`](@ref ComposedDistributions.Parallel),
+#    [`Resolve`](@ref ComposedDistributions.Resolve), [`Compete`](@ref ComposedDistributions.Compete), [`Choose`](@ref ComposedDistributions.Choose)) and see how they
 #    nest.
 # 3. Score and simulate from one composed object.
 # 4. Read parameters and attach priors with [`composed_to_table`](@ref) and
@@ -48,8 +48,8 @@ using Random
 # [`compose`](@ref) is the front-end: it takes a friendly description and lowers
 # it to a nested stack of the composers, without introducing a new tree type.
 # A NamedTuple of bare distributions names each branch off one shared origin (a
-# [`Parallel`](@ref)); a `Vector` value is a chain of steps (a
-# [`Sequential`](@ref)).
+# [`Parallel`](@ref ComposedDistributions.Parallel)); a `Vector` value is a chain of steps (a
+# [`Sequential`](@ref ComposedDistributions.Sequential)).
 
 onset_admit = LogNormal(1.5, 0.4);
 
@@ -85,8 +85,8 @@ event_names(chain)
 # column-oriented data source builds a composer without a hand-written
 # NamedTuple.
 # A table has `name` and `dist` columns, one row per branch.
-# A `chain` column folds rows sharing a non-zero id into a [`Sequential`](@ref),
-# and a `compete`/`prob` column pair folds rows into a [`Resolve`](@ref) node
+# A `chain` column folds rows sharing a non-zero id into a [`Sequential`](@ref ComposedDistributions.Sequential),
+# and a `compete`/`prob` column pair folds rows into a [`Resolve`](@ref ComposedDistributions.Resolve) node
 # whose `prob` entries are the branch probabilities.
 
 table = [
@@ -107,19 +107,19 @@ event_names(table_stack)
 # Each front-end lowers to these composers, which can also be built directly.
 # They differ in how the branches relate.
 #
-# [`Sequential`](@ref) is a conjunctive chain: each step adds an independent
+# [`Sequential`](@ref ComposedDistributions.Sequential) is a conjunctive chain: each step adds an independent
 # delay onto the previous event.
 # The lowercase [`sequential`](@ref) verb is the public constructor; name the
 # steps with `name => dist` pairs.
 
 seq = sequential(:onset_admit => onset_admit, :admit_death => admit_death);
 
-# [`Parallel`](@ref) places independent branches off one shared origin, built
+# [`Parallel`](@ref ComposedDistributions.Parallel) places independent branches off one shared origin, built
 # with the [`parallel`](@ref) verb.
 
 par = parallel(:onset_admit => onset_admit, :onset_notif => admit_death);
 
-# [`Resolve`](@ref) is a disjunction where exactly one outcome occurs, governed
+# [`Resolve`](@ref ComposedDistributions.Resolve) is a disjunction where exactly one outcome occurs, governed
 # by fixed branch probabilities that sum to one.
 # A death-versus-discharge split makes the death probability the case-fatality
 # ratio.
@@ -150,7 +150,7 @@ mean(resolution)
 
 event_names(resolution)
 
-# [`Compete`](@ref) is the racing-hazard sibling of `Resolve`, built with the
+# [`Compete`](@ref ComposedDistributions.Compete) is the racing-hazard sibling of `Resolve`, built with the
 # [`compete`](@ref) verb from bare `name => delay` outcomes (no probabilities).
 # The cause-specific delays race, the first to fire wins, and which outcome wins
 # is coupled to when it fires.
@@ -163,7 +163,7 @@ racing = compete(:death => Gamma(1.5, 1.0), :discharge => Gamma(2.0, 1.5));
 # [Competing outcomes](@ref competing-outcomes) works through `resolve` versus
 # `compete` in full, including when to reach for each.
 
-# [`Choose`](@ref) is a data-selected disjunction: the alternatives are
+# [`Choose`](@ref ComposedDistributions.Choose) is a data-selected disjunction: the alternatives are
 # independent sub-models with different origins, and a data field picks which one
 # applies to a record.
 # Neither `Parallel` nor `Resolve` (both shared origin) expresses this.
@@ -231,7 +231,7 @@ resolved_at = coalesce(values(record.path_admit_resolve)...)
 
 logpdf(resolution, 3.0)
 
-# [`rand`](@ref)`(node; outcome = true)` draws which outcome occurs and its time
+# `rand(node; outcome = true)` draws which outcome occurs and its time
 # as a compact `(outcome, time)` pair, so a standalone draw tells you which
 # outcome won.
 
@@ -257,7 +257,7 @@ total = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4));
 #
 # A composed chain has a marginal delay from its origin to its final event.
 # The moments are additive over the steps, so `mean` and `var` of a
-# [`Sequential`](@ref) sum the per-step moments.
+# [`Sequential`](@ref ComposedDistributions.Sequential) sum the per-step moments.
 
 chain_moments = sequential(
     :onset_admit => Gamma(2.0, 1.0),
@@ -356,7 +356,7 @@ replaced = update(template, :admit_death => Gamma(3.0, 1.5));
 event(replaced, :admit_death)
 
 # Two edits that change the tree shape are kept separate.
-# [`prune`](@ref ComposedDistributions.prune) drops a branch from a node (renormalising a [`Resolve`](@ref)
+# [`prune`](@ref ComposedDistributions.prune) drops a branch from a node (renormalising a [`Resolve`](@ref ComposedDistributions.Resolve)
 # arm's remaining probabilities), and [`splice`](@ref ComposedDistributions.splice) inserts a step around a
 # node.
 
@@ -404,15 +404,15 @@ unique(tied_tbl.edge[tied_tbl.role .== :param])
 #   value is a chain.
 # - `compose(table)` (builds): Tables.jl `name`/`dist` source; a `chain` column
 #   folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve`.
-# - `sequential(:a => d1, :b => d2)` (builds): a [`Sequential`](@ref) chain
+# - `sequential(:a => d1, :b => d2)` (builds): a [`Sequential`](@ref ComposedDistributions.Sequential) chain
 #   (steps add up).
-# - `parallel(:a => d1, :b => d2)` (builds): a [`Parallel`](@ref) branch set
+# - `parallel(:a => d1, :b => d2)` (builds): a [`Parallel`](@ref ComposedDistributions.Parallel) branch set
 #   (shared origin).
-# - `resolve(:a => (d1, p1), :b => (d2, p2))` (builds): a [`Resolve`](@ref)
+# - `resolve(:a => (d1, p1), :b => (d2, p2))` (builds): a [`Resolve`](@ref ComposedDistributions.Resolve)
 #   node; the last prob may be omitted as the residual.
-# - `compete(:a => d1, :b => d2)` (builds): a [`Compete`](@ref) racing-hazard
+# - `compete(:a => d1, :b => d2)` (builds): a [`Compete`](@ref ComposedDistributions.Compete) racing-hazard
 #   node (the winning probability derived from the hazards).
-# - `choose(:a => d1, :b => d2)` (builds): a [`Choose`](@ref) disjunction (data
+# - `choose(:a => d1, :b => d2)` (builds): a [`Choose`](@ref ComposedDistributions.Choose) disjunction (data
 #   picks the branch).
 # - `convolved(d1, d2)` (builds): a `Convolved` sum `X + Y`.
 # - `difference(d1, d2)` (builds): a `Difference` `X - Y`.
@@ -445,8 +445,8 @@ unique(tied_tbl.edge[tied_tbl.role .== :param])
 #
 # - [`compose`](@ref) lowers a NamedTuple, table, or matrix to the same composer
 #   stack.
-# - [`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref)
-#   and [`Choose`](@ref) are conjunctive chains, shared-origin branches,
+# - [`Sequential`](@ref ComposedDistributions.Sequential), [`Parallel`](@ref ComposedDistributions.Parallel), [`Resolve`](@ref ComposedDistributions.Resolve), [`Compete`](@ref ComposedDistributions.Compete)
+#   and [`Choose`](@ref ComposedDistributions.Choose) are conjunctive chains, shared-origin branches,
 #   fixed-probability disjunctions, racing-hazard disjunctions and data-selected
 #   disjunctions.
 # - The composers nest, including a composer as a chain step.
