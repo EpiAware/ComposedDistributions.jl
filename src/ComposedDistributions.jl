@@ -68,12 +68,8 @@ using FastGaussQuadrature: gausslegendre
 
 import Tables
 
-# The convolution + quadrature substrate CD's own interop methods build on
-# (see composers/convolved_interop.jl and hazard_one_of.jl) — not re-exported:
-# a caller reaches ConvolvedDistributions' own surface (`convolved`,
-# `product`, the solver types, ...) with its own
-# `using ConvolvedDistributions`. Only the names CD extends or constructs
-# internally are imported here.
+# The convolution and quadrature names this package extends or uses. They are
+# not re-exported: a user loads ConvolvedDistributions for them.
 using ConvolvedDistributions: ConvolvedDistributions, convolved,
     Difference, difference,
     GaussLegendre, integrate, Convolved
@@ -245,7 +241,7 @@ include("composers/wrapped_leaves.jl")
 # The generated type-domain flat <-> nested codec (`unflatten`/`flatten`/
 # `flat_dimension`/`reconstruct`). After every composer/wrapper
 # type (Sequential/Parallel/Choose/Resolve/Compete/Uncertain/Shared/Pool) and
-# varying.jl (`has_varying`, for the `_reject_varying` guard).
+# varying.jl (`has_varying`, for the `_reject_unseen_specs` guard).
 include("composers/codec_gen.jl")
 include("composers/tree_events.jl")
 # Collapse a chain to its observed convolved total. After the composers.

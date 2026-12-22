@@ -155,10 +155,7 @@ end
 function _update(c::_CovariateResolve, params::NamedTuple, shared, merge::Val)
     names = component_names(c)
     _check_child_keys(params, names, :Resolve, shared)
-    delays = ntuple(length(names)) do i
-        _is_no_event(c.delays[i]) && return c.delays[i]
-        _update(c.delays[i], _child_params(params, names[i]), shared, merge)
-    end
+    delays = _update_children(c.delays, Val(names), params, shared, merge)
     return node_rebuild(c, delays)
 end
 _node_names(::Type{<:_CovariateResolve{n}}) where {n} = n

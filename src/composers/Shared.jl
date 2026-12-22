@@ -115,8 +115,6 @@ shared_tag(::Shared{tag}) where {tag} = tag
     inner = _peel(leaf)
     return _peeled(leaf, inner) ? shared_tag(inner) : nothing
 end
-# The underscored alias retained for internal callers and the leaf-wrapper
-# method definitions; `const` makes it the same function object.
 
 # `Shared` is transparent: every distribution method delegates to the wrapped
 # leaf, so the hot path (logpdf/rand/cdf/quantile/...) is unchanged and AD flows

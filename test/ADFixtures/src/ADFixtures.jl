@@ -349,7 +349,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
-    # the AD-safe `_logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
+    # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
     # its shape/scale.
     _push!(
         "Compete racing-hazard marginal logpdf",
@@ -630,6 +630,25 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(record -> logpdf(d, record), data)
         end,
         [0.6], (Constant(trunc_tree), Constant(records))
+    )
+
+    # A chain nested in a tree, rebuilt through two levels of `reconstruct`.
+    nested_tree = compose(
+        (
+            hospital = sequential(
+                :onset_admit => shared_u, :admit_death => LogNormal(0.5, 0.4)
+            ),
+            test = uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)),
+        )
+    )
+    _push!(
+        "Nested tree reconstruct codec",
+        (θ, tree, data) -> begin
+            d = reconstruct(tree, θ)
+            sum(record -> logpdf(d, record), data)
+        end,
+        [2.0, 0.6],
+        (Constant(nested_tree), Constant([[0.5, 2.0, 1.0], [1.0, 3.0, 2.5]]))
     )
 
     # Event-time records for a chain: whole-day onset, admission and death

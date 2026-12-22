@@ -26,13 +26,9 @@
 #
 # Used by the generated `unflatten`/`flatten`/`flat_dimension` below.
 
-# Refuse eagerly when `d` carries a `Varying` leaf with estimated parameters:
-# unlike `Uncertain`, whose row already tracks concrete template values, a
-# `Varying` leaf's row reports its `reference` only, so the codec would
-# otherwise estimate parameters the covariate map ignores. A varying leaf with
-# nothing estimated is fixed structure, so a tree holding one still encodes,
-# and a likelihood can `instantiate` it per record.
-function _reject_varying(d, what)
+# Refuse a tree whose estimated parameters the generated layout would miss: the
+# fit would run and estimate nothing for them.
+function _reject_unseen_specs(d, what)
     _estimated_varying(d) && throw(
         ArgumentError(
             "cannot $what a tree whose varying leaves have uncertain " *
@@ -40,11 +36,22 @@ function _reject_varying(d, what)
                 "leaves with `instantiate(tree, context)` first"
         )
     )
+    _wrapped_uncertain(d) && throw(
+        ArgumentError(
+            "cannot $what a tree with a wrapper around an uncertain leaf, " *
+                "because the uncertain parameters would not be estimated. " *
+                "Put `uncertain` on the outside, as in " *
+                "`uncertain(thin(Gamma(2.0, 1.0), 0.4); alpha = prior)`"
+        )
+    )
     return nothing
 end
 
-# Whether a varying leaf below `d` has estimated parameters. An unknown node
-# that holds a varying leaf counts as estimated, so it is refused as before.
+# Whether a varying leaf below `d` has estimated parameters: its row reports
+# the `reference` only, and the covariate map ignores it. A varying leaf with
+# nothing estimated is fixed structure, so a tree holding one still encodes,
+# and a likelihood can `instantiate` it per record. An unknown node that holds
+# a varying leaf counts as estimated.
 _estimated_varying(d) = has_varying(d)
 _estimated_varying(d::Varying) = has_uncertain(d.reference)
 _estimated_varying(d::Truncated) = _estimated_varying(d.untruncated)
@@ -53,6 +60,18 @@ function _estimated_varying(
         d::Union{AbstractComposedDistribution{Multivariate}, AbstractOneOf}
     )
     return any(_estimated_varying, node_children(d))
+end
+
+# Whether a leaf below `d` has specs that are not on an outermost `Uncertain`.
+# The layout reads specs from the `Uncertain` type, so it cannot see one inside
+# another wrapper.
+_wrapped_uncertain(leaf) = uncertain_specs(leaf) !== nothing
+_wrapped_uncertain(::Uncertain) = false
+_wrapped_uncertain(d::Shared) = _wrapped_uncertain(d.dist)
+function _wrapped_uncertain(
+        d::Union{AbstractComposedDistribution, Convolved, Difference}
+    )
+    return any(_wrapped_uncertain, node_children(d))
 end
 
 # Hoisted into its own `@noinline` function (not inlined into `unflatten`'s
@@ -458,7 +477,7 @@ Parallel (2 branches)
     merged = _root_merge_expr(root_expr, ctx)
     n = ctx.idx
     return quote
-        _reject_varying(d, "unflatten")
+        _reject_unseen_specs(d, "unflatten")
         length(x) == $n || _throw_unflatten_dimmismatch(x, 1:($n), d)
         $merged
     end
@@ -551,7 +570,7 @@ ComposedDistributions.flat_dimension(tree)
     Base.invokelatest(_unflatten_expr, :d, T, ctx)
     n = ctx.idx
     return quote
-        _reject_varying(d, "compute the flat dimension of")
+        _reject_unseen_specs(d, "compute the flat dimension of")
         $n
     end
 end
@@ -780,7 +799,7 @@ ComposedDistributions.flatten(tree, nt)
     _flatten_reads!(exprs, :d, :nt, T, ctx)
     body = :(Base.vect($(exprs...)))
     return quote
-        _reject_varying(d, "flatten")
+        _reject_unseen_specs(d, "flatten")
         $body
     end
 end
@@ -845,9 +864,8 @@ flat-vector primary a per-gradient hot path routes through
 (DistributionsInference.jl's `distribution_to_logdensity` and
 `distribution_to_turing`).
 
-Being that composition rather than a generated function of its own,
-`reconstruct` is not independently shown `@inferred`-concrete; the guarantee
-is [`unflatten`](@ref)'s, and `update`'s inferrability is inherited from it.
+The type of the result follows from the types of `d` and `x`, so a fitting loop
+that calls it on every evaluation stays type-stable.
 
 # Arguments
 - `d`: the composed distribution to rebuild.
