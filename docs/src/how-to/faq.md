@@ -1,14 +1,12 @@
 # [Frequently asked questions](@id faq)
 
-Short answers to the questions this package tends to raise.
 For a worked example see [Composing distributions](@ref composing-distributions), and for the verb map see the [Concepts](@ref concepts) page.
 
-## Where did censoring go?
+## How do I censor or truncate events?
 
-ComposedDistributions is the generic composition layer, split out from [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl).
-It composes any type implementing the `Distributions.jl` univariate interface and adds no censoring of its own.
-If you need primary-event censoring, interval censoring, or truncation of the observation process, use CensoredDistributions.jl, which builds its censored leaves on top of this composition algebra.
-Right-truncation of a plain leaf is still available through `truncated()` from Distributions.jl, for a leaf that subtypes `UnivariateDistribution`; a duck-typed leaf that only implements the interface cannot be wrapped this way (see the [extending guide](@ref extending)).
+Give the events as windows in the record: see [Censoring every event of a tree](@ref censoring-every-event).
+For a delay that is itself censored, such as one with a primary event window, use a [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl) distribution as the leaf.
+Right-truncation of a plain leaf is available through `truncated()` from Distributions.jl, for a leaf that subtypes `UnivariateDistribution`; a duck-typed leaf that only implements the interface cannot be wrapped this way (see the [extending guide](@ref extending)).
 
 ## What does `rand` of a `Resolve` or `Compete` node return?
 
@@ -31,12 +29,9 @@ rand(Xoshiro(1), as_mixture(node))
 
 The first form keeps which outcome fired; the second keeps only the time.
 
-## I'm migrating from CensoredDistributions' `compose`: what changed?
+## How do I compose names computed at run time?
 
-CensoredDistributions' `compose` took varargs pairs, `compose(:a => d1, :b => d2)`.
-This package's `compose` takes a `NamedTuple`, `compose((a = d1, b = d2))`, because a `NamedTuple` also carries recursively-nested branch names for tables and matrices, where a flat pairs list cannot.
-There is no pairs spelling.
-For names computed at run time, build the `NamedTuple` first: `compose(NamedTuple(pairs))`.
+[`compose`](@ref) takes a `NamedTuple`, so build one from the pairs first: `compose(NamedTuple(pairs))`.
 
 ## How do I get the total-delay distribution of a chain?
 

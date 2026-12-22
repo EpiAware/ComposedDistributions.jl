@@ -10,10 +10,9 @@ A name-tagged leaf tied across the branches of a composed distribution.
 `Shared` wraps a leaf distribution with a `tag` (a `Symbol`) marking it as a
 shared parameter group. Two `Shared` leaves carrying the same tag are treated as
 the same free parameter by the prior/params interface:
-[`composed_to_table`](@ref) lists the group's parameters once (deduped by tag),
-a downstream `composed_parameters_model` samples the group once and places the
-sampled values in every occurrence, and [`update`](@ref) updates all occurrences
-from one entry. The wrapper is transparent to scoring and sampling (every
+[`composed_to_table`](@ref) lists the group's parameters once, the flat
+parameter vector holds one value for each, and [`update`](@ref) updates all
+occurrences from one entry. The wrapper is transparent to scoring and sampling (every
 distribution method delegates to the wrapped leaf), so it only changes how
 parameters are inventoried, sampled and reconstructed.
 
@@ -192,9 +191,8 @@ end
 
 # Collect the first-occurrence leaf per shared tag in pre-order, as a
 # `tag => leaf` ordered pairs vector. The first occurrence defines the tag's
-# free parameters (its inner family) for the prior table and the sampling
-# submodel; later occurrences reuse the one sampled value. Used by
-# `composed_parameters_model` to sample each shared group once.
+# free parameters (its inner family) for the prior table; later occurrences
+# reuse its values.
 function _collect_shared(d)
     acc = Pair{Symbol, Any}[]
     seen = Set{Symbol}()
@@ -234,8 +232,8 @@ end
 # the same tie done at the tree level: given a composed `d` and the paths of two
 # or more leaves, it walks to each named leaf and wraps it in
 # `Shared(name, leaf)`, producing the exact artefact a hand-written
-# `shared(name, dist)` would. Every tag consumer (`composed_to_table`, `update`,
-# `composed_parameters_model`, the compute-reuse) reads the tag, not how it was
+# `shared(name, dist)` would. Every tag consumer (`composed_to_table`,
+# `update`, the flat codec, the compute-reuse) reads the tag, not how it was
 # placed, so a `tie`d tree and a hand-`shared`d tree are identical. The walk
 # reuses `_edit_at` (the `update` path machinery); paths take the same forms
 # `event`/`update` accept (a bare `Symbol`, a dotted-path `Symbol` like
@@ -269,9 +267,8 @@ by `paths` and wraps it in a [`Shared`](@ref) group tagged `name`, returning the
 rebuilt composed distribution. This is the tree-level, path-based spelling of
 [`shared`](@ref): `tie(d, p1, p2; name = :inc)` produces the exact same artefact
 as building `d` with `shared(:inc, leaf)` at each of those leaves, so every tag
-consumer ([`composed_to_table`](@ref), [`update`](@ref), a
-downstream `composed_parameters_model`) inventories, samples and updates the
-tied leaves as a single free parameter.
+consumer ([`composed_to_table`](@ref), [`update`](@ref) and the flat parameter
+vector) treats the tied leaves as a single free parameter.
 
 Each `path` takes the same forms [`event`](@ref) and [`update`](@ref) accept: a
 bare `Symbol` direct child, a dotted-path `Symbol` (`:\"sourced.inc\"`, as in

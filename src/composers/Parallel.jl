@@ -14,9 +14,7 @@ the nesting is the tree.
 \log f(v_1, \dots, v_n) = \sum_{i=1}^{n} \log f_{D_i}(v_i).
 ```
 
-The branches are independent here: this is the plain generic composition. The
-shared-origin coupling (where every branch shares one latent primary event) is a
-censored specialisation layered on top elsewhere, not part of this type.
+The branches are independent.
 
 # Fields
 - `components`: tuple of the branch distributions (each univariate or a nested

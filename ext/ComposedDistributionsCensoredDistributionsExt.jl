@@ -181,7 +181,7 @@ end
 function ComposedDistributions.leaf_var(d::IntervalCensored)
     return _censored_moment(var, ComposedDistributions.leaf_var, d)
 end
-# CensoredDistributions has no moment for some censored leaves yet; the generic
+# CensoredDistributions has no moment for some censored leaves; the generic
 # fallback then fails with a `MethodError`, and only that falls back to the
 # inner leaf's moment. Any other error is a real failure and propagates.
 function _censored_moment(f, inner_f, d)

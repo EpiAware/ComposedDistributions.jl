@@ -2,7 +2,7 @@
 
 A composed object describes the law of one record given its covariates.
 It is stateless: it holds the delays, the outcome splits and the tree structure, and nothing about any particular record.
-This page sets out where that layer stops and where a stateful consumer, such as a simulator or a fitting loop, takes over.
+A simulator or a fitting loop keeps the state.
 
 ## What a composed object is
 

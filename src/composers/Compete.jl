@@ -34,10 +34,8 @@ Three views must agree: `rand` draws a latent time per cause (a
 `missing` draw is a cause that does not fire) and returns the winning cause's
 named event record, with every time `missing` when no cause fires;
 [`logpdf`](@ref) is the one_of-risks likelihood (marginal or cause-resolved);
-and each outcome's cause-resolved sub-density is sub-stochastic (not
-renormalised). `Compete`
-ships against plain `Distributions.ccdf`/`logccdf`, so any stock univariate
-leaf races without a package-specific interface.
+and each outcome's sub-density integrates to the probability that it wins. Any
+continuous univariate distribution can race.
 
 # Fields
 - the one_of outcome names (`Symbol`s) live in the `names` type parameter
@@ -240,10 +238,9 @@ end
 # `integrate(::GaussLegendre, f, lo, hi)` (no reach into the internal rule). The
 # convolution quadrature default (192 nodes) is tuned for the batched-window
 # convolution path; these smooth density-weighted integrals over one window
-# converge at far fewer nodes, so a fixed 64-node solver threads through them
-# for speed with no loss of accuracy -- PROVIDED the window is narrow enough
-# that the density's mass isn't starved of nodes (see
-# `_hazard_panelled_integrate` below for the wide-window case).
+# converge at far fewer nodes, so they use a fixed 64-node solver, which is
+# accurate when the window is narrow enough (see `_hazard_panelled_integrate`
+# below for the wide-window case).
 const _PRIMARY = GaussLegendre(; n = 64)
 
 # A defective race has no finite mean: with probability `∏_k (1 - p_k)` no

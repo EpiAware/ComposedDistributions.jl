@@ -1,9 +1,9 @@
 # [Extending ComposedDistributions](@id extending)
 
-This page is the reference for what makes a type a _valid_ participant in composition: a leaf, a leaf wrapper, or a composer node.
-It states the exact method contract the package relies on for each role, what each role costs to implement, and what today's contract does and does not yet cover.
+A type takes part in composition as a leaf, a leaf wrapper or a composer node.
+This page lists the methods each role needs.
 
-The reusable interface-conformance suite `ComposedDistributions.TestUtils` checks these contracts over every built-in shape and the worked examples on this page, and the package runs it in `test/interfaces.jl`, so the prose here and the tests stay in sync.
+The reusable interface-conformance suite `ComposedDistributions.TestUtils` checks these contracts over every built-in shape and the worked examples on this page, and the package runs it in `test/interfaces.jl`.
 
 ## Node types
 
@@ -251,16 +251,12 @@ Add [`node_attributes`](@ref ComposedDistributions.node_attributes) when the nod
 ### Codec (flatten/unflatten/fit) support
 
 A tree's estimated-parameter codec ([`flat_dimension`](@ref ComposedDistributions.flat_dimension)/[`flatten`](@ref ComposedDistributions.flatten)/[`unflatten`](@ref ComposedDistributions.unflatten)/[`reconstruct`](@ref ComposedDistributions.reconstruct), the primitive a sampler-driven fit routes through) is generated once per distinct tree *type*, from a compile-time walk over that type alone.
-It uses no `Dict` and no per-call tree walk, so the reverse-mode AD backends differentiate through it (see the module banner on `src/composers/codec_gen.jl`).
-That compile-time walk cannot call `node_children`/`component_names`, or any other method a downstream package defines.
-A `@generated` function calling a method that a *different*, downstream package supplies is a Julia world-age hazard.
-A two-package test reproduces a `MethodError: ... world age` even after both packages are fully loaded.
-By contrast, `node_children` itself is an ordinary *runtime* dispatch, called from the code the generator emits rather than from the generator itself.
-It carries no such risk, which is exactly why it is fine to require but a compile-time equivalent is not.
+The reverse-mode AD backends differentiate through it.
+That compile-time walk cannot call a method that another package defines, so it reads what it needs from the node's type.
 
 So a node wanting codec support declares its own child names (matching `component_names`) and its children's types (matching `node_children`'s return type) as its **first two type parameters**, in that order.
 That is the shape `Sequential`/`Parallel`/`Choose`/`Compete` already use.
-A node subtyping `AbstractComposedDistribution` without that shape gets a clear, actionable `ArgumentError` naming the type the first time the codec is asked to walk it, never a silent miscount.
+A node subtyping `AbstractComposedDistribution` without that shape raises an `ArgumentError` naming the type.
 
 ### Steps
 
@@ -268,7 +264,7 @@ A node subtyping `AbstractComposedDistribution` without that shape gets a clear,
 2. Implement `node_children` and `node_rebuild`.
 3. Override the three `child_*` methods only if the node's combination semantics are not a plain concatenation.
 4. Implement `node_attributes` if the node carries fixed structure that is not a free parameter.
-5. Verify against the suite ([`TestUtils.test_node_interface`](@ref ComposedDistributions.TestUtils.test_node_interface) covers the node contract; run it, don't just read the list above).
+5. Verify against the suite ([`TestUtils.test_node_interface`](@ref ComposedDistributions.TestUtils.test_node_interface) covers the node contract).
 
 ```@example extending
 using ComposedDistributions, Distributions
@@ -338,13 +334,13 @@ node_children(node_children(fitted)[1])[1]  # the leg, collapsed at x[1] = 4.0
 
 The uncertain leg is now a concrete `Gamma` with shape 4.
 
-### What this does not (yet) cover
+### What this does not cover
 
 `component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the contract above, and so is the codec once the node carries the type-parameter layout.
 The *named event* surface is not.
 `rand(tree)` returning a labelled `NamedTuple`, `logpdf(tree, nt::NamedTuple)`, and `event_names`/`event_tree`/`event` are exercised only over the five built-in node kinds.
 So are top-level `rand`/`logpdf`/moments when the node is a standalone root.
-A downstream node's own event naming and root-level sampling are open questions, not part of this contract.
+A new node defines its own methods for those it needs.
 A node with exactly one flat slot (occupying a single named position, like the one_of family) is unaffected by this gap.
 
 ## The one_of-outcome family: `AbstractOneOf`
@@ -395,7 +391,7 @@ A weight meant for the whole node belongs on the node instead.
 ## The introspection contract
 
 A composed tree exposes its structure through name introspection.
-`component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the node contract above; `event_names`/`event_tree`/`event` are, for now, exercised only over the five built-in node kinds.
+`component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the node contract above; `event_names`/`event_tree`/`event` cover the five built-in node kinds.
 
 - `component_names(node)` — the `Tuple` of immediate child names;
 - [`composed_to_table`](@ref) — the full node/attribute/parameter inventory (one row per composer node, leaf wrapper layer, fixed-structure attribute and free parameter); a composed distribution is itself a Tables.jl source over this table.
@@ -451,7 +447,7 @@ It holds these checks:
 
 - `test_interface` runs the public checklist over the fixture set.
 - `test_node_interface` runs the node-extension checklist, including the `flat_dimension` invariant (`test_estimation_dimension`).
-  The codec's estimated-parameter count must match `composed_to_table`'s estimated-row count, so a node that silently drops an uncertain leaf from the codec fails the suite instead of shipping green.
+  The codec's estimated-parameter count must match `composed_to_table`'s estimated-row count, so a node that drops an uncertain leaf from the codec fails.
 - `test_composed_interface` wraps both and asserts the `AbstractComposedDistribution` membership.
 - `test_abstract_membership` asserts the whole hierarchy.
 - `test_leaf_protocol_completeness` catches a wrapper that silently drops what it wraps.

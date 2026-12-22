@@ -85,8 +85,8 @@ Sequential() = throw(ArgumentError("Sequential needs at least one component"))
 
 Compose univariate distributions into a [`Sequential`](@ref) chain.
 
-Each argument is a step distribution; the realisation is the vector of
-cumulative event times. Pass components as positional arguments or a single
+Each argument is a step distribution; the realisation is the vector of step
+values. Pass components as positional arguments or a single
 vector/tuple. Any [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref) or
 [`Choose`](@ref) child nests.
 

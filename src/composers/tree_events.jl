@@ -264,8 +264,8 @@ end
 # same way.
 
 # Reserved row fields that are not events: a multiplicity weight (`weight` /
-# `count`), a per-record observation horizon (`obs_time`, the hanta
-# right-truncation observation time D), a per-record δ-bounded
+# `count`), a per-record observation horizon (`obs_time`, the
+# follow-up cut-off), a per-record δ-bounded
 # observation-window width (`obs_window`, which adds a lower edge a width δ
 # below the horizon, giving the finite window `[obs_time - δ, obs_time]`), and a
 # per-record Resolve branch-probability override (`branch_probs`) that rides a

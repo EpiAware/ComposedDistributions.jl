@@ -12,9 +12,8 @@ It is already covered by the repository's `.gitignore`, so it never gets committ
 
 Check the `[sources]` block in `Project.toml`.
 Entries pinned to a branch (`rev = "<branch>"`) are resolved once and then frozen in the local `Manifest.toml`.
-They stay pinned only until the package registers, as the comment above `[sources]` says.
 A plain `git pull` updates this repository's own source but does not touch that frozen resolution, so an upstream branch can move on and your local environment will keep using the old git-tree-sha with no warning or error.
 An entry pinned to a commit SHA does not move.
 
 Run `Pkg.update()` (not just `Pkg.instantiate()`) after any change that touches a branch-pinned dependency upstream, and whenever a bug looks like it should have been fixed by someone else's merge.
-Skipping this step can send you chasing a bug that upstream has already fixed; the pin hazard only goes away once the pinned packages register.
+Skipping this step can send you chasing a bug that upstream has already fixed.

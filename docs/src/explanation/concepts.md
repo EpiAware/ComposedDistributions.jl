@@ -1,7 +1,8 @@
 # [Concepts: composition verbs and primitives](@id concepts)
 
 A composed distribution is a multi-state event process: named events linked by delays, wired into a tree.
-This page maps the modelling concepts to the verbs that build them, so you can find the right primitive by intent before reading the worked examples in [Composing distributions](@ref composing-distributions).
+The tables below go from a modelling concept to the verb that builds it.
+[Composing distributions](@ref composing-distributions) has worked examples.
 
 ## The layers
 
@@ -50,7 +51,7 @@ See the [Getting started](@ref getting-started) walkthrough for a side-by-side e
 |---|---|---|
 | `composed_to_table` | the full node/attribute/parameter inventory; filter `role == :param` for parameters only | a Tables.jl table |
 | `uncertain(tree, ...)` | promote one or more free parameters of an existing tree; bare `uncertain(tree)` marks all `no_prior()` | a tree |
-| `no_prior()` | free, no prior chosen yet — a spec value alongside a prior | a marker |
+| `no_prior()` | free, with no prior chosen — a spec value alongside a prior | a marker |
 
 See DistributionsInference.jl's [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for how these feed the estimation pipeline.
 

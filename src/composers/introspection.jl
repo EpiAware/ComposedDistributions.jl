@@ -1875,11 +1875,8 @@ collapses the node to concrete probabilities summing to one (read them with
 `Distributions.probs`). `uncertain(tree)` (bare) marks the simplex
 `no_prior()` per `Resolve`, no prior chosen.
 
-Read a fitted chain back onto a template with
-`DistributionsInference.point_estimate` (or `readback_draws` for every draw)
-— this package stays fit-protocol-agnostic, so chain readback lives in
-DistributionsInference.jl rather than here; the NamedTuple it returns pairs
-directly with `update`.
+DistributionsInference.jl fits a tree and reads the fitted chain back as a
+NamedTuple that `update` takes.
 
 ## Arguments
 - `d`: the composed distribution (or bare leaf) to update.

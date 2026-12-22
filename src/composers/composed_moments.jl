@@ -17,8 +17,7 @@
 # are), so trying the wrapper's own moment first and catching that failure is
 # safe here; on failure the inner-delay approximation is reported
 # rather than erroring, since a `leaf_mean` caller usually wants a scalar
-# summary, not a hard failure over a family Distributions.jl has not
-# implemented yet.
+# summary.
 function _wrapper_moment(f, leaf)
     try
         v = f(leaf)
