@@ -122,7 +122,7 @@ The result is still a univariate distribution, so it composes as a leaf everywhe
 Scoring refuses until concrete values are pinned with [`update`](@ref ComposedDistributions.update), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
 
 An [`uncertain`](@ref) leaf is one of two *deferred leaves*, resolved to a concrete distribution later rather than fixed at build time.
-See [Concepts](@ref concepts) for how it relates to its sibling [`Varying`](@ref).
+See [Concepts](@ref concepts) for how it relates to its sibling [`Varying`](@ref ComposedDistributions.Varying).
 
 ## Learning more
 

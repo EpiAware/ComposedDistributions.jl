@@ -1296,7 +1296,7 @@ A record with no outcome scores `0` unless it carries a follow-up time
 `D` (a `NoEvent` outcome's mass stays in it). An outcome observed after `D` is
 an error.
 
-See also: [`rand`](@ref), [`event_names`](@ref),
+See also: `rand`, [`event_names`](@ref),
 [`reserved_record_fields`](@ref)
 """
 function logpdf(c::Resolve, x::NamedTuple)

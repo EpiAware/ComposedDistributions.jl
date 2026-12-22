@@ -11,8 +11,8 @@ performance over time.
 ## What the suite covers
 
 - **Composition**: construction, `rand`, and scoring (`logpdf`/`logccdf`) for
-  one representative tree per composer — [`Sequential`](@ref), [`Parallel`](@ref),
-  [`Resolve`](@ref), [`Compete`](@ref), and [`Choose`](@ref) — plus the
+  one representative tree per composer — [`Sequential`](@ref ComposedDistributions.Sequential), [`Parallel`](@ref ComposedDistributions.Parallel),
+  [`Resolve`](@ref ComposedDistributions.Resolve), [`Compete`](@ref ComposedDistributions.Compete), and [`Choose`](@ref ComposedDistributions.Choose) — plus the
   [`compose`](@ref) front-end lowering a `NamedTuple` into a small nested
   (Parallel-of-Sequential/Resolve) tree, the shape of a typical
   onset → admission → outcome model.

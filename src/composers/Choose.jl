@@ -422,7 +422,7 @@ logpdf(d, rand(Xoshiro(1), d, 4; kind = :path); kind = :path)
 -15.267397363791588
 ```
 
-See also: [`Choose`](@ref), [`rand`](@ref)
+See also: [`Choose`](@ref), `rand`
 """
 function logpdf(
         d::Choose, x::NamedTuple;
@@ -571,7 +571,7 @@ logpdf(d, xs; kind = :short)
 -9.058565201849696
 ```
 
-See also: [`rand`](@ref)`(::Choose)`, [`logpdf`](@ref)
+See also: `rand(::Choose)`, [`logpdf`](@ref)
 """
 function Base.rand(
         rng::AbstractRNG, d::Choose, n::Int;

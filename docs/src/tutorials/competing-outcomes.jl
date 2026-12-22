@@ -41,13 +41,13 @@ outcome = resolve(
 
 mean(outcome)
 
-# A bare [`rand`](@ref) draws the full named event record of the outcome that
+# A bare `rand` draws the full named event record of the outcome that
 # fired (the fired outcome's time present, the rest `missing`), which feeds
 # straight back into `logpdf`.
 
 rand(Xoshiro(1), outcome)
 
-# [`rand`](@ref)`(node; outcome = true)` is the compact `(outcome, time)` pair
+# `rand(node; outcome = true)` is the compact `(outcome, time)` pair
 # view of the same draw, so a standalone draw tells you which outcome won.
 
 rand(Xoshiro(1), outcome; outcome = true)
@@ -133,7 +133,7 @@ rand(Xoshiro(1), history)
 #   [`no_event`](@ref) branch carries cases that never resolve.
 # - [`compete`](@ref) derives the split from racing hazards, coupling which
 #   outcome occurs to when.
-# - [`rand`](@ref)`(node; outcome = true)` reads the sampled outcome and time;
+# - `rand(node; outcome = true)` reads the sampled outcome and time;
 #   the marginal `logpdf` and `mean` treat the node as one time-to-resolution
 #   distribution.
 # - A one_of node nests as a step in a larger composed tree.

@@ -30,7 +30,7 @@ A custom cause type also defines `EpiAwareADTools.primal_distribution` when its
 `params` do not match its constructor, because censoring the race on a grid
 rebuilds each cause from AD-stripped parameters (see the extending guide).
 
-Three views must agree: [`rand`](@ref) draws a latent time per cause (a
+Three views must agree: `rand` draws a latent time per cause (a
 `missing` draw is a cause that does not fire) and returns the winning cause's
 named event record, with every time `missing` when no cause fires;
 [`logpdf`](@ref) is the one_of-risks likelihood (marginal or cause-resolved);
@@ -334,7 +334,7 @@ A record with no cause scores `0` unless it carries a follow-up time
 defective cause's never-firing mass stays in it). A cause observed after `D` is
 an error.
 
-See also: [`rand`](@ref), [`event_names`](@ref),
+See also: `rand`, [`event_names`](@ref),
 [`reserved_record_fields`](@ref)
 """
 function logpdf(c::Compete, x::NamedTuple)

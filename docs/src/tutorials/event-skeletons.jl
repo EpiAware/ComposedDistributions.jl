@@ -51,8 +51,8 @@ skeleton
 #
 # [`fill_events`](@ref ComposedDistributions.fill_events)`(skeleton; name = fill, ...)` substitutes every hole and
 # builds the concrete tree through the ordinary composer verbs: the `→` chain
-# becomes a [`Sequential`](@ref) and the `|` group a [`Resolve`](@ref) or
-# [`Compete`](@ref), decided by the fill value type (see
+# becomes a [`Sequential`](@ref ComposedDistributions.Sequential) and the `|` group a [`Resolve`](@ref ComposedDistributions.Resolve) or
+# [`Compete`](@ref ComposedDistributions.Compete), decided by the fill value type (see
 # [Competing outcomes](@ref competing-outcomes)).
 # Filling `death` with a `(dist, prob)` tuple and leaving `discharge` bare — the
 # residual form used in [Composing distributions](@ref composing-distributions)
@@ -119,7 +119,7 @@ sprint(showerror, incomplete)
 
 # ## A racing-hazard fill
 #
-# The same `|` group becomes a [`Compete`](@ref) instead when every branch is
+# The same `|` group becomes a [`Compete`](@ref ComposedDistributions.Compete) instead when every branch is
 # filled with a bare distribution, no probabilities: the split then follows
 # from which cause-specific delay fires first, not a fixed rate.
 
@@ -170,7 +170,7 @@ end
 
 # A branch that is itself a multi-step chain has no single probability to carry,
 # so the fill can only read it as a racing hazard.
-# A `|` group with any nested chain builds a [`Compete`](@ref), and the death
+# A `|` group with any nested chain builds a [`Compete`](@ref ComposedDistributions.Compete), and the death
 # arm contributes its own icu and death steps.
 
 nested_tree = fill_events(
@@ -333,7 +333,7 @@ event(bumped, :onset)
 #   `fill_events(skeleton; name = fill, ...)`, fills every hole and builds the
 #   concrete tree through the ordinary composer verbs, validating that every
 #   hole is filled and every fill key names a hole.
-# - The `|` group becomes a [`Resolve`](@ref) or a [`Compete`](@ref) depending
+# - The `|` group becomes a [`Resolve`](@ref ComposedDistributions.Resolve) or a [`Compete`](@ref ComposedDistributions.Compete) depending
 #   on whether the fill values carry probabilities; a branch that is itself a
 #   nested chain has no probability to carry, so it forces a `Compete`.
 # - A fill value is any valid leaf: a plain distribution, a [`shared`](@ref)
