@@ -92,6 +92,23 @@ function backends()
     ]
 end
 
+@doc raw"""
+The scenarios the docs benchmark page times, one for each kind of tree. The
+gradient tests run them all.
+"""
+function benchmark_scenario_names()
+    return [
+        "Sequential Gamma+LogNormal logpdf",
+        "Resolve mixture marginal logpdf",
+        "Compete racing-hazard marginal logpdf",
+        "Choose selected-branch logpdf",
+        "Parallel step-keyed record logpdf",
+        "Chain event-time record, missing intermediate",
+        "Branching transmission tree logpdf",
+        "Censored leaf marginal logpdf",
+    ]
+end
+
 "Scenario names broken on every backend."
 broken_scenario_names() = String[]
 
