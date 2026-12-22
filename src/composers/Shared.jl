@@ -37,7 +37,9 @@ end
 function Shared{tag}(dist::D) where {tag, D}
     return Shared{tag, D}(dist)
 end
-Shared(tag::Symbol, dist) = Shared{tag}(dist)
+# Both type parameters are given here, so a literal tag stays in the inferred
+# type and an objective that builds a shared tree infers.
+Shared(tag::Symbol, dist) = Shared{tag, typeof(dist)}(dist)
 
 @doc """
 
