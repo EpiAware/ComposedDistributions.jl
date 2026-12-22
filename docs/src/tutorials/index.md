@@ -1,7 +1,6 @@
 # [Getting started](@id getting-started)
 
 This page is the quickstart for the `ComposedDistributions` documentation.
-The home page is generated from the README, so it stays short; put the walkthrough a new user needs here and grow it into tutorials as the package develops.
 
 ## Installation
 
