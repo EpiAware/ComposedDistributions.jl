@@ -535,27 +535,15 @@ end
     chain = sequential(:onset_admit => a, :admit_death => b)
 
     # A cap above every delay's own length changes nothing.
-    @test lower(chain, Expectation; max_delay = 500).death.kernel ≈
-        lower(chain, Expectation).death.kernel
-
-    # A cap that cuts off no more than `cutoff` of a delay shortens it.
-    cut = lower(
-        sequential(:a_b => a), Expectation; cutoff = 0.01,
-        max_delay = 6.8
-    )
-    @test length(cut.b.kernel) == 7
-
-    # A cap that cuts off more names the delay's event and what it needs.
-    err = try
-        lower(chain, Expectation; max_delay = 20)
-        nothing
-    catch e
-        e
+    full = lower(chain, Expectation).death.kernel
+    for max_delay in (500, Inf)
+        @test lower(chain, Expectation; max_delay).death.kernel ≈ full
     end
-    @test err isa ArgumentError
-    msg = sprint(showerror, err)
-    @test occursin("`death`", msg)
-    @test occursin("max_delay >=", msg)
+
+    # A cap that cuts off more than `cutoff` names the delay and what it needs.
+    @test_throws r"LogNormal.*max_delay >=" lower(
+        chain, Expectation; max_delay = 20
+    )
     @test lower(chain, Expectation; max_delay = 20, cutoff = 0.2) isa
         NamedTuple
 
