@@ -108,3 +108,18 @@ end
     @test all(r -> keys(r.c) == (:transmit, :isolate), stopped)
     @test all(r -> all(ismissing, values(r.c)), stopped)
 end
+
+@testitem "Scoring a step-keyed record of leaf delays does not allocate" begin
+    using ComposedDistributions, Distributions
+
+    tree = parallel(
+        :path => sequential(
+            :onset_admit => LogNormal(1.5, 0.5), :admit_death => Gamma(2.0, 1.5)
+        ),
+        :report => Gamma(2.0, 1.0)
+    )
+    record = (path_onset_admit = 2.0, path_admit_death = 3.0, report = 1.0)
+    score(d, x) = @allocated logpdf(d, x)
+    score(tree, record)
+    @test score(tree, record) == 0
+end
