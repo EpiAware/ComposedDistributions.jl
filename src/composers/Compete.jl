@@ -247,6 +247,9 @@ pdf(c::Compete, t::Real) = exp(logpdf(c, t))
 # floor may be positive; the integral runs from zero over the survival so the
 # `E[T] = ∫ S` identity holds for a non-negative time.
 function _hazard_marginal_window(c::Compete)
+    return _follow_edge(_hazard_marginal_bound(c), _density_edges(c))
+end
+function _hazard_marginal_bound(c::Compete)
     hi = _hazard_support_ceiling(c)
     isfinite(hi) && return hi
     # A moment weights the tail by time, so its window reaches further out than
@@ -625,9 +628,10 @@ const _HAZARD_PANEL_PROBS = (
 )
 
 # A break is where a panel starts, not part of the integrand. The integral does
-# not depend on where a break sits inside a smooth stretch, so breaks are taken at
-# their primal value and carry no derivative. It does depend on where a density
-# jumps, so a break at an edge takes the edge's derivative back (`_follow_edge`).
+# not depend on where a break sits inside a smooth stretch, so breaks are taken
+# at their primal value and carry no derivative. It does depend on where a
+# density jumps, so a break at an edge takes the edge's derivative back
+# (`_follow_edge`).
 _break_value(x) = Float64(primal(x))
 
 # A defective cause's `cdf` tops out at its occurrence probability, so a window
@@ -696,8 +700,8 @@ function _cause_panel_breaks(d, lo::Float64, hi::Float64)
 end
 
 # Where a cause's density can jump: the ends of its support and its own
-# `panel_breaks`, with their derivatives, and `NaN` for an end that is infinite or
-# that the cause does not define.
+# `panel_breaks`, with their derivatives, and `NaN` for an end that is infinite
+# or that the cause does not define.
 _density_edges(c::Compete) = _flatten_edges(map(_cause_edges, c.delays)...)
 function _cause_edges(d)
     return (
@@ -758,6 +762,7 @@ end
 function _hazard_integrate_over_breaks(
         f::F, lo, hi, breaks, starts, edges, from = -Inf
     ) where {F}
+    _break_value(hi) <= from && return zero(promote(lo, hi, edges...)[1])
     isempty(breaks) && return integrate(_PRIMARY, f, lo, hi)
     at(i) = _follow_edge(breaks[i], edges)
     n, k = length(breaks), count(<=(from), breaks)
@@ -809,10 +814,12 @@ narrow, or every cause lacking a usable quantile/moment marker).
 
 See also: [`probs`](@ref), [`mean`](@ref), [`var`](@ref)
 """
-function _hazard_panelled_integrate(f::F, lo, hi, c::Compete) where {F}
+function _hazard_panelled_integrate(
+        f::F, lo, hi, c::Compete, from = -Inf
+    ) where {F}
     breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
     return _hazard_integrate_over_breaks(
-        f, lo, hi, breaks, _hazard_starts(c), _density_edges(c)
+        f, lo, hi, breaks, _hazard_starts(c), _density_edges(c), from
     )
 end
 
@@ -927,7 +934,7 @@ function cdf(d::_HazardCauseDelay, t::Real)
     t <= lo && return zero(float(t))
     return _hazard_panelled_integrate(
         u -> exp(_hazard_cause_logpdf(d.node, d.cause, u)),
-        lo, float(min(t, hi)), d.node
+        lo, float(min(t, hi)), d.node, _hazard_starts(d.node)[d.cause]
     )
 end
 

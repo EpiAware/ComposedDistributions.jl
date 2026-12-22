@@ -10,6 +10,7 @@ checked first and is an error otherwise.
 module ComposedDistributionsEnzymeCoreExt
 
 using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
+    _hazard_marginal_bound,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _settle, _fitted, _case_covariates, _contact_covariates,
     _course_record, _case_horizon, _contact_count, _contacts_of,
@@ -18,7 +19,11 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
+# A race is integrated between points chosen from its causes' quantiles and
+# supports. One that sits where a density jumps takes its derivative back in
+# `_follow_edge`.
 EnzymeRules.inactive(::typeof(_hazard_bounds), args...) = nothing
+EnzymeRules.inactive(::typeof(_hazard_marginal_bound), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_panel_breaks), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_starts), args...) = nothing
 EnzymeRules.inactive(::typeof(_has_edge), args...) = nothing

@@ -97,7 +97,8 @@ function logccdf(d::_OutcomeTime{<:Compete}, x::Real)
     top = min(max(hi, x + (hi - lo)), _hazard_support_ceiling(c))
     x < top || return oftype(log(d.mass), -Inf)
     after = _hazard_panelled_integrate(
-        u -> exp(_hazard_cause_logpdf(c, k, u)), float(x), top, c
+        u -> exp(_hazard_cause_logpdf(c, k, u)), float(x), top, c,
+        _hazard_starts(c)[k]
     )
     return log(after) - log(d.mass)
 end
@@ -115,7 +116,8 @@ function mean(d::_OutcomeTime{<:Compete})
     point === nothing || return float(point)
     lo, hi = _hazard_window(c)
     first_moment = _hazard_panelled_integrate(
-        u -> u * exp(_hazard_cause_logpdf(c, k, u)), lo, hi, c
+        u -> u * exp(_hazard_cause_logpdf(c, k, u)), lo, hi, c,
+        _hazard_starts(c)[k]
     )
     return first_moment / d.mass
 end
