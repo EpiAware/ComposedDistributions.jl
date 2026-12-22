@@ -38,7 +38,7 @@ using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Normal, Poisson,
     Uniform,
     cdf, logpdf, probs, truncated, censored
-using ConvolvedDistributions: convolved
+using ConvolvedDistributions: convolved, product
 using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -645,6 +645,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(record -> logpdf(d, record), data)
         end,
         [0.6], (Constant(trunc_tree), Constant(records))
+    )
+
+    # A delay multiplied by a random factor: the estimated parameter sits on one
+    # component of the product.
+    scaled = product(
+        uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)), Gamma(2.0, 1.0)
+    )
+    scaled_tree = compose((onset = scaled, admit = Gamma(2.0, 1.0)))
+    _push!(
+        "Product leaf unflatten/update codec",
+        (θ, tree, data) -> begin
+            d = update(tree, unflatten(tree, θ))
+            sum(record -> logpdf(d, record), data)
+        end,
+        [0.6], (Constant(scaled_tree), Constant(records))
     )
 
     # A chain nested in a tree, rebuilt through two levels of `reconstruct`.

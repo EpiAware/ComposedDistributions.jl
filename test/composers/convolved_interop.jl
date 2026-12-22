@@ -577,3 +577,21 @@ end
     @test var(tied) ≈ var(plain)
     @test cdf(tied, 4.0) ≈ cdf(plain, 4.0) rtol = 1.0e-6
 end
+
+@testitem "product and ratio leaves: parameters are seen through" begin
+    using ComposedDistributions, ConvolvedDistributions, Distributions, Test
+    using ComposedDistributions: flat_dimension, unflatten, update
+    using ConvolvedDistributions: product, ratio
+
+    known = LogNormal(0.2, 0.3)
+    free = uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0))
+    for combine in (product, ratio)
+        tree = sequential(:scaled => combine(free, known), :next => Gamma())
+        @test flat_dimension(tree) == 1
+        fitted = unflatten(tree, [0.7])
+        fixed = update(tree, fitted)
+        same = combine(LogNormal(0.7, 1.0), known)
+        @test cdf(fixed.components[1], 1.3) ≈ cdf(same, 1.3)
+        @test compose(composed_to_table(fixed)) == fixed
+    end
+end
