@@ -398,3 +398,27 @@ end
     short = resolve(:a => (brief, 0.4), :b => Gamma(2.0, 1.0))
     @test mean(outcome_time(short, :a)) ≈ 2.0e-12 rtol = 1.0e-6
 end
+
+@testitem "Compete: a race built and scored inside a sum infers" begin
+    using ComposedDistributions, Distributions, Test
+
+    records = (
+        (infection = 0.0, onset = 2.0, self = 4.0, traced = missing),
+        (infection = 0.0, onset = 2.0, self = missing, traced = 4.0),
+        (
+            infection = 0.0, onset = 2.0, self = missing, traced = missing,
+            obs_time = 5.0,
+        ),
+    )
+    function total(θ, data)
+        race = compete(
+            :self => from_event(:onset, Exponential(θ[1])),
+            :traced => Gamma(θ[2], 2.0)
+        )
+        tree = compose(
+            (infection_onset = LogNormal(1.2, 0.5), isolation = race)
+        )
+        return sum(r -> logpdf(tree, r), data)
+    end
+    @test @inferred(total([2.0, 4.0], records)) isa Float64
+end
