@@ -48,7 +48,8 @@ links are convolved, so the kernel is as long as the chain needs:
   - a [`Compete`](@ref ComposedDistributions.Compete) cause adds its
     cause-resolved (defective) delay.
 
-Each delay's kernel length comes from the delay itself:
+Each delay's kernel length comes from the delay itself, by
+`ComposableRecurrences.delay_lags`:
 
   - by default it reaches the delay's `1 - cutoff` quantile, so it holds all
     but `cutoff` of the delay's mass (of the mass it holds, for a defective
@@ -56,9 +57,9 @@ Each delay's kernel length comes from the delay itself:
   - a delay with a finite upper bound, such as
     `truncated(d; upper = 20)`, uses that bound, which is how to set one
     delay's maximum;
-  - `max_delay`, if given, caps every delay, and an error names the event
-    whose delay it would cut by more than `cutoff`, with the `max_delay` that
-    delay needs.
+  - `max_delay`, if given, caps every delay at the whole lags it holds, and an
+    error names any delay it would cut by more than `cutoff`, with the
+    `max_delay` that delay needs.
 
 This is the per-link model.
 To censor a chain's collapsed total once instead, use

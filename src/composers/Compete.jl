@@ -76,7 +76,8 @@ struct Compete{names, D <: Tuple} <: AbstractOneOf
                     "an explicit no-event mass"
             )
         )
-        count(_can_tie, delays) > 1 && throw(
+        # `count(_can_tie, delays)` inside a `sum` over records stops inference.
+        sum(map(_can_tie, delays)) > 1 && throw(
             ArgumentError(
                 "a race takes at most one discrete delay, because two can " *
                     "tie. Race continuous delays, and mark daily records " *
