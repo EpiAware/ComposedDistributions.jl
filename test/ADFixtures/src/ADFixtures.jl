@@ -709,6 +709,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 0.5], (Constant(daily_records),)
     )
 
+    # Two events on one day with a later one observed, first in a chain, then
+    # after an earlier event, then under an origin another branch shares.
+    same_day_records = (
+        (onset = 0.0, admit = 0.0, death = 3.0, report = 2.0, interval = 1.0),
+        (onset = 0.0, admit = 3.0, death = 3.0, report = 1.0, interval = 1.0),
+    )
+    _push!(
+        "Event-time records with two events on one day",
+        (θ, data) -> begin
+            admit, death = Gamma(θ[1], 2.0), LogNormal(θ[2], 0.6)
+            chain = sequential(:onset_admit => admit, :admit_death => death)
+            tree = compose((path = chain, onset_report = Gamma(2.0, 1.0)))
+            long = sequential(
+                :infect_onset => Gamma(2.0, 1.0), :onset_admit => admit,
+                :admit_death => death
+            )
+            late = (
+                infect = 0.0, onset = 3.0, admit = 3.0, death = 5.0,
+                interval = 1.0,
+            )
+            early = (onset = 0.0, admit = 0.0, death = 3.0, interval = 1.0)
+            sum(r -> logpdf(tree, r), data) + logpdf(long, late) +
+                logpdf(chain, early)
+        end,
+        [0.7, 0.5], (Constant(same_day_records),)
+    )
+
     # A missing intermediate event: the two steps either side of it are
     # convolved, and the record is scored exactly at the death time.
     splice_records = [(onset = 0.0, admit = missing, death = 3.5)]
