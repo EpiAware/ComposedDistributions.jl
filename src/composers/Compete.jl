@@ -114,11 +114,11 @@ outcomes are required.
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-probs(node)
+map(p -> round(p; digits = 6), probs(node))
 
 # output
 
-(death = 0.5247999998443356, recover = 0.4751999997734858)
+(death = 0.5248, recover = 0.4752)
 ```
 
 # See also
@@ -413,11 +413,11 @@ to less than one, the deficit being the never-resolved mass.
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-probs(node)
+map(p -> round(p; digits = 6), probs(node))
 
 # output
 
-(death = 0.5247999998443356, recover = 0.4751999997734858)
+(death = 0.5248, recover = 0.4752)
 ```
 
 See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
