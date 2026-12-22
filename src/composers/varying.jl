@@ -231,11 +231,9 @@ convolve the concrete result.
     [`instantiate`](@ref) first, and guard a fitting loop with
     [`has_varying`](@ref).
 
-The varying map `f` is fixed structure (like a truncation bound or a censoring
-window), so the introspection interface ([`composed_to_table`](@ref),
-[`update`](@ref)) treats the `reference`'s parameters as the free parameters and
-peels/rewraps through the wrapper; the coefficients of `f` are not (yet)
-inventoried (see the design note's open questions).
+[`composed_to_table`](@ref) and [`update`](@ref) read the parameters of the
+`reference`. The coefficients of `f` are not parameters of the tree; see
+[`varying`](@ref) for how to estimate them.
 
 # Fields
 - `f`: map from a covariate value to a `UnivariateDistribution`.
@@ -286,6 +284,26 @@ mean(instantiate(d; time = 5.0)) # the delay at t = 5
 # output
 
 3.0
+```
+
+To estimate the coefficients of `f`, build the tree from them inside the model,
+so the map uses the values being fitted.
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+function loglik(slope)
+    tree = sequential(
+        :onset_admit => varying(t -> Gamma(2.0, exp(slope * t))),
+        :admit_death => Gamma(1.5, 1.0)
+    )
+    return logpdf(instantiate(tree; time = 5.0), [2.0, 1.0])
+end
+loglik(0.1) > loglik(0.5)
+
+# output
+
+true
 ```
 
 # See also
@@ -560,7 +578,23 @@ instantiate(d, ::AbstractContext) = d
 # goes. A no-op for the common case where `f` returns an
 # already-stationary subtree.
 function instantiate(d::Varying, ctx::AbstractContext)
-    return instantiate(d.f(_covariate(ctx, d.covariate)), ctx)
+    leaf = d.f(_covariate(ctx, d.covariate))
+    has_uncertain(leaf) && !has_uncertain(d.reference) &&
+        _throw_undeclared_uncertain(d)
+    return instantiate(leaf, ctx)
+end
+
+# The tree reads its estimated parameters off the reference, so it would count
+# none for this leaf and a fit would leave them out.
+@noinline function _throw_undeclared_uncertain(d::Varying)
+    throw(
+        ArgumentError(
+            "the map of a varying leaf returned an uncertain leaf, but its " *
+                "`reference` has no uncertain parameters, so a fit would not " *
+                "estimate them. Give an uncertain `reference`, or build the " *
+                "tree inside the model from sampled parameters"
+        )
+    )
 end
 
 # A composer resolves every child against the context and rebuilds itself
