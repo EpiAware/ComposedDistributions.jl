@@ -355,3 +355,46 @@ end
     maybe = compete(:a => E, :b => thin(Dirac(3.0), 0.5), :c => Dirac(4.0))
     @test_throws "needs continuous delays" probs(maybe)
 end
+
+# Two causes with one Weibull shape `k` have closed forms: the winning split
+# follows the hazards, and the race time is Weibull again.
+@testitem "Compete: races of delays with shape below one" begin
+    using ComposedDistributions, Distributions, ForwardDiff, Statistics, Test
+    using Distributions: gamma
+
+    for k in (0.1, 0.3, 0.5, 0.8, 1.0, 2.0)
+        race(b) = compete(:a => Weibull(k, 1.0), :b => Weibull(k, b))
+        node = race(3.0)
+        h = 3.0^-k
+        scale = (1 + h)^(-1 / k)
+        @test probs(node).a ≈ 1 / (1 + h) atol = 1.0e-7
+        @test probs(node).b ≈ h / (1 + h) atol = 1.0e-7
+        @test mean(node) ≈ scale * gamma(1 + 1 / k) rtol = 1.0e-6
+        @test median(outcome_time(node, :a)) ≈ scale * log(2)^(1 / k) rtol =
+            1.0e-5
+        slope = ForwardDiff.derivative(b -> probs(race(b)).a, 3.0)
+        @test slope ≈ k * h / 3 / (1 + h)^2 atol = 1.0e-7
+        # A day's window for the first cause, from an exact origin.
+        rec = (event_1 = 0.0, a_lower = 0.0, a_upper = 1.0, b = missing)
+        @test logpdf(node, rec) ≈
+            log((1 - exp(-(1 + h))) / (1 + h)) atol = 1.0e-6
+    end
+
+    # The infinite density sits where a delay starts, not only at zero.
+    late = 2.0 + Gamma(0.3, 1.0)
+    @test sum(probs(compete(:a => late, :b => LogNormal(1.0, 0.5)))) ≈ 1 atol =
+        1.0e-4
+end
+
+@testitem "outcome_time: very short delays" begin
+    using ComposedDistributions, Distributions, Statistics, Test
+    using ModifiedDistributions: thin
+
+    at(scale) = outcome_time(
+        compete(:a => Gamma(2.0, scale), :b => Gamma(3.0, scale)), :a
+    )
+    @test median(at(1.0e-12)) ≈ 1.0e-12 * median(at(1.0)) rtol = 1.0e-8
+    brief = thin(Gamma(2.0, 1.0e-12), 0.5)
+    short = resolve(:a => (brief, 0.4), :b => Gamma(2.0, 1.0))
+    @test mean(outcome_time(short, :a)) ≈ 2.0e-12 rtol = 1.0e-6
+end

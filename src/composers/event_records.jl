@@ -320,7 +320,9 @@ function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
         c, _break_value(left), _break_value(right), map(_break_value, kinks)
     )
     f = y -> exp(_hazard_cause_logpdf(c, j, y)) * g(y)
-    return _hazard_integrate_over_breaks(f, left, right, breaks)
+    return _hazard_integrate_over_breaks(
+        f, left, right, breaks, _hazard_starts(c)
+    )
 end
 
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
@@ -686,7 +688,7 @@ function _parallel_record_logpdf(
     end
     _has_anchor(d) && _throw_anchored_step_record()
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
-    _slot_scorable(d, x) && return _slot_record_logpdf(d, x)
+    _slot_scorable(d, x) && return _slot_record_logpdf(d, Val(V), x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -710,7 +712,7 @@ function _sequential_record_logpdf(
     end
     _has_anchor(d) && _throw_anchored_step_record()
     haskey(x, :obs_time) && return _step_follow_up_logpdf(d, x)
-    _slot_scorable(d, x) && return _slot_record_logpdf(d, x)
+    _slot_scorable(d, x) && return _slot_record_logpdf(d, Val(V), x)
     return logpdf(d, named_value_vector(d, x))
 end
 
@@ -727,7 +729,7 @@ end
 function _step_follow_up_logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     _check_leaf_steps(d)
     rest = Base.structdiff(x, NamedTuple{(:obs_time,)})
-    _check_record_slots(d, rest)
+    _check_record_slots(Val(_value_names(d)), rest)
     vals = values(NamedTuple{component_names(d)}(rest))
     return _step_follow_up_terms(d, Tuple(d.components), vals, x.obs_time)
 end

@@ -134,11 +134,11 @@ outcomes are required.
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-probs(node)
+map(p -> round(p; digits = 6), probs(node))
 
 # output
 
-(death = 0.5247999998443356, recover = 0.4751999997734858)
+(death = 0.5248, recover = 0.4752)
 ```
 
 # See also
@@ -250,7 +250,9 @@ pdf(c::Compete, t::Real) = exp(logpdf(c, t))
 function _hazard_marginal_window(c::Compete)
     hi = _hazard_support_ceiling(c)
     isfinite(hi) && return hi
-    return _hazard_quad_window(c)
+    # A moment weights the tail by time, so its window reaches further out than
+    # the one the winning probabilities need.
+    return _hazard_quad_window(c, 1 - 1.0e-12)
 end
 
 # The shared 64-node Gauss-Legendre solver for the racing-hazard moment /
@@ -431,11 +433,11 @@ to less than one, the deficit being the never-resolved mass.
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-probs(node)
+map(p -> round(p; digits = 6), probs(node))
 
 # output
 
-(death = 0.5247999998443356, recover = 0.4751999997734858)
+(death = 0.5248, recover = 0.4752)
 ```
 
 See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
@@ -449,8 +451,9 @@ function probs(c::Compete)
     # breaks depend only on `c`'s causes and the window, not on which cause
     # is winning.
     breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
+    starts = _hazard_starts(c)
     winning = ntuple(n) do j
-        _cause_winning_mass(c, j, lo, hi, breaks)
+        _cause_winning_mass(c, j, lo, hi, breaks, starts)
     end
     # The winning split is mathematically sub-stochastic: it sums to
     # `1 - ∏ S_k(∞) ≤ 1`, the deficit being a defective cause's never-resolved
@@ -467,11 +470,11 @@ end
 # deterministic cut-off such as a fixed isolation time) has no density to
 # integrate: it wins when every other cause is still waiting at `c`, with
 # probability `∏_{k≠j} S_k(c)`.
-function _cause_winning_mass(c::Compete, j::Int, lo, hi, breaks)
+function _cause_winning_mass(c::Compete, j::Int, lo, hi, breaks, starts)
     point = _point_mass(c.delays[j])
     point === nothing || return exp(_others_logsurvival(c, j, point))
     return _hazard_integrate_over_breaks(
-        t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks
+        t -> exp(_hazard_cause_logpdf(c, j, t)), lo, hi, breaks, starts
     )
 end
 
@@ -557,8 +560,10 @@ end
 #
 # This only chooses the window's SIZE. Making the quadrature accurate over
 # that window (however wide) is `_hazard_panelled_integrate`'s job, below.
-function _hazard_quad_window(c::Compete)
-    windows = filter(isfinite, map(_component_quad_window, c.delays))
+function _hazard_quad_window(c::Compete, level = 0.9999)
+    windows = filter(
+        isfinite, map(d -> _component_quad_window(d, level), c.delays)
+    )
     isempty(windows) && throw(
         ArgumentError(
             "no cause of this Compete node has a usable quadrature " *
@@ -570,11 +575,11 @@ function _hazard_quad_window(c::Compete)
     return maximum(windows)
 end
 
-# The quadrature window bound for one cause: its own quantile at `0.9999` of its
+# The quadrature window bound for one cause: its own quantile at `level` of its
 # mass when finite, else a moment-based `mean + 10*std` window, else `Inf` (no
 # usable bound; the caller ignores this cause).
-function _component_quad_window(d)
-    q = _try_or(() -> float(quantile(d, _mass_level(d, 0.9999))), Inf)
+function _component_quad_window(d, level)
+    q = _try_or(() -> float(quantile(d, _mass_level(d, level))), Inf)
     isfinite(q) && return q
     return _try_or(() -> float(mean(d) + 10 * std(d)), Inf)
 end
@@ -592,16 +597,9 @@ end
 # carries the mass -- the returned answer can be badly wrong (off by 100%,
 # including the wrong cause winning) while still looking like a valid split.
 #
-# ConvolvedDistributions solves the identical problem for its own convolution
-# quadrature by splitting the window at the integration component's quantile
-# breaks (`_panel_integrate`/`_panel_breaks`): node density
-# then follows the mass rather than the raw window width. Those helpers are
-# ConvolvedDistributions internals (not part of its public surface), so this
-# mirrors the same idea directly against the public `GaussLegendre`/
-# `integrate` API rather than reaching into them, adapted for a race: the
-# mass can concentrate around ANY cause's own scale, not just the one whose
-# quantile happened to set the window, so breaks are collected from every
-# cause, not only the "last" one.
+# So the window is split at each cause's own quantiles, and node density follows
+# the mass rather than the window width. Breaks come from every cause, because
+# the mass can sit at any cause's scale, not only the one that set the window.
 
 # Interior panel breaks for one cause: its own quantile ladder when
 # available, filtered to those strictly inside `(lo, hi)`, else a
@@ -611,7 +609,7 @@ end
 # boundary is a break in its own right (a discontinuity, e.g. `Pareto`'s
 # density jumps from zero at its lower bound), not just a quantile.
 const _HAZARD_PANEL_PROBS = (
-    0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999,
+    0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 0.9999, 1 - 1.0e-8,
 )
 
 # A break is where a panel starts, not part of the integrand: the integral does
@@ -711,19 +709,51 @@ end
 # quadrature (accurate to ~1e-10 on a smooth per-panel integrand there).
 const _HAZARD_PANEL_GL = GaussLegendre(; n = 16)
 
-# Integrate `f` over `[lo, hi]` given already-computed interior `breaks` (see
-# `_hazard_panel_breaks`): the panel-wise reduction `_hazard_panelled_integrate`
-# wraps for a single call, factored out so `probs` can compute the breaks once
-# per node and reuse them across its per-cause integrals instead of
-# recomputing the same quantile/moment ladder once per cause.
-function _hazard_integrate_over_breaks(f::F, lo, hi, breaks) where {F}
+# Where each cause's support starts. A density can be infinite there (a Gamma
+# or Weibull with shape below one).
+function _hazard_starts(c::Compete)
+    starts = map(d -> _try_or(() -> _break_value(minimum(d)), -Inf), c.delays)
+    return collect(Float64, starts)
+end
+
+# Integrate `f` over `[lo, hi]`, a panel at a time between the interior
+# `breaks` of `_hazard_panel_breaks`.
+function _hazard_integrate_over_breaks(f::F, lo, hi, breaks, starts) where {F}
     isempty(breaks) && return integrate(_PRIMARY, f, lo, hi)
-    acc = integrate(_HAZARD_PANEL_GL, f, lo, first(breaks))
+    acc = _integrate_panel(f, lo, first(breaks), starts)
     for i in 1:(length(breaks) - 1)
-        acc += integrate(_HAZARD_PANEL_GL, f, breaks[i], breaks[i + 1])
+        acc += _integrate_panel(f, breaks[i], breaks[i + 1], starts)
     end
-    acc += integrate(_HAZARD_PANEL_GL, f, last(breaks), hi)
+    acc += _integrate_panel(f, last(breaks), hi, starts)
     return acc
+end
+
+# One panel `[a, b]`. Near a start `s` a density behaves like a power of
+# `t - s`, possibly a negative one, which a rule on evenly scaled nodes
+# integrates badly. A panel that begins at the start uses `t = a + (b - a) v^10`
+# and a panel wide relative to its distance from the start uses `log(t - s)`;
+# the integrand is smooth in both.
+function _integrate_panel(f::F, a, b, starts) where {F}
+    left, right = _break_value(a), _break_value(b)
+    s = maximum(x -> x <= left ? x : -Inf, starts)
+    if left == s
+        # A node that rounds onto the start would evaluate an infinite density.
+        nudge = nextfloat(left) - left
+        g = function (v)
+            t = a + (b - a) * v^10
+            return f(t > left ? t : t + nudge) * (b - a) * 10 * v^9
+        end
+        return integrate(_HAZARD_PANEL_GL, g, 0.0, 1.0)
+    elseif right - s > 8 * (left - s)
+        width = log((b - s) / (a - s))
+        h = v -> _log_scale_integrand(f, a - s, s, width, v)
+        return integrate(_HAZARD_PANEL_GL, h, 0.0, 1.0)
+    end
+    return integrate(_HAZARD_PANEL_GL, f, a, b)
+end
+function _log_scale_integrand(f::F, gap, s, width, v) where {F}
+    x = gap * exp(width * v)
+    return f(s + x) * x * width
 end
 
 @doc """
@@ -738,7 +768,7 @@ See also: [`probs`](@ref), [`mean`](@ref), [`var`](@ref)
 """
 function _hazard_panelled_integrate(f::F, lo, hi, c::Compete) where {F}
     breaks = _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
-    return _hazard_integrate_over_breaks(f, lo, hi, breaks)
+    return _hazard_integrate_over_breaks(f, lo, hi, breaks, _hazard_starts(c))
 end
 
 @doc """

@@ -53,6 +53,7 @@ end
 function logpdf(t::TruncatedTree{on}, row::NamedTuple) where {on}
     Tables.istable(row) &&
         return sum(logpdf(t, r) for r in Tables.namedtupleiterator(row))
+    _has_open_field(typeof(row)) && return _settled_logpdf(t, row)
     D = _follow_up(row)
     D === nothing && _throw_truncation_needs_obs_time(on)
     E = Val(_flat_event_names(t.tree))

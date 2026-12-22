@@ -152,7 +152,7 @@ end
 # (what a following chain step hangs off). A leaf edge pushes its single target
 # (the second half of its split name, else positional); a nested composer
 # recurses and returns its terminal (its last leaf for a chain, the shared
-# origin for a parallel, mirroring `_terminal_offset`).
+# origin for a parallel).
 function _walk_edge!(
         names, edge_name::Symbol, ::Type, origin::Symbol, counter
     )
