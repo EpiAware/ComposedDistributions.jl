@@ -433,8 +433,7 @@ function logpdf(
     kind === nothing || return logpdf(_pick(d, kind), x)
     # A column table (a `NamedTuple` of vectors) is a multi-record source: sum
     # the per-record scorer over its rows. A single tagged record scores below.
-    Tables.istable(x) &&
-        return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
+    Tables.istable(x) && return _sum_rows(d, x)
     haskey(x, d.selector) || throw(
         ArgumentError(
             "logpdf(::Choose, record) needs the selector field " *

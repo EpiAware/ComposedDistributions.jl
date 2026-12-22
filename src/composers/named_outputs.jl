@@ -154,14 +154,13 @@ end
 # matching the outcome-node record, see `Resolve`/`Compete`'s `logpdf(::,
 # ::NamedTuple)`); the vector this builds is always `Missing`-admitting, even
 # for an all-observed draw, so one `logpdf` method is selected regardless of
-# which fields happen to be present (mirrors `_row_event_vector_by_name`).
+# which fields happen to be present.
 
 function logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     # A column table (a `NamedTuple` of vectors, as `rand(d, n)` returns) is a
     # multi-record source: sum the per-record scorer over its rows. A single
     # labelled draw (scalar fields) scores below. Mirrors `Choose`'s table path.
-    Tables.istable(x) &&
-        return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
+    Tables.istable(x) && return _sum_rows(d, x)
     _has_open_field(typeof(x)) && return _settled_logpdf(d, x)
     E = Val(_flat_event_names(d))
     V = Val(_value_names(d))
@@ -173,8 +172,8 @@ end
 # draws, leaves which events were observed unknown until run time. The record is
 # rebuilt with the type of each value and then scored, because Enzyme's forward
 # mode returns a wrong gradient, without an error, when the scorer itself
-# branches on such a field. The rebuilt values are data to Enzyme, so times that
-# are themselves fitted belong in a record with a plain type for each field.
+# branches on such a field. The rebuilt values are data to Enzyme, so a time
+# that is itself fitted is an error there.
 Base.@assume_effects :foldable function _has_open_field(
         ::Type{<:NamedTuple{K, T}}
     ) where {K, T}
@@ -184,10 +183,51 @@ Base.@assume_effects :foldable function _has_open_field(
 end
 _settle(v) = v
 _settle(x::NamedTuple{K}) where {K} = NamedTuple{K}(map(_settle, values(x)))
-function _settled_logpdf(d, x::NamedTuple)
+# Both are inlined because Mooncake cannot pass such a record to a function.
+@inline function _settled_logpdf(d, x::NamedTuple)
+    checked = _data_term(x)
+    return checked + _data_logpdf(d, x)
+end
+@inline function _data_logpdf(d, x::NamedTuple)
     T = _score_type(Tuple{typeof(d), typeof(x)})
     return convert(T, logpdf(d, _settle(x)))::T
 end
+
+# Score each row of a column table. Whether one is fitted is asked of the
+# columns, because Enzyme cannot tell once a row is taken out of them.
+function _sum_rows(d, cols::NamedTuple)
+    rows = Tables.namedtupleiterator(cols)
+    _has_open_field(_row_type(typeof(cols))) ||
+        return sum(r -> logpdf(d, r), rows)
+    checked = _data_term(values(cols)...)
+    return checked + sum(r -> _data_logpdf(d, r), rows)
+end
+
+# The type of a row of a column table.
+Base.@assume_effects :foldable function _row_type(
+        ::Type{NamedTuple{K, T}}
+    ) where {K, T}
+    return NamedTuple{K, Tuple{map(eltype, fieldtypes(T))...}}
+end
+
+# Zero, or an error when Enzyme is differentiating one of `xs`. It is added to
+# the score, because Enzyme takes what the score does not use as constant.
+function _data_term(xs...)
+    fitted = _fitted(xs...)
+    iszero(fitted) || throw(
+        ArgumentError(
+            "Enzyme cannot differentiate a time in a field that may also be " *
+                "`missing`; if the time is fitted, give each field of the " *
+                "record a plain type, and if it is data, build the records " *
+                "outside the differentiated function"
+        )
+    )
+    return fitted
+end
+
+# Zero, unless Enzyme is differentiating one of `xs`, which only it can tell
+# (see the EnzymeCore extension). The barrier stops Julia dropping the call.
+@noinline _fitted(xs...) = Base.compilerbarrier(:const, 0.0)
 
 @doc raw"""
 

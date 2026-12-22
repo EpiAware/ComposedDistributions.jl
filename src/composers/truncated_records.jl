@@ -51,8 +51,7 @@ function Base.show(io::IO, t::TruncatedTree{on}) where {on}
 end
 
 function logpdf(t::TruncatedTree{on}, row::NamedTuple) where {on}
-    Tables.istable(row) &&
-        return sum(logpdf(t, r) for r in Tables.namedtupleiterator(row))
+    Tables.istable(row) && return _sum_rows(t, row)
     _has_open_field(typeof(row)) && return _settled_logpdf(t, row)
     D = _follow_up(row)
     D === nothing && _throw_truncation_needs_obs_time(on)

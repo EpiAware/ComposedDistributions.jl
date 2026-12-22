@@ -34,8 +34,8 @@ module ComposedDistributionsMooncakeExt
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _check_parallel_branches, Sequential, Parallel, Compete,
     _hazard_window, _hazard_panel_breaks, _hazard_starts,
-    _row_event_vector_by_name,
-    _table_uses_event_windows, _table_event_vectors, _table_obs_times,
+    _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
+    _settle, _data_term, AbstractOneOf,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch, _count_cutoff
@@ -79,20 +79,23 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_parallel_branches), Parallel, Symbol,
 }
 
-# A one_of record's event times are read as data (converted to `Float64`).
+# Which outcome a record saw is an index, and its checks build messages.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_row_event_vector_by_name), Tuple, NamedTuple,
-}
-# A table of one_of records is read as data the same way, before any record
-# with `missing` fields can reach differentiated code.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_table_uses_event_windows), Tuple, Any,
+    typeof(_recorded_outcome), AbstractOneOf, Tuple, NamedTuple,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_table_event_vectors), Tuple, Any,
+    typeof(_recorded_outcomes), AbstractOneOf, Tuple, Any,
 }
+
+# A number type is read off the types of the law and the record.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_score_type), Type}
+
+# A record whose fields may be `missing`, alone or in a vector, is always data:
+# Mooncake cannot build one from a parameter.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_settle), NamedTuple}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_data_term), Vararg}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_table_obs_times), Any,
+    typeof(_recorded_times), Type, Val, AbstractVector,
 }
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{

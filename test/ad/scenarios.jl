@@ -396,3 +396,97 @@ end
     backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
     @test open_gradients_match(backend)
 end
+
+# The registry checks the other backends against ForwardDiff, so its gradient at
+# a fitted event time is checked here against a central difference.
+@testitem "ForwardDiff: a fitted event time in an outcome record" tags = [
+    :ad, :forwarddiff,
+] begin
+    using ADTypes: AutoForwardDiff
+    using ComposedDistributions
+    using DifferentiationInterface: derivative
+    using Distributions: Exponential, Gamma, logpdf
+    using ForwardDiff
+
+    race = compete(:die => Exponential(5.0), :leave => Gamma(2.0, 1.5))
+    split = resolve(:die => (Exponential(5.0), 0.3), :leave => Gamma(2.0, 1.5))
+    record(t) = (event_1 = 0.0, die = t, leave = missing)
+    # The race's density has the hazard of leaving at 3, which is 4 / 9.
+    for (node, exact) in ((race, -1 / 5 - 4 / 9), (split, -1 / 5))
+        f(t) = logpdf(node, record(t))
+        slope = (f(3.0 + 1.0e-5) - f(3.0 - 1.0e-5)) / 2.0e-5
+        @test derivative(f, AutoForwardDiff(), 3.0) ≈ exact
+        @test slope ≈ exact rtol = 1.0e-6
+    end
+    rows(t) = [record(t), (event_1 = 0.0, die = missing, leave = 2.0)]
+    @test_throws "differ in type" derivative(
+        t -> logpdf(race, rows(t)), AutoForwardDiff(), 3.0
+    )
+end
+
+# Enzyme reads a record whose fields may be `missing` as data, so a fitted time
+# there is an error, not a zero gradient. Records that are data score as usual,
+# with runtime activity on or off.
+@testsnippet OutcomeRowsAD begin
+    using ADTypes: AutoEnzyme
+    using ComposedDistributions
+    using DifferentiationInterface: gradient
+    using Distributions: Exponential, Gamma, logpdf
+    using Enzyme
+
+    const Cell = Union{Missing, Float64}
+    const Row = NamedTuple{(:event_1, :die, :leave), NTuple{3, Cell}}
+    race(θ) = compete(:die => Exponential(θ[1]), :leave => Gamma(2.0, 1.5))
+    mixed = [
+        (event_1 = 0.0, die = 3.0, leave = missing),
+        (event_1 = 0.5, die = missing, leave = 2.0),
+    ]
+    columns = (
+        event_1 = [0.0, 0.5], die = [3.0, missing], leave = [missing, 2.0],
+    )
+    # `(3 - θ) / θ^2 + 1.5 / θ^2` at `θ = 3`.
+    tables = (mixed, Row[Row(values(r)) for r in mixed], columns)
+    data_match(mode) = all(tables) do d
+        f = Enzyme.Const(θ -> logpdf(race(θ), d))
+        only(only(Enzyme.gradient(mode, f, [3.0]))) ≈ 1 / 6
+    end
+    fitted_rows(θ) = logpdf(
+        race([5.0]), [Row((0.0, θ[1], missing)), Row((0.5, missing, 2.0))]
+    )
+    fitted_columns(θ) = logpdf(
+        race([5.0]),
+        (event_1 = [0.0, 0.5], die = [θ[1], missing], leave = [missing, 2.0])
+    )
+    fitted_record(θ) = logpdf(race([5.0]), Row((0.0, θ[1], missing)))
+    fitted_chain(θ) = logpdf(
+        sequential(:onset => Gamma(2.0, 1.0), :death => Gamma(3.0, 1.0)),
+        NamedTuple{(:onset, :death), NTuple{2, Cell}}((θ[1], missing))
+    )
+    fitted = (fitted_rows, fitted_columns, fitted_record, fitted_chain)
+end
+
+@testitem "Enzyme reverse: outcome rows as data and as parameters" setup = [
+    OutcomeRowsAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
+        @test data_match(mode)
+        for f in fitted
+            @test_throws "may also be `missing`" gradient(
+                f, AutoEnzyme(; mode), [3.0]
+            )
+        end
+    end
+end
+
+@testitem "Enzyme forward: outcome rows as data and as parameters" setup = [
+    OutcomeRowsAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    for mode in (Enzyme.Forward, Enzyme.set_runtime_activity(Enzyme.Forward))
+        @test data_match(mode)
+        for f in fitted
+            @test_throws "may also be `missing`" gradient(
+                f, AutoEnzyme(; mode), [3.0]
+            )
+        end
+    end
+end
