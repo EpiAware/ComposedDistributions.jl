@@ -349,7 +349,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
-    # the AD-safe `_logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
+    # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
     # its shape/scale.
     _push!(
         "Compete racing-hazard marginal logpdf",

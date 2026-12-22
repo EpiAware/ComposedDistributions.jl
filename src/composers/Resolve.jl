@@ -108,8 +108,6 @@ cdf(::NoEvent, ::Real) = _no_event_error()
 Base.minimum(::NoEvent) = _no_event_error()
 Base.maximum(::NoEvent) = _no_event_error()
 Base.rand(::AbstractRNG, ::NoEvent) = _no_event_error()
-# An empty param tuple (no free parameters): the marker carries no delay, so the
-# tree's `_param_eltype` / `_tree_core_eltype` promotions skip it cleanly.
 params(::NoEvent) = ()
 
 # Whether an outcome's delay payload is the no-event marker. Used by the scorers

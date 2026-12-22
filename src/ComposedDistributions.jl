@@ -68,12 +68,8 @@ using FastGaussQuadrature: gausslegendre
 
 import Tables
 
-# The convolution + quadrature substrate CD's own interop methods build on
-# (see composers/convolved_interop.jl and hazard_one_of.jl) — not re-exported:
-# a caller reaches ConvolvedDistributions' own surface (`convolved`,
-# `product`, the solver types, ...) with its own
-# `using ConvolvedDistributions`. Only the names CD extends or constructs
-# internally are imported here.
+# The convolution and quadrature names this package extends or uses. They are
+# not re-exported: a user loads ConvolvedDistributions for them.
 using ConvolvedDistributions: ConvolvedDistributions, convolved,
     Difference, difference,
     GaussLegendre, integrate, Convolved

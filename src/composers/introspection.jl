@@ -327,8 +327,8 @@ end
 # `IntervalCensored{Truncated{PrimaryCensored{Gamma}}}`). The censoring bounds
 # (primary event, truncation, interval) are fixed structure, not free
 # parameters; only the inner delay's parameters (the `Gamma` alpha/theta) are
-# free. `_free_leaf` peels the fixed censoring off to the inner free delay, and
-# `_rewrap_leaf` rebuilds the same censoring around a new inner delay. The
+# free. `free_leaf` peels the fixed censoring off to the inner free delay, and
+# `rewrap_leaf` rebuilds the same censoring around a new inner delay. The
 # introspection (`composed_to_table`, names) and reconstruction layers go
 # through these, so a censored leaf is transparent: its rows show only the
 # inner free params and it round-trips by re-censoring the rebuilt delay. A
@@ -551,11 +551,6 @@ function leaf_ctor(leaf)
     return leaf_ctor(inner)
 end
 
-# The underscored alias retained for the package's existing internal callers
-# and the leaf-wrapper method definitions (censoring / modifiers); `const`
-# makes it the same function object, so dropping the underscore is
-# source-compatible.
-
 @doc raw"""
 
 Rebuild a leaf's free delay from a positional tuple of parameter values, in
@@ -666,11 +661,6 @@ true
     inner = _peel(leaf)
     return _peeled(leaf, inner) ? uncertain_specs(inner) : nothing
 end
-
-# The underscored alias retained for the package's existing internal callers
-# and the leaf-wrapper method definitions (censoring / modifiers); `const`
-# makes it the same function object, so dropping the underscore is
-# source-compatible.
 
 @doc raw"""
 The extra, modifier-owned parameters of a leaf, keyed by name.
@@ -1807,9 +1797,7 @@ _join_path(path::Tuple) = Symbol(join(string.(path), "."))
 # --- update: nested NamedTuple -> reconstructed distribution ----------------
 
 # Reconstruct a (possibly censored) leaf from a new inner free delay built out
-# of `vals`, re-applying the fixed censoring. Mirrors the extension's
-# `_reconstruct_leaf` but is Turing-free; argument checks are kept on (this is
-# building a concrete distribution, not a gradient hot path).
+# of `vals`, re-applying the fixed censoring.
 function _update_leaf(leaf, vals::Tuple)
     # The trailing values are the modifier-owned extra parameters (the trailing
     # rows the walker emits, one per `extra_leaf_params` entry): rebuild the
@@ -2165,7 +2153,7 @@ end
 # spec, a `Real` pins (collapsing any spec), and an absent parameter keeps the
 # leaf's current spec or fixed value (so a partial NamedTuple targets only the
 # named parameters). Without a spec anywhere the update is a plain concrete
-# replacement (*strict* mode, exact cover), the original behaviour. Any spec
+# replacement (*strict* mode, exact cover). Any spec
 # counts: a `UnivariateDistribution`/`no_prior()` makes a leaf parameter
 # uncertain, and a multivariate simplex prior (a `Dirichlet`/`no_prior()` at a
 # `Resolve`'s `branch_probs`) makes the branch probabilities uncertain, so a
@@ -2267,7 +2255,7 @@ end
 #   sampler) and collapses the node to concrete structure (drops the
 #   prior/marker), mirroring a leaf collapse.
 # - *strict* mode on a fixed node replaces the probabilities from concrete
-#   per-outcome values, as before.
+#   per-outcome values.
 function _update_branch_probs(
         c::Resolve, delays, params::NamedTuple,
         merge::Val
