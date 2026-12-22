@@ -68,6 +68,7 @@ using LogExpFunctions: log1mexp, logaddexp, logsubexp
 using FastGaussQuadrature: gausslegendre
 
 import Tables
+using PrecompileTools: @compile_workload, @setup_workload
 
 # The convolution and quadrature names this package extends or uses. They are
 # not re-exported: a user loads ConvolvedDistributions for them.
@@ -305,5 +306,7 @@ include("TestUtils.jl")
 
 # Public API - functions that are part of the public interface but not exported.
 include("public.jl")
+
+include("precompile.jl")
 
 end # module ComposedDistributions
