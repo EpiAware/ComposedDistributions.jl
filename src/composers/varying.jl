@@ -299,11 +299,11 @@ function loglik(slope)
     )
     return logpdf(instantiate(tree; time = 5.0), [2.0, 1.0])
 end
-loglik(0.1) > loglik(0.5)
+round(loglik(0.1); digits = 3)
 
 # output
 
-true
+-2.399
 ```
 
 # See also

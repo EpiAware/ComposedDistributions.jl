@@ -1468,10 +1468,13 @@ attribute, and per scalar free parameter. Columns:
 - `role`: one of `:node`, `:attribute`, `:param`.
 - `value`: the current value (a `:param`/`:attribute` row), or `nothing` (a
   `:node` row).
-- `support`: the parameter's domain (a `:param` row), else `nothing`.
+- `support`: for a parameter of a delay, the support of the delay, which is not
+  a bound on the parameter (a `LogNormal`'s `mu` can be negative); for a
+  parameter a wrapper adds, such as the probability of a thinned delay, the
+  range of the parameter; `nothing` on other rows.
 - `prior`: the attached spec of an [`uncertain`](@ref) parameter (a `:param`
   row) — a distribution, a [`pool`](@ref)`(...)` group, or the
-  [`no_prior`](@ref)`()` marker (free, no prior yet) — or `nothing` for a
+  [`no_prior`](@ref)`()` marker (free, with no prior) — or `nothing` for a
   fixed parameter.
 
 The parameter-only view (the `role == :param` rows, minus the `node`/`role`
