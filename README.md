@@ -10,27 +10,14 @@
 | [![cov ForwardDiff](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg?flag=ad-forwarddiff)](https://app.codecov.io/gh/EpiAware/ComposedDistributions.jl?flags%5B0%5D=ad-forwarddiff) | [![cov ReverseDiff](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg?flag=ad-reversediff)](https://app.codecov.io/gh/EpiAware/ComposedDistributions.jl?flags%5B0%5D=ad-reversediff) | [![cov ReverseDiff compiled](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg?flag=ad-reversediff-compiled)](https://app.codecov.io/gh/EpiAware/ComposedDistributions.jl?flags%5B0%5D=ad-reversediff-compiled) | [![cov Enzyme forward](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg?flag=ad-enzyme-forward)](https://app.codecov.io/gh/EpiAware/ComposedDistributions.jl?flags%5B0%5D=ad-enzyme-forward) | [![cov Enzyme reverse](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg?flag=ad-enzyme-reverse)](https://app.codecov.io/gh/EpiAware/ComposedDistributions.jl?flags%5B0%5D=ad-enzyme-reverse) | [![cov Mooncake reverse](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg?flag=ad-mooncake-reverse)](https://app.codecov.io/gh/EpiAware/ComposedDistributions.jl?flags%5B0%5D=ad-mooncake-reverse) | [![cov Mooncake forward](https://codecov.io/gh/EpiAware/ComposedDistributions.jl/graph/badge.svg?flag=ad-mooncake-forward)](https://app.codecov.io/gh/EpiAware/ComposedDistributions.jl?flags%5B0%5D=ad-mooncake-forward) |
 <!-- badges:end -->
 
-A verb grammar for n-ary composition over any `Distributions.jl` distribution.
+Join the delays between events, such as symptom onset, admission and death, into one distribution that you can simulate from and fit to data.
 
 ## Why ComposedDistributions?
 
-- A natural history is usually a hand-rolled convolution or simulation loop
-  per project, whereas ComposedDistributions gives chains, branches, and
-  one_of outcomes one vocabulary so models name their structure.
-- The same composed object scores an observed record and simulates a new one,
-  so a model built once serves calibration and forward simulation alike.
-- Parameter uncertainty is an ordinary leaf, not a separate PPL-specific
-  layer, so a delay's literature uncertainty is written once and reused
-  whether it is sampled or just drawn from.
-- Any type with the Distributions.jl univariate methods (`params`, `logpdf`,
-  `rand`, `minimum`, `maximum`) composes as a leaf without subtyping, and the
-  composed result is itself a Distributions.jl distribution.
-- A composed tree is inspectable, editable data — a parameter table, a nested
-  prior, a rendered tree — rather than an opaque function, so its structure
-  and priors can be read and changed without rereading the model code.
-- Convolution, quadrature and automatic differentiation across four backends
-  come with the package, so a composed delay is fit-ready with no extra
-  plumbing.
+- Describe a patient's history as chains, branches and alternative outcomes, using any delay from Distributions.jl.
+- Use the same model to simulate records and to score observed ones.
+- Give a parameter a distribution when its value is uncertain.
+- Print the model as a tree, read its parameters as a table and change one part without rebuilding the rest.
 
 ## Getting started
 
@@ -107,12 +94,12 @@ An event tree does not have a single scalar support to truncate or censor, so th
 
 ## Related packages
 
-- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/) rescales, shifts, weights and reshapes the hazard of any distribution (`affine`, `weight`, `modify`); its modifiers apply across composed chains as well as plain leaves.
-- [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/dev/) turns a distribution into a backend-agnostic dynamical-systems representation (`lower`), the bridge to compartmental models; it lowers a composed tree as well as a single leaf.
-- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) adds primary-event, interval and double-interval censoring wrappers for delay distributions, for observation processes with imperfect timing data.
-- [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/dev/) builds convolutions, differences and products of independent delays; ComposedDistributions depends on it, so a chain collapses to its convolved total with `observed_distribution` (load it with `using ConvolvedDistributions` to use its own verbs).
-- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/) builds renewal and convolution operators for timeseries; with LoweredDistributions.jl also loaded, `lower(tree, Expectation)` turns a tree into one delay kernel per output event, each delay with its own kernel length.
-- [DistributionsInference.jl](https://github.com/EpiAware/DistributionsInference.jl) is the fit-protocol and PPL-integration layer (Turing.jl, DynamicPPL, Bijectors); its extension here reads a composed tree's generated codec directly, so an uncertain leaf (including pooled and shared parameters) is fittable with no extra glue.
+- [ConvolvedDistributions.jl](https://convolveddistributions.epiaware.org/stable/): when you want the total of several delays, or the difference between two, without the steps in between.
+- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/): when event times are only known to the day or to a range.
+- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/): when you want to rescale, shift or weight a delay, or change its hazard.
+- [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/stable/): when you want to turn a delay into compartments for an ODE model.
+- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/): when you want to turn infections over time into expected admissions or deaths over time.
+- [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/): when you want to estimate the parameters of a model from data.
 
 ## Where to learn more
 
