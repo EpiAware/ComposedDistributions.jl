@@ -187,6 +187,32 @@ end
     @test isconcretetype(typeof(rows))
 end
 
+# Julia can stop inferring an objective that builds a tree inside a `sum` over
+# records, though each part infers alone, and Enzyme's forward mode can then
+# return a wrong gradient without an error.
+@testitem "objectives that build a tree inside a sum infer" begin
+    using ComposedDistributions, Distributions, Test
+
+    delay(θ) = Gamma(θ[1], 1.0)
+    other(θ) = LogNormal(0.5, θ[2])
+    chain(θ) = sequential(:onset_admit => delay(θ), :admit_death => other(θ))
+    split(θ) = resolve(:die => (delay(θ), 0.3), :leave => other(θ))
+    race(θ) = compete(:die => delay(θ), :leave => other(θ))
+    tied(θ) = compose((a = shared(:g, delay(θ)), b = shared(:g, delay(θ))))
+    objectives = (
+        (θ, r) -> logpdf(chain(θ), (onset = 0.0, admit = r, death = r + 1)),
+        (θ, r) -> logpdf(observed_distribution(chain(θ)), r),
+        (θ, r) -> logpdf(split(θ), r),
+        (θ, r) -> logpdf(race(θ), r) + log(probs(race(θ)).die),
+        (θ, r) -> logpdf(outcome_time(race(θ), :leave), r),
+        (θ, r) -> logpdf(tied(θ), [r, r]),
+    )
+    total(f, θ, data) = sum(r -> f(θ, r), data)
+    for f in objectives
+        @test @inferred(total(f, [2.0, 0.6], (1.0, 1.5))) isa Float64
+    end
+end
+
 # Rows that saw different outcomes have different types, so the element type of
 # their vector says nothing about the score.
 @testitem "logpdf of outcome rows of different types infers" begin
@@ -201,4 +227,15 @@ end
     for node in (race, split)
         @test @inferred(logpdf(node, rows)) ≈ sum(r -> logpdf(node, r), rows)
     end
+end
+
+@testitem "logpdf of a transmission tree infers" begin
+    using ComposedDistributions, Distributions, Random, Test
+
+    law = branching(
+        Poisson(1.5), sequential(:onset => Gamma(2.0, 1.0)), Exponential(5.0);
+        seeds = Exponential(4.0)
+    )
+    tree = rand(Xoshiro(1), law; max_time = 10.0)
+    @test @inferred(logpdf(law, tree)) isa Float64
 end
