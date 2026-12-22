@@ -4,14 +4,21 @@
 
 Distribution of the time between two named events of a tree.
 
-`elapsed_between(tree, from, to)` returns the law of the time from event `from` to event `to` as a univariate distribution.
+`elapsed_between(tree, from, to)` returns the law of the time from event `from`
+to event `to` as a univariate distribution.
 `elapsed_between(tree, to)` measures from the tree's first event.
 
-When `from` comes before `to` on one path, the time is the sum of the delays between them.
-When they are on different branches of a [`Parallel`](@ref), it is the difference of the two totals from the last event the branches share, and it can be negative.
+When `from` comes before `to` on one path, the time is the sum of the delays
+between them.
+When they are on different branches of a [`Parallel`](@ref), it is the
+difference of the two totals from the last event the branches share, and it can
+be negative.
 Delays before that shared event cancel, so they are left out.
 
-It throws an `ArgumentError` when `to` is not after `from`, when either event is an outcome of a branching node or follows one, and when the tree has [`uncertain`](@ref) leaves, whose parameters should be set with [`update`](@ref) first.
+It throws an `ArgumentError` when `to` is not after `from`, when either event is
+an outcome of a branching node or follows one, and when the tree has
+[`uncertain`](@ref) leaves, whose parameters should be set with [`update`](@ref)
+first.
 
 # Arguments
 - `tree`: a [`Sequential`](@ref) or [`Parallel`](@ref) tree.
@@ -56,7 +63,8 @@ mean(elapsed_between(tree, :report, :death))
 ```
 
 # See also
-- `ConvolvedDistributions.convolved` and [`difference`](@ref): the sum and the difference this returns.
+- `ConvolvedDistributions.convolved` and [`difference`](@ref): the sum and the
+  difference this returns.
 - [`event_names`](@ref): the event names of the tree.
 """
 function elapsed_between end
