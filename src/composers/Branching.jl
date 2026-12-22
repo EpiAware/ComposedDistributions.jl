@@ -859,6 +859,7 @@ end
 Base.@assume_effects :foldable function _promoted_real(
         T::Type, depth::Int
     )
+    T = Missing <: T ? nonmissingtype(T) : T
     T <: Real && return T
     depth > 16 && return Union{}
     T <: AbstractArray && return _promoted_real(eltype(T), depth + 1)
