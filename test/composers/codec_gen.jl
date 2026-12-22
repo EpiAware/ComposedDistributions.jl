@@ -551,3 +551,35 @@ end
     @test event(collapsed, :m) == MomentLeaf((9.0, 2.0))
     @test event(collapsed, :other) == Gamma(2.5, 1.0)
 end
+
+@testitem "codec: a wrapper around an uncertain leaf is refused" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: flat_dimension, flatten, reconstruct, unflatten
+    using ModifiedDistributions: affine, thin
+
+    G = Gamma(2.0, 1.0)
+    prior = LogNormal(0.7, 0.2)
+    u = uncertain(G; alpha = prior)
+    chain = sequential(
+        :onset_admit => affine(u; scale = 2.0), :admit_death => G
+    )
+    for tree in (
+            compose((a = affine(u; scale = 2.0), b = G)),
+            compose((a = shared(:g, affine(u; scale = 2.0)), b = G)),
+            compose((a = chain, b = G)),
+        )
+        # The table lists the prior, so a fit that estimated nothing would hide
+        # it.
+        @test has_uncertain(tree)
+        @test_throws "Put `uncertain` on the outside" flat_dimension(tree)
+        @test_throws "Put `uncertain` on the outside" unflatten(tree, [2.5])
+        @test_throws "Put `uncertain` on the outside" reconstruct(tree, [2.5])
+        @test_throws "Put `uncertain` on the outside" flatten(tree, (;))
+    end
+
+    # The spelling the error gives.
+    tree = compose((a = uncertain(thin(G, 0.4); alpha = prior), b = G))
+    @test flat_dimension(tree) == 1
+    fitted = ComposedDistributions.event(reconstruct(tree, [2.5]), :a)
+    @test params(ComposedDistributions.free_leaf(fitted)) == (2.5, 1.0)
+end
