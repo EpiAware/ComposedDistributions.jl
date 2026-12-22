@@ -245,7 +245,7 @@ include("composers/wrapped_leaves.jl")
 # The generated type-domain flat <-> nested codec (`unflatten`/`flatten`/
 # `flat_dimension`/`reconstruct`). After every composer/wrapper
 # type (Sequential/Parallel/Choose/Resolve/Compete/Uncertain/Shared/Pool) and
-# varying.jl (`has_varying`, for the `_reject_varying` guard).
+# varying.jl (`has_varying`, for the `_reject_unseen_specs` guard).
 include("composers/codec_gen.jl")
 include("composers/tree_events.jl")
 # Collapse a chain to its observed convolved total. After the composers.
