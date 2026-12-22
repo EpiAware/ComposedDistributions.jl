@@ -791,19 +791,20 @@ end
 # (its mass is the survival, not a density term), so it contributes `-Inf` and
 # is skipped here, leaving the marginal as the sum over the real outcomes.
 function _one_of_logmix(probs, delays, t)
-    n = length(probs)
-    terms = ntuple(
-        i -> _is_no_event(delays[i]) ?
-            oftype(log(probs[i]), -Inf) :
-            log(probs[i]) + branch_logdensity(delays[i], t), n
-    )
-    m = maximum(terms)
-    isfinite(m) || return m
-    s = zero(m)
-    @inbounds for term in terms
-        s += exp(term - m)
+    logs = map(delays) do d
+        _is_no_event(d) ? -Inf : branch_logdensity(d, t)
     end
-    return m + log(s)
+    return _log_weighted_sum(probs, logs)
+end
+
+# `log Σ_i w_i exp(l_i)`, scaled by the largest term that has weight. The
+# weights stay outside the logarithm, so the gradient in a weight of zero is
+# finite. A term without weight adds nothing to the value, and the cap keeps it
+# from overflowing.
+function _log_weighted_sum(weights, logs)
+    m = maximum(map((w, l) -> iszero(w) ? oftype(l, -Inf) : l, weights, logs))
+    isfinite(m) || return m
+    return m + log(sum(map((w, l) -> w * exp(min(l - m, 700)), weights, logs)))
 end
 
 @doc """
@@ -1010,9 +1011,8 @@ For a defective node (a no-event branch present) a no-event branch never
 contributes to \"occurred by `x`\" at any `x`, so it is skipped rather than
 scored; the sum rises only to [`occurrence_probability`](@ref)`(c)` as `x → ∞`,
 a proper sub-stochastic law rather than one coerced back to mass one.
-[`ccdf`](@ref) is `1 - cdf`, the generic `Distributions` fallback, so it comes
-along for free: the defective survival that flattens at the no-event
-probability instead of decaying to zero.
+[`ccdf`](@ref) of such a node flattens at the no-event probability instead of
+decaying to zero.
 
 See also: [`as_mixture`](@ref), [`occurrence_probability`](@ref)
 """
@@ -1028,6 +1028,22 @@ end
 # A parent that asks for the AD-safe cdf (a convolution's closed form, a
 # racing node) gets the same mixture, whose terms are already AD-safe.
 EpiAwareADTools.cdf_ad_safe(c::Resolve, x::Real) = cdf(c, x)
+
+# The tails are summed in log space over the branches, so they stay accurate
+# where `1 - cdf` rounds to zero. An outcome that never happens is in the
+# survival at every time.
+function logccdf(c::Resolve, x::Real)
+    _is_nonterminal(c) && _nonterminal_marginal_error("logccdf")
+    logs = map(d -> _is_no_event(d) ? 0.0 : logccdf_ad_safe(d, x), c.delays)
+    return _log_weighted_sum(c.branch_probs, logs)
+end
+ccdf(c::Resolve, x::Real) = exp(logccdf(c, x))
+EpiAwareADTools.logccdf_ad_safe(c::Resolve, x::Real) = logccdf(c, x)
+EpiAwareADTools.ccdf_ad_safe(c::Resolve, x::Real) = ccdf(c, x)
+function logcdf(c::Resolve, x::Real)
+    p = cdf(c, x)
+    return p < 0.5 ? log(p) : log1mexp(logccdf(c, x))
+end
 
 @doc """
 
@@ -1281,7 +1297,7 @@ function _one_of_at_risk_logpdf(c::AbstractOneOf, o, D)
     return _one_of_logsurvival(c, D - o)
 end
 
-_one_of_logsurvival(c::Resolve, t::Real) = log1p(-cdf(c, t))
+_one_of_logsurvival(c::Resolve, t::Real) = logccdf(c, t)
 
 @doc """
 

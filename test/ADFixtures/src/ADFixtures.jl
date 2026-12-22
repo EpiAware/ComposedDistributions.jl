@@ -489,6 +489,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.5, 2.0], (Constant(obs),)
     )
 
+    # A Resolve's time truncated far out, where the selection probability is
+    # the sum of the branches' survivals, and one outcome may never happen.
+    _push!(
+        "Truncated Resolve time, far lower bound",
+        (
+            θ,
+            obs
+        ) -> begin
+            node = resolve(
+                :death => (Gamma(θ[1], θ[2]), θ[3]),
+                :recover => (LogNormal(θ[4], 0.4), 0.3), :none => no_event()
+            )
+            law = truncated(node; lower = 30.0)
+            sum(x -> logpdf(law, 30.0 + x), obs)
+        end,
+        [1.5, 1.0, 0.4, 0.5], (Constant(obs),)
+    )
+
     # Resolve with an uncertain branch-probability simplex: the estimated stick
     # coordinate `θ[3]` reconstructs the branch probabilities through the
     # stick-breaking map, so the gradient of the mixture marginal flows through
