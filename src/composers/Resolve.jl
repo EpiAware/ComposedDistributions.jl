@@ -1250,20 +1250,9 @@ end
 function _sum_mixed_rows(::Type{T}, c::AbstractOneOf, rows) where {T}
     total = zero(T)
     for r in rows
-        total += _score_term(T, logpdf(c, r))::T
+        total += _score_term(T, logpdf(c, r))
     end
     return total
-end
-_score_term(::Type{T}, x) where {T} = convert(T, x)::T
-_score_term(::Type{Float64}, x::AbstractFloat) = Float64(x)
-function _score_term(::Type{Float64}, x::Real)
-    throw(
-        ArgumentError(
-            "the records hold a fitted time and differ in type, which " *
-                "ForwardDiff and ReverseDiff cannot follow; score each " *
-                "record on its own and add the results"
-        )
-    )
 end
 function _one_of_columns_logpdf(c::AbstractOneOf, cols::NamedTuple)
     R = _row_type(typeof(cols))

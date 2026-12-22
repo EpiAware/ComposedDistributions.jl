@@ -226,8 +226,28 @@ function _data_term(xs...)
 end
 
 # Zero, unless Enzyme is differentiating one of `xs`, which only it can tell
-# (see the EnzymeCore extension). The barrier stops Julia dropping the call.
+# (see the EnzymeCore extension): then 1, or 2 with runtime activity on. The
+# barrier stops Julia dropping the call.
 @noinline _fitted(xs...) = Base.compilerbarrier(:const, 0.0)
+
+# A term of the score in its type `T`, for records whose type is only known at
+# run time. `T` comes from the law, so it is `Float64` when only a record holds
+# a parameter.
+_score_term(::Type{T}, x) where {T} = _as_score(T, x)::T
+_as_score(::Type{T}, x) where {T} = convert(T, x)
+_as_score(::Type{Float64}, x) = _data_float(x)
+
+# A time read from such a record, or a score of one, as a `Float64`.
+_data_float(x::Union{AbstractFloat, Integer, Rational}) = Float64(x)
+function _data_float(x::Real)
+    throw(
+        ArgumentError(
+            "a fitted time in a transmission tree, or among records that " *
+                "differ in type, cannot be followed by ForwardDiff or " *
+                "ReverseDiff; got a $(nameof(typeof(x)))"
+        )
+    )
+end
 
 @doc raw"""
 

@@ -11,9 +11,10 @@ module ComposedDistributionsEnzymeCoreExt
 
 using ComposedDistributions: _hazard_window, _hazard_panel_breaks,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
-    _time_at, _contact_record, _course_record,
-    _course_horizon, _course_times, _parent_covariates, _count_cutoff,
-    _seed_times, _seed_horizon, _settle, _fitted, _score_type
+    _time_at, _settle, _fitted, _case_covariates, _contact_covariates,
+    _course_record, _case_horizon, _contact_count, _contacts_of,
+    _contact_time, _contact_record, _count_cutoff, _seed_times,
+    _seed_horizon, _score_type, _tree_data
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
@@ -36,51 +37,67 @@ EnzymeRules.inactive(::typeof(_score_type), args...) = nothing
 
 # Whether any argument is being fitted. Enzyme passes one that holds no
 # parameter as constant, or with itself as its derivative.
+# In reverse mode a number read from constant data can still be `Active`, so it
+# is taken for data and its derivative is `NaN`: that goes nowhere if it is
+# data, and shows in the gradient if it is not.
 _is_data(x::Const) = true
+_is_data(x::Active{<:Real}) = true
 _is_data(x) = false
 _is_data(x::Duplicated) = _no_derivative(x.val, x.dval)
 _is_data(x::BatchDuplicated) = all(d -> _no_derivative(x.val, d), x.dval)
 _no_derivative(val, dval) = val === dval
 _no_derivative(val::Real, dval) = iszero(dval)
-_any_fitted(xs) = all(_is_data, xs) ? 0.0 : 1.0
-_zeros(config) = EnzymeRules.width(config) == 1 ? 0.0 :
-    ntuple(_ -> 0.0, Val(EnzymeRules.width(config)))
+# In forward mode with runtime activity on, a constant held where its type is
+# not known can be taken for its own derivative, so that case is told apart.
+_any_fitted(config, xs) = all(_is_data, xs) ? 0.0 :
+    EnzymeRules.runtime_activity(config) ? 2.0 : 1.0
+_constants(config, x) = EnzymeRules.width(config) == 1 ? x :
+    ntuple(_ -> x, Val(EnzymeRules.width(config)))
 
 function EnzymeRules.forward(
         config::EnzymeRules.FwdConfig, ::Const{typeof(_fitted)},
         ::Type{<:Annotation}, xs::Annotation...
     )
-    EnzymeRules.needs_shadow(config) || return _any_fitted(xs)
-    shadow = _zeros(config)
+    EnzymeRules.needs_shadow(config) || return _any_fitted(config, xs)
+    shadow = _constants(config, 0.0)
     EnzymeRules.needs_primal(config) || return shadow
-    return shadow isa Tuple ? BatchDuplicated(_any_fitted(xs), shadow) :
-        Duplicated(_any_fitted(xs), shadow)
+    return shadow isa Tuple ? BatchDuplicated(_any_fitted(config, xs), shadow) :
+        Duplicated(_any_fitted(config, xs), shadow)
 end
 function EnzymeRules.augmented_primal(
         config::EnzymeRules.RevConfig, ::Const{typeof(_fitted)},
         ::Type{<:Annotation}, xs::Annotation...
     )
-    primal = EnzymeRules.needs_primal(config) ? _any_fitted(xs) : nothing
-    shadow = EnzymeRules.needs_shadow(config) ? _zeros(config) : nothing
-    return EnzymeRules.AugmentedReturn(primal, shadow, nothing)
+    fitted = _any_fitted(config, xs)
+    return EnzymeRules.AugmentedReturn(
+        EnzymeRules.needs_primal(config) ? fitted : nothing,
+        EnzymeRules.needs_shadow(config) ? _constants(config, 0.0) : nothing,
+        fitted
+    )
 end
 function EnzymeRules.reverse(
         config::EnzymeRules.RevConfig, ::Const{typeof(_fitted)},
-        ::Union{Type{<:Annotation}, Annotation}, tape, xs::Annotation...
+        ::Union{Type{<:Annotation}, Annotation}, fitted, xs::Annotation...
     )
-    return map(x -> x isa Active ? _zeros(config) : nothing, xs)
+    unknown = _constants(config, iszero(fitted) ? NaN : 0.0)
+    return map(x -> x isa Active ? unknown : nothing, xs)
 end
 
-# A transmission tree's records and its infectors' event times are data too.
-EnzymeRules.inactive(::typeof(_contact_record), args...) = nothing
-EnzymeRules.inactive(::typeof(_course_record), args...) = nothing
-EnzymeRules.inactive(::typeof(_course_horizon), args...) = nothing
-EnzymeRules.inactive(::typeof(_course_times), args...) = nothing
-EnzymeRules.inactive(::typeof(_parent_covariates), args...) = nothing
+# What is read from the rows of a transmission tree is data when the tree is in
+# a `Ref`, which it is when none of its times is being fitted.
+EnzymeRules.inactive(::typeof(_tree_data), args...) = nothing
+EnzymeRules.inactive(::typeof(_case_covariates), b, ::Ref, i) = nothing
+EnzymeRules.inactive(::typeof(_contact_covariates), b, ::Ref, i) = nothing
+EnzymeRules.inactive(::typeof(_course_record), ::Ref, i) = nothing
+EnzymeRules.inactive(::typeof(_case_horizon), ::Ref, i) = nothing
+EnzymeRules.inactive(::typeof(_contact_count), args...) = nothing
+EnzymeRules.inactive(::typeof(_contacts_of), args...) = nothing
+EnzymeRules.inactive(::typeof(_contact_time), ::Ref, j) = nothing
+EnzymeRules.inactive(::typeof(_contact_record), names, ::Ref, i, j) = nothing
+EnzymeRules.inactive(::typeof(_seed_times), ::Ref) = nothing
+EnzymeRules.inactive(::typeof(_seed_horizon), ::Ref, prev) = nothing
 
 # Where a count sum stops is chosen from the parameters, like a node count.
 EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
-EnzymeRules.inactive(::typeof(_seed_times), args...) = nothing
-EnzymeRules.inactive(::typeof(_seed_horizon), args...) = nothing
 
 end
