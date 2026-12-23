@@ -65,9 +65,11 @@ end
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `compose`/`sequential` pass,
 # with no call-site change from the field-based constructor.
-function Sequential(components::C, names::NTuple{N, Symbol}) where {
-        C <: Tuple, N,
-    }
+# The names are followed as constants, so that a tree built from delays of one
+# type has a known type too.
+Base.@constprop :aggressive function Sequential(
+        components::C, names::NTuple{N, Symbol}
+    ) where {C <: Tuple, N}
     return Sequential{names}(components)
 end
 
@@ -169,8 +171,8 @@ end
 sequential(s1, ss...) = Sequential((s1, ss...))
 sequential(steps::AbstractVector) = Sequential(Tuple(steps))
 
-# Positional NamedTuple spelling: `(a = d1, …)` lowers to `:a => d1, …` Pairs.
-sequential(steps::NamedTuple) = sequential(_nt_pairs(steps)...)
+# Positional NamedTuple spelling, whose names are already in its type.
+sequential(steps::NamedTuple{N}) where {N} = Sequential(values(steps), N)
 
 # Lower a positional NamedTuple to the `name => value` Pairs the verb
 # constructors take, so a verb accepts both spellings from one Pairs path. The
