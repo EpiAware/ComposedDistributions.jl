@@ -84,9 +84,6 @@ get_dist(d::FromEvent) = d.dist
 function rewrap_leaf(d::FromEvent{name}, inner) where {name}
     return FromEvent{name}(rewrap_leaf(d.dist, inner))
 end
-function EpiAwareADTools.primal_distribution(d::FromEvent{name}) where {name}
-    return FromEvent{name}(EpiAwareADTools.primal_distribution(d.dist))
-end
 node_attributes(::FromEvent{name}) where {name} = (; from_event = name)
 function from_table(::Type{<:FromEvent}, inner, attrs::NamedTuple)
     return from_event(attrs.from_event, inner)

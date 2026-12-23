@@ -196,10 +196,6 @@ function Base.rand(rng::AbstractRNG, d::_OutcomeTime{<:Resolve})
     return
 end
 
-function EpiAwareADTools.primal_distribution(d::_OutcomeTime)
-    return _outcome_time(EpiAwareADTools.primal_distribution(d.node), d.cause)
-end
-
 function Base.show(io::IO, d::_OutcomeTime)
     name = component_names(d.node)[d.cause]
     print(io, "outcome_time(", d.node, ", ", repr(name), ")")

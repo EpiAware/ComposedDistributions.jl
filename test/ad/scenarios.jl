@@ -662,3 +662,45 @@ end
     cut(t) = logpdf(outcome_time(compete(:a => other, :b => Dirac(t)), :a), 1.0)
     @test slope(cut, 3.0) ≈ -exp(-3 / 5) / (5 * (1 - exp(-3 / 5))) rtol = 1.0e-6
 end
+
+# A tape recorded at one point must be right at a distant one, where another
+# branch of a cdf or of the choice of nodes would have been taken.
+@testitem "ReverseDiff compiled: a tape is right far from where it was recorded" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, ConvolvedDistributions, Distributions
+    using ForwardDiff, ReverseDiff
+
+    later(θ) = LogNormal(θ[3], 0.5)
+    chain(θ) = sequential(
+        :onset_admit => Gamma(θ[1], θ[2]), :admit_death => later(θ)
+    )
+    tied(θ) = shared(:stay, Gamma(θ[1], θ[2]))
+    race(θ) = sequential(
+        :onset_admit => Gamma(θ[1], θ[2]),
+        :admit_end => compete(
+            :death => Gamma(2.0, θ[3] + 1), :leave => LogNormal(1.0, 0.5)
+        )
+    )
+    seen = (onset = 0.0, admit = 2.0, death = 6.0, interval = 1.0)
+    hidden = merge(seen, (admit = missing,))
+    for score in (
+            θ -> logpdf(chain(θ), seen),
+            θ -> logpdf(chain(θ), hidden),
+            θ -> logpdf(race(θ), merge(seen, (leave = missing,))),
+            θ -> logpdf(race(θ), merge(hidden, (leave = missing,))),
+            θ -> logpdf(observed_distribution(chain(θ)), 6.0),
+            θ -> logpdf(convolved(tied(θ), later(θ)), 6.0),
+            θ -> logpdf(
+                sequential(:onset_admit => tied(θ), :admit_death => later(θ)),
+                hidden
+            ),
+        )
+        recorded = ReverseDiff.GradientTape(score, [2.0, 1.0, 0.5])
+        tape = ReverseDiff.compile(recorded)
+        for θ in ([2.2, 1.1, 0.6], [4.0, 2.0, 1.2], [0.7, 3.0, 1.0])
+            replayed = ReverseDiff.gradient!(zeros(3), tape, θ)
+            @test replayed ≈ ForwardDiff.gradient(score, θ) rtol = 1.0e-6
+        end
+    end
+end

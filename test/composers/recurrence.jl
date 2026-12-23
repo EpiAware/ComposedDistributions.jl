@@ -401,14 +401,12 @@ end
             d.dist, lags; width
         )
     end
-    # Censoring rebuilds the delay from AD-stripped parameters.
-    function ComposedDistributions.EpiAwareADTools.primal_distribution(
-            d::ScaledLeaf
-        )
-        return ScaledLeaf(
-            ComposedDistributions.EpiAwareADTools.primal_distribution(d.dist),
-            d.factor
-        )
+    # Censoring rebuilds the delay from plain parameters.
+    function ComposedDistributions.EpiAwareADTools.map_params(
+            g::G, d::ScaledLeaf
+        ) where {G}
+        inner = ComposedDistributions.EpiAwareADTools.map_params(g, d.dist)
+        return ScaledLeaf(inner, d.factor)
     end
 end
 

@@ -904,6 +904,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.0, 2.0, 1.5, 0.3], (Constant(reported_records),)
     )
 
+    _push!(
+        "Daily record of a chain with a tied step",
+        (θ, data) -> logpdf(
+            sequential(
+                :onset_admit => shared(:stay, Gamma(θ[1], θ[2])),
+                :admit_death => LogNormal(θ[3], 0.5)
+            ), data
+        ),
+        [2.0, 1.0, 0.5],
+        (Constant((onset = 0.0, admit = 2.0, death = 6.0, interval = 1.0)),)
+    )
+
     # Two events on one day with a later one observed, first in a chain, then
     # after an earlier event, then under an origin another branch shares.
     same_day_records = (
@@ -1227,7 +1239,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Moments of truncated and censored steps",
         θ -> begin
             cut_step = truncated(LogNormal(θ[1], θ[2]); upper = 2.0)
-            held_step = censored(Weibull(θ[3], 2.0); upper = 4.0)
+            held_step = censored(Gamma(θ[3], 2.0); upper = 4.0)
             bounded_chain = sequential(:x => cut_step, :y => held_step)
             mean(bounded_chain) + var(bounded_chain)
         end,

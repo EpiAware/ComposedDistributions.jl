@@ -1,7 +1,6 @@
-# `EpiAwareADTools.primal_distribution` on composed nodes and leaf wrappers:
-# quadrature in ConvolvedDistributions (and so CensoredDistributions' primary
-# censoring) evaluates on an AD-stripped copy, which the generic `params`
-# rebuild cannot produce for a node or wrapper.
+# `EpiAwareADTools.map_params`, and `primal_distribution` which follows from it,
+# on composed nodes and leaf wrappers: ConvolvedDistributions and
+# CensoredDistributions rebuild a law around plain or recorded parameters.
 
 @testitem "primal_distribution: composed nodes and wrappers round-trip" begin
     using ComposedDistributions, Distributions
@@ -77,4 +76,55 @@ end
     @test p isa ComposedDistributions._OneOfTime
     @test cdf(p, 2.0) ≈ ForwardDiff.value(cdf(t, 2.0))
     @test cdf(p, 2.0) isa Float64
+end
+
+@testitem "map_params: every parameter is mapped, in order" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: _HazardCauseDelay, _OutcomeLaw
+    using EpiAwareADTools: map_params
+
+    g = Gamma(2.0, 3.0)
+    split = resolve(:death => (g, 0.3), :recover => LogNormal(0.5, 0.4))
+    race = compete(:death => g, :recover => LogNormal(0.5, 0.4))
+    for (d, expected) in (
+            shared(:stay, g) => [2.0, 3.0],
+            from_event(:onset, g) => [2.0, 3.0],
+            sequential(:a => shared(:stay, g), :b => g) =>
+                [2.0, 3.0, 2.0, 3.0],
+            split => [2.0, 3.0, 0.5, 0.4, 0.3, 0.7],
+            race => [2.0, 3.0, 0.5, 0.4],
+            _HazardCauseDelay(race, 2) => [2.0, 3.0, 0.5, 0.4],
+            _OutcomeLaw(g, 0.3) => [2.0, 3.0, 0.3],
+            outcome_time(split, :death) => [2.0, 3.0, 0.5, 0.4, 0.3, 0.7],
+        )
+        seen = Float64[]
+        same = map_params(v -> (push!(seen, v); v), d)
+        @test seen == expected
+        @test typeof(same) == typeof(d)
+    end
+    @test params(map_params(v -> 2v, shared(:stay, g))) == (4.0, 6.0)
+end
+
+@testitem "density_breaks: where one delay of a race or split starts or jumps" begin
+    using ComposedDistributions, ConvolvedDistributions, Distributions
+    using ModifiedDistributions, QuadGK, Test
+    using ConvolvedDistributions: density_breaks
+
+    gated = gate(Exponential(2.0), 0.5, 3.0)
+    late = 1.0 + Exponential(2.0)
+    @test isempty(density_breaks(compete(:a => Gamma(), :b => Gamma(2.0, 1.0))))
+    race = compete(:a => gated, :b => late)
+    split = resolve(:a => (gated, 0.4), :b => (late, 0.2), :c => no_event())
+    for node in (race, split, shared(:tie, gated))
+        breaks = node isa ComposedDistributions.Shared ? [0.5, 3.0] :
+            [0.5, 1.0, 3.0]
+        @test sort(density_breaks(node)) == breaks
+        # So a sum with a uniform start is right across the jumps.
+        total = convolved(Uniform(0.0, 1.0), node)
+        for x in (1.0, 2.0, 3.5)
+            points = filter(u -> 0 < u < 1, x .- reverse(breaks))
+            direct = quadgk(u -> cdf(node, x - u), 0.0, points..., 1.0)[1]
+            @test cdf(total, x) ≈ direct atol = 1.0e-9
+        end
+    end
 end

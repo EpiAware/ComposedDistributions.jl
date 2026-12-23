@@ -120,20 +120,16 @@ end
 # `Shared` is transparent: every distribution method delegates to the wrapped
 # leaf, so the hot path (logpdf/rand/cdf/quantile/...) is unchanged and AD flows
 # straight through. Only the introspection/reconstruction layers read the tag.
-# Rebuild with AD-stripped parameters (e.g. a shared cause inside a race whose
-# quadrature window needs a primal copy).
 # Leaves tied to different groups are not the same, whatever their delays.
 function _same_law(a::Shared{s}, b::Shared{t}) where {s, t}
     return s === t && _same_law(a.dist, b.dist)
 end
 
-function EpiAwareADTools.primal_distribution(d::Shared{tag}) where {tag}
-    return Shared{tag}(EpiAwareADTools.primal_distribution(d.dist))
-end
 # One layer of the shared `get_dist` unwrap protocol (ConvolvedDistributions).
 get_dist(d::Shared) = d.dist
 occurrence_probability(d::Shared) = occurrence_probability(d.dist)
 panel_breaks(d::Shared) = panel_breaks(d.dist)
+density_breaks(d::Shared) = density_breaks(d.dist)
 function rewrap_leaf(d::Shared{tag}, inner) where {tag}
     return Shared{tag}(rewrap_leaf(d.dist, inner))
 end
@@ -175,6 +171,14 @@ cdf(d::Shared, x::Real) = cdf(d.dist, x)
 logcdf(d::Shared, x::Real) = logcdf(d.dist, x)
 ccdf(d::Shared, x::Real) = ccdf(d.dist, x)
 logccdf(d::Shared, x::Real) = logccdf(d.dist, x)
+# The versions that can be differentiated are the wrapped leaf's as well: a
+# plain `cdf` of a `Gamma` has no derivative in its shape.
+for f in (
+        :logpdf_ad_safe, :pdf_ad_safe, :cdf_ad_safe, :logcdf_ad_safe,
+        :ccdf_ad_safe, :logccdf_ad_safe,
+    )
+    @eval EpiAwareADTools.$f(d::Shared, x::Real) = EpiAwareADTools.$f(d.dist, x)
+end
 _point_mass(d::Shared) = _point_mass(d.dist)
 quantile(d::Shared, p::Real) = quantile(d.dist, p)
 # The moments are the wrapped leaf's, so a sum of tied delays (a `convolved`

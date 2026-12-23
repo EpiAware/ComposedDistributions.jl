@@ -28,9 +28,9 @@ such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause
 is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes.
 A race takes at most one other discrete delay, because two can tie, and then
 scores records but has no [`probs`](@ref) or [`outcome_time`](@ref).
-A custom cause type also defines `EpiAwareADTools.primal_distribution` when its
-`params` do not match its constructor, because censoring the race on a grid
-rebuilds each cause from AD-stripped parameters (see the extending guide).
+A custom cause type also defines `EpiAwareADTools.map_params` when its `params`
+do not match its constructor, because censoring the race on a grid rebuilds each
+cause from plain parameters (see the extending guide).
 
 Three views must agree: `rand` draws a latent time per cause (a
 `missing` draw is a cause that does not fire) and returns the winning cause's
@@ -742,6 +742,17 @@ function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     return breaks
 end
 
+# The density of a race or a split jumps where that of one of its delays does, or
+# where one of them starts or ends inside the support of the whole.
+function density_breaks(c::AbstractOneOf)
+    lo, hi = _break_value(minimum(c)), _break_value(maximum(c))
+    points = map(c.delays) do d
+        _is_no_event(d) && return Float64[]
+        return collect(promote(minimum(d), maximum(d), density_breaks(d)...))
+    end
+    return filter(x -> lo < _break_value(x) < hi, reduce(vcat, points))
+end
+
 # Where a cause's density can jump: the ends of its support and its own
 # `panel_breaks`, with their derivatives, and `NaN` for an end that is infinite
 # or that the cause does not define.
@@ -920,17 +931,6 @@ end
 struct _HazardCauseDelay{H <: Compete} <: UnivariateDistribution{Continuous}
     node::H
     cause::Int
-end
-
-# Quadrature elsewhere (ConvolvedDistributions' window, used by
-# CensoredDistributions' primary censoring) evaluates its window on a copy with
-# AD-stripped parameters. The cause-resolved delay does not round-trip through
-# `params`, so it is rebuilt around its node's own primal copy
-# (`primal_copies.jl`).
-function EpiAwareADTools.primal_distribution(d::_HazardCauseDelay)
-    return _HazardCauseDelay(
-        EpiAwareADTools.primal_distribution(d.node), d.cause
-    )
 end
 
 # The cause-resolved delay is defective: its mass is the cause's winning

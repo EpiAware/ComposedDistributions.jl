@@ -122,6 +122,12 @@ end
                 @test_throws ArgumentError interval_censored(t, 1.0)
                 continue
             end
+            # A weight belongs to an observation, and one on a step of a chain
+            # would be lost in the time to its end.
+            if mn === :weight && tn === :chain
+                @test_throws "weight outside" interval_censored(t, 1.0)
+                continue
+            end
             # The daily masses sum to the tree's occurrence probability.
             ic = interval_censored(t, 1.0)
             @test sum(pdf(ic, k) for k in 0:200) ≈ occurrence_probability(

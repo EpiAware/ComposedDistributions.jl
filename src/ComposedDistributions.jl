@@ -87,11 +87,12 @@ const _CompositeLeaf = Union{Convolved, _PairLeaf}
 # `logccdf_ad_safe` is called by the racing-hazard node and both it and
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
+import EpiAwareADTools: map_params
 using EpiAwareADTools: EpiAwareADTools, ccdf_ad_safe, cdf_ad_safe,
     logccdf_ad_safe, logpdf_ad_safe, pdf_ad_safe, primal, truncated_ad_safe
 # Shared distribution vocabulary owned by ConvolvedDistributions, so every
 # EpiAware package extends one function rather than exporting its own.
-import ConvolvedDistributions: get_dist, occurrence_probability
+import ConvolvedDistributions: density_breaks, get_dist, occurrence_probability
 
 # Docstring-template helpers, imported here (centralised) and used by the
 # `@template` blocks in src/docstrings.jl.
@@ -259,7 +260,6 @@ include("composers/codec_gen.jl")
 include("composers/tree_events.jl")
 # Collapse a chain to its observed convolved total. After the composers.
 include("composers/observed.jl")
-include("composers/primal_copies.jl")
 # The law of an outcome time given the outcome: after Compete and Resolve.
 include("composers/outcome_time.jl")
 # ConvolvedDistributions interop (vector convolution, difference, composite
@@ -300,6 +300,7 @@ include("composers/outcome_records.jl")
 include("composers/truncated_records.jl")
 include("composers/record_groups.jl")
 include("composers/from_event.jl")
+include("composers/map_params.jl")
 # Branching processes, in their own folder so that they can stand alone: the
 # tree law, its draws and its scores.
 include("branching/types.jl")

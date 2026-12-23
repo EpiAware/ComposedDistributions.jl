@@ -378,9 +378,9 @@ Such a type provides these methods on top of the univariate interface:
 | `occurrence_probability` (from ConvolvedDistributions) | the mass `cdf` reaches; `1.0` by default |
 | `rand` returning `missing` | a draw where a defective cause does not fire |
 | `quantile` up to `p` | the race's quadrature windows ask for `quantile(d, q * p)` |
-| `EpiAwareADTools.primal_distribution` | the same delay rebuilt from AD-stripped parameters |
+| `EpiAwareADTools.map_params(g, d)` | the same delay with `g` applied to each of its parameters |
 
-`primal_distribution` is needed because censoring a race on a grid (for example with CensoredDistributions 0.3, which is built on ConvolvedDistributions) rebuilds each cause from its AD-stripped parameters.
+`map_params` is needed because censoring a race on a grid, for example with CensoredDistributions, rebuilds each cause from plain parameters.
 The default reads `params` and calls the type's constructor, so a type whose `params` do not match its constructor defines its own method.
 ModifiedDistributions' `thin` and `gate` follow this convention: each is a defective law whose `cdf` tops out at its occurrence probability, so either is a race cause.
 
