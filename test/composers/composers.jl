@@ -123,6 +123,23 @@ end
     @test_throws ArgumentError as_mixture(r)
 end
 
+@testitem "Resolve: a split with three outcomes compiles at the top level" begin
+    using ComposedDistributions, Distributions
+
+    # The top level compiles this line in its own way, which can fail to finish
+    # when the same line inside a function is instant.
+    node = include_string(
+        Module(), """
+        using ComposedDistributions, Distributions
+        resolve(
+            :die => (Gamma(2.0, 3.0), 0.3), :recover => (Exponential(4.0), 0.45),
+            :none => (no_event(), 0.25)
+        )
+        """
+    )
+    @test occurrence_probability(node) ≈ 0.75
+end
+
 @testitem "Resolve: defective marginal survival" begin
     using Distributions
 

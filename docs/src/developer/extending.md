@@ -152,8 +152,6 @@ leaf = Gamma(2.0, 1.0)
 
 A truncated leaf peels its fixed structure to the inner delay, so the parameter table lists only the inner free parameters.
 Its `leaf_mean` reports the truncated moment (not the inner delay's), because `Truncated` overrides it.
-Distributions.jl has a closed-form truncated mean for `truncated(Normal(0.0, 1.0); lower = 0.0)`, so the difference from the untruncated `Normal(0.0, 1.0)` mean (`0.0`) is visible below.
-A family such as `Gamma` has no closed-form truncated moment, so there `leaf_mean` falls back to the untruncated one and the two would look the same.
 
 ```@example extending
 tr = truncated(Normal(0.0, 1.0); lower = 0.0)
@@ -172,7 +170,6 @@ The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the m
 2. Add a `node_attributes` method when the wrapper carries fixed structure worth showing, as a truncation bound or a censoring window does.
    Each entry becomes one `:attribute` row of `composed_to_table`.
 3. Override `leaf_mean` and `leaf_var` only when the wrapper's transform changes the moment, as an affine scale and shift does, or as `Truncated` and `Distributions.Censored` do.
-   The built-in overrides in `composed_moments.jl` show the fallback rule when the underlying family has no closed form.
 4. Implement `extra_leaf_params` and `set_extra_leaf_params` only when the wrapper owns a free parameter beyond the inner delay's native ones.
 5. Add a `leaf_detail_lines` method when the wrapper's raw struct dump would clutter an `inspect` tree.
 6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(get_dist(w), ctx)` when the wrapper can hold a [`Varying`](@ref ComposedDistributions.Varying) leaf.
