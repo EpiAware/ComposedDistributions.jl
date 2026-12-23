@@ -319,8 +319,9 @@ function _validate_branch_prob_prior(prior, k::Int)
     return nothing
 end
 
-# A `Dirichlet` with its weights in a tuple. A tree with no array in it needs no
-# copy when a model holds it, and Enzyme cannot differentiate that copy.
+# A `Dirichlet`, checked already, with its weights in a tuple. A tree with no
+# array in it needs no copy when a model holds it, and Enzyme cannot
+# differentiate that copy.
 struct _Weights{K, T} <: AbstractVector{T}
     values::NTuple{K, T}
 end

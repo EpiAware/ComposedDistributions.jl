@@ -1,8 +1,8 @@
 # The quantile of a race or a split, which has no closed form. The cdf is
 # inverted by ConvolvedDistributions' `cdf_bracket_quantile`: it grows a bracket
 # from the support by doubling, not from the `mean`, which for a race is an
-# integral that itself asks for a quantile. Bisection then ends in a fixed number
-# of steps, enough to resolve any finite bracket to adjacent floats.
+# integral that itself asks for a quantile. Bisection then ends in a fixed
+# number of steps, enough to resolve any finite bracket to adjacent floats.
 const _QUANTILE_BISECT_STEPS = 100
 
 function _one_of_quantile(d, p::Real)

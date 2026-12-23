@@ -12,7 +12,7 @@ end
 
 The records sorted by which of their dates are missing, with repeats counted.
 
-What it returns is only for `logpdf`:
+The result is only meant to be passed to `logpdf`.
 `logpdf(tree, group_records(tree, records))` is the score of `records`, up to
 rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
