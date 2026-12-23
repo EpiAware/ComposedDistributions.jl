@@ -373,6 +373,28 @@ function update(d::_LoweredTime, x::AbstractVector)
     return _lower(update(d.tree, x), d.wrap, d.verb)
 end
 
+# Truncating or censoring it again is applied after what is there already, once
+# the tree is resolved. One method per Distributions signature, so that none is
+# ambiguous with it.
+function _lower(d::_LoweredTime, wrap, verb::String)
+    return _LoweredTime(d.tree, x -> wrap(d.wrap(x)), verb)
+end
+for verb in (:truncated, :censored)
+    name = String(verb)
+    @eval function Distributions.$verb(
+            d::_LoweredTime, l::T, u::T
+        ) where {T <: Real}
+        return _lower(d, x -> $verb(x, l, u), $name)
+    end
+    for (L, U) in (
+            (Real, Real), (Nothing, Real), (Real, Nothing), (Nothing, Nothing),
+        )
+        @eval function Distributions.$verb(d::_LoweredTime, l::$L, u::$U)
+            return _lower(d, x -> $verb(x, l, u), $name)
+        end
+    end
+end
+
 function _reference_time(d::_LoweredTime)
     has_uncertain(d.tree) && throw(
         ArgumentError(
