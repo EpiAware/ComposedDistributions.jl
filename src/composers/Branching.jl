@@ -62,6 +62,11 @@ const _Offspring = Distributions.DiscreteUnivariateDistribution
 
 Build a [`Branching`](@ref) distribution over transmission trees.
 
+The name comes from the branching process.
+Every other composer describes the events of one person.
+`branching` repeats such trees case by case: each contact that ends in
+`:transmit` starts a new case, with its own course and contacts.
+
 Each case draws `n ~ offspring` potential contacts.
 Each contact is resolved by the `contact` tree, measured from its infector's
 infection: its `:transmit` outcome infects a new case at that time, and any
