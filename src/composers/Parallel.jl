@@ -60,9 +60,11 @@ end
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `compose`/`parallel` pass,
 # with no call-site change from the field-based constructor.
-function Parallel(components::C, names::NTuple{N, Symbol}) where {
-        C <: Tuple, N,
-    }
+# The names are followed as constants, so that a tree built from delays of one
+# type has a known type too.
+Base.@constprop :aggressive function Parallel(
+        components::C, names::NTuple{N, Symbol}
+    ) where {C <: Tuple, N}
     return Parallel{names}(components)
 end
 
@@ -162,8 +164,8 @@ end
 parallel(b1, bs...) = Parallel((b1, bs...))
 parallel(branches::AbstractVector) = Parallel(Tuple(branches))
 
-# Positional NamedTuple spelling: `(a = d1, …)` lowers to `:a => d1, …` Pairs.
-parallel(branches::NamedTuple) = parallel(_nt_pairs(branches)...)
+# Positional NamedTuple spelling, whose names are already in its type.
+parallel(branches::NamedTuple{N}) where {N} = Parallel(values(branches), N)
 
 # Total number of leaf values in a realisation (sum over nested children).
 Base.length(d::Parallel) = _nleaves(d.components)
