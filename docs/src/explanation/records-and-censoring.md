@@ -21,11 +21,14 @@ Each event in an event-time record is one of three things.
 
 - An exact time: `admit = 2.0`.
 - A window: `admit_lower = 2.0, admit_upper = 3.0`, meaning the event happened in `[2, 3)`.
-- `missing`: the time was not recorded.
+- `missing`: the event was not observed.
 
-`missing` has one meaning everywhere: the value was not observed, and the likelihood marginalises over it.
-It never means that the event did not happen.
-An event known not to have happened by the end of follow-up is expressed with `obs_time`, described below.
+What `missing` says depends on where it is.
+
+- Before an observed event, the event did happen, and the likelihood integrates over when.
+- After the last observed event, in a record with `obs_time`, the event had not happened by then (see [below](@ref follow-up)).
+- After the last observed event, in a record without `obs_time`, it says nothing.
+
 An event known never to happen is expressed with `obs_time = Inf`.
 
 The reserved field `interval` turns every exact time into a window of that width.
@@ -47,7 +50,7 @@ An observed non-occurrence (a [`no_event`](@ref) outcome) scores its probability
 
 Pass records of different types as a Tuple, not a Vector, so the score stays type-stable.
 
-## Follow-up: `obs_time`
+## [Follow-up: `obs_time`](@id follow-up)
 
 `obs_time` is the date the record was assembled: its follow-up time `D`.
 A bare `obs_time` means right censoring, not truncation.
