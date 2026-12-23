@@ -880,6 +880,8 @@ function _check_branches(names::Tuple, branches::Tuple, origin)
     end
     return _check_branches(Base.tail(names), Base.tail(branches), origin)
 end
+# Both names are known from the tree's type, so this is worked out when the code
+# compiles rather than for each record.
 Base.@assume_effects :foldable function _starts_elsewhere(
         name::Symbol, origin::Symbol
     )

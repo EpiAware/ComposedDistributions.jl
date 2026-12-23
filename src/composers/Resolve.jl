@@ -200,8 +200,8 @@ struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
     # (which does need a normalised `Categorical`), not here.
     function Resolve{names}(
             delays::D, branch_probs::P,
-            branch_prob_prior::S
-        ) where {names, D <: Tuple, P <: Tuple, S}
+            branch_prob_prior
+        ) where {names, D <: Tuple, P <: Tuple}
         length(names) >= 2 ||
             throw(ArgumentError("Resolve needs at least two outcomes"))
         (length(names) == length(delays) == length(branch_probs)) ||
@@ -216,7 +216,8 @@ struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
             throw(ArgumentError("Resolve outcome names must be unique"))
         _validate_branch_prob_bounds(branch_probs)
         _validate_branch_prob_prior(branch_prob_prior, length(names))
-        return new{names, D, P, S}(delays, branch_probs, branch_prob_prior)
+        prior = _without_array(branch_prob_prior, Val(length(names)))
+        return new{names, D, P, typeof(prior)}(delays, branch_probs, prior)
     end
 end
 
@@ -316,6 +317,19 @@ function _validate_branch_prob_prior(prior, k::Int)
         )
     )
     return nothing
+end
+
+# A `Dirichlet` with its weights in a tuple. A tree with no array in it needs no
+# copy when a model holds it, and Enzyme cannot differentiate that copy.
+struct _Weights{K, T} <: AbstractVector{T}
+    values::NTuple{K, T}
+end
+Base.size(::_Weights{K}) where {K} = (K,)
+Base.@propagate_inbounds Base.getindex(w::_Weights, i::Int) = w.values[i]
+_without_array(prior, ::Val) = prior
+function _without_array(prior::Distributions.Dirichlet, ::Val{K}) where {K}
+    weights = ntuple(k -> prior.alpha[k], Val(K))
+    return Distributions.Dirichlet(_Weights(weights); check_args = false)
 end
 
 # --- stick-breaking codec for an uncertain branch-probability simplex --------

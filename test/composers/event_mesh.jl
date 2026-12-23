@@ -274,3 +274,40 @@ end
         sequential(:onset_admit => step), merge(window, (obs_time = 9.0,))
     ) ≈ mass
 end
+
+@testitem "which windows are integrated over by nodes" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: _needing_nodes, _Exact, _Unseen, _Window
+
+    w, x, u = _Window(0.0, 1.0), _Exact(0.0), _Unseen()
+    # Between two events seen, but not the first or the last of them.
+    @test _needing_nodes((w, w, w), nothing) == (nothing, w, nothing)
+    @test _needing_nodes((x, w, x), 9.0) == (nothing, w, nothing)
+    @test _needing_nodes((u, w, w, w, u), nothing) ==
+        (nothing, nothing, w, nothing, nothing)
+    # The last one too, when the next step is at risk.
+    @test _needing_nodes((w, w, u), 9.0) == (nothing, w, nothing)
+    @test _needing_nodes((w, u), 9.0) == (w, nothing)
+    @test _needing_nodes((w, u), nothing) == (nothing, nothing)
+end
+
+@testitem "an event that nothing bounds is an error" begin
+    using ComposedDistributions, Distributions, Test
+
+    # A delay with no ends, and no quantile to find where it starts.
+    struct Endless <: ContinuousUnivariateDistribution end
+    Distributions.logpdf(::Endless, x::Real) = logpdf(Normal(), x)
+    Distributions.pdf(::Endless, x::Real) = pdf(Normal(), x)
+    Distributions.cdf(::Endless, x::Real) = cdf(Normal(), x)
+    Distributions.var(::Endless) = 1.0
+    Base.minimum(::Endless) = -Inf
+    Base.maximum(::Endless) = Inf
+
+    chain = sequential(:a_b => Endless(), :b_c => Endless())
+    @test_throws "bounds the time of an event" logpdf(
+        chain, (a = 0.0, b = missing, c = 1.0)
+    )
+    @test isfinite(
+        logpdf(chain, (a = 0.0, b_lower = -5.0, b_upper = 5.0, c = 1.0))
+    )
+end

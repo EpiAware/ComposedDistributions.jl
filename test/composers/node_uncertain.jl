@@ -70,9 +70,17 @@ end
     @test_throws "a `Beta` on the first of two" resolve(
         :death => (death, Beta(1, 1)), :disch => disch, :stay => stay
     )
-    @test_throws "no probability of its own" resolve(
-        :death => (death, 0.3), :disch => disch; branch_probs = prior
+    for own in (0.3, Beta(3, 7))
+        @test_throws "no probability of its own" resolve(
+            :death => (death, own), :disch => disch; branch_probs = prior
+        )
+    end
+    @test_throws "no probabilities to start from" resolve(
+        :death => death, :disch => disch; branch_probs = no_prior()
     )
+    # No array is held, so a model need not copy the tree.
+    @test isbits(node)
+    @test isbits(attached)
     @test_throws "must have one weight per outcome" resolve(
         :death => death, :disch => disch; branch_probs = Dirichlet(ones(3))
     )
