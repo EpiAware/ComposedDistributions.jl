@@ -67,9 +67,6 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_panel_breaks), Compete, Float64, Float64,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_hazard_panel_breaks), Compete, Float64, Float64, Tuple,
-}
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_breaks_between), Vector{Float64}, Float64, Float64, Tuple,
 }
 
