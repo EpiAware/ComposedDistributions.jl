@@ -164,8 +164,8 @@ function _cut_window(lo, hi, reaches::Tuple)
     end
     a < b && return a, b
     isfinite(_break_value(lo)) && return _break_value(lo), _break_value(hi)
-    # A hidden event with no time it could have been: any window does, as one of
-    # the steps beside it has no density at every time in it.
+    # The events around a missing one leave it no time to happen, so its record
+    # scores `-Inf` whatever the window. A day is given so that it has nodes.
     return b, max(a, b + 1)
 end
 
@@ -192,7 +192,8 @@ const _STEEP_STEPS = (1 / 256, 1 / 16, 1 / 4)
     edges = [first(points)]
     for (p, q) in zip(points, Iterators.drop(points, 1))
         width = isfinite(scale) && scale > 0 ? _PANEL_SCALES * scale : q - p
-        n = clamp(ceil(Int, (q - p) / width), 1, _MAX_PANELS)
+        # Limited first: a very narrow delay needs more than an `Int` can hold.
+        n = Int(clamp(ceil((q - p) / width), 1, _MAX_PANELS))
         append!(edges, range(p, q; length = n + 1))
         steep || continue
         near = ((q - p) / n / 2) .* _STEEP_STEPS
