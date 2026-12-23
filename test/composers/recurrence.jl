@@ -522,37 +522,87 @@ end
         ceil(Int, quantile(a, 0.999) / 0.5) + 1
 end
 
-@testitem "Expectation lowering: max_delay caps every delay" setup = [
+@testitem "Expectation lowering: max_delay fixes the kernel length" setup = [
     RecurrenceTrees,
 ] begin
     a, b = Gamma(2.0, 1.0), LogNormal(1.5, 1.0)
-    chain = sequential(:onset_admit => a, :admit_death => b)
+    chain(a, b) = sequential(:onset_admit => a, :admit_death => b)
+    fixed(tree; kw...) = lower(tree, Expectation; cutoff = nothing, kw...)
 
-    # A cap above every delay's own length changes nothing.
-    full = lower(chain, Expectation).death.kernel
-    for max_delay in (500, Inf)
-        @test lower(chain, Expectation; max_delay).death.kernel ≈ full
+    # Every event's kernel has `max_delay + 1` lags from lag 0, an event two
+    # steps on too, whatever the parameters. With `cutoff = nothing` what lies
+    # past them is left out.
+    for (a, b) in ((a, b), (Gamma(4.0, 3.0), LogNormal(0.2, 0.3)))
+        ops = fixed(chain(a, b); max_delay = 20)
+        @test length(ops.admit.kernel) == 21
+        @test length(ops.death.kernel) == 21
+        @test ops.admit.kernel ≈ masses(a, 21)
+        @test ops.death.kernel ≈ masses((a, b), 21)
     end
 
-    # A cap that cuts off more than `cutoff` names the delay and what it needs.
-    @test_throws r"LogNormal.*max_delay >=" lower(
-        chain, Expectation; max_delay = 20
+    # Otherwise an event whose delays put more than `cutoff` past `max_delay`
+    # is an error that names both ways out, judged on the whole chain.
+    @test_throws r"leaves out 0.079.*larger max_delay.*cutoff = nothing" lower(
+        chain(a, b), Expectation; max_delay = 20
     )
-    @test lower(chain, Expectation; max_delay = 20, cutoff = 0.2) isa
+    @test lower(chain(a, b), Expectation; max_delay = 20, cutoff = 0.1) isa
         NamedTuple
+    short_steps = chain(Gamma(2.0, 4.0), Gamma(2.0, 4.0))
+    @test_throws ArgumentError lower(short_steps, Expectation; max_delay = 30)
+    @test length(
+        lower(chain(a, a), Expectation; max_delay = 30).death.kernel
+    ) == 31
 
-    # A truncated delay sets its own maximum, inside a cap that allows it.
-    short = sequential(
-        :onset_admit => a, :admit_death => truncated(b; upper = 20.0)
+    # A delay that ends sooner is padded with zeros.
+    short = chain(truncated(a; upper = 5.0), b)
+    ops = fixed(short; max_delay = 30)
+    @test length(ops.admit.kernel) == 31
+    @test all(iszero, ops.admit.kernel[(end - 20):end])
+
+    # The lengths are counted in lags of `width`, up to the first lag at or
+    # past `max_delay`, and a ratio that is whole but for rounding is whole.
+    n_lags(max_delay, width) =
+        length(fixed(chain(a, b); max_delay, width).death.kernel)
+    @test n_lags(10, 0.5) == 21
+    @test n_lags(10, 3) == 5
+    @test n_lags(1.1, 0.1) == 12
+
+    # An outcome of a root one_of, and its race, have the same length.
+    split = resolve(:death => (b, 0.2), :discharge => (a, 0.8))
+    @test all(op -> length(op.kernel) == 15, fixed(split; max_delay = 14))
+    race = compete(:death => b, :discharge => a)
+    @test all(op -> length(op.kernel) == 15, fixed(race; max_delay = 14))
+
+    # The result's type is known when it compiles, so a model that lowers a
+    # tree at every evaluation infers, as Enzyme needs.
+    lowered(tree) = lower(tree, Expectation; max_delay = 20, cutoff = nothing)
+    @inferred lowered(chain(a, b))
+    @inferred lowered(resolve(:death => (b, 0.2), :recover => no_event()))
+    @inferred lowered(race)
+    @inferred lowered(
+        sequential(:onset_admit => race, :admit_x => Exponential(2.0))
     )
-    @test length(lower(short, Expectation; max_delay = 30).admit.kernel) ==
-        ceil(Int, quantile(a, 0.999)) + 1
+    by(θ) = lowered(chain(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.5)))
+    @inferred by([2.0, 1.0])
+
+    # Without `max_delay`, or with an infinite one, each delay takes its own
+    # length.
+    own = lower(chain(a, b), Expectation).death.kernel
+    @test lower(chain(a, b), Expectation; max_delay = Inf).death.kernel ≈ own
 
     # Bad settings are refused.
-    @test_throws ArgumentError lower(chain, Expectation; cutoff = 0)
-    @test_throws ArgumentError lower(chain, Expectation; cutoff = 1)
-    @test_throws ArgumentError lower(chain, Expectation; width = 0)
-    @test_throws ArgumentError lower(chain, Expectation; max_delay = -1)
+    @test_throws ArgumentError lower(chain(a, b), Expectation; cutoff = 0)
+    @test_throws ArgumentError lower(chain(a, b), Expectation; cutoff = 1)
+    @test_throws ArgumentError lower(chain(a, b), Expectation; width = 0)
+    @test_throws ArgumentError lower(
+        chain(a, b), Expectation; max_delay = -1
+    )
+    @test_throws ArgumentError lower(
+        chain(a, b), Expectation; max_delay = 10, width = 0
+    )
+    @test_throws r"cutoff = nothing.*finite max_delay" lower(
+        chain(a, b), Expectation; cutoff = nothing
+    )
 end
 
 @testitem "Expectation lowering: a branching process" setup = [
@@ -581,6 +631,18 @@ end
     # A plain child is always born.
     plain = expectation(branching(Poisson(1.3), Gamma(2.0, 1.5)))
     @test keys(plain) == (:birth,)
+
+    # With `max_delay` the birth kernel and the course have its length.
+    fixed = lower(b, Expectation; max_delay = 20)
+    # The recurrence holds lags 1 to 20, and lag 0 as its same-day weight,
+    # given even when it is zero, so the result's type is known.
+    @test length(fixed.birth.kernel.kernel) == 20
+    @inferred lower(b, Expectation; max_delay = 20)
+    @inferred lower(
+        branching(Poisson(1.3), Exponential(2.0)), Expectation;
+        max_delay = 20, cutoff = nothing
+    )
+    @test length(fixed.course.kernel) == 21
 end
 
 @testitem "Expectation lowering: branching matches simulated trees" setup = [
