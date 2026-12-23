@@ -37,7 +37,7 @@ using ComposedDistributions: unflatten, update, reconstruct
 using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Normal, Poisson,
     Uniform,
-    cdf, logpdf, probs, truncated, censored
+    cdf, logpdf, mean, probs, truncated, censored
 using ConvolvedDistributions: convolved, product
 using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
@@ -944,6 +944,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 3.0], (Constant(drawn_records),)
     )
+
+    # Where a cause's density starts, stops or sits is fitted: a shift, a bound
+    # and a fixed time, in the winning probability, the density and `cdf` of the
+    # time to an outcome, and the mean.
+    slow = Exponential(5.0)
+    edge_races = (
+        "shift" => m -> compete(:a => m + Gamma(2.0, 1.0), :b => slow),
+        "bound" => m -> compete(:a => Uniform(0.0, m), :b => slow),
+        "fixed time" => m -> compete(:a => Gamma(2.5, 2.0), :b => Dirac(m)),
+    )
+    for (what, edge_race) in edge_races
+        _push!(
+            "Compete share, outcome time and mean with a fitted $what",
+            θ -> begin
+                node = edge_race(θ[1])
+                law = outcome_time(node, :a)
+                probs(node).a + logpdf(law, 3.5) + cdf(law, 3.5) + mean(node)
+            end,
+            [what == "shift" ? 3.0 : 4.0], ()
+        )
+    end
 
     # Times that are themselves fitted: in a race's and a split's record, alone
     # and nested, the outcome's time, the origin and the follow-up time.
