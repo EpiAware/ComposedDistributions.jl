@@ -75,6 +75,31 @@ draw(
 
 # Use `resolve` when you know the split, and `compete` when it should follow from the delays.
 
+# ## A probability to estimate
+#
+# Give the first outcome a `Beta` prior when the split is not known, and leave the second with its delay alone.
+
+unknown = resolve(:death => (death, Beta(3, 7)), :recovery => recovery)
+probs(unknown)
+
+# The probabilities shown are the means of the prior, which allows a wide range of fatality ratios.
+
+risk = 0:0.01:1
+draw(
+    data((; risk, density = pdf.(Beta(3, 7), risk))) *
+        mapping(
+        :risk => "Share who die", :density => "Prior density"
+    ) *
+        visual(Lines, linewidth = 2)
+)
+
+# With more than two outcomes, give each its delay and pass a `Dirichlet` prior.
+
+resolve(
+    :death => death, :recovery => recovery, :transfer => Gamma(2.0, 2.0);
+    branch_probs = Dirichlet([2, 6, 2])
+)
+
 # ## An outcome that may never happen
 #
 # [`no_event`](@ref) is an outcome with no time, for the patients who never have the event.

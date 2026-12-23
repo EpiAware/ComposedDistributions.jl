@@ -33,7 +33,8 @@ module ADFixtures
 __precompile__(false)
 
 using ComposedDistributions
-using ComposedDistributions: event, unflatten, update, reconstruct
+using ComposedDistributions: event, group_records, unflatten, update,
+    reconstruct
 using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Normal, Poisson, Weibull,
     Uniform,
@@ -1326,6 +1327,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             [3.0, 0.5], ()
         )
     end
+    # A line list whose rows differ in which dates are missing, scored row by
+    # row and then sorted once.
+    line_list = [
+        (onset = 0.0, admit = 4.0, death = 9.0, leave = missing),
+        (onset = 0.0, admit = 2.0, death = missing, leave = 7.0),
+        (onset = 0.0, admit = missing, death = 6.0, leave = missing),
+        (onset = 1.0, admit = 5.0, death = 10.0, leave = missing),
+    ]
+    listed_tree(θ) = sequential(
+        :onset_admit => LogNormal(θ[1], 0.6),
+        :admit_out => resolve(
+            :death => (LogNormal(θ[2], 0.5), exp(θ[3]) / 2),
+            :leave => LogNormal(2.2, 0.4)
+        )
+    )
+    listed_at = [1.2, 1.8, -1.2]
+    grouped_list = group_records(listed_tree(listed_at), line_list)
+    for (name, list) in (
+            "Vector of records that differ in what is missing" => line_list,
+            "Records grouped by what is missing" => grouped_list,
+        )
+        _push!(
+            name, (θ, rows) -> logpdf(listed_tree(θ), rows),
+            listed_at, (Constant(list),)
+        )
+    end
+
     # Records that saw different outcomes, one of them at a fitted time.
     _push!(
         "Compete rows of two outcomes with a fitted time",

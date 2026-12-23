@@ -260,3 +260,24 @@ end
         @test logpdf(node, cols) ≈ by_row
     end
 end
+
+@testitem "records that differ in what is missing add up" begin
+    using ComposedDistributions, Distributions, Test
+
+    tree = sequential(
+        :onset_admit => LogNormal(1.2, 0.6),
+        :admit_out => resolve(
+            :death => (LogNormal(1.8, 0.5), 0.3), :leave => LogNormal(2.2, 0.4)
+        )
+    )
+    rows = [
+        (onset = 0.0, admit = 4.0, death = 9.0, leave = missing),
+        (onset = 0.0, admit = 2.0, death = missing, leave = 7.0),
+        (onset = 0.0, admit = missing, death = 6.0, leave = missing),
+    ]
+    by_row = sum(r -> logpdf(tree, r), Tuple(rows))
+    @test logpdf(tree, rows) ≈ by_row
+    @test logpdf(parallel(:path => tree), rows) ≈ by_row
+    total(t, r) = @inferred logpdf(t, r)
+    @test total(tree, rows) ≈ by_row
+end

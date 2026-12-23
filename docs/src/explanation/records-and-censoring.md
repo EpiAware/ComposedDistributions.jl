@@ -52,7 +52,17 @@ Branches that start together, such as a report beside an admission that ends in 
 Its time must be observed, exactly or by a window, and is integrated over once for all of them.
 Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end in one.
 
-Pass records of different types as a Tuple, not a Vector, so the score stays type-stable.
+## Many records
+
+`logpdf(tree, records)` adds up the scores of a vector of records or of a column table, whose rows may differ in what is missing.
+
+In a model you write yourself, call [`group_records`](@ref ComposedDistributions.group_records) on the data once, outside the model, and score what it returns.
+It sorts the records by what is missing and counts repeats, so each score and gradient takes less time.
+
+```julia
+groups = ComposedDistributions.group_records(tree, records)
+logpdf(tree, groups)    # as often as the sampler asks
+```
 
 ## [Follow-up: `obs_time`](@id follow-up)
 
