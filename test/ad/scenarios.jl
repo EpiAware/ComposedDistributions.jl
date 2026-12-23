@@ -513,7 +513,7 @@ end
             :onset => LogNormal(1.5, 0.5), :isolation => Exponential(2.0)
         ),
         compete(
-            :transmit => Exponential(m),
+            :birth => Exponential(m),
             :isolate => varying(
                 t -> Dirac(t); covariate = :parent_isolation,
                 reference = Dirac(Inf)
@@ -521,27 +521,27 @@ end
         )
     )
     case(id, parent, generation, time, onset, isolation, n) = (;
-        id, parent, generation, infection_time = time, n_contacts = n,
+        id, parent, generation, birth_time = time, n_children = n,
         open = false, course = (; onset, isolation),
     )
     function infections_tree(t; unseen = 0)
         return (
-            cases = [
+            individuals = [
                 case(1, missing, 0, 0.0, 1.0, 2.0, 1),
                 case(2, 1, 1, t, 1.0, missing, unseen),
             ],
-            contacts = [
-                (infector = 1, infectee = 2, outcome = :transmit, time = t),
+            children = [
+                (parent = 1, child = 2, outcome = :birth, time = t),
             ],
-            obs_time = 4.0, observed = :infections,
+            obs_time = 4.0, observed = :births,
         )
     end
     function contacts_tree(t)
-        (; cases, contacts, obs_time) = infections_tree(t; unseen = 1)
+        (; individuals, children, obs_time) = infections_tree(t; unseen = 1)
         unseen = (
-            infector = 2, infectee = missing, outcome = missing, time = missing,
+            parent = 2, child = missing, outcome = missing, time = missing,
         )
-        return (; cases, contacts = [contacts; unseen], obs_time)
+        return (; individuals, children = [children; unseen], obs_time)
     end
     fitted_infections(θ) = logpdf(law(θ[2]), infections_tree(θ[1]))
     fitted_contacts(θ) = logpdf(law(θ[2]), contacts_tree(θ[1]))
@@ -565,7 +565,7 @@ end
     FittedTreeAD,
 ] tags = [:ad, :forwarddiff] begin
     using ForwardDiff
-    @test_throws "a fitted time in a transmission tree" gradient(
+    @test_throws "a fitted time in a branching tree" gradient(
         fitted_infections, AutoForwardDiff(), θ_tree
     )
 end
@@ -574,7 +574,7 @@ end
     FittedTreeAD,
 ] tags = [:ad, :reversediff] begin
     using ReverseDiff
-    @test_throws "a fitted time in a transmission tree" gradient(
+    @test_throws "a fitted time in a branching tree" gradient(
         fitted_infections, AutoReverseDiff(), θ_tree
     )
 end

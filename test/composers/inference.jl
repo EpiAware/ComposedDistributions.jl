@@ -229,7 +229,7 @@ end
     end
 end
 
-@testitem "logpdf of a transmission tree infers" begin
+@testitem "logpdf of a branching tree infers" begin
     using ComposedDistributions, Distributions, Random, Test
 
     law = branching(

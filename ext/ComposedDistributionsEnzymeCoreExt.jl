@@ -9,7 +9,8 @@ checked first and is an error otherwise.
 """
 module ComposedDistributionsEnzymeCoreExt
 
-using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
+using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks,
+    _breaks_between, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep, _needs_panels,
     _cut_window, _panel_edges, _deep_quantile, _deep_start, _far_quantile,
     _peak,
@@ -25,6 +26,7 @@ using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
 EnzymeRules.inactive(::typeof(_hazard_bounds), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_marginal_bound), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_panel_breaks), args...) = nothing
+EnzymeRules.inactive(::typeof(_breaks_between), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_starts), args...) = nothing
 EnzymeRules.inactive(::typeof(_has_edge), args...) = nothing
 
