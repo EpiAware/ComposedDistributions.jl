@@ -254,7 +254,8 @@ end
         @test logpdf(tree, record) ≈ log(exp(1) - 2)
         cut = truncated(tree; on = :report)
         @test logpdf(cut, record) ≈ logpdf(tree, record)
-        chain = sequential(:onset_report => step, :report_seen => Gamma(2.0, 1.0))
+        next = Gamma(2.0, 1.0)
+        chain = sequential(:onset_report => step, :report_seen => next)
         @test isfinite(logpdf(chain, later))
     end
 end
@@ -263,7 +264,8 @@ end
     using ComposedDistributions, Distributions, Test
 
     step = Gamma(2.0, 1.0)
-    chain = sequential(:onset_admit => step, :admit_death => LogNormal(0.5, 0.4))
+    next = LogNormal(0.5, 0.4)
+    chain = sequential(:onset_admit => step, :admit_death => next)
     window = (onset = 0.0, admit_lower = 1.0, admit_upper = 3.0)
     mass = log(cdf(step, 3.0) - cdf(step, 1.0))
     @test logpdf(sequential(:onset_admit => step), window) ≈ mass

@@ -405,9 +405,9 @@ const _NARROW_SCALES = 1.5
 # for a shape of 0.1.
 const _STEEP_SPLIT = 1 / 1024
 
-# The rules `_root_nodes` uses, and the one for a narrow panel. "a hidden event
-# before a race" and "events on one day" in the tests hold all of these to direct
-# sums.
+# The rules `_root_nodes` uses, and the one for a narrow panel. The tests hold
+# all of these to direct sums ("a hidden event before a race" and "events on one
+# day").
 const _NEAR_RULE = _legendre(24)
 const _NARROW_NEAR_RULE = _legendre(12)
 const _NARROW_RULE = _legendre(8)
