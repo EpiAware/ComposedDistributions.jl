@@ -198,9 +198,30 @@ end
 function _sum_rows(d, cols::NamedTuple)
     rows = Tables.namedtupleiterator(cols)
     _has_open_field(_row_type(typeof(cols))) ||
-        return sum(r -> logpdf(d, r), rows)
+        return _sum_records(d, rows)
     checked = _data_term(values(cols)...)
-    return checked + sum(r -> _data_logpdf(d, r), rows)
+    return checked + _sum_settled(d, rows)
+end
+
+# The scores of records, added up. A record's type may only be known at run
+# time, so the total takes its type from the law and the rows: Enzyme's forward
+# mode can be wrong, without an error, for a score whose type is not known.
+# Its reverse mode fails on `sum` over records of several types.
+function _sum_records(d, rows)
+    T = promote_type(_score_type(typeof(d)), _score_type(eltype(rows)))
+    total = zero(T)
+    for r in rows
+        total += _score_term(T, logpdf(d, r))
+    end
+    return total
+end
+function _sum_settled(d, rows)
+    T = promote_type(_score_type(typeof(d)), _score_type(eltype(rows)))
+    total = zero(T)
+    for r in rows
+        total += _score_term(T, _data_logpdf(d, r))
+    end
+    return total
 end
 
 # The type of a row of a column table.
