@@ -6,26 +6,10 @@
 
 # --- per-leaf moment (free-delay transparent) ------------------------------
 
-# `Truncated`/`Censored`'s own `mean`/`var` is the correct wrapped moment when
-# Distributions.jl provides it, but Distributions.jl only defines a closed
-# form for some inner families (`Truncated{Normal}` and
-# `Truncated{Exponential}` have one, `Truncated{Gamma}` does not and falls
-# through to `Statistics.mean`'s generic iterator method, which is not
-# applicable to a `Distribution` and throws a confusing `iterate`
-# `MethodError` rather than a clean "not implemented"). `leaf_mean`/`leaf_var`
-# are not on the AD-differentiated path (only the flat codec and `logpdf`
-# are), so trying the wrapper's own moment first and catching that failure is
-# safe here; on failure the inner-delay approximation is reported
-# rather than erroring, since a `leaf_mean` caller usually wants a scalar
-# summary.
-function _wrapper_moment(f, leaf)
-    try
-        v = f(leaf)
-        v isa Real && isfinite(v) && return v
-    catch
-    end
-    return f(free_leaf(leaf))
-end
+const _Bounded = Union{Truncated, Distributions.Censored}
+const _BoundedCount = Union{
+    Truncated{<:Any, Discrete}, Distributions.Censored{<:Any, Discrete},
+}
 
 @doc raw"""
 Mean of a (possibly wrapped) leaf, seen through its fixed wrapper structure.
@@ -34,13 +18,13 @@ The default is that of the inner free delay (`mean(free_leaf(leaf))`): a plain
 leaf is its own free leaf, a `Convolved` free-leafs to itself and reuses its
 additive `mean`, and an `Uncertain` leaf free-leafs to its template (so a tree
 containing one reports the template moment; guard with [`has_uncertain`](@ref)
-first if that matters). A wrapper whose fixed structure changes the moment
-(`Truncated`, `Distributions.Censored`, or a modifier's `Affine` scale/shift)
-overrides this to report its own analytic moment instead of the untransformed
-inner one when Distributions.jl provides one — peeling past a moment-changing
-layer to its `free_leaf` silently reports the wrong number (peeling
-`truncated(Normal(0, 1); lower = 0.0)` gives `0.0`, the untruncated `Normal`
-mean, against a true truncated mean of `0.7979`).
+first if that matters).
+
+A wrapper whose fixed structure changes the moment has its own method.
+`Truncated` and `Distributions.Censored` report the moment of the delay as
+wrapped, and so does a modifier's `Affine` scale and shift.
+The mean of `truncated(Normal(0, 1); lower = 0.0)` is `0.7979`, for example,
+not the `0.0` of the delay inside.
 
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution whose mean is read.
@@ -60,25 +44,13 @@ ComposedDistributions.leaf_mean(Gamma(2.0, 1.0))
 - [`leaf_var`](@ref): the matching per-leaf variance.
 """
 leaf_mean(leaf) = mean(free_leaf(leaf))
-# `Truncated`/`Censored` change the moment relative to the inner free delay;
-# see `_wrapper_moment` above for why this prefers the wrapper's own `mean`
-# but falls back rather than erroring. Dispatches on the outermost type only:
-# a wrapper nesting one of these one level further in (e.g. an `Uncertain`
-# template that is itself `Truncated`) still peels through the general
-# default below; handling that generically needs a per-layer walk this
-# package does not have.
-leaf_mean(leaf::Truncated) = _wrapper_moment(mean, leaf)
-leaf_mean(leaf::Distributions.Censored) = _wrapper_moment(mean, leaf)
+leaf_mean(leaf::_Bounded) = _bounded_moment(mean, leaf)
 
 @doc raw"""
 Variance of a (possibly wrapped) leaf, seen through its fixed wrapper structure.
 
-The variance dual of [`leaf_mean`](@ref): the inner free delay's variance by
-default (`var(free_leaf(leaf))`), overridden for `Truncated`/`Censored` (and by
-a modifier whose transform changes the moment, such as an `Affine`) to report
-the wrapper's own variance rather than the untransformed inner one, when
-Distributions.jl provides one (see [`leaf_mean`](@ref)'s docstring for the
-fallback rule).
+The variance dual of [`leaf_mean`](@ref): that of the inner free delay by
+default, and that of the delay as wrapped for a wrapper that changes it.
 
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution whose variance is read.
@@ -98,8 +70,31 @@ ComposedDistributions.leaf_var(Gamma(2.0, 1.0))
 - [`leaf_mean`](@ref): the matching per-leaf mean.
 """
 leaf_var(leaf) = var(free_leaf(leaf))
-leaf_var(leaf::Truncated) = _wrapper_moment(var, leaf)
-leaf_var(leaf::Distributions.Censored) = _wrapper_moment(var, leaf)
+leaf_var(leaf::_Bounded) = _bounded_moment(var, leaf)
+
+# A truncated or censored delay has a closed form for few families, so its
+# moments come from its survival, by the quadrature a race uses: a race against
+# a cause that never happens has the delay as its first event.
+function _bounded_moment(moment::F, leaf::_Bounded) where {F}
+    return moment(compete(:leaf => leaf, :never => Distributions.Dirac(Inf)))
+end
+
+# A count is summed instead: `E[X - lo]` is the sum of `P(X > k)` from `lo` up,
+# and `E[(X - lo)^2]` that of `(2 (k - lo) + 1) P(X > k)`.
+function _bounded_moment(moment::F, leaf::_BoundedCount) where {F}
+    lo = Int(minimum(leaf))
+    above = float(ccdf(leaf, lo))
+    first_moment, second_moment = zero(above), zero(above)
+    steps = 0
+    while above > 1.0e-16
+        first_moment += above
+        second_moment += (2 * steps + 1) * above
+        steps += 1
+        above = float(ccdf(leaf, lo + steps))
+    end
+    moment === mean && return lo + first_moment
+    return second_moment - first_moment^2
+end
 
 # --- overall observed-level moments on the composer itself ------------------
 

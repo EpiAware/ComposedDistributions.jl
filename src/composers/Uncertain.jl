@@ -593,8 +593,8 @@ ccdf(d::Uncertain, ::Real) = _unresolved_uncertain_error(d, :ccdf)
 logccdf(d::Uncertain, ::Real) = _unresolved_uncertain_error(d, :logccdf)
 quantile(d::Uncertain, q::Real) = quantile(d.template, q)
 
-mean(d::Uncertain) = mean(d.template)
-var(d::Uncertain) = var(d.template)
+mean(d::Uncertain) = leaf_mean(d.template)
+var(d::Uncertain) = leaf_var(d.template)
 std(d::Uncertain) = std(d.template)
 
 sampler(d::Uncertain) = d

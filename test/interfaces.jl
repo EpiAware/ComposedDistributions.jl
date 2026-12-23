@@ -515,7 +515,7 @@ end
     # via `free_leaf`, which would silently report the untruncated /
     # uncensored moment for a `Truncated`/`Censored` leaf. `truncated(Normal;
     # lower)`/`censored(Normal; lower)` have a Distributions.jl closed-form
-    # moment, so this is exact, not an approximation.
+    # moment to check against.
     tr = truncated(Normal(0.0, 1.0); lower = 0.0)
     @test ComposedDistributions.leaf_mean(tr) ≈ mean(tr)
     @test ComposedDistributions.leaf_mean(tr) != mean(Normal(0.0, 1.0))
@@ -530,11 +530,37 @@ end
     seq = ComposedDistributions.Sequential((tr, Gamma(1.0, 1.0)), (:a, :b))
     @test mean(seq) ≈ mean(tr) + mean(Gamma(1.0, 1.0))
 
-    # A family Distributions.jl has no closed-form truncated/censored moment
-    # for (e.g. `Truncated{Gamma}`) falls back to the inner-delay
-    # approximation rather than throwing.
-    trg = truncated(Gamma(2.0, 1.0); upper = 10.0)
-    @test ComposedDistributions.leaf_mean(trg) == mean(Gamma(2.0, 1.0))
+    # Most families have no closed form there: checked against the average of
+    # the quantiles, which is the mean by definition.
+    levels = ((1:200_000) .- 0.5) ./ 200_000
+    base = LogNormal(0.5, 0.4)
+    cut = truncated(base; upper = 2.0)
+    values = quantile.(base, levels .* cdf(base, 2.0))
+    held = censored(base; upper = 2.0)
+    held_values = min.(quantile.(base, levels), 2.0)
+    for (leaf, xs) in ((cut, values), (held, held_values))
+        m = sum(xs) / length(xs)
+        v = sum(x -> (x - m)^2, xs) / length(xs)
+        @test ComposedDistributions.leaf_mean(leaf) ≈ m rtol = 1.0e-5
+        @test ComposedDistributions.leaf_var(leaf) ≈ v rtol = 1.0e-5
+        chain = sequential(:a => leaf, :b => Gamma(2.0, 1.0))
+        @test mean(chain) ≈ m + 2 rtol = 1.0e-5
+        @test var(chain) ≈ v + 2 rtol = 1.0e-5
+        split = resolve(:a => (leaf, 0.4), :b => Gamma(2.0, 1.0))
+        @test mean(split) ≈ 0.4 * m + 1.2 rtol = 1.0e-5
+        @test mean(shared(:tag, leaf)) ≈ m rtol = 1.0e-5
+    end
+
+    # Counts are summed.
+    for leaf in (
+            truncated(Poisson(3.0); upper = 5), truncated(Poisson(3.0); lower = 2),
+            censored(Poisson(30.0); upper = 25),
+        )
+        m = sum(k -> k * pdf(leaf, k), 0:200)
+        v = sum(k -> (k - m)^2 * pdf(leaf, k), 0:200)
+        @test ComposedDistributions.leaf_mean(leaf) ≈ m
+        @test ComposedDistributions.leaf_var(leaf) ≈ v
+    end
 
     # A `Shared` tie is unaffected (it never had its own `mean`/`var`, and
     # still does not need one): the moment is read through to the inner leaf.

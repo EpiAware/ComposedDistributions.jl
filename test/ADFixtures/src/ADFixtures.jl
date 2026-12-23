@@ -1189,6 +1189,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5, 1.0], ()
     )
     _push!(
+        "Moments of truncated and censored steps",
+        θ -> begin
+            cut_step = truncated(LogNormal(θ[1], θ[2]); upper = 2.0)
+            held_step = censored(Gamma(θ[3], 1.0); upper = 4.0)
+            bounded_chain = sequential(:x => cut_step, :y => held_step)
+            mean(bounded_chain) + var(bounded_chain)
+        end,
+        [0.5, 0.4, 2.0], ()
+    )
+    _push!(
         "Time between two branches",
         θ -> logpdf(
             elapsed_between(
