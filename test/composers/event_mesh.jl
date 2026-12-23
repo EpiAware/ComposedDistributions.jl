@@ -77,7 +77,7 @@ end
     for (last_step, density) in ((outcome, t -> pdf(outcome, t)), (race, dies))
         tree = sequential(:onset_admit => step, :admit_out => last_step)
         function score(onset, death; row...)
-            ends = last_step isa Compete ? (; death, recover = missing) :
+            ends = last_step === race ? (; death, recover = missing) :
                 (; out = death)
             return logpdf(tree, (; onset, admit = missing, ends..., row...))
         end
