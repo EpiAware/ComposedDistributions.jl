@@ -808,11 +808,9 @@ _infected_by(law, h) = isinf(h) ? occurrence_probability(law) :
     cdf_ad_safe(law, h)
 
 # A case's course, or its survival to `obs_time` when none of it was seen.
-_course_logpdf(::Type{T}, ::Nothing, course, horizon) where {T} = zero(T)
-function _course_logpdf(::Type{T}, case, ::Missing, horizon) where {T}
-    return _score_term(T, logccdf_ad_safe(case, horizon))
-end
 function _course_logpdf(::Type{T}, case, course, horizon) where {T}
+    case === nothing && return zero(T)
+    course === missing && return _score_term(T, logccdf_ad_safe(case, horizon))
     return _score_term(T, logpdf(case, course))
 end
 
