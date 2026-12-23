@@ -334,6 +334,10 @@ end
         admit = 3.25, death_lower = 4.0, death_upper = 5.0,
     )
 
+    open_ended = (onset = 5.0, admit_lower = 8.0, admit_upper = Inf)
+    @test since_first_event(chain, open_ended) ===
+        (onset = 0.0, admit_lower = 3.0, admit_upper = Inf)
+
     # The score is the same, for every kind of tree and record.
     race = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 1.0))
     split = resolve(:death => (g1, 0.3), :recover => g2)
