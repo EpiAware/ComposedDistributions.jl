@@ -609,17 +609,25 @@ function _continue_course(rng, case::Sequential, course::NamedTuple, horizon)
     conditioned = false
     for (n, step) in zip(names, case.components)
         v = getproperty(course, n)
-        if _slot_time(v) < Inf
-            elapsed += _slot_time(v)
-            push!(vals, v)
-        elseif conditioned
-            push!(vals, rand(rng, step))
-        else
+        if elapsed == Inf
+            # An earlier step never happens, so this one does not either.
+            v = _hide(_draw_step(rng, step))
+        elseif _slot_time(v) == Inf
+            v = conditioned ? _draw_step(rng, step) :
+                _draw_beyond(rng, step, horizon - elapsed)
             conditioned = true
-            push!(vals, _draw_beyond(rng, step, horizon - elapsed))
         end
+        elapsed += _slot_time(v)
+        push!(vals, v)
     end
     return NamedTuple{names}(Tuple(vals))
+end
+function _continue_course(
+        rng, case::AbstractOneOf, course::NamedTuple, horizon
+    )
+    outcomes = Base.tail(course)
+    _slot_time(outcomes) < Inf && return course
+    return merge(course, _draw_beyond(rng, case, horizon))
 end
 function _continue_course(rng, case, course::NamedTuple, horizon)
     names = keys(course)
@@ -637,13 +645,18 @@ function _continue_course(rng, case, ::Missing, horizon)
     return _draw_beyond(rng, case, horizon)
 end
 
+# A draw of one step, as a tree's draw holds it: a one_of node's outcomes
+# without its origin.
+_draw_step(rng, d) = rand(rng, d)
+_draw_step(rng, c::AbstractOneOf) = _settle(Base.tail(rand(rng, c)))
+
 # A draw of `d` given that it had not happened by `h`, by rejection.
 const _MAX_REJECTIONS = 100_000
 
 function _draw_beyond(rng, d, h)
-    h <= 0 && return rand(rng, d)
+    h <= 0 && return _draw_step(rng, d)
     for _ in 1:_MAX_REJECTIONS
-        x = rand(rng, d)
+        x = _draw_step(rng, d)
         _slot_time(x) > h && return x
     end
     return _rejection_error(h)

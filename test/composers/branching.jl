@@ -439,6 +439,60 @@ end
     @test_throws "`seeds`" logpdf(seeded, tree([first_case, second], [link]))
 end
 
+@testitem "branching: a course that is, or ends in, a race or a split" begin
+    using ComposedDistributions, Distributions, Random
+
+    onset, die, recover = LogNormal(1.5, 0.5), Gamma(3.0, 3.0), Gamma(3.0, 2.0)
+    race = compete(:death => die, :recover => recover)
+    split = resolve(:death => (die, 0.2), :recover => (recover, 0.8))
+    rare = resolve(:death => (die, 0.2), :never => no_event())
+    courses = (
+        race, split, sequential(:onset => onset, :out => race),
+        sequential(:onset => onset, :out => split),
+        sequential(:onset => onset, :out => rare),
+        parallel(:onset => onset, :out => race),
+    )
+    for course in courses
+        b = branching(Poisson(1.5), course, Exponential(5.0))
+        for seed in 1:20
+            tree = rand(Xoshiro(seed), b; max_time = 10.0, max_cases = 100)
+            @test isfinite(logpdf(b, tree))
+            later = rand(
+                Xoshiro(seed), b; given = tree, max_time = 15.0, max_cases = 200
+            )
+            @test isfinite(logpdf(b, later))
+            # A forecast keeps what was seen.
+            n = length(tree.cases)
+            @test all(1:n) do i
+                before, after = tree.cases[i].course, later.cases[i].course
+                kept(x, y) = x isa NamedTuple ? all(map(kept, x, y)) :
+                    x === missing || x === y
+                kept(before, after)
+            end
+        end
+    end
+
+    # One case still ill at day 6: its outcome by a much later day, given that.
+    b = branching(Dirac(0), sequential(:onset => onset, :out => race), race)
+    case = (
+        id = 1, parent = missing, generation = 0, infection_time = 0.0,
+        n_contacts = 0, open = false,
+        course = (onset = 2.0, out = (death = missing, recover = missing)),
+    )
+    ill = (cases = [case], contacts = NamedTuple[], obs_time = 6.0)
+    @test logpdf(b, ill) ≈ logpdf(onset, 2.0) + logccdf(race, 4.0)
+    rng = Xoshiro(1)
+    drawn = [
+        only(rand(rng, b; given = ill, max_time = 1.0e6).cases).course.out
+            for _ in 1:4000
+    ]
+    @test all(out -> coalesce(out.death, out.recover) > 4.0, drawn)
+    dies = sum(range(4.0005, 60.0; step = 0.001)) do t
+        0.001 * pdf(die, t) * ccdf(recover, t)
+    end / ccdf(race, 4.0)
+    @test count(out -> out.death !== missing, drawn) / 4000 ≈ dies atol = 0.03
+end
+
 @testitem "branching: drawn trees against each term by hand" begin
     using ComposedDistributions, Distributions, Random
 

@@ -103,3 +103,47 @@ end
     late = (onset_admit = 6.0, admit_death = missing, obs_time = 5.0)
     @test_throws ArgumentError logpdf(node, late)
 end
+
+@testitem "obs_time: a step-keyed record with a nested outcome" begin
+    using ComposedDistributions, Distributions
+
+    onset, die, recover = Gamma(2.0, 1.5), Gamma(3.0, 2.0), Gamma(2.0, 3.0)
+    race = compete(:death => die, :recover => recover)
+    split = resolve(:death => (die, 0.3), :none => no_event())
+    for node in (race, split)
+        other = node === race ? :recover : :none
+        seen = NamedTuple{(:death, other)}((2.5, missing))
+        open = map(_ -> missing, seen)
+        chain = sequential(:onset => onset, :out => node)
+        # The same record by event time.
+        event(o, d, D) = NamedTuple{(event_names(chain)..., :obs_time)}(
+            (0.0, o, d, missing, D)
+        )
+        rec = (onset = 2.0, out = seen, obs_time = 6.0)
+        @test logpdf(chain, rec) ≈ logpdf(chain, event(2.0, 4.5, 6.0))
+        rec = (onset = 2.0, out = open, obs_time = 6.0)
+        @test logpdf(chain, rec) ≈ logpdf(chain, event(2.0, missing, 6.0)) ≈
+            logpdf(onset, 2.0) + logccdf(node, 4.0)
+        rec = (onset = missing, out = open, obs_time = 6.0)
+        @test logpdf(chain, rec) ≈ logccdf(onset, 6.0)
+        @test_throws "between observed ones" logpdf(
+            chain, (onset = missing, out = seen, obs_time = 6.0)
+        )
+        @test_throws "after the record's obs_time" logpdf(
+            chain, (onset = 4.0, out = seen, obs_time = 6.0)
+        )
+
+        both = parallel(:onset => onset, :out => node)
+        rec = (onset = 2.0, out = open, obs_time = 6.0)
+        @test logpdf(both, rec) ≈ logpdf(onset, 2.0) + logccdf(node, 6.0)
+        rec = (onset = missing, out = seen, obs_time = 6.0)
+        @test logpdf(both, rec) ≈ logccdf(onset, 6.0) +
+            logpdf(both, (onset = missing, out = seen))
+    end
+    # Followed for ever, an outcome that is not seen never happens.
+    chain = sequential(:onset => onset, :out => split)
+    rec = (
+        onset = 2.0, out = (death = missing, none = missing), obs_time = Inf,
+    )
+    @test logpdf(chain, rec) ≈ logpdf(onset, 2.0) + log(0.7)
+end
