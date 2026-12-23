@@ -242,7 +242,7 @@ _data_float(x::Union{AbstractFloat, Integer, Rational}) = Float64(x)
 function _data_float(x::Real)
     throw(
         ArgumentError(
-            "a fitted time in a transmission tree, or among records that " *
+            "a fitted time in a branching tree, or among records that " *
                 "differ in type, cannot be followed by ForwardDiff or " *
                 "ReverseDiff; got a $(nameof(typeof(x)))"
         )

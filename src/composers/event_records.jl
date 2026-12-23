@@ -329,6 +329,9 @@ function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     ) / w
 end
 
+_with_breaks(d::_QuadratureConvolution) =
+    _QuadratureConvolution(d.first, _with_breaks(d.second))
+
 # The mass of `L` on `(a, b]`: a difference of cdfs or, past the median, of
 # survivals, which do not both round to one far from the delay. They are taken
 # from their logs, which are right in the tail.
@@ -384,11 +387,13 @@ function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
         mass = exp(_others_logsurvival(c, j, point)) * g(point)
         return a < point <= b ? mass : zero(mass)
     end
-    lo, hi = _hazard_window(c)
+    lo, hi, all_breaks =
+        Y.breaks === nothing ? _window_and_breaks(c) : Y.breaks
     left, right = max(a, lo), min(b, hi)
     right > left || return zero(float(right))
-    breaks = _hazard_panel_breaks(
-        c, _break_value(left), _break_value(right), map(_break_value, kinks)
+    breaks = _breaks_between(
+        all_breaks, _break_value(left), _break_value(right),
+        map(_break_value, kinks)
     )
     starts = _hazard_starts(c)
     f = y -> exp(_hazard_cause_logpdf(c, j, y)) * g(y)
@@ -459,7 +464,8 @@ function _anchor_message(L, o::_Exact, nxt::_Window, m::_Nodes)
 end
 function _anchor_message(L, o::_Window, nxt, m)
     us, _ = _window_nodes(o)
-    return _Nodes(_node_map(u -> _value_at(L, u, nxt, m), us), _log_scale(m))
+    law = _with_breaks(L)
+    return _Nodes(_node_map(u -> _value_at(law, u, nxt, m), us), _log_scale(m))
 end
 
 # `map` over the window's nodes: over a tuple as long as the rule, `map`
