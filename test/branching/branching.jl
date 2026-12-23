@@ -1,46 +1,46 @@
 @testsnippet BranchingTrees begin
     using ComposedDistributions, Distributions, Random
-    using ComposedDistributions: open_cases
+    using ComposedDistributions: open_individuals
 
     gt = Exponential(5.0)
-    # Isolation of the infector blocks its contacts from then on.
+    # Isolation of the parent blocks its children from then on.
     blocker = varying(
         t -> Dirac(t); covariate = :parent_isolation, reference = Dirac(Inf)
     )
-    contact = compete(:transmit => gt, :isolate => blocker)
+    contact = compete(:birth => gt, :isolate => blocker)
     case = sequential(
         :onset => LogNormal(1.5, 0.5), :isolation => Exponential(2.0)
     )
 end
 
-@testitem "branching: a hand-built three-case tree" setup = [
+@testitem "branching: a hand-built tree of three individuals" setup = [
     BranchingTrees,
 ] begin
     b = branching(Poisson(3.0), case, contact)
     tree = (
-        cases = [
+        individuals = [
             (
-                id = 1, parent = missing, generation = 0, infection_time = 0.0,
-                n_contacts = 3, open = false,
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 3, open = false,
                 course = (onset = 1.0, isolation = 2.0),
             ),
             (
-                id = 2, parent = 1, generation = 1, infection_time = 2.0,
-                n_contacts = 1, open = true,
+                id = 2, parent = 1, generation = 1, birth_time = 2.0,
+                n_children = 1, open = true,
                 course = (onset = 1.5, isolation = missing),
             ),
             (
-                id = 3, parent = 1, generation = 1, infection_time = 2.5,
-                n_contacts = 0, open = false,
+                id = 3, parent = 1, generation = 1, birth_time = 2.5,
+                n_children = 0, open = false,
                 course = (onset = missing, isolation = missing),
             ),
         ],
-        contacts = [
-            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
-            (infector = 1, infectee = 3, outcome = :transmit, time = 2.5),
-            (infector = 1, infectee = missing, outcome = :isolate, time = 3.0),
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 2.0),
+            (parent = 1, child = 3, outcome = :birth, time = 2.5),
+            (parent = 1, child = missing, outcome = :isolate, time = 3.0),
             (
-                infector = 2, infectee = missing, outcome = missing,
+                parent = 2, child = missing, outcome = missing,
                 time = missing,
             ),
         ],
@@ -57,26 +57,26 @@ end
         logpdf(Poisson(3.0), 1) + logccdf(gt, 2.0) +
         logccdf(onset, 1.5) + logpdf(Poisson(3.0), 0)
     @test logpdf(b, tree) ≈ expected
-    @test open_cases(tree) == [2]
+    @test open_individuals(tree) == [2]
 end
 
-@testitem "branching: a plain contact and no case course" setup = [
+@testitem "branching: a plain child and no course" setup = [
     BranchingTrees,
 ] begin
     b = branching(Poisson(0.8), gt)
     tree = (
-        cases = [
+        individuals = [
             (
-                id = 1, parent = missing, generation = 0, infection_time = 0.0,
-                n_contacts = 1, open = false, course = nothing,
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 1, open = false, course = nothing,
             ),
             (
-                id = 2, parent = 1, generation = 1, infection_time = 3.0,
-                n_contacts = 0, open = false, course = nothing,
+                id = 2, parent = 1, generation = 1, birth_time = 3.0,
+                n_children = 0, open = false, course = nothing,
             ),
         ],
-        contacts = [
-            (infector = 1, infectee = 2, outcome = :transmit, time = 3.0),
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 3.0),
         ],
         obs_time = Inf,
     )
@@ -88,33 +88,33 @@ end
     BranchingTrees,
 ] begin
     b = branching(Poisson(3.0), case, contact)
-    tree = rand(MersenneTwister(2), b; max_cases = 30)
-    @test length(tree.cases) == 30
-    @test tree.obs_time == last(tree.cases).infection_time
-    @test all(c -> c.infection_time <= tree.obs_time, tree.cases)
+    tree = rand(MersenneTwister(2), b; max_individuals = 30)
+    @test length(tree.individuals) == 30
+    @test tree.obs_time == last(tree.individuals).birth_time
+    @test all(c -> c.birth_time <= tree.obs_time, tree.individuals)
     # Contacts not resolved by the cut are censored, and their infectors open.
-    unresolved = [c for c in tree.contacts if c.time isa Missing]
+    unresolved = [c for c in tree.children if c.time isa Missing]
     @test !isempty(unresolved)
-    @test all(c -> c.infector in open_cases(tree), unresolved)
+    @test all(c -> c.parent in open_individuals(tree), unresolved)
     @test isfinite(logpdf(b, tree))
 
     gens = rand(MersenneTwister(4), b; max_generations = 2)
-    last_gen = [c for c in gens.cases if c.generation == 2]
-    @test all(c -> c.n_contacts isa Missing && c.open, last_gen)
-    @test maximum(c -> c.generation, gens.cases) <= 2
+    last_gen = [c for c in gens.individuals if c.generation == 2]
+    @test all(c -> c.n_children isa Missing && c.open, last_gen)
+    @test maximum(c -> c.generation, gens.individuals) <= 2
     @test isfinite(logpdf(b, gens))
 end
 
 @testitem "branching: truncated to a horizon" setup = [BranchingTrees] begin
     b = branching(Poisson(1.5), case, contact)
-    seen = truncated(b; on = :infection, upper = 10.0)
+    seen = truncated(b; on = :birth, upper = 10.0)
     tree = rand(MersenneTwister(3), seen)
     @test tree.obs_time == 10.0
-    @test all(c -> c.infection_time <= 10.0, tree.cases)
+    @test all(c -> c.birth_time <= 10.0, tree.individuals)
     @test logpdf(seen, tree) == logpdf(b, tree)
     @test_throws ArgumentError truncated(b; on = :onset, upper = 10.0)
     @test_throws ArgumentError logpdf(
-        truncated(b; on = :infection, upper = 5.0), tree
+        truncated(b; on = :birth, upper = 5.0), tree
     )
 end
 
@@ -122,15 +122,15 @@ end
     BranchingTrees,
 ] begin
     # Poisson(1.5) offspring with no blockers: the extinction probability q
-    # solves q = exp(1.5 (q - 1)). An outbreak reaching 200 cases is taken
+    # solves q = exp(1.5 (q - 1)). An outbreak reaching 200 individuals is taken
     # as not going extinct.
     b = branching(Poisson(1.5), gt)
     q = foldl((x, _) -> exp(1.5 * (x - 1)), 1:200; init = 0.5)
     rng = MersenneTwister(5)
     n = 2000
     extinct = count(1:n) do _
-        tree = rand(rng, b; max_cases = 200)
-        isempty(open_cases(tree)) && length(tree.cases) < 200
+        tree = rand(rng, b; max_individuals = 200)
+        isempty(open_individuals(tree)) && length(tree.individuals) < 200
     end
     @test isapprox(extinct / n, q; atol = 0.03)
 end
@@ -142,14 +142,14 @@ end
     seen = rand(MersenneTwister(6), b; max_time = 8.0)
     future = rand(MersenneTwister(7), b; given = seen, max_time = 20.0)
     @test future.obs_time == 20.0
-    n = length(seen.cases)
-    @test length(future.cases) >= n
-    # The observed cases keep their infection times, links and seen steps.
+    n = length(seen.individuals)
+    @test length(future.individuals) >= n
+    # The observed individuals keep their infection times, links and seen steps.
     for i in 1:n
-        s, f = seen.cases[i], future.cases[i]
+        s, f = seen.individuals[i], future.individuals[i]
         @test isequal(
-            (f.id, f.parent, f.infection_time),
-            (s.id, s.parent, s.infection_time)
+            (f.id, f.parent, f.birth_time),
+            (s.id, s.parent, s.birth_time)
         )
         for k in keys(s.course)
             v = getproperty(s.course, k)
@@ -158,47 +158,47 @@ end
     end
     # Contacts seen by day 8 are kept, and those unresolved then resolve
     # after it.
-    for (s, f) in zip(seen.contacts, future.contacts)
+    for (s, f) in zip(seen.children, future.children)
         if s.time isa Missing
             f.time isa Missing ||
-                @test seen.cases[f.infector].infection_time + f.time > 8.0
+                @test seen.individuals[f.parent].birth_time + f.time > 8.0
         else
             @test (f.outcome, f.time) == (s.outcome, s.time)
         end
     end
-    @test all(c -> c.infection_time > 8.0, future.cases[(n + 1):end])
+    @test all(c -> c.birth_time > 8.0, future.individuals[(n + 1):end])
     @test isfinite(logpdf(b, future))
     @test_throws ArgumentError rand(b; given = seen, max_time = 5.0)
 
-    # A case whose contacts were not observed has them drawn afresh.
+    # A case whose children were not observed has them drawn afresh.
     gens = rand(MersenneTwister(8), b; max_generations = 1)
     more = rand(MersenneTwister(9), b; given = gens, max_generations = 2)
-    first_cases = more.cases[1:length(gens.cases)]
-    @test all(c -> !(c.n_contacts isa Missing), first_cases)
+    first_cases = more.individuals[1:length(gens.individuals)]
+    @test all(c -> !(c.n_children isa Missing), first_cases)
 end
 
-@testitem "branching: a tree where only infections are seen" setup = [
+@testitem "branching: a tree where only births are seen" setup = [
     BranchingTrees,
 ] begin
-    # Two cases seen to day 6; case 1 infected case 2 on day 2. With Poisson
+    # Two individuals seen to day 6; 1 gave birth to 2 on day 2. With Poisson
     # offspring the count term is `m log λ - λ p`, `p` the chance a contact
     # infects by day 6.
     b = branching(Poisson(1.2), gt)
     tree = (
-        cases = [
+        individuals = [
             (
-                id = 1, parent = missing, generation = 0, infection_time = 0.0,
-                n_contacts = 1, open = true, course = nothing,
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 1, open = true, course = nothing,
             ),
             (
-                id = 2, parent = 1, generation = 1, infection_time = 2.0,
-                n_contacts = 0, open = true, course = nothing,
+                id = 2, parent = 1, generation = 1, birth_time = 2.0,
+                n_children = 0, open = true, course = nothing,
             ),
         ],
-        contacts = [
-            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 2.0),
         ],
-        obs_time = 6.0, observed = :infections,
+        obs_time = 6.0, observed = :births,
     )
     expected = log(1.2) - 1.2 * cdf(gt, 6.0) + logpdf(gt, 2.0) -
         1.2 * cdf(gt, 4.0)
@@ -214,37 +214,37 @@ end
         (r + m) * log(1 - (1 - q) * (1 - p))
     @test general(NegativeBinomial(r, q), m, p) ≈ nb
 
-    # A blocker thins the infections through the contact's `:transmit` sub-law.
+    # A blocker thins the infections through the contact's `:birth` sub-law.
     blocked = branching(Poisson(3.0), case, contact)
     seen = rand(
-        MersenneTwister(10), blocked; max_time = 12.0, observed = :infections
+        MersenneTwister(10), blocked; max_time = 12.0, observed = :births
     )
-    @test seen.observed === :infections
-    @test all(c -> c.outcome === :transmit, seen.contacts)
+    @test seen.observed === :births
+    @test all(c -> c.outcome === :birth, seen.children)
     @test isfinite(logpdf(blocked, seen))
     @test_throws ArgumentError rand(blocked; given = seen, max_time = 20.0)
     @test_throws ArgumentError rand(blocked; observed = :cases)
 end
 
-@testitem "branching: index cases arriving by a seeds law" setup = [
+@testitem "branching: ancestors arriving by a seeds law" setup = [
     BranchingTrees,
 ] begin
-    # Two index cases arrive at days 1 and 3.5 from exponential gaps, and
-    # none more by day 6; neither has contacts.
+    # Two ancestors arrive at days 1 and 3.5 from exponential gaps, and
+    # none more by day 6; neither has children.
     gap = Exponential(2.0)
     b = branching(Poisson(0.5), gt; seeds = gap)
     tree = (
-        cases = [
+        individuals = [
             (
-                id = 1, parent = missing, generation = 0, infection_time = 1.0,
-                n_contacts = 0, open = false, course = nothing,
+                id = 1, parent = missing, generation = 0, birth_time = 1.0,
+                n_children = 0, open = false, course = nothing,
             ),
             (
-                id = 2, parent = missing, generation = 0, infection_time = 3.5,
-                n_contacts = 0, open = false, course = nothing,
+                id = 2, parent = missing, generation = 0, birth_time = 3.5,
+                n_children = 0, open = false, course = nothing,
             ),
         ],
-        contacts = NamedTuple[],
+        children = NamedTuple[],
         obs_time = 6.0,
     )
     expected = logpdf(gap, 1.0) + logpdf(gap, 2.5) + logccdf(gap, 2.5) +
@@ -254,14 +254,17 @@ end
     # Without onward spread the arrivals by day 20 are Poisson with mean 10.
     quiet = branching(Poisson(0.0), gt; seeds = gap)
     rng = MersenneTwister(11)
-    counts = [length(rand(rng, quiet; max_time = 20.0).cases) for _ in 1:2000]
+    counts = [
+        length(rand(rng, quiet; max_time = 20.0).individuals) for _ in 1:2000
+    ]
     @test isapprox(sum(counts) / 2000, 10.0; atol = 0.3)
 
     # A gap law with a `time` covariate is resolved at the previous arrival.
     rising = branching(
         Poisson(0.0), gt; seeds = varying(t -> Exponential(1 / (1 + t / 5)))
     )
-    @test length(rand(MersenneTwister(12), rising; max_time = 10.0).cases) >= 1
+    rose = rand(MersenneTwister(12), rising; max_time = 10.0)
+    @test length(rose.individuals) >= 1
 
     # Arrivals do not stop on their own, so a draw needs a budget.
     @test_throws ArgumentError rand(b)
@@ -269,18 +272,19 @@ end
     # A forecast continues the arrivals after the observed obs_time.
     seen = rand(MersenneTwister(13), quiet; max_time = 10.0)
     later = rand(MersenneTwister(14), quiet; given = seen, max_time = 30.0)
-    @test length(later.cases) >= length(seen.cases)
+    @test length(later.individuals) >= length(seen.individuals)
     @test all(
-        c -> c.infection_time > 10.0,
-        later.cases[(length(seen.cases) + 1):end]
+        c -> c.birth_time > 10.0,
+        later.individuals[(length(seen.individuals) + 1):end]
     )
 
-    # Fixed index-case times, and the default single index case at 0.
+    # Fixed ancestor times, and the default single ancestor at 0.
     fixed = branching(Poisson(0.0), gt; seeds = [5.0, 0.0])
-    @test [c.infection_time for c in rand(fixed; max_time = 3.0).cases] ==
+    @test [c.birth_time for c in rand(fixed; max_time = 3.0).individuals] ==
         [0.0]
-    @test [c.infection_time for c in rand(fixed).cases] == [0.0, 5.0]
-    @test [c.infection_time for c in rand(branching(Poisson(0.0), gt)).cases] ==
+    @test [c.birth_time for c in rand(fixed).individuals] == [0.0, 5.0]
+    lone = rand(branching(Poisson(0.0), gt))
+    @test [c.birth_time for c in lone.individuals] ==
         [0.0]
     @test_throws ArgumentError branching(Poisson(0.5), gt; seeds = Float64[])
     @test_throws ArgumentError branching(Poisson(0.5), gt; seeds = :daily)
@@ -292,17 +296,17 @@ end
     # Times are sums, so the last infection can round to just past `obs_time`.
     b = branching(Poisson(1.5), case, contact)
     budgets = (
-        (max_cases = 30,), (max_time = 15.0,), (max_generations = 3,),
-        (max_cases = 30, observed = :infections),
-        (max_generations = 3, observed = :infections),
+        (max_individuals = 30,), (max_time = 15.0,), (max_generations = 3,),
+        (max_individuals = 30, observed = :births),
+        (max_generations = 3, observed = :births),
     )
     for seed in 1:200, budget in budgets
-        tree = rand(MersenneTwister(seed), b; max_cases = 200, budget...)
+        tree = rand(MersenneTwister(seed), b; max_individuals = 200, budget...)
         @test isfinite(logpdf(b, tree))
     end
     # A contact that may never happen is one that had not by `obs_time`.
     chance = branching(
-        Poisson(2.0), resolve(:transmit => (gt, 0.4), :none => no_event())
+        Poisson(2.0), resolve(:birth => (gt, 0.4), :none => no_event())
     )
     for seed in 1:20
         tree = rand(MersenneTwister(seed), chance; max_time = 10.0)
@@ -310,50 +314,51 @@ end
     end
 end
 
-@testitem "branching: cases whose contacts were not followed" setup = [
+@testitem "branching: children not followed" setup = [
     BranchingTrees,
 ] begin
     # Two generations, the second not followed: with no course, only the first
-    # case says anything about the number of contacts.
+    # case says anything about the number of children.
     b(m) = branching(Poisson(m), gt)
-    for observed in (:contacts, :infections), seed in 1:20
+    for observed in (:children, :births), seed in 1:20
         tree = rand(
             MersenneTwister(seed), b(1.5); max_generations = 1, observed
         )
-        n = first(tree.cases).n_contacts
+        n = first(tree.individuals).n_children
         @test logpdf(b(3.0), tree) - logpdf(b(1.5), tree) ≈
             logpdf(Poisson(3.0), n) - logpdf(Poisson(1.5), n)
     end
 end
 
-@testitem "branching: the order and ids of the cases do not matter" setup = [
+@testitem "branching: the order and ids of the rows do not matter" setup = [
     BranchingTrees,
 ] begin
-    # A child's course depends on when its infector had symptoms.
+    # A child's course depends on when its parent had symptoms.
     after_infector = varying(
         t -> Exponential(1 + min(t, 50.0) / 5); covariate = :parent_onset,
         reference = Exponential(1.0)
     )
     b = branching(Poisson(2.0), sequential(:onset => after_infector), gt)
     tree = rand(MersenneTwister(4), b; max_time = 9.0)
-    @test length(tree.cases) >= 5
+    @test length(tree.individuals) >= 5
     score = logpdf(b, tree)
-    @test logpdf(b, merge(tree, (cases = reverse(tree.cases),))) ≈ score
-    @test logpdf(b, merge(tree, (contacts = reverse(tree.contacts),))) ≈ score
+    reversed = merge(tree, (individuals = reverse(tree.individuals),))
+    @test logpdf(b, reversed) ≈ score
+    @test logpdf(b, merge(tree, (children = reverse(tree.children),))) ≈ score
     name(id) = id === missing ? missing : "case $id"
     renamed = merge(
         tree, (
-            cases = [
+            individuals = [
                 merge(c, (id = name(c.id), parent = name(c.parent)))
-                    for c in tree.cases
+                    for c in tree.individuals
             ],
-            contacts = [
+            children = [
                 merge(
                     c, (
-                        infector = name(c.infector),
-                        infectee = name(c.infectee),
+                        parent = name(c.parent),
+                        child = name(c.child),
                     )
-                ) for c in tree.contacts
+                ) for c in tree.children
             ],
         )
     )
@@ -361,7 +366,7 @@ end
     @test_throws "numbered 1, 2" rand(b; given = renamed, max_time = 12.0)
 end
 
-@testitem "branching: the count of infections" setup = [BranchingTrees] begin
+@testitem "branching: the count of births" setup = [BranchingTrees] begin
     # `log Σ_n P(n) n! / (n - m)! (1 - p)^(n - m)`, summed in big floats.
     count_weight = ComposedDistributions._thinned_count_logweight
     law = NegativeBinomial(0.5, 0.5 / 3.5)
@@ -382,20 +387,20 @@ end
     end
     # Followed for ever: every contact has infected someone.
     done(m) = (
-        cases = [
+        individuals = [
             (
-                id = 1, parent = missing, generation = 0, infection_time = 0.0,
-                n_contacts = 1, open = false, course = nothing,
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 1, open = false, course = nothing,
             ),
             (
-                id = 2, parent = 1, generation = 1, infection_time = 2.0,
-                n_contacts = 0, open = false, course = nothing,
+                id = 2, parent = 1, generation = 1, birth_time = 2.0,
+                n_children = 0, open = false, course = nothing,
             ),
         ],
-        contacts = [
-            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 2.0),
         ],
-        obs_time = Inf, observed = :infections,
+        obs_time = Inf, observed = :births,
     )
     for offspring in (Poisson(0.8), law, Binomial(4, 0.2))
         @test logpdf(branching(offspring, gt), done(1)) ≈
@@ -408,27 +413,27 @@ end
 ] begin
     b = branching(Poisson(1.0), gt)
     row(id, parent, time, n) = (;
-        id, parent, generation = 0, infection_time = time, n_contacts = n,
+        id, parent, generation = 0, birth_time = time, n_children = n,
         open = false, course = nothing,
     )
-    link = (infector = 1, infectee = 2, outcome = :transmit, time = 2.0)
+    link = (parent = 1, child = 2, outcome = :birth, time = 2.0)
     first_case, second = row(1, missing, 0.0, 1), row(2, 1, 2.0, 0)
-    tree(cases, contacts) = (; cases, contacts, obs_time = 10.0)
+    tree(individuals, children) = (; individuals, children, obs_time = 10.0)
     @test isfinite(logpdf(b, tree([first_case, second], [link])))
     wrong = (
-        "its contact says" => tree([first_case, row(2, 1, 9.0, 0)], [link]),
-        "contact rows" => tree([row(1, missing, 0.0, 3)], [link][1:0]),
-        "contact rows" => tree([row(1, missing, 0.0, missing), second], [link]),
+        "its child row says" => tree([first_case, row(2, 1, 9.0, 0)], [link]),
+        "child rows" => tree([row(1, missing, 0.0, 3)], [link][1:0]),
+        "child rows" => tree([row(1, missing, 0.0, missing), second], [link]),
         "has outcome" => tree(
-            [first_case, second], [merge(link, (outcome = :transmitt,))]
+            [first_case, second], [merge(link, (outcome = :birthh,))]
         ),
         "after obs_time" => tree(
             [row(1, missing, 0.0, 1)],
-            [merge(link, (infectee = missing, time = 12.0))]
+            [merge(link, (child = missing, time = 12.0))]
         ),
-        "not among the cases" => tree([first_case], [link]),
-        "two cases have the id" => tree([first_case, first_case], [link]),
-        "index cases" => tree(
+        "not among the individuals" => tree([first_case], [link]),
+        "two individuals have the id" => tree([first_case, first_case], [link]),
+        "ancestors" => tree(
             [first_case, second, row(3, missing, 1.0, 0)], [link]
         ),
     )
@@ -455,16 +460,20 @@ end
     for course in courses
         b = branching(Poisson(1.5), course, Exponential(5.0))
         for seed in 1:20
-            tree = rand(Xoshiro(seed), b; max_time = 10.0, max_cases = 100)
+            tree = rand(
+                Xoshiro(seed), b; max_time = 10.0, max_individuals = 100
+            )
             @test isfinite(logpdf(b, tree))
             later = rand(
-                Xoshiro(seed), b; given = tree, max_time = 15.0, max_cases = 200
+                Xoshiro(seed), b; given = tree, max_time = 15.0,
+                max_individuals = 200
             )
             @test isfinite(logpdf(b, later))
             # A forecast keeps what was seen.
-            n = length(tree.cases)
+            n = length(tree.individuals)
             @test all(1:n) do i
-                before, after = tree.cases[i].course, later.cases[i].course
+                before = tree.individuals[i].course
+                after = later.individuals[i].course
                 kept(x, y) = x isa NamedTuple ? all(map(kept, x, y)) :
                     x === missing || x === y
                 kept(before, after)
@@ -475,15 +484,15 @@ end
     # One case still ill at day 6: its outcome by a much later day, given that.
     b = branching(Dirac(0), sequential(:onset => onset, :out => race), race)
     case = (
-        id = 1, parent = missing, generation = 0, infection_time = 0.0,
-        n_contacts = 0, open = false,
+        id = 1, parent = missing, generation = 0, birth_time = 0.0,
+        n_children = 0, open = false,
         course = (onset = 2.0, out = (death = missing, recover = missing)),
     )
-    ill = (cases = [case], contacts = NamedTuple[], obs_time = 6.0)
+    ill = (individuals = [case], children = NamedTuple[], obs_time = 6.0)
     @test logpdf(b, ill) ≈ logpdf(onset, 2.0) + logccdf(race, 4.0)
     rng = Xoshiro(1)
     drawn = [
-        only(rand(rng, b; given = ill, max_time = 1.0e6).cases).course.out
+        only(rand(rng, b; given = ill, max_time = 1.0e6).individuals).course.out
             for _ in 1:4000
     ]
     @test all(out -> coalesce(out.death, out.recover) > 4.0, drawn)
@@ -503,7 +512,7 @@ end
     seen(x) = x !== missing
     at_risk(d, h) = h < minimum(d) ? 0.0 : logccdf(d, h)
 
-    # A course is a chain, a race, a split, or an onset set by the infector's.
+    # A course is a chain, a race, a split, or an onset set by the parent's.
     chain = sequential(:onset => onset, :isolation => rest)
     function by_chain(course, h, parent, shift)
         seen(course.onset) || return logccdf(onset, h)
@@ -541,41 +550,41 @@ end
         return term + logpdf(rest, course.isolation)
     end
 
-    # A contact is blocked when its infector isolates, is a split, or can only
+    # A contact is blocked when its parent isolates, is a split, or can only
     # infect within a window.
     blocked = compete(
-        :transmit => gap, :isolate => varying(
+        :birth => gap, :isolate => varying(
             t -> Dirac(t); covariate = :parent_isolation,
             reference = Dirac(Inf)
         )
     )
     function by_blocked(c, h)
         seen(c.outcome) || return logccdf(gap, h)
-        return c.outcome === :transmit ? logpdf(gap, c.time) :
+        return c.outcome === :birth ? logpdf(gap, c.time) :
             logccdf(gap, c.time)
     end
-    parted = resolve(:transmit => (gap, 0.6), :escape => (other, 0.4))
+    parted = resolve(:birth => (gap, 0.6), :escape => (other, 0.4))
     function by_parted(c, h)
         seen(c.outcome) || return log(0.6 * ccdf(gap, h) + 0.4 * ccdf(other, h))
-        return c.outcome === :transmit ? log(0.6) + logpdf(gap, c.time) :
+        return c.outcome === :birth ? log(0.6) + logpdf(gap, c.time) :
             log(0.4) + logpdf(other, c.time)
     end
     by_short(c, h) = seen(c.time) ? logpdf(short, c.time) : at_risk(short, h)
 
     function by_hand(tree, by_course, by_contact)
         total = 0.0
-        for c in tree.cases
-            h = tree.obs_time - c.infection_time
-            infector = c.parent === missing ? nothing : tree.cases[c.parent]
-            total += infector === nothing ?
+        for c in tree.individuals
+            h = tree.obs_time - c.birth_time
+            parent = c.parent === missing ? nothing : tree.individuals[c.parent]
+            total += parent === nothing ?
                 by_course(c.course, h, nothing, 0.0) : by_course(
-                    c.course, h, infector.course,
-                    c.infection_time - infector.infection_time
+                    c.course, h, parent.course,
+                    c.birth_time - parent.birth_time
                 )
-            seen(c.n_contacts) && (total += logpdf(offspring, c.n_contacts))
+            seen(c.n_children) && (total += logpdf(offspring, c.n_children))
         end
-        for c in tree.contacts
-            h = tree.obs_time - tree.cases[c.infector].infection_time
+        for c in tree.children
+            h = tree.obs_time - tree.individuals[c.parent].birth_time
             total += by_contact(c, h)
         end
         return total
@@ -588,14 +597,15 @@ end
         (split, by_split, short, by_short),
         (linked, by_linked, parted, by_parted),
     )
-    stops = ((max_time = 9.0,), (max_cases = 30,), (max_generations = 2,))
+    stops = ((max_time = 9.0,), (max_individuals = 30,), (max_generations = 2,))
     for (case, by_course, contact, by_contact) in laws, seed in 1:25,
             stop in stops
 
         law = branching(offspring, case, contact)
-        tree = rand(Xoshiro(seed), law; max_cases = 60, stop...)
+        tree = rand(Xoshiro(seed), law; max_individuals = 60, stop...)
         @test logpdf(law, tree) ≈ by_hand(tree, by_course, by_contact)
-        shuffled = merge(tree, (cases = shuffle(Xoshiro(seed), tree.cases),))
+        rows = shuffle(Xoshiro(seed), tree.individuals)
+        shuffled = merge(tree, (individuals = rows,))
         @test logpdf(law, shuffled) ≈ logpdf(law, tree)
     end
 end

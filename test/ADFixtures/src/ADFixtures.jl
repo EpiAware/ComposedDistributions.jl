@@ -245,32 +245,32 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # A transmission tree observed to day 4: offspring, case course and
-    # contact terms, with the infector's isolation blocking its contacts
+    # contact terms, with the parent's isolation blocking its contacts
     # through a `parent_isolation` covariate. The tree is data.
     transmission_tree = (
-        cases = [
+        individuals = [
             (
-                id = 1, parent = missing, generation = 0, infection_time = 0.0,
-                n_contacts = 3, open = false,
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 3, open = false,
                 course = (onset = 1.0, isolation = 2.0),
             ),
             (
-                id = 2, parent = 1, generation = 1, infection_time = 2.0,
-                n_contacts = 1, open = true,
+                id = 2, parent = 1, generation = 1, birth_time = 2.0,
+                n_children = 1, open = true,
                 course = (onset = 1.5, isolation = missing),
             ),
             (
-                id = 3, parent = 1, generation = 1, infection_time = 2.5,
-                n_contacts = 0, open = false,
+                id = 3, parent = 1, generation = 1, birth_time = 2.5,
+                n_children = 0, open = false,
                 course = (onset = missing, isolation = missing),
             ),
         ],
-        contacts = [
-            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
-            (infector = 1, infectee = 3, outcome = :transmit, time = 2.5),
-            (infector = 1, infectee = missing, outcome = :isolate, time = 3.0),
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 2.0),
+            (parent = 1, child = 3, outcome = :birth, time = 2.5),
+            (parent = 1, child = missing, outcome = :isolate, time = 3.0),
             (
-                infector = 2, infectee = missing, outcome = missing,
+                parent = 2, child = missing, outcome = missing,
                 time = missing,
             ),
         ],
@@ -286,7 +286,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                     :isolation => Exponential(2.0)
                 ),
                 compete(
-                    :transmit => Exponential(θ[2]),
+                    :birth => Exponential(θ[2]),
                     :isolate => varying(
                         t -> Dirac(t); covariate = :parent_isolation,
                         reference = Dirac(Inf)
@@ -302,22 +302,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # moment generating function, at the share of contacts the isolation
     # blocker lets infect by then.
     infections_tree = (
-        cases = map(transmission_tree.cases, (2, 0, 0)) do c, infected
-            merge(c, (n_contacts = infected,))
+        individuals = map(transmission_tree.individuals, (2, 0, 0)) do c, n
+            merge(c, (n_children = n,))
         end,
-        contacts = [
-            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
-            (infector = 1, infectee = 3, outcome = :transmit, time = 2.5),
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 2.0),
+            (parent = 1, child = 3, outcome = :birth, time = 2.5),
         ],
-        obs_time = 4.0, observed = :infections,
+        obs_time = 4.0, observed = :births,
     )
     # A course that ends in a race, seen and not yet seen.
     ended_case(id, parent, time, onset, out, n) = (;
-        id, parent, generation = id - 1, infection_time = time,
-        n_contacts = n, open = false, course = (; onset, out),
+        id, parent, generation = id - 1, birth_time = time,
+        n_children = n, open = false, course = (; onset, out),
     )
     ended_tree = (
-        cases = [
+        individuals = [
             ended_case(
                 1, missing, 0.0, 2.0, (death = missing, recover = 3.0), 1
             ),
@@ -325,8 +325,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 2, 1, 4.0, 1.5, (death = missing, recover = missing), 0
             ),
         ],
-        contacts = [
-            (infector = 1, infectee = 2, outcome = :transmit, time = 4.0),
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 4.0),
         ],
         obs_time = 9.0,
     )
@@ -353,7 +353,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                     :isolation => Exponential(2.0)
                 ),
                 compete(
-                    :transmit => Exponential(θ[2]),
+                    :birth => Exponential(θ[2]),
                     :isolate => varying(
                         t -> Dirac(t); covariate = :parent_isolation,
                         reference = Dirac(Inf)
@@ -370,20 +370,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     function pair_tree(; followed, obs_time)
         plain = (open = false, course = nothing)
         return (
-            cases = [
+            individuals = [
                 (
                     id = 1, parent = missing, generation = 0,
-                    infection_time = 0.0, n_contacts = 1, plain...,
+                    birth_time = 0.0, n_children = 1, plain...,
                 ),
                 (
-                    id = 2, parent = 1, generation = 1, infection_time = 2.0,
-                    n_contacts = followed ? 0 : missing, plain...,
+                    id = 2, parent = 1, generation = 1, birth_time = 2.0,
+                    n_children = followed ? 0 : missing, plain...,
                 ),
             ],
-            contacts = [
-                (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+            children = [
+                (parent = 1, child = 2, outcome = :birth, time = 2.0),
             ],
-            obs_time = obs_time, observed = :infections,
+            obs_time = obs_time, observed = :births,
         )
     end
     pair_trees = (
@@ -407,14 +407,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     end
     # A plain Gamma contact, one of them still to be resolved.
     waiting_tree = (
-        cases = [
-            merge(first(pair_trees[1].cases), (n_contacts = 2,)),
-            last(pair_trees[1].cases),
+        individuals = [
+            merge(first(pair_trees[1].individuals), (n_children = 2,)),
+            last(pair_trees[1].individuals),
         ],
-        contacts = [
-            pair_trees[1].contacts[1],
+        children = [
+            pair_trees[1].children[1],
             (
-                infector = 1, infectee = missing, outcome = missing,
+                parent = 1, child = missing, outcome = missing,
                 time = missing,
             ),
         ],
@@ -432,11 +432,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             Constant(
                 merge(
                     waiting_tree, (
-                        cases = map(
+                        individuals = map(
                             c -> merge(
-                                c, (infection_time = c.infection_time + 1.0,)
+                                c, (birth_time = c.birth_time + 1.0,)
                             ),
-                            waiting_tree.cases
+                            waiting_tree.individuals
                         ),
                     )
                 )
@@ -447,22 +447,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Index cases arriving with exponential gaps: two arrive by day 6, one of
     # them infects a third case, and no more arrive by then.
     seeded_tree = (
-        cases = [
+        individuals = [
             (
-                id = 1, parent = missing, generation = 0, infection_time = 1.0,
-                n_contacts = 1, open = false, course = nothing,
+                id = 1, parent = missing, generation = 0, birth_time = 1.0,
+                n_children = 1, open = false, course = nothing,
             ),
             (
-                id = 2, parent = missing, generation = 0, infection_time = 3.5,
-                n_contacts = 0, open = false, course = nothing,
+                id = 2, parent = missing, generation = 0, birth_time = 3.5,
+                n_children = 0, open = false, course = nothing,
             ),
             (
-                id = 3, parent = 1, generation = 1, infection_time = 3.0,
-                n_contacts = 0, open = false, course = nothing,
+                id = 3, parent = 1, generation = 1, birth_time = 3.0,
+                n_children = 0, open = false, course = nothing,
             ),
         ],
-        contacts = [
-            (infector = 1, infectee = 3, outcome = :transmit, time = 2.0),
+        children = [
+            (parent = 1, child = 3, outcome = :birth, time = 2.0),
         ],
         obs_time = 6.0,
     )

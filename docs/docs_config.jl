@@ -14,7 +14,7 @@
 const LIGHT_TUTORIALS = [
     "composing-distributions.jl",
     "competing-outcomes.jl", "linear-chain.jl", "strata-uncertainty.jl",
-    "event-skeletons.jl", "real-time-cfr.jl", "transmission-trees.jl",
+    "event-skeletons.jl", "real-time-cfr.jl", "branching-trees.jl",
 ]
 
 # Heavy tutorials (live MCMC fits, multi-backend AD, plotting) are each
@@ -36,7 +36,7 @@ const TUTORIAL_STUBS = [
     "strata-uncertainty.md" => "# [Multi-strata trees and parameter uncertainty](@id strata-uncertainty)",
     "event-skeletons.md" => "# [Event skeletons: reusable topologies with `@events`](@id event-skeletons)",
     "real-time-cfr.md" => "# [Estimating a case fatality ratio in real time](@id real-time-cfr)",
-    "transmission-trees.md" => "# [Transmission trees with `branching`](@id transmission-trees)",
+    "branching-trees.md" => "# [Branching trees with `branching`](@id branching-trees)",
 ]
 
 # The `docs/src/benchmarks/` Literate pipeline: AD-comparison report.
@@ -104,7 +104,7 @@ const TUTORIALS = [
     "Multi-strata trees and parameter uncertainty" => "strata-uncertainty.md",
     "Event skeletons: reusable topologies with @events" => "event-skeletons.md",
     "Estimating a case fatality ratio in real time" => "real-time-cfr.md",
-    "Transmission trees with branching" => "transmission-trees.md",
+    "Branching trees with branching" => "branching-trees.md",
 ]
 
 const HOW_TO_GUIDES = [

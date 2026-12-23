@@ -128,7 +128,7 @@ export shared
 # Timing a leaf from a named earlier event.
 export from_event
 
-# A distribution over transmission trees: offspring, case course and contact.
+# A distribution over branching trees: offspring, course and child.
 export branching, Branching
 
 # Parameter uncertainty: a leaf whose parameters are themselves distributions
@@ -190,6 +190,9 @@ export elapsed_between
 # so `Resolve.jl`'s `branch_prob_prior` and every later file can dispatch on
 # it directly.
 include("composers/no_prior.jl")
+# The number type a record's score is kept in, shared by the one_of nodes, the
+# named outputs and `branching`.
+include("composers/score_type.jl")
 include("composers/Sequential.jl")
 include("composers/Parallel.jl")
 # The branch-density hook both one_of nodes form their model quantities from.
@@ -296,7 +299,13 @@ include("composers/event_mesh.jl")
 include("composers/outcome_records.jl")
 include("composers/truncated_records.jl")
 include("composers/from_event.jl")
-include("composers/Branching.jl")
+# Branching processes, in their own folder so that they can stand alone: the
+# tree law, its draws and its scores.
+include("branching/types.jl")
+include("branching/courses.jl")
+include("branching/rand.jl")
+include("branching/logpdf.jl")
+include("branching/truncated.jl")
 # `flat_dimension` / `reconstruct` for a plain or truncated distribution and
 # for this package's wrappers standing on their own. After every wrapper type.
 include("composers/fit_codec.jl")
