@@ -341,12 +341,15 @@ function _window_mass(Y::_HazardCauseDelay, a, b)
     density = y -> exp(_hazard_cause_logpdf(c, j, y))
     steep = _is_steep(Y)
     scale = _law_scale(Y)
+    panel(a, b) = _step_panel(density, _shortest(Y), scale, steep, a, b)
+    _splits(left, right, edges, scale) || return panel(left, right)
+    ends = (left, right, edges...)
     panels = _panel_edges(left, right, edges, scale, false)
     total = zero(right * density(right))
     for i in 1:(length(panels) - 1)
-        a, b = _follow_edge(panels[i], (left, right, edges...)),
-            _follow_edge(panels[i + 1], (left, right, edges...))
-        total += _step_panel(density, _shortest(Y), scale, steep, a, b)
+        total += panel(
+            _follow_edge(panels[i], ends), _follow_edge(panels[i + 1], ends)
+        )
     end
     return total
 end

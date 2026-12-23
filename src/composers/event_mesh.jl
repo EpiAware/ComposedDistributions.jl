@@ -283,15 +283,20 @@ _has_density(d::Truncated) = _has_density(d.untruncated)
 _has_density(d::_OutcomeLaw) = _has_density(d.dist)
 _has_density(d::_HazardCauseDelay) = _has_density(d.node.delays[d.cause])
 
+# Whether an integral over `[a, b]` needs more than one panel.
+function _splits(a, b, kinks::Tuple, scale)
+    lo, hi = _break_value(a), _break_value(b)
+    return hi - lo > _PANEL_SCALES * scale ||
+        any(k -> lo < _break_value(k) < hi, kinks)
+end
+
 # The integral of `f` over `[a, b]`, with `kinks` where it is not smooth and
 # `scale` the narrowest width it changes over.
 function _mesh_integral(
         f::F, a, b, kinks::Tuple, scale, steep
     ) where {F}
-    lo, hi = _break_value(a), _break_value(b)
-    split = steep || hi - lo > _PANEL_SCALES * scale ||
-        any(k -> lo < _break_value(k) < hi, kinks)
-    split || return _weighted_sum(f, _window_nodes(a, b))
+    steep || _splits(a, b, kinks, scale) ||
+        return _weighted_sum(f, _window_nodes(a, b))
     edges = _panel_edges(a, b, kinks, scale, steep)
     return _weighted_sum(f, _panel_nodes(edges, (a, b, kinks...)))
 end
