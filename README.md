@@ -78,7 +78,8 @@ The [getting started guide](https://composeddistributions.epiaware.org/stable/tu
 ## Relationship to Distributions.jl
 
 ComposedDistributions builds on Distributions.jl rather than replacing it.
-A composed object is itself a `Distribution`, so `logpdf`, `rand`, `mean`, `var` and the rest of the interface work unchanged.
+A composed object is itself a `Distribution`, so `logpdf`, `rand`, `mean` and `var` work on it.
+For the `cdf` of a chain's total time, use `observed_distribution(chain)`.
 A leaf is any type implementing the Distributions.jl univariate methods the package calls, whether or not it subtypes `UnivariateDistribution`.
 
 | Aspect | Distributions.jl | ComposedDistributions |
@@ -89,8 +90,8 @@ A leaf is any type implementing the Distributions.jl univariate methods the pack
 | **Adds** | — | `compose`, the five composers, a parameter table and structural edits |
 
 `truncated()` and `censored()` delays from Distributions.jl work as leaves inside a tree.
-Wrapping a whole composed tree in `truncated()`/`censored()` is a different question.
-An event tree does not have a single scalar support to truncate or censor, so that path raises a clear error rather than silently doing the wrong thing.
+They also work on a whole chain, where they act on its total time.
+A tree with several final events has no single time to act on, so that is an error.
 
 ## Related packages
 
