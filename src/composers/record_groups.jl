@@ -8,13 +8,14 @@ What [`group_records`](@ref) returns, for `logpdf`.
 
 The type is public so that a fitting package can give grouped records a method
 of its own.
-Its contents are not.
+
+# Fields
+- `groups`: a tuple of `(; rows, counts)`, the distinct records of one concrete
+  type and how often each occurs.
 
 See also: [`group_records`](@ref)
 """
 struct RecordGroups{G <: Tuple}
-    # A tuple of `(; rows, counts)`: distinct records of one concrete type and
-    # how often each occurs. Each keeps its own type in the tuple.
     groups::G
 end
 
