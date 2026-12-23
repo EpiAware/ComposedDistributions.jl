@@ -926,7 +926,7 @@ See also: [`as_mixture`](@ref), [`occurrence_probability`](@ref)
 """
 function mean(c::Resolve)
     _is_nonterminal(c) && _nonterminal_marginal_error("mean")
-    return _split_mean(c, mean)
+    return _one_of_mix_mean(c)
 end
 
 # Like `mean`, a defective node reports the conditional-on-occurrence variance:
@@ -934,7 +934,7 @@ end
 # `occurrence_probability`.
 function var(c::Resolve)
     _is_nonterminal(c) && _nonterminal_marginal_error("var")
-    return _split_var(c, mean, var)
+    return _one_of_mix_var(c)
 end
 
 # The mean and variance of a split, from functions for those of one outcome.
