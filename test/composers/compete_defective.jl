@@ -474,3 +474,31 @@ end
     @test_throws BoundsError _hazard_cause_logpdf(node, 0, 2.3, logpdf)
     @test_throws BoundsError _hazard_cause_logpdf(node, 4, 2.3, logpdf)
 end
+
+@testitem "Compete: every number type integrates a race on one grid" begin
+    using ComposedDistributions, Distributions, ForwardDiff
+    using ComposedDistributions: _hazard_bounds, _hazard_marginal_bound,
+        _hazard_panel_breaks, _HazardCauseDelay
+
+    race(θ) = compete(:a => Gamma(θ[1], 1.1), :b => LogNormal(θ[2], 0.4))
+    plain = race([2.0, 0.5])
+    dual = race(ForwardDiff.Dual.([2.0, 0.5], 1.0))
+
+    # A Gamma quantile cannot take dual numbers, so the window and breaks are
+    # chosen from the race's plain copy.
+    @test _hazard_bounds(dual) === _hazard_bounds(plain)
+    @test _hazard_marginal_bound(dual) === _hazard_marginal_bound(plain)
+    lo, hi = _hazard_bounds(plain)
+    breaks(r) = _hazard_panel_breaks(r, lo, hi)
+    @test breaks(dual) == breaks(plain)
+
+    # So the ForwardDiff gradient of a cause's cdf matches finite differences.
+    f(θ) = cdf(_HazardCauseDelay(race(θ), 2), 10.0)
+    θ = [2.0, 0.5]
+    fd = map(1:2) do i
+        e = zeros(2)
+        e[i] = 1.0e-5
+        (f(θ .+ e) - f(θ .- e)) / 2.0e-5
+    end
+    @test ForwardDiff.gradient(f, θ) ≈ fd rtol = 1.0e-7
+end

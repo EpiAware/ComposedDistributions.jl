@@ -282,12 +282,13 @@ function _hazard_marginal_window(c::Compete)
 end
 # Where the integral of a race's survival starts: zero, or the race's earliest
 # time when that is negative. The survival is one before it either way.
-_hazard_marginal_floor(c::Compete) =
-    min(0.0, _break_value(first(_hazard_bounds(c))))
+_hazard_marginal_floor(c::Compete) = min(0.0, first(_hazard_bounds(c)))
+# From the plain copy, as for `_hazard_bounds`.
 function _hazard_marginal_bound(c::Compete)
-    hi = _hazard_support_ceiling(c)
+    plain = _plain_law(c)
+    hi = _break_value(_hazard_support_ceiling(plain))
     isfinite(hi) && return hi
-    return _hazard_quad_window(c)
+    return _break_value(_hazard_quad_window(plain))
 end
 
 # The shared 64-node Gauss-Legendre solver for the racing-hazard moment /

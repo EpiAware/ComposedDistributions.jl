@@ -157,8 +157,7 @@ _race_cause(c) = _is_tree(c) ? observed_distribution(c) : c
 
 function _check_leaf_causes(d::Compete)
     for (k, delay) in enumerate(d.delays)
-        # Which method gives a cause's masses is found by reflection, which
-        # the AD backends cannot follow; it decides only whether to throw.
+        # Reflection on method tables, which the AD backends cannot follow.
         loses() = _loses_own_masses(delay)::Bool
         EpiAwareADTools.nondifferentiable(loses)() && _no_masses(
             d,
