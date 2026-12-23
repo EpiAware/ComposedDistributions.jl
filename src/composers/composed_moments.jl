@@ -7,9 +7,6 @@
 # --- per-leaf moment (free-delay transparent) ------------------------------
 
 const _Bounded = Union{Truncated, Distributions.Censored}
-const _BoundedCount = Union{
-    Truncated{<:Any, Discrete}, Distributions.Censored{<:Any, Discrete},
-}
 
 @doc raw"""
 Mean of a (possibly wrapped) leaf, seen through its fixed wrapper structure.
@@ -75,13 +72,17 @@ leaf_var(leaf::_Bounded) = _bounded_moment(var, leaf)
 # A truncated or censored delay has a closed form for few families, so its
 # moments come from its survival, by the quadrature a race uses: a race against
 # a cause that never happens has the delay as its first event.
-function _bounded_moment(moment::F, leaf::_Bounded) where {F}
+function _bounded_moment(moment::F, leaf) where {F}
+    support = Distributions.value_support(typeof(leaf))
+    return _bounded_moment(moment, leaf, support)
+end
+function _bounded_moment(moment::F, leaf, ::Type{Continuous}) where {F}
     return moment(compete(:leaf => leaf, :never => Distributions.Dirac(Inf)))
 end
 
 # A count is summed instead: `E[X - lo]` is the sum of `P(X > k)` from `lo` up,
 # and `E[(X - lo)^2]` that of `(2 (k - lo) + 1) P(X > k)`.
-function _bounded_moment(moment::F, leaf::_BoundedCount) where {F}
+function _bounded_moment(moment::F, leaf, ::Type{Discrete}) where {F}
     lo = Int(minimum(leaf))
     above = float(ccdf(leaf, lo))
     first_moment, second_moment = zero(above), zero(above)

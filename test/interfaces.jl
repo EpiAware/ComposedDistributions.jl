@@ -553,7 +553,8 @@ end
 
     # Counts are summed.
     for leaf in (
-            truncated(Poisson(3.0); upper = 5), truncated(Poisson(3.0); lower = 2),
+            truncated(Poisson(3.0); upper = 5),
+            truncated(Poisson(3.0); lower = 2),
             censored(Poisson(30.0); upper = 25),
         )
         m = sum(k -> k * pdf(leaf, k), 0:200)
