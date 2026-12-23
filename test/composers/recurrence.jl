@@ -522,37 +522,60 @@ end
         ceil(Int, quantile(a, 0.999) / 0.5) + 1
 end
 
-@testitem "Expectation lowering: max_delay caps every delay" setup = [
+@testitem "Expectation lowering: max_delay fixes the kernel length" setup = [
     RecurrenceTrees,
 ] begin
     a, b = Gamma(2.0, 1.0), LogNormal(1.5, 1.0)
-    chain = sequential(:onset_admit => a, :admit_death => b)
+    chain(a, b) = sequential(:onset_admit => a, :admit_death => b)
 
-    # A cap above every delay's own length changes nothing.
-    full = lower(chain, Expectation).death.kernel
-    for max_delay in (500, Inf)
-        @test lower(chain, Expectation; max_delay).death.kernel ≈ full
+    # Every event's kernel has `max_delay + 1` lags from lag 0, an event two
+    # steps on too, whatever the parameters. What lies past them is left out,
+    # without an error.
+    for (a, b) in ((a, b), (Gamma(4.0, 3.0), LogNormal(0.2, 0.3)))
+        ops = lower(chain(a, b), Expectation; max_delay = 20)
+        @test length(ops.admit.kernel) == 21
+        @test length(ops.death.kernel) == 21
+        @test ops.admit.kernel ≈ masses(a, 21)
+        @test ops.death.kernel ≈ masses((a, b), 21)
     end
 
-    # A cap that cuts off more than `cutoff` names the delay and what it needs.
-    @test_throws r"LogNormal.*max_delay >=" lower(
-        chain, Expectation; max_delay = 20
-    )
-    @test lower(chain, Expectation; max_delay = 20, cutoff = 0.2) isa
-        NamedTuple
+    # A delay that ends sooner is padded with zeros.
+    short = chain(truncated(a; upper = 5.0), b)
+    ops = lower(short, Expectation; max_delay = 30)
+    @test length(ops.admit.kernel) == 31
+    @test all(iszero, ops.admit.kernel[(end - 20):end])
 
-    # A truncated delay sets its own maximum, inside a cap that allows it.
-    short = sequential(
-        :onset_admit => a, :admit_death => truncated(b; upper = 20.0)
+    # The lengths are counted in lags of `width`.
+    ops = lower(chain(a, b), Expectation; max_delay = 10, width = 0.5)
+    @test length(ops.death.kernel) == 21
+
+    # An outcome of a root one_of, and its race, have the same length.
+    split = resolve(:death => (b, 0.2), :discharge => (a, 0.8))
+    @test all(
+        op -> length(op.kernel) == 15,
+        lower(split, Expectation; max_delay = 14)
     )
-    @test length(lower(short, Expectation; max_delay = 30).admit.kernel) ==
-        ceil(Int, quantile(a, 0.999)) + 1
+    race = compete(:death => b, :discharge => a)
+    @test all(
+        op -> length(op.kernel) == 15,
+        lower(race, Expectation; max_delay = 14)
+    )
+
+    # Without `max_delay`, or with an infinite one, each delay takes its own
+    # length.
+    own = lower(chain(a, b), Expectation).death.kernel
+    @test lower(chain(a, b), Expectation; max_delay = Inf).death.kernel ≈ own
 
     # Bad settings are refused.
-    @test_throws ArgumentError lower(chain, Expectation; cutoff = 0)
-    @test_throws ArgumentError lower(chain, Expectation; cutoff = 1)
-    @test_throws ArgumentError lower(chain, Expectation; width = 0)
-    @test_throws ArgumentError lower(chain, Expectation; max_delay = -1)
+    @test_throws ArgumentError lower(chain(a, b), Expectation; cutoff = 0)
+    @test_throws ArgumentError lower(chain(a, b), Expectation; cutoff = 1)
+    @test_throws ArgumentError lower(chain(a, b), Expectation; width = 0)
+    @test_throws ArgumentError lower(
+        chain(a, b), Expectation; max_delay = -1
+    )
+    @test_throws ArgumentError lower(
+        chain(a, b), Expectation; max_delay = 10, width = 0
+    )
 end
 
 @testitem "Expectation lowering: a branching process" setup = [
@@ -581,6 +604,12 @@ end
     # A plain child is always born.
     plain = expectation(branching(Poisson(1.3), Gamma(2.0, 1.5)))
     @test keys(plain) == (:birth,)
+
+    # With `max_delay` the birth kernel and the course have its length.
+    fixed = lower(b, Expectation; max_delay = 20)
+    # The recurrence holds lags 1 to 20, and lag 0 as its same-day weight.
+    @test length(fixed.birth.kernel.kernel) == 20
+    @test length(fixed.course.kernel) == 21
 end
 
 @testitem "Expectation lowering: branching matches simulated trees" setup = [

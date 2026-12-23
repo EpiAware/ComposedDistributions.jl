@@ -8,7 +8,7 @@ Makes composed trees work inside ComposableRecurrences (CR) operators.
   - the per-event `Convolution` operators behind
     `LoweredDistributions.lower(tree, Expectation; max_delay, cutoff,
     width)`, which the LoweredDistributions extension exposes; each delay's
-    kernel gets its own length.
+    kernel gets its own length, or every kernel the lags to `max_delay`.
 
 Both compile the tree to CR tuple chains: each event's kernel is the tuple of
 delays from the root origin to it, so CR censors each link on the lag grid and
@@ -250,12 +250,26 @@ function ComposedDistributions._event_convolutions(
     return NamedTuple{Tuple(names[keep])}(Tuple(ops))
 end
 
-# A delay's own length, cut to `max_delay` when that is shorter; the cut is
-# refused when it leaves out more than `cutoff` of the delay.
-function _capped_lags(l; max_delay, cutoff, width)
-    own = delay_lags(l; cutoff, width)
-    (max_delay === nothing || isinf(max_delay)) && return own
-    return min(own, delay_lags(l; max_delay, cutoff, width))
+# Every kernel's number of lags, from lag 0, when `max_delay` is given: the
+# same whatever the parameters, so a model can be laid out before they are
+# drawn. What lies past it is left out. `nothing` without `max_delay`, when
+# each delay takes its own length.
+_fixed_lags(::Nothing, width) = nothing
+function _fixed_lags(max_delay::Real, width)
+    isinf(max_delay) && return nothing
+    (max_delay >= 0 && width > 0) || throw(
+        ArgumentError(
+            "max_delay must be non-negative and width positive; got " *
+                "max_delay = $max_delay and width = $width"
+        )
+    )
+    return 1 + ceil(Int, max_delay / width)
+end
+
+# A delay's lags: the fixed number, or else its own length.
+function _delay_lags(l; max_delay, cutoff, width)
+    fixed = _fixed_lags(max_delay, width)
+    return fixed === nothing ? delay_lags(l; cutoff, width) : fixed
 end
 
 function _outcome_convolutions(d::Resolve; kwargs...)
@@ -303,10 +317,12 @@ function _chain_vector(d::Union{Sequential, Parallel, AbstractOneOf}; kwargs...)
     return _chain_kernel(chain; kwargs...)
 end
 
-# The kernel of a chain of links: each on its own length, then convolved.
-function _chain_kernel(chain; kwargs...)
-    links = map(l -> _link_vector(l; kwargs...), chain)
-    n = sum(length, links) - length(links) + 1
+# The kernel of a chain of links: each on its own lags, then convolved, to
+# the fixed number of lags when there is one.
+function _chain_kernel(chain; max_delay, cutoff, width)
+    links = map(l -> _link_vector(l; max_delay, cutoff, width), chain)
+    fixed = _fixed_lags(max_delay, width)
+    n = fixed === nothing ? sum(length, links) - length(links) + 1 : fixed
     return ComposableRecurrences.delay_masses(links, n)
 end
 
@@ -315,7 +331,7 @@ function _padded_sum(parts)
     return sum(p -> [get(p, i, zero(eltype(p))) for i in 1:n], parts)
 end
 function _link_vector(l; max_delay, cutoff, width)
-    lags = _capped_lags(l; max_delay, cutoff, width)
+    lags = _delay_lags(l; max_delay, cutoff, width)
     return ComposableRecurrences.delay_masses(l, lags; width)
 end
 
