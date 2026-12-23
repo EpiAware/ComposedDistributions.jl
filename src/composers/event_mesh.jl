@@ -142,8 +142,10 @@ _reach_type(steps::Tuple, obs::Tuple, D) = promote_type(
     _time_type(D), map(_time_type, obs)...,
     map(d -> typeof(_shortest(d)), steps)...,
     map(d -> typeof(_longest(d)), steps)...,
-    map(d -> eltype(_inner_edges(d)), steps)...
+    map(d -> _edge_type(_inner_edges(d)), steps)...
 )
+# `eltype` of ends of different types is abstract.
+_edge_type(edges) = promote_type(map(typeof, edges)...)
 
 _time_type(_) = Float64
 _time_type(::T) where {T <: Real} = T
