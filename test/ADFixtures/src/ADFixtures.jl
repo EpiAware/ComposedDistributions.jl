@@ -1083,6 +1083,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 logpdf(
                 steps, (onset = 0.0, admit = 50.0, death = 90.0, interval = 1.0)
             ) + logpdf(
+                steps,
+                (onset = 0.0, admit = missing, death = 45.0, interval = 1.0)
+            ) + logpdf(
                 shared, (
                     onset = missing, onset_lower = 0.0, onset_upper = 1.0,
                     admit = 500.0, report = 500.0,

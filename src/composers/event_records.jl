@@ -403,8 +403,9 @@ function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
     G = convolved(Uniform(0.0, w), L)
     mass = cdf_ad_safe(G, hi) - cdf_ad_safe(G, lo)
     _break_value(mass) > _FAR_MASS && return mass
-    # The difference is mostly rounding this far from the delay.
-    return _quadrature_window_mass(L, w, hi, lo)
+    # The difference is mostly rounding this far from the delay. The type is
+    # given because it is not inferred when `L` is itself a sum.
+    return oftype(mass, _quadrature_window_mass(L, w, hi, lo))::typeof(mass)
 end
 const _FAR_MASS = 1.0e-8
 
@@ -433,8 +434,8 @@ _nodes_start(o::_Window) = o.mesh[3]
 # window's nodes otherwise.
 struct _One end
 # `exp(scale) .* values` on a window's nodes. `values` is a tuple or a vector,
-# as the quadrature rule gives. `scale` holds the log-likelihood of exact events,
-# whose densities could underflow if they were multiplied.
+# as the quadrature rule gives. `scale` holds the log-likelihood of exact
+# events, whose densities could underflow if they were multiplied.
 struct _Nodes{V <: Union{Tuple, AbstractVector}, S <: Real}
     values::V
     scale::S
@@ -552,8 +553,8 @@ end
 
 # --- the walk from the last event back to the first --------------------------
 
-# The log-likelihood of events `obs` linked in order by `steps` (step `k` runs from
-# event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
+# The log-likelihood of events `obs` linked in order by `steps` (step `k` runs
+# from event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
 function _anchored_loglik(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
     return _on_mesh(steps, _close_windows(obs, D), D) do placed
