@@ -173,7 +173,7 @@ function _slot_time(x::NamedTuple)
     return Inf
 end
 
-# The covariates `tree` requires, read from the course of its infector: covariate
+# The covariates `tree` requires, read from the course of its infector:
 # `parent_<event>` is the time of that event from the origin of `tree`, `shift`
 # after the infector's infection. One the course does not supply (an index case
 # has no infector) is `Inf`: that event never happened.
@@ -864,7 +864,8 @@ function _tree_table(
     return _TreeTable(
         _data_float(obs_time), infection, horizon,
         [_with_horizon(c.course, h) for (c, h) in zip(cases, horizon)],
-        case_covariates, [_covariates_at(contact_events, t, 0.0) for t in times],
+        case_covariates,
+        [_covariates_at(contact_events, t, 0.0) for t in times],
         Float64[_data_float(_slot_time(c.time)) for c in contacts]
     )
 end
