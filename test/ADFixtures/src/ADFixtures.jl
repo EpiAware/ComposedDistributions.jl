@@ -1099,6 +1099,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [50.0, 2.0], ()
     )
     _push!(
+        "Hidden event before a race with fitted edges logpdf",
+        θ -> logpdf(
+            sequential(
+                :infect_onset => Gamma(2.0, θ[1]),
+                :onset_end => compete(
+                    :death => Uniform(1.0, 1.0 + θ[2]),
+                    :recover => θ[3] + Exponential(4.0)
+                )
+            ), (infect = 0.0, onset = missing, death = 6.0, recover = missing)
+        ),
+        [1.0, 1.94, 1.5], ()
+    )
+    _push!(
         "Wide window between fitted shifts logpdf",
         θ -> logpdf(
             sequential(

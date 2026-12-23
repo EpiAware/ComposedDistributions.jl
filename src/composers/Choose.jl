@@ -106,7 +106,7 @@ end
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `choose`/`compose` pass, with
 # no call-site change from the field-based constructor.
-function Choose(
+Base.@constprop :aggressive function Choose(
         names::K, alternatives::A, selector::Symbol, rules = nothing
     ) where {N, K <: NTuple{N, Symbol}, A <: Tuple}
     return Choose{names}(alternatives, selector, rules)
@@ -200,7 +200,9 @@ logpdf(d, 3.0; kind = :index)
 # See also
 - [`Choose`](@ref): the disjunction type
 """
-function choose(alternatives::Pair...; selector::Symbol = :kind)
+Base.@constprop :aggressive function choose(
+        alternatives::Pair...; selector::Symbol = :kind
+    )
     length(alternatives) >= 2 ||
         throw(
         ArgumentError(

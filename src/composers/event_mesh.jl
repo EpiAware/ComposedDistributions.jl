@@ -8,36 +8,62 @@
 # What the events on one side of an event say about its time: the earliest and
 # latest time of the nearest observed one, moved by the shortest (`lo`, `hi`)
 # and by the longest (`lo_far`, `hi_far`) that the delays in between can be, the
-# scale of those delays, and whether a density is infinite where one of them
-# starts. `NaN` when no event on that side is observed.
-struct _Reach{T}
+# scale of those delays, whether a density is infinite where one of them starts,
+# and where between its ends the density of the last one jumps. `NaN` when no
+# event on that side is observed.
+struct _Reach{T, N}
     lo::T
     hi::T
     lo_far::T
     hi_far::T
     scale::Float64
     steep::Bool
+    jumps::NTuple{N, T}
 end
 function _no_reach(::Type{T}) where {T}
-    return _Reach{T}(NaN, NaN, NaN, NaN, NaN, false)
+    return _Reach{T, 2}(NaN, NaN, NaN, NaN, NaN, false, (NaN, NaN))
 end
 _reach_at(::Type{T}, o::_Exact) where {T} = _reach_from(T, o.t, o.t)
 _reach_at(::Type{T}, o::_Window) where {T} = _reach_from(T, o.lo, o.hi)
-_reach_from(::Type{T}, lo, hi) where {T} = _Reach{T}(lo, hi, lo, hi, 0.0, false)
+function _reach_from(::Type{T}, lo, hi) where {T}
+    return _Reach{T, 2}(lo, hi, lo, hi, 0.0, false, (lo, hi))
+end
 
 # The reach of an event one step after (`sign = 1`) or before (`sign = -1`) it.
+# `jumps` holds where the step starts until `_with_jumps` moves it.
 function _step_reach(r::_Reach{T}, law, sign) where {T}
     near, far = _shortest(law), _longest(law)
-    return _Reach{T}(
+    return _Reach{T, 2}(
         r.lo + sign * near, r.hi + sign * near,
         r.lo_far + sign * far, r.hi_far + sign * far,
-        hypot(r.scale, _law_scale(law)), r.steep || _is_steep(law)
+        hypot(r.scale, _law_scale(law)), r.steep || _is_steep(law),
+        (r.lo, r.hi)
+    )
+end
+
+# A reach with the jumps of the last delay in it, `law`. They are found once the
+# reaches of all events are known, because a type that grows from step to step
+# is not inferred.
+function _with_jumps(r::_Reach{T}, law, sign) where {T}
+    from, to = r.jumps
+    jumps = _flatten_edges(
+        map(e -> (from + sign * e, to + sign * e), _inner_edges(law))...
+    )
+    return _Reach{T, length(jumps)}(
+        r.lo, r.hi, r.lo_far, r.hi_far, r.scale, r.steep, jumps
     )
 end
 _shortest(d) = _has_edge(minimum, d) ? float(minimum(d)) : -Inf
 _longest(d) = _has_edge(maximum, d) ? float(maximum(d)) : Inf
 _shortest(d::_OutcomeLaw) = _shortest(d.dist)
 _longest(d::_OutcomeLaw) = _longest(d.dist)
+
+# Where a law's density can jump other than at its ends: where any delay of a
+# race or a split starts or stops. `NaN` for one with no such end.
+_inner_edges(d) = ()
+_inner_edges(d::_OutcomeLaw) = _inner_edges(d.dist)
+_inner_edges(d::_HazardCauseDelay) = _inner_edges(d.node)
+_inner_edges(c::AbstractOneOf) = _density_edges(c)
 
 # Whether a delay's density is infinite where it starts, as for a `Gamma` with a
 # shape below one. Read from plain parameters, because the derivative there
@@ -49,7 +75,9 @@ _plain(d) = EpiAwareADTools.primal_distribution(d)
 _starts_infinite(d) = isinf(pdf(d, minimum(d)))
 _is_steep(d::_OutcomeLaw) = _is_steep(d.dist)
 _is_steep(d::_HazardCauseDelay) = _is_steep(d.node.delays[d.cause])
-_is_steep(d::AbstractOneOf) = false
+function _is_steep(c::AbstractOneOf)
+    return any(d -> !_is_no_event(d) && _is_steep(d), c.delays)
+end
 
 # The width over which a delay's density changes. It is well below the standard
 # deviation for a skewed delay, whose mass sits near its start.
@@ -96,10 +124,11 @@ end
 # The number type of the reaches: that of the ends of the delays' supports.
 _reach_type(steps::Tuple) = promote_type(
     Float64, map(d -> typeof(_shortest(d)), steps)...,
-    map(d -> typeof(_longest(d)), steps)...
+    map(d -> typeof(_longest(d)), steps)...,
+    map(d -> eltype(_inner_edges(d)), steps)...
 )
 
-_kinks(r::_Reach) = (r.lo, r.hi, r.lo_far, r.hi_far)
+_kinks(r::_Reach) = (r.lo, r.hi, r.lo_far, r.hi_far, r.jumps...)
 
 # The ends of a window once the events around it are taken into account.
 function _cut_window(lo, hi, reaches::Tuple)
@@ -200,9 +229,13 @@ end
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
     any(o -> o isa _Window, obs) || return f(obs)
     T = _reach_type(steps)
+    before = _reach_forward(T, obs, steps, _no_reach(T))
+    after = _reach_back(T, obs, steps, D)
+    from_before(r, law) = _with_jumps(r, law, 1)
+    from_after(r, law) = _with_jumps(r, law, -1)
     reaches = map(
-        tuple, _reach_forward(T, obs, steps, _no_reach(T)),
-        _reach_back(T, obs, steps, D)
+        tuple, map(from_before, before, (nothing, steps...)),
+        map(from_after, after, (steps..., nothing))
     )
     any(map(_needs_panels, obs, reaches)) || return f(obs)
     return f(map(_with_panels, obs, reaches))

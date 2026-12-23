@@ -492,3 +492,110 @@ end
     end / ccdf(race, 4.0)
     @test count(out -> out.death !== missing, drawn) / 4000 ≈ dies atol = 0.03
 end
+
+@testitem "branching: drawn trees against each term by hand" begin
+    using ComposedDistributions, Distributions, Random
+
+    offspring = NegativeBinomial(1.5, 0.5)
+    gap, other = LogNormal(1.6, 0.5), Exponential(6.0)
+    short = truncated(Gamma(3.0, 1.0); lower = 1.0, upper = 8.0)
+    onset, rest = LogNormal(1.0, 0.5), Exponential(2.0)
+    seen(x) = x !== missing
+    at_risk(d, h) = h < minimum(d) ? 0.0 : logccdf(d, h)
+
+    # A course is a chain, a race, a split, or an onset set by the infector's.
+    chain = sequential(:onset => onset, :isolation => rest)
+    function by_chain(course, h, parent, shift)
+        seen(course.onset) || return logccdf(onset, h)
+        term = logpdf(onset, course.onset)
+        seen(course.isolation) || return term + logccdf(rest, h - course.onset)
+        return term + logpdf(rest, course.isolation)
+    end
+    race = compete(:death => gap, :recovery => other)
+    function by_race(course, h, parent, shift)
+        seen(course.death) &&
+            return logpdf(gap, course.death) + logccdf(other, course.death)
+        seen(course.recovery) && return logpdf(other, course.recovery) +
+            logccdf(gap, course.recovery)
+        return logccdf(gap, h) + logccdf(other, h)
+    end
+    split = resolve(:death => (gap, 0.3), :recovery => (other, 0.7))
+    function by_split(course, h, parent, shift)
+        seen(course.death) && return log(0.3) + logpdf(gap, course.death)
+        seen(course.recovery) &&
+            return log(0.7) + logpdf(other, course.recovery)
+        return log(0.3 * ccdf(gap, h) + 0.7 * ccdf(other, h))
+    end
+    later(t) = Exponential(isfinite(t) ? 1.0 + abs(t) / 5 : 3.0)
+    linked = sequential(
+        :onset => varying(
+            later; covariate = :parent_onset, reference = later(Inf)
+        ), :isolation => rest
+    )
+    function by_linked(course, h, parent, shift)
+        from = parent === nothing || !seen(parent.onset) ? Inf :
+            parent.onset - shift
+        seen(course.onset) || return logccdf(later(from), h)
+        term = logpdf(later(from), course.onset)
+        seen(course.isolation) || return term + logccdf(rest, h - course.onset)
+        return term + logpdf(rest, course.isolation)
+    end
+
+    # A contact is blocked when its infector isolates, is a split, or can only
+    # infect within a window.
+    blocked = compete(
+        :transmit => gap, :isolate => varying(
+            t -> Dirac(t); covariate = :parent_isolation,
+            reference = Dirac(Inf)
+        )
+    )
+    function by_blocked(c, h)
+        seen(c.outcome) || return logccdf(gap, h)
+        return c.outcome === :transmit ? logpdf(gap, c.time) :
+            logccdf(gap, c.time)
+    end
+    parted = resolve(:transmit => (gap, 0.6), :escape => (other, 0.4))
+    function by_parted(c, h)
+        seen(c.outcome) || return log(0.6 * ccdf(gap, h) + 0.4 * ccdf(other, h))
+        return c.outcome === :transmit ? log(0.6) + logpdf(gap, c.time) :
+            log(0.4) + logpdf(other, c.time)
+    end
+    by_short(c, h) = seen(c.time) ? logpdf(short, c.time) : at_risk(short, h)
+
+    function by_hand(tree, by_course, by_contact)
+        total = 0.0
+        for c in tree.cases
+            h = tree.obs_time - c.infection_time
+            infector = c.parent === missing ? nothing : tree.cases[c.parent]
+            total += infector === nothing ?
+                by_course(c.course, h, nothing, 0.0) : by_course(
+                    c.course, h, infector.course,
+                    c.infection_time - infector.infection_time
+                )
+            seen(c.n_contacts) && (total += logpdf(offspring, c.n_contacts))
+        end
+        for c in tree.contacts
+            h = tree.obs_time - tree.cases[c.infector].infection_time
+            total += by_contact(c, h)
+        end
+        return total
+    end
+
+    laws = (
+        (chain, by_chain, blocked, by_blocked),
+        (linked, by_linked, blocked, by_blocked),
+        (race, by_race, parted, by_parted),
+        (split, by_split, short, by_short),
+        (linked, by_linked, parted, by_parted),
+    )
+    stops = ((max_time = 9.0,), (max_cases = 30,), (max_generations = 2,))
+    for (case, by_course, contact, by_contact) in laws, seed in 1:25,
+            stop in stops
+
+        law = branching(offspring, case, contact)
+        tree = rand(Xoshiro(seed), law; max_cases = 60, stop...)
+        @test logpdf(law, tree) ≈ by_hand(tree, by_course, by_contact)
+        shuffled = merge(tree, (cases = shuffle(Xoshiro(seed), tree.cases),))
+        @test logpdf(law, shuffled) ≈ logpdf(law, tree)
+    end
+end
