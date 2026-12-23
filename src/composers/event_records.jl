@@ -330,12 +330,15 @@ function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
 end
 
 # The mass of `L` on `(a, b]`: a difference of cdfs or, past the median, of
-# survivals, which do not both round to one far from the delay.
+# survivals, which do not both round to one far from the delay. They are taken
+# from their logs, which are right in the tail.
 function _window_mass(L, a, b)
     below = cdf_ad_safe(L, a)
-    _break_value(below) > 0.5 &&
-        return ccdf_ad_safe(L, a) - ccdf_ad_safe(L, b)
-    return cdf_ad_safe(L, b) - below
+    _break_value(below) > 0.5 || return cdf_ad_safe(L, b) - below
+    after = logccdf_ad_safe(L, a)
+    # Nothing is left past the end, where the log would be infinite.
+    _break_value(b) >= _break_value(_longest(L)) && return exp(after)
+    return -exp(after) * expm1(logccdf_ad_safe(L, b) - after)
 end
 _window_mass(L::_OutcomeLaw, a, b) = L.p * _window_mass(L.dist, a, b)
 
