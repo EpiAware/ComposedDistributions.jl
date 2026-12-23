@@ -338,7 +338,7 @@ end
 function _step_panel(f::F, shortest, steep, a, b) where {F}
     start, stop = a - shortest, b - shortest
     _break_value(start) < 0.1 * _break_value(b - a) && return _near_integral(
-        past -> f(shortest + past), start, stop, steep
+        _shifted_value, start, stop, steep, f, shortest
     )
     us, ws = _window_nodes(a, b)
     total = zero(ws[1] * f(us[1]))
@@ -348,24 +348,33 @@ function _step_panel(f::F, shortest, steep, a, b) where {F}
     return total
 end
 
-# The integral of `f` from `start`, or from zero when that is later, to `stop`.
-# `f` may be infinite (when `steep`) or not smooth at zero, so the nodes are
-# even in a root of the variable, which crowds them towards zero.
-function _near_integral(f::F, start, stop, steep) where {F}
-    _break_value(start) > 0 && return _root_integral(f, start, stop, Val(6))
+_shifted_value(past, f::F, shortest) where {F} = f(shortest + past)
+
+# The integral of `f(x, args...)` over `x` from `start`, or from zero when that
+# is later, to `stop`. `f` may be infinite (when `steep`) or not smooth at zero,
+# so the nodes are even in a root of the variable, which crowds them towards
+# zero. `f` takes `args` because Enzyme cannot compile a closure over them.
+function _near_integral(
+        f::F, start, stop, steep, args::Vararg{Any, N}
+    ) where {F, N}
+    _break_value(start) > 0 &&
+        return _root_integral(f, start, stop, Val(6), args...)
     from = zero(stop)
-    steep || return _root_integral(f, from, stop, Val(6))
+    steep || return _root_integral(f, from, stop, Val(6), args...)
     split = stop / 1024
-    return _root_integral(f, from, split, Val(30)) +
-        _root_integral(f, split, stop, Val(6))
+    return _root_integral(f, from, split, Val(30), args...) +
+        _root_integral(f, split, stop, Val(6), args...)
 end
-function _root_integral(f::F, start, stop, ::Val{P}) where {F, P}
+function _root_integral(
+        f::F, start, stop, ::Val{P}, args::Vararg{Any, N}
+    ) where {F, P, N}
     from = _break_value(start) > 0 ? start^(1 / P) : zero(stop)
     width = stop^(1 / P) - from
-    total = zero(stop * f(stop))
+    total = zero(stop * f(stop, args...))
     for k in eachindex(_NEAR_RULE.nodes)
         root = from + width * _NEAR_RULE.nodes[k]
-        total += P * root^(P - 1) * width * _NEAR_RULE.weights[k] * f(root^P)
+        total += P * root^(P - 1) * width * _NEAR_RULE.weights[k] *
+            f(root^P, args...)
     end
     return total
 end
@@ -474,9 +483,14 @@ function _near_panel(L, shortest, start, half, values, first)
     stop = start + 2 * half
     _break_value(stop) > 0 ||
         return zero(stop * pdf_ad_safe(L, shortest + half) * values[first])
-    f = past -> pdf_ad_safe(L, shortest + past) *
+    return _near_integral(
+        _near_value, start, stop, _is_steep(L),
+        L, shortest, start, half, values, first
+    )
+end
+function _near_value(past, L, shortest, start, half, values, first)
+    return pdf_ad_safe(L, shortest + past) *
         _interpolate(values, first, (past - start) / half - 1)
-    return _near_integral(f, start, stop, _is_steep(L))
 end
 
 # The value at `z` in `[-1, 1]` of the polynomial through a panel's `values`,
