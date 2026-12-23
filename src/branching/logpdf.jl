@@ -145,7 +145,8 @@ mutable struct _TreeTable{C, P, K}
 end
 function _tree_table(b::Branching, tree, index)
     return _tree_table(
-        b.course, b.parent_events.course, b.parent_events.child, tree, index
+        b.course, _parent_events(b.course), _parent_events(b.child), tree,
+        index
     )
 end
 function _tree_table(
