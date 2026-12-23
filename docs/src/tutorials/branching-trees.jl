@@ -58,11 +58,37 @@ function alive(tree, t)
 end
 alive(culture, 40.0)
 
-# Over many draws the mean is close to the exact expectation, which solves
-# `M(t) = 1 - G(t) + 2 ∫ M(t - s) dG(s)` for the division law `G`: about 16.2
-# cells at 40 hours.
+# The expected number of living cells, `M(t)`, solves the renewal equation
+# `M(t) = 1 - G(t) + 2 ∫ M(t - s) dG(s)` for the division law `G`: the first
+# cell is alive until it divides, and each division starts two new lines.
+# A sum over a fine grid of times solves it closely enough to plot.
 
-mean(alive(rand(Xoshiro(k), cells; max_time = 40.0), 40.0) for k in 1:4000)
+step = 0.05
+grid = 0:step:40
+G = cdf.(division, grid)
+g = pdf.(division, grid)
+M = zeros(length(grid))
+for i in eachindex(grid)
+    births = sum(M[i - j] * g[j + 1] for j in 1:(i - 1); init = 0.0)
+    M[i] = 1 - G[i] + 2 * step * births
+end
+
+# Each tree follows its own path around the expected curve.
+
+times = 0:0.25:40
+trees = [rand(Xoshiro(k), cells; max_time = 40.0) for k in 1:6]
+paths = (
+    hours = repeat(times, length(trees)),
+    living = [alive(tree, t) for tree in trees for t in times],
+    tree = repeat(string.(eachindex(trees)); inner = length(times)),
+)
+expected = (hours = collect(grid), living = M)
+plt = data(paths) *
+    mapping(:hours => "Hours", :living => "Living cells"; group = :tree) *
+    visual(Stairs; color = (:grey, 0.6)) +
+    data(expected) * mapping(:hours => "Hours", :living => "Living cells") *
+    visual(Lines; color = :black, linewidth = 2)
+draw(plt)
 
 # ## An outbreak
 #

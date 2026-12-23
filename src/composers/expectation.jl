@@ -6,6 +6,6 @@
 # loading the other.
 function _event_convolutions end
 
-# The same seam for a `Branching`: the expected infections as a recurrence
-# and the case course as convolutions, added by the same extension.
+# The same seam for a `Branching`: the expected births as a recurrence and
+# each individual's course as convolutions, added by the same extension.
 function _branching_expectation end

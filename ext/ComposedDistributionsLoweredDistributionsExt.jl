@@ -131,32 +131,36 @@ end
         cutoff = 1e-3, width = 1
     )
 
-Lower a branching process to its expected arrivals and their courses.
+Lower a branching process to its expected births and each individual's course.
 
-The expected arrivals of new cases, infections in an epidemic, follow the
-renewal equation, whose kernel is the mean number of contacts times the
-masses of the contact's `:transmit` outcome, a delay that may never happen.
+The expected births follow the renewal equation, whose kernel is the mean
+number of potential children times the masses of the child's `:birth`
+outcome, a delay that may never happen.
 The kernel's sum is the reproduction number.
-The result is a `NamedTuple`: `arrival`, a ComposableRecurrences
-`Recurrence` with that kernel, then one `Convolution` per event of a case's
-course, as `lower(case, Expectation)` gives, or `course` for a course that
+The result is a `NamedTuple`: `birth`, a ComposableRecurrences `Recurrence`
+with that kernel, then one `Convolution` per event of an individual's
+course, as `lower(course, Expectation)` gives, or `course` for a course that
 is a single delay.
+In an outbreak, the births are infections and the course is a case's course.
 
-The recurrence's input multiplies transmission, so `ones(T)` runs the process
-as built.
-Index cases enter through its `add` input, as the expected number arriving on
+The recurrence's input multiplies the birth rate, so `ones(T)` runs the
+process as built.
+Ancestors enter through its `add` input, as the expected number arriving on
 each lag; `lower` gives the operators only, so a `Branching` built with
 `seeds` is refused rather than lowered without them.
 
-Each lag is a window of `width`, and a case on a lag is taken as spread evenly
-over it, as for every delay `lower(tree, Expectation)` censors.
-That holds for the cases the recurrence makes, but an index case at an exact
-time, such as the one at time 0 that `branching` puts there by default, is not
-spread: on a grid of whole days the first days then run a few per cent low.
-For such a case use a smaller `width`; the difference shrinks in proportion.
-A contact or case course that reads its infector's course, through
-`parent_<event>` covariates, is refused: its kernel is an average over that
-course, which is not done yet.
+Each lag is a window of `width`, and an individual born on a lag is taken as
+spread evenly over it, as for every delay `lower(tree, Expectation)`
+censors.
+That holds for the births the recurrence makes, but an ancestor at an exact
+time, such as the one at time 0 that `branching` puts there by default, is
+not spread: on a grid of whole days the first days then run a few per cent
+low.
+For such an ancestor use a smaller `width`; the difference shrinks in
+proportion.
+A child or course that reads its parent's course, through `parent_<event>`
+covariates, is refused: its kernel is an average over that course, which is
+not done yet.
 
 # Examples
 ```julia
@@ -165,10 +169,10 @@ using Distributions
 using LoweredDistributions: lower, Expectation
 
 b = branching(Poisson(2.0), Gamma(2.0, 2.0),
-    compete(:transmit => Exponential(4.0), :isolate => Exponential(8.0)))
+    compete(:birth => Exponential(4.0), :blocked => Exponential(8.0)))
 ops = lower(b, Expectation)
-index = [1.0; zeros(29)]
-arrivals = ops.arrival(ones(30); history = [0.0], add = index)
+ancestor = [1.0; zeros(29)]
+births = ops.birth(ones(30); history = [0.0], add = ancestor)
 ```
 """
 function LoweredDistributions.lower(
