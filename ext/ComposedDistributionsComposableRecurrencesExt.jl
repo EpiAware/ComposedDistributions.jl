@@ -21,12 +21,14 @@ part by giving its own type a method.
 """
 module ComposedDistributionsComposableRecurrencesExt
 
-using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
+using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
+    Choose,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
     Varying, _HazardCauseDelay, _flat_event_names, has_uncertain,
     has_varying
-using ComposableRecurrences: ComposableRecurrences, Convolution, delay_lags
-using Distributions: ContinuousUnivariateDistribution,
+using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
+    delay_lags
+using Distributions: ContinuousUnivariateDistribution, mean,
     DiscreteUnivariateDistribution
 
 # --- guards ------------------------------------------------------------------
@@ -299,5 +301,67 @@ function _kernels!(out, d::Compete, prefix)
 end
 
 _kernels!(out, d::Choose, prefix) = _no_masses(d, _CHOOSE_WHY)
+
+# --- (iii) a branching process ---------------------------------------------
+
+# The renewal equation of the expected infections: kernel `E[offspring]`
+# times the `:transmit` masses, then the case course on the infections.
+function ComposedDistributions._branching_expectation(
+        b::Branching; max_delay = nothing, cutoff = 1.0e-3, width = 1
+    )
+    _check_no_parent(b.contact, "contact")
+    _check_no_parent(b.case, "case course")
+    masses = _transmit_masses(b.contact; max_delay, cutoff, width)
+    k = mean(b.offspring) .* masses
+    infection = _renewal(k)
+    course = _course_convolutions(b.case; max_delay, cutoff, width)
+    return (; infection, course...)
+end
+
+# A tree that reads its infector's course has varying leaves.
+_check_no_parent(::Nothing, what) = nothing
+function _check_no_parent(d, what)
+    has_varying(d) && throw(
+        ArgumentError(
+            "a $what that reads its infector's course has no expected-value " *
+                "lowering yet: its kernel is an average over that course"
+        )
+    )
+    return nothing
+end
+
+# The masses, lag 0 first, of infecting through one contact.
+function _transmit_masses(c; kwargs...)
+    return _link_vector(c; kwargs...)
+end
+function _transmit_masses(c::AbstractOneOf; kwargs...)
+    ops = ComposedDistributions._event_convolutions(c; kwargs...)
+    haskey(ops, :transmit) || throw(
+        ArgumentError(
+            "a branching contact needs a `:transmit` outcome; got " *
+                "$(keys(ops))"
+        )
+    )
+    return ops.transmit.kernel
+end
+
+# A recurrence runs from lag 1, with any lag-0 mass as its same-day weight.
+function _renewal(k)
+    length(k) > 1 || throw(
+        ArgumentError("the transmission kernel holds no lag after lag 0")
+    )
+    rest = k[2:end]
+    return iszero(k[1]) ? Recurrence(rest) : Recurrence(rest; same_day = k[1])
+end
+
+_course_convolutions(::Nothing; kwargs...) = (;)
+function _course_convolutions(case; kwargs...)
+    return (; case = Convolution(_link_vector(case; kwargs...)))
+end
+function _course_convolutions(
+        case::Union{Sequential, Parallel, AbstractOneOf}; kwargs...
+    )
+    return ComposedDistributions._event_convolutions(case; kwargs...)
+end
 
 end # module ComposedDistributionsComposableRecurrencesExt

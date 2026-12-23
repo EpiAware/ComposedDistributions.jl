@@ -11,8 +11,8 @@ operators are built by the ComposableRecurrences extension.
 """
 module ComposedDistributionsLoweredDistributionsExt
 
-using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
-    Parallel, Sequential
+using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
+    Choose, Parallel, Sequential
 using LoweredDistributions: LoweredDistributions, Expectation
 
 @doc raw"""
@@ -117,6 +117,50 @@ function LoweredDistributions.lower(
     )
     return ComposedDistributions._event_convolutions(
         d; max_delay, cutoff, width
+    )
+end
+
+@doc raw"""
+    LoweredDistributions.lower(
+        b::Branching, ::Type{Expectation}; max_delay = nothing,
+        cutoff = 1e-3, width = 1
+    )
+
+Lower a branching process to its expected infections and case events.
+
+The expected infections follow the renewal equation, whose kernel is the
+mean number of contacts times the masses of the contact's `:transmit`
+outcome, a delay that may never happen.
+The kernel's sum is the reproduction number.
+The result is a `NamedTuple`: `infection`, a ComposableRecurrences
+`Recurrence` with that kernel, then one `Convolution` per event of the case
+course, as `lower(case, Expectation)` gives.
+
+The recurrence's input multiplies transmission, so `ones(T)` runs the process
+as built; index cases enter through its `add` input.
+A contact or case course that reads its infector's course, through
+`parent_<event>` covariates, is refused: its kernel is an average over that
+course, which is not done yet.
+
+# Examples
+```julia
+using ComposedDistributions, ComposableRecurrences, CensoredDistributions
+using Distributions
+using LoweredDistributions: lower, Expectation
+
+b = branching(Poisson(2.0), Gamma(2.0, 2.0),
+    compete(:transmit => Exponential(4.0), :isolate => Exponential(8.0)))
+ops = lower(b, Expectation)
+seeds = [1.0; zeros(29)]
+infections = ops.infection(ones(30); history = [0.0], add = seeds)
+```
+"""
+function LoweredDistributions.lower(
+        b::Branching, ::Type{Expectation}; max_delay = nothing,
+        cutoff = 1.0e-3, width = 1
+    )
+    return ComposedDistributions._branching_expectation(
+        b; max_delay, cutoff, width
     )
 end
 

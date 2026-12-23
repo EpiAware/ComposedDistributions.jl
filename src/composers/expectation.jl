@@ -5,3 +5,7 @@
 # Keeping the generic here lets the two extensions meet without either
 # loading the other.
 function _event_convolutions end
+
+# The same seam for a `Branching`: the expected infections as a recurrence
+# and the case course as convolutions, added by the same extension.
+function _branching_expectation end
