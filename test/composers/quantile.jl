@@ -1,11 +1,8 @@
 # Numeric `Distributions.quantile` for the composers with no closed form.
 #
 # `Resolve` / `Compete` invert their own marginal `cdf` by bracketed bisection
-# in `src/composers/one_of_quantile.jl` -- no solver, no extension. A
-# `Sequential` chain instead delegates to the `Convolved` total it collapses
-# to, whose quantile is ConvolvedDistributions' Nelder-Mead solve, so only the
-# testitems that exercise that delegation load Optimization.jl +
-# OptimizationOptimJL.jl.
+# in `src/composers/one_of_quantile.jl` -- no solver, no extension -- and so
+# does a `Sequential` chain, with the cdf of its total.
 
 @testitem "Resolve/Compete quantile needs no solver stack" begin
     # A fresh subprocess, not a check in this (shared, single-process)
@@ -19,10 +16,12 @@
     r = resolve(:death => (Gamma(1.5, 1.0), 0.3),
         :disch => (Gamma(2.0, 1.5), 0.7))
     c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-    for d in (r, c)
+    s = sequential(:onset => Gamma(2.0, 1.0), :death => LogNormal(0.5, 0.4))
+    for d in (r, c, s)
         q = quantile(d, 0.5)
         isfinite(q) || error("expected a finite quantile, got \$q")
-        abs(cdf(d, q) - 0.5) < 1e-8 || error("quantile did not invert cdf")
+        total = d === s ? observed_distribution(d) : d
+        abs(cdf(total, q) - 0.5) < 1e-8 || error("quantile did not invert cdf")
     end
     isdefined(Main, :Optimization) && error("the solver stack was loaded")
     """
@@ -165,19 +164,14 @@ end
     @test all(isfinite, qs)
 end
 
-@testitem "Sequential quantile: one-step exact, multi-step via Convolved" begin
+@testitem "Sequential quantile: a leaf's own, or the inverse of the cdf" begin
     using Distributions
-    using Optimization, OptimizationOptimJL
 
     # A one-step chain collapses to its bare leaf (`observed_distribution`
     # returns it unwrapped), so this is exact with no solver involved.
     one_step = sequential(:onset => Gamma(2.0, 1.0))
     @test quantile(one_step, 0.3) == quantile(Gamma(2.0, 1.0), 0.3)
 
-    # A multi-step chain collapses to a `Convolved`, whose own quantile is
-    # ConvolvedDistributions' Nelder-Mead solve, so this arm still needs the
-    # solver stack loaded (see EpiAware/ConvolvedDistributions.jl: the same
-    # bracketed root find belongs there).
     chain = sequential(
         :onset_admit => Gamma(2.0, 1.0),
         :admit_death => LogNormal(0.5, 0.4)
@@ -185,9 +179,32 @@ end
     total = observed_distribution(chain)
     for p in (0.1, 0.5, 0.9)
         q = quantile(chain, p)
-        @test q ≈ quantile(total, p) atol = 1.0e-8
-        @test cdf(total, q) ≈ p atol = 1.0e-3
+        @test cdf(total, q) ≈ p atol = 1.0e-12
     end
+    @test quantile(chain, 0.0) == 0.0
+    @test quantile(chain, 1.0) == Inf
+end
+
+@testitem "quantiles carry the derivative of the inverse cdf" begin
+    using Distributions, ForwardDiff
+    using ComposedDistributions: outcome_time
+
+    race(a) = compete(:x => Gamma(a, 1.5), :y => LogNormal(1.0, 0.5))
+    laws = (
+        race, a -> outcome_time(race(a), :x),
+        a -> resolve(:x => (Gamma(a, 1.5), 0.3), :y => (Gamma(3.0), 0.7)),
+        a -> sequential(:x => Gamma(a, 1.5), :y => race(a)),
+    )
+    for law in laws
+        q(θ) = quantile(law(θ[1]), θ[2])
+        θ, h = [2.0, 0.4], 1.0e-5
+        slopes = [
+            (q(θ + e) - q(θ - e)) / 2h for e in ([h, 0.0], [0.0, h])
+        ]
+        @test ForwardDiff.gradient(q, θ) ≈ slopes rtol = 1.0e-5
+    end
+    # An end of the support does not move with the parameters here.
+    @test ForwardDiff.derivative(a -> quantile(race(a), 0.0), 2.0) == 0.0
 end
 
 @testitem "Compete: window/panel breaks use a composite cause's quantile" begin

@@ -37,7 +37,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _hazard_marginal_bound, _law_scale, _is_steep, _needs_panels,
     _cut_window, _panel_edges, _deep_quantile, _far_quantile,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
-    _settle, _data_term, _contact_count, _tree_index, AbstractOneOf,
+    _settle, _data_term, _contact_count, _tree_index, _elapsed_paths,
+    AbstractOneOf,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch, _count_cutoff
@@ -108,6 +109,11 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_parallel_branches), Parallel, Symbol,
+}
+
+# Which delays lie between two events is found by their names.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_elapsed_paths), Type, Symbol, Symbol,
 }
 
 # Which outcome a record saw is an index, and its checks build messages.

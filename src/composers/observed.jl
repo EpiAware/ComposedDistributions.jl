@@ -88,9 +88,12 @@ function ConvolvedDistributions.convolved(d::Sequential)
     return observed_distribution(d)
 end
 
-# The quantile of a chain is that of its total, found by a search.
-function quantile(d::Sequential, p::Real)
-    return _searched_quantile(quantile, observed_distribution(d), p)
+# The quantile of a chain is that of its total: the one leaf of a one-step
+# chain, or a sum, whose cdf is inverted as a one_of node's is.
+quantile(d::Sequential, p::Real) = _total_quantile(observed_distribution(d), p)
+_total_quantile(d, p::Real) = quantile(d, p)
+function _total_quantile(d::Convolved, p::Real)
+    return _searched_quantile(_one_of_quantile, d, p)
 end
 
 # Flatten a composer's components to the leaves whose sum is the chain's

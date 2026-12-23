@@ -846,6 +846,23 @@ end
     @test event(tree2, :admit_death) == LogNormal(0.7, 0.5)
 end
 
+@testitem "moments of a chain ending in a split with no event" begin
+    using Distributions, ForwardDiff
+
+    split = resolve(:x => (Gamma(2.0), 0.3), :none => no_event())
+    chain = sequential(:a => Gamma(3.0), :b => split)
+    # Given that the outcome occurs, as for the split alone.
+    @test mean(chain) ≈ 3.0 + mean(split) ≈ 5.0
+    @test var(chain) ≈ 3.0 + var(split) ≈ 5.0
+
+    two(θ) = parallel(:a => Gamma(θ, 1.5), :b => LogNormal(1.0, 0.5))
+    @test ForwardDiff.derivative(θ -> mean(two(θ)).a, 2.0) ≈ 1.5
+    @test ForwardDiff.derivative(θ -> var(two(θ)).a, 2.0) ≈ 2.25
+    mix(θ) = var(resolve(:a => (Gamma(θ), 0.5), :b => (Gamma(2.0), 0.5)))
+    # `θ/2 + 1 + (θ - 2)^2 / 4`
+    @test ForwardDiff.derivative(mix, 3.0) ≈ 1.0
+end
+
 @testitem "structural edits: update node, prune, splice" begin
     using ComposedDistributions: Sequential
     using ComposedDistributions: event, prune, splice

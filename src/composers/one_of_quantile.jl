@@ -89,12 +89,23 @@ quantile(d::AbstractOneOf, p::Real) = _searched_quantile(_one_of_quantile, d, p)
 # has no density, such as an end of its support, is left as the search gave it.
 function _searched_quantile(search::S, d, p::Real) where {S}
     T = promote_type(_score_type(typeof(d)), typeof(float(p)))
-    law = EpiAwareADTools.primal_distribution(d)
     level = EpiAwareADTools.primal(p)
-    find() = float(search(law, level))
+    find() = Float64(search(_plain_law(d), level))::Float64
     q = EpiAwareADTools.nondifferentiable(find)()
-    slope() = isfinite(q) ? pdf(law, q) : 0.0
+    slope() = isfinite(q) ? _plain_density(_plain_law(d), q)::Float64 : 0.0
     density = EpiAwareADTools.nondifferentiable(slope)()
     0 < density < Inf || return convert(T, q)
     return convert(T, q - (cdf(d, q) - p) / density)
+end
+
+# The law with plain parameters, or itself when a delay in it has none to read.
+function _plain_law(d)
+    return _try_or(() -> EpiAwareADTools.primal_distribution(d), d)
+end
+# Its density, or the slope of its cdf when a delay in it gives only that.
+function _plain_density(law, q)
+    density = _try_or(() -> pdf(law, q), nothing)
+    density === nothing || return Float64(density)
+    h = cbrt(eps()) * max(1.0, abs(q))
+    return Float64((cdf(law, q + h) - cdf(law, q - h)) / 2h)
 end

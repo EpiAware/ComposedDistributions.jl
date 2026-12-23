@@ -37,7 +37,7 @@ using ComposedDistributions: event, unflatten, update, reconstruct
 using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Normal, Poisson,
     Uniform,
-    cdf, logpdf, mean, probs, truncated, censored
+    cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
 using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
@@ -1065,6 +1065,70 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), (infect = 0.0, onset = missing, death = 52.0, recover = missing)
         ),
         [50.0, 2.0], ()
+    )
+    # Times that are fitted, in a chain and at the ends of a window.
+    _push!(
+        "Chain with a fitted event time and follow-up logpdf",
+        θ -> logpdf(
+            sequential(
+                :onset_admit => Gamma(θ[1]), :admit_death => LogNormal(0.5, 0.4)
+            ),
+            (onset = 0.0, admit = θ[2], death = missing, obs_time = θ[3])
+        ),
+        [2.0, 1.5, 3.8], ()
+    )
+    _push!(
+        "Chain with fitted window bounds logpdf",
+        θ -> logpdf(
+            sequential(
+                :onset_admit => Gamma(θ[1]), :admit_death => LogNormal(0.0, 0.2)
+            ), (
+                onset = missing, onset_lower = 0.0, onset_upper = θ[2],
+                admit = missing, admit_lower = θ[3], admit_upper = 9.0,
+                death = 9.0,
+            )
+        ),
+        [2.0, 1.2, 7.9], ()
+    )
+    # Quantiles are found by a search, and moments by quadrature or a sum.
+    _push!(
+        "Quantile of a race, a split and a chain",
+        θ -> begin
+            racing = compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(1.0, 0.5))
+            parted = resolve(
+                :a => (Gamma(θ[1], θ[2]), 0.3), :b => (LogNormal(1.0, 0.5), 0.7)
+            )
+            quantile(racing, θ[3]) + quantile(parted, θ[3]) +
+                quantile(outcome_time(racing, :a), θ[3]) +
+                quantile(sequential(:x => Gamma(θ[1]), :y => racing), θ[3])
+        end,
+        [2.0, 1.5, 0.4], ()
+    )
+    _push!(
+        "Moments of a race, a split and a parallel tree",
+        θ -> begin
+            running = compete(
+                :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.5)
+            )
+            halved = resolve(:a => (Gamma(θ[1], θ[2]), 0.3), :b => no_event())
+            two_ended = parallel(
+                :x => running, :y => sequential(:z => running, :w => halved)
+            )
+            sum(mean(two_ended)) + sum(var(two_ended)) + var(halved)
+        end,
+        [2.0, 1.5, 1.0], ()
+    )
+    _push!(
+        "Time between two branches",
+        θ -> logpdf(
+            elapsed_between(
+                parallel(
+                    :onset_admit => Gamma(θ[1], θ[2]),
+                    :onset_report => LogNormal(θ[3], 0.5)
+                ), :admit, :report
+            ), 0.7
+        ),
+        [2.0, 1.5, 1.0], ()
     )
     _push!(
         "Wide window between fitted shifts logpdf",
