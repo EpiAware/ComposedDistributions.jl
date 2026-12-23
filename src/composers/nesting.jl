@@ -542,12 +542,13 @@ child_logpdf(c::Choose, x, offset, ::Int) = _throw_unpicked(c)
 @noinline function _throw_unpicked(c::Choose)
     names = component_names(c)
     how = c.rules === nothing ?
-        "$(c.selector) = $(repr(first(names)))" : "the covariates of its rules"
+        "`instantiate(tree; $(c.selector) = $(repr(first(names))))`" :
+        "`instantiate`, giving it the covariates its rules use"
     throw(
         ArgumentError(
-            "this tree holds a `choose` between $(join(repr.(names), ", ", " and ")) " *
-                "with none picked; pick one with `instantiate(tree; ...)` and " *
-                "$how"
+            "this tree holds a `choose` between " *
+                "$(join(repr.(names), ", ", " and ")) with none picked; " *
+                "pick one with $how"
         )
     )
 end
