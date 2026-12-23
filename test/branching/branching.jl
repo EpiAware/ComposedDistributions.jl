@@ -58,6 +58,12 @@ end
         logccdf(onset, 1.5) + logpdf(Poisson(3.0), 0)
     @test logpdf(b, tree) ≈ expected
     @test open_individuals(tree) == [2]
+    # The law's type, and so the type of a score built from a parameter, is
+    # known when the law is built.
+    @inferred branching(Poisson(3.0), case, contact)
+    score(r, case, contact, tree) =
+        logpdf(branching(Poisson(r), case, contact), tree)
+    @test @inferred(score(3.0, case, contact, tree)) ≈ expected
 end
 
 @testitem "branching: a plain child and no course" setup = [
