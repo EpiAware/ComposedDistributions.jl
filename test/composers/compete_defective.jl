@@ -422,3 +422,55 @@ end
     end
     @test @inferred(total([2.0, 4.0], records)) isa Float64
 end
+
+@testitem "Compete: an outcome's term against the sum by hand" begin
+    using ComposedDistributions, Distributions, ForwardDiff
+    using ComposedDistributions: _hazard_cause_logpdf
+
+    function by_hand(delays, j, t)
+        others = sum(
+            (logccdf(d, t) for (k, d) in enumerate(delays) if k != j);
+            init = 0.0
+        )
+        return logpdf(delays[j], t) + others
+    end
+    delays = (Gamma(2.0, 1.5), LogNormal(1.0, 0.5), Exponential(4.0))
+    node = compete(:a => delays[1], :b => delays[2], :c => delays[3])
+    for j in 1:3
+        @test _hazard_cause_logpdf(node, j, 2.3, logpdf) ≈
+            by_hand(delays, j, 2.3)
+    end
+    pair = compete(:a => delays[1], :b => delays[2])
+    @test _hazard_cause_logpdf(pair, 2, 2.3, logpdf) ≈
+        by_hand(delays[1:2], 2, 2.3)
+
+    # The gradient through a cause's shape, when it wins and when it loses.
+    for j in (1, 3)
+        f(θ) = _hazard_cause_logpdf(
+            compete(
+                :a => Gamma(θ[1], 1.5), :b => LogNormal(1.0, 0.5),
+                :c => Exponential(4.0)
+            ), j, 2.3, logpdf
+        )
+        h = 1.0e-6
+        fd = (f([2.0 + h]) - f([2.0 - h])) / (2h)
+        @test ForwardDiff.gradient(f, [2.0])[1] ≈ fd rtol = 1.0e-6
+    end
+end
+
+@testitem "Compete: scoring a cause of a mixed race does not allocate" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: _hazard_cause_logpdf
+
+    node = compete(
+        :a => Gamma(2.0, 1.5), :b => LogNormal(1.0, 0.5),
+        :c => Exponential(4.0)
+    )
+    score(c, j) = @allocated _hazard_cause_logpdf(c, j, 2.3, logpdf)
+    for j in 1:3
+        score(node, j)
+        @test score(node, j) == 0
+    end
+    @test_throws BoundsError _hazard_cause_logpdf(node, 0, 2.3, logpdf)
+    @test_throws BoundsError _hazard_cause_logpdf(node, 4, 2.3, logpdf)
+end

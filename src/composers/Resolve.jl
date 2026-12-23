@@ -966,14 +966,8 @@ params(c::Resolve) = (map(params, c.delays), c.branch_probs)
 # behaves as the marginal time-to-resolution wherever a distribution is needed.
 # A no-event branch has no time, so a defective node's support is that of its
 # occurring branches.
-function Base.minimum(c::Resolve)
-    _has_no_event(c) || return minimum(as_mixture(c))
-    return _occurring_bound(minimum, min, Inf, c)
-end
-function Base.maximum(c::Resolve)
-    _has_no_event(c) || return maximum(as_mixture(c))
-    return _occurring_bound(maximum, max, -Inf, c)
-end
+Base.minimum(c::Resolve) = _occurring_bound(minimum, min, Inf, c)
+Base.maximum(c::Resolve) = _occurring_bound(maximum, max, -Inf, c)
 function insupport(c::Resolve, x::Real)
     _has_no_event(c) || return insupport(as_mixture(c), x)
     return any(d -> !_is_no_event(d) && insupport(d, x), c.delays)
@@ -981,9 +975,8 @@ end
 
 function _occurring_bound(f::F, op::O, init::Float64, c::Resolve) where {F, O}
     _is_nonterminal(c) && _nonterminal_marginal_error("support")
-    return foldl(c.delays; init) do bound, d
-        _is_no_event(d) ? bound : op(bound, Float64(f(d)))
-    end
+    ends = map(d -> _is_no_event(d) ? init : float(f(d)), c.delays)
+    return reduce(op, ends)
 end
 
 @doc """
