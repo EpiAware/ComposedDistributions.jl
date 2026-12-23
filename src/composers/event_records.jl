@@ -707,10 +707,10 @@ end
 # ------------------------------------------------------------
 #
 # A Parallel tree's branches all start at its shared origin: a leaf delay, a
-# one_of node, or a chain of leaf delays that may end in one. Each branch passes its message back to
-# the origin, and the origin combines them; its own time is exact, or uniform on
-# its window. The origin must be observed (exactly or by window), because
-# branches that share an unseen origin are not independent.
+# one_of node, or a chain of leaf delays that may end in one. Each branch passes
+# its message back to the origin, and the origin combines them; its own time is
+# exact, or uniform on its window. The origin must be observed (exactly or by
+# window), because branches that share an unseen origin are not independent.
 
 function _parallel_event_logpdf(
         d::Parallel, ::Val{E}, row::NamedTuple
@@ -1007,9 +1007,9 @@ later event at its absolute time. It is the record shape that
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
 The branches of a [`Parallel`](@ref) tree all start at the origin.
-A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws a nested
-record for that node; each of its outcomes becomes an event, at its time if it
-occurred and `missing` otherwise.
+A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
+a nested record for that node; each of its outcomes becomes an event, at its
+time if it occurred and `missing` otherwise.
 
 # Arguments
 - `d`: the tree the draw came from: a chain of leaf delays that may end in a

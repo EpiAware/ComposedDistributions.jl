@@ -319,7 +319,10 @@ end
     @test logpdf(truncated(tree; on = :admit), seen) ≈ logpdf(tree, seen) -
         logpdf(
         sequential(:onset_admit => LogNormal(1.2, 0.6)),
-        (onset_lower = 0.0, onset_upper = 1.0, admit_lower = 0.0, admit_upper = 20.0)
+        (
+            onset_lower = 0.0, onset_upper = 1.0,
+            admit_lower = 0.0, admit_upper = 20.0,
+        )
     )
 end
 

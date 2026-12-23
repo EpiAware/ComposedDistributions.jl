@@ -34,7 +34,9 @@ end
     # time so that a density that is infinite at zero sums well.
     function exact(first_step, second, d)
         window(u) = cdf(second, d + 1 - u) - cdf(second, d - u)
-        return logdirect(0.0, (d + 1)^(1 / 6)) do x
+        # A second delay that can be negative lets the hidden time be later.
+        last = minimum(second) < 0 ? d + 20 : d + 1
+        return logdirect(0.0, last^(1 / 6)) do x
             6 * x^5 * pdf(first_step, x^6) * window(x^6)
         end
     end
@@ -47,21 +49,22 @@ end
         record = (
             onset = 0.0, admit = missing, death_lower = d, death_upper = d + 1,
         )
-        @test logpdf(tree, record) ≈ exact(first_step, second, d) atol = 5.0e-6
+        @test logpdf(tree, record) ≈
+            exact(first_step, second, d) atol = 5.0e-6
     end
 
     # A delay of whole days beside the hidden event.
-    counted = sequential(:onset_admit => Poisson(2.0), :admit_death => Gamma(2.0, 1.0))
-    days = sum(k -> pdf(Poisson(2.0), k) * pdf(Gamma(2.0, 1.0), 5.0 - k), 0:4)
-    @test logpdf(counted, (onset = 0.0, admit = missing, death = 5.0)) ≈ log(days)
+    whole, rest = Poisson(2.0), Gamma(2.0, 1.0)
+    counted = sequential(:onset_admit => whole, :admit_death => rest)
+    by_day = log(sum(k -> pdf(whole, k) * pdf(rest, 5.0 - k), 0:4))
+    unseen = (onset = 0.0, admit = missing, death = 5.0)
+    @test logpdf(counted, unseen) ≈ by_day
     # One with some of its chance at its bound cannot be integrated over.
     held = sequential(
         :onset_admit => censored(Gamma(2.0, 1.0); upper = 3.0),
         :admit_death => Gamma(2.0, 1.0)
     )
-    @test_throws "beside a censored step" logpdf(
-        held, (onset = 0.0, admit = missing, death = 5.0)
-    )
+    @test_throws "beside a censored step" logpdf(held, unseen)
 end
 
 @testitem "a hidden event before a race with hard edges" setup = [
