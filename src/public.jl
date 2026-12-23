@@ -194,3 +194,6 @@ public open_individuals, BranchingTree, TruncatedBranching
 # A record with its times measured from its first event, so that records of the
 # same delays on different dates are equal.
 public since_first_event
+# Records sorted so that a fit scores them one type at a time, for a fitting
+# package or a hand-written model to call once.
+public group_records

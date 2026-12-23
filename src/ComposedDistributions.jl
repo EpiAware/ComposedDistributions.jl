@@ -298,6 +298,7 @@ include("composers/event_records.jl")
 include("composers/event_mesh.jl")
 include("composers/outcome_records.jl")
 include("composers/truncated_records.jl")
+include("composers/record_groups.jl")
 include("composers/from_event.jl")
 # Branching processes, in their own folder so that they can stand alone: the
 # tree law, its draws and its scores.
