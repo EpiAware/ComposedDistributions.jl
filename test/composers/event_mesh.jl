@@ -29,6 +29,53 @@ end
     end
 end
 
+@testitem "a hidden event before a race with hard edges" setup = [
+    DirectSum,
+] begin
+    using ForwardDiff
+
+    # The density jumps where any delay of the race starts or stops.
+    step = Gamma(2.0, 1.0)
+    from(d, t) = t < minimum(d) ? 1.0 : ccdf(d, t)
+    exact(cause, other, t) = logdirect(0.0, t; n = 400_000) do u
+        pdf(step, u) * pdf(cause, t - u) * from(other, t - u)
+    end
+    causes = (
+        1.5 + Exponential(0.5), Uniform(1.0, 2.0), Pareto(3.0, 1.5),
+        truncated(Gamma(2.0, 1.0); lower = 1.5),
+        truncated(Exponential(2.0); upper = 1.5),
+    )
+    smooth = Exponential(3.0)
+    pairs = (map(d -> (d, smooth), causes)..., (smooth, Uniform(1.0, 3.0)))
+    for (cause, other) in pairs
+        tree = sequential(
+            :infect_onset => step,
+            :onset_end => compete(:death => cause, :recover => other)
+        )
+        record = (infect = 0.0, onset = missing, death = 6.0, recover = missing)
+        windowed = merge(record, (onset_lower = 0.0, onset_upper = 6.0))
+        truth = exact(cause, other, 6.0)
+        @test logpdf(tree, record) ≈ truth atol = 1.0e-4
+        @test logpdf(tree, windowed) ≈ logpdf(tree, record) rtol = 1.0e-10
+    end
+
+    # Moving an edge that only the race knows of.
+    moved(θ) = logpdf(
+        sequential(
+            :infect_onset => step, :onset_end => compete(
+                :death => Uniform(1.0, 1.0 + 2θ), :recover => Exponential(4.0)
+            )
+        ),
+        (infect = 0.0, onset = missing, death = 6.0, recover = missing)
+    )
+    # `∫ f(u) S(6 - u) du / 2θ` over `6 - (1 + 2θ) < u < 5`.
+    θ, h = 0.97, 1.0e-6
+    inside(v) = pdf(step, 6.0 - v) * exp(-v / 4)
+    slope = 2 * inside(1.0 + 2θ) / direct(inside, 1.0, 1.0 + 2θ) - 1 / θ
+    @test ForwardDiff.derivative(moved, θ) ≈ slope rtol = 1.0e-7
+    @test (moved(θ + h) - moved(θ - h)) / 2h ≈ slope rtol = 1.0e-5
+end
+
 @testitem "a wide window beside a short delay" setup = [DirectSum] begin
     delays = (
         LogNormal(1.6, 0.4), LogNormal(0.0, 0.2), Gamma(2.0, 1.0),

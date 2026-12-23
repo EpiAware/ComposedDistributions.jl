@@ -276,7 +276,10 @@ end
 # at least its shortest time by `x`.
 function _over_first(g::F, d::_QuadratureConvolution, x::Real) where {F}
     X, Y = d.first, d.second
-    kinks = (x - _shortest(Y), x - _longest(Y), _longest(X))
+    kinks = (
+        x - _shortest(Y), x - _longest(Y), _longest(X),
+        map(e -> x - e, _inner_edges(Y))...,
+    )
     a = _first_from(X, kinks[1])
     b = min(first(kinks), _longest(X), _far_quantile(X))
     f = u -> pdf_ad_safe(X, u) * g(u)
@@ -307,7 +310,11 @@ end
 # The same mass by Gauss-Legendre over the uniform start.
 function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     near, far = _shortest(L), _longest(L)
-    kinks = (lo - near, hi - near, lo - far, hi - far)
+    inner = _inner_edges(L)
+    kinks = (
+        lo - near, hi - near, lo - far, hi - far,
+        map(e -> lo - e, inner)..., map(e -> hi - e, inner)...,
+    )
     mass = u -> _window_mass(L, lo - u, hi - u)
     return _mesh_integral(
         mass, 0.0, Float64(w), kinks, _law_scale(L), _is_steep(L)

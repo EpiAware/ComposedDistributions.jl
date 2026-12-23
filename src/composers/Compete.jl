@@ -730,7 +730,7 @@ end
 # Where a cause's density can jump: the ends of its support and its own
 # `panel_breaks`, with their derivatives, and `NaN` for an end that is infinite
 # or that the cause does not define.
-_density_edges(c::Compete) = _flatten_edges(map(_cause_edges, c.delays)...)
+_density_edges(c::AbstractOneOf) = _flatten_edges(map(_cause_edges, c.delays)...)
 function _cause_edges(d)
     return (
         _has_edge(minimum, d) ? float(minimum(d)) : NaN,
@@ -933,10 +933,10 @@ function quantile(d::_HazardCauseDelay, p::Real)
     return quantile(d.node, _mass_level(d.node, q))
 end
 
-Base.minimum(d::_HazardCauseDelay) = minimum(d.node)
-Base.maximum(d::_HazardCauseDelay) = maximum(d.node)
+Base.minimum(d::_HazardCauseDelay) = minimum(d.node.delays[d.cause])
+Base.maximum(d::_HazardCauseDelay) = maximum(d.node.delays[d.cause])
 function insupport(d::_HazardCauseDelay, x::Real)
-    return insupport(d.node, x)
+    return insupport(d.node.delays[d.cause], x)
 end
 function logpdf(d::_HazardCauseDelay, t::Real)
     return _hazard_cause_logpdf(d.node, d.cause, t)
