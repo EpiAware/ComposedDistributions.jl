@@ -36,7 +36,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _hazard_bounds, _hazard_panel_breaks, _breaks_between,
     _hazard_starts, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep, _needs_panels,
-    _cut_window, _panel_edges, _deep_quantile, _far_quantile, _peak,
+    _cut_window, _panel_edges, _deep_quantile, _deep_start, _far_quantile,
+    _peak,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _elapsed_paths,
     AbstractOneOf,
@@ -74,7 +75,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 
 # So are the panels of a windowed or hidden event, whose edges take a delay's
 # derivative back in `_panel_nodes`.
-for f in (_law_scale, _is_steep, _deep_quantile, _far_quantile, _peak)
+for f in (
+        _law_scale, _is_steep, _deep_quantile, _deep_start, _far_quantile, _peak,
+    )
     @eval Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof($f), Any}
 end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
