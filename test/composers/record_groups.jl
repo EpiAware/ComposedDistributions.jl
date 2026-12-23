@@ -7,11 +7,12 @@
     )
     chain = sequential(:onset_admit => LogNormal(1.2, 0.6), :admit_out => split)
     tree = parallel(:onset_report => LogNormal(1.0, 0.5), :path => chain)
+    seen(onset, report, admit, death, leave) =
+        (; onset, report, admit, death, leave)
     rows = [
-        (onset = 3.0, report = 5.0, admit = 6.0, death = 9.0, leave = missing),
-        (onset = 1.0, report = 3.0, admit = 4.0, death = 7.0, leave = missing),
-        (onset = 0.0, report = 2.0, admit = missing, death = missing, leave = 7.0),
-        (onset = 0.0, report = missing, admit = 1.0, death = 4.0, leave = missing),
+        seen(3.0, 5.0, 6.0, 9.0, missing), seen(1.0, 3.0, 4.0, 7.0, missing),
+        seen(0.0, 2.0, missing, missing, 7.0),
+        seen(0.0, missing, 1.0, 4.0, missing),
     ]
     groups = group_records(tree, rows)
     # The first two are the same delays on different dates.

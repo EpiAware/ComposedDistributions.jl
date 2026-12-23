@@ -587,8 +587,8 @@ Base.@constprop :aggressive function _resolve_with_prior(
     delays = map(last, outcomes)
     all(_is_bare_payload, delays) || throw(
         ArgumentError(
-            "`resolve` with a prior for its `branch_probs` needs each outcome " *
-                "as `name => delay`, with no probability of its own"
+            "`resolve` with a prior for its `branch_probs` needs each " *
+                "outcome as `name => delay`, with no probability of its own"
         )
     )
     centre = _prior_centre(prior)
@@ -617,9 +617,10 @@ end
 @noinline function _throw_split_prior()
     throw(
         ArgumentError(
-            "a prior for one branch probability must be a `Beta` on the first " *
-                "of two outcomes, with the second a bare `name => delay`; for " *
-                "more outcomes pass `branch_probs = Dirichlet(...)`"
+            "a prior for one branch probability must be a `Beta` on the " *
+                "first of two outcomes, with the second a bare " *
+                "`name => delay`; for more outcomes pass " *
+                "`branch_probs = Dirichlet(...)`"
         )
     )
 end

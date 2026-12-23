@@ -42,9 +42,8 @@ end
 
     death, disch, stay = Gamma(1.5, 1.0), Gamma(2.0, 1.5), Gamma(1.0, 1.0)
     fixed = resolve(:death => (death, 0.3), :disch => disch)
-    node = @inferred (
-        () -> resolve(:death => (Gamma(1.5, 1.0), Beta(3, 7)), :disch => Gamma())
-    )()
+    build(d) = resolve(:death => (d, Beta(3, 7)), :disch => Gamma())
+    node = @inferred build(death)
     @test node.branch_probs == (0.3, 0.7)
 
     # One prior, written as a `Beta`, as a `Dirichlet`, or attached later.

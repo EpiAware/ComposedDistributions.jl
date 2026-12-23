@@ -1322,8 +1322,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             [3.0, 0.5], ()
         )
     end
-    # A line list whose rows differ in which dates are missing, scored row by row
-    # and then sorted once.
+    # A line list whose rows differ in which dates are missing, scored row by
+    # row and then sorted once.
     line_list = [
         (onset = 0.0, admit = 4.0, death = 9.0, leave = missing),
         (onset = 0.0, admit = 2.0, death = missing, leave = 7.0),
