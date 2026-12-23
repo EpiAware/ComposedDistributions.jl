@@ -229,6 +229,23 @@ end
     return false
 end
 
+# --- quadrature on a panel ----------------------------------------------------
+
+# The Gauss-Legendre rule on `[-1, 1]` that every panel of a window uses, held
+# as tuples so the node maps keep a concrete type.
+_legendre(n) = NamedTuple{(:nodes, :weights)}(map(Tuple, gausslegendre(n)))
+const _PANEL_RULE = _legendre(16)
+
+# Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
+_window_nodes(lo::Real, hi::Real) = _on_rule(lo, hi, _PANEL_RULE)
+function _on_rule(lo::Real, hi::Real, rule)
+    h = (hi - lo) / 2
+    m = (lo + hi) / 2
+    return m .+ h .* rule.nodes, h .* rule.weights
+end
+_window_nodes(o::_PlainWindow) = _window_nodes(o.lo, o.hi)
+_window_nodes(o::_Window) = o.mesh
+
 # --- laws between anchors -----------------------------------------------------
 
 # Outcome `i` of a Resolve: its delay scaled by its branch probability.
@@ -323,66 +340,66 @@ function _window_mass(Y::_HazardCauseDelay, a, b)
     right > left || return zero(float(right))
     density = y -> exp(_hazard_cause_logpdf(c, j, y))
     steep = _is_steep(Y)
-    panels = _panel_edges(left, right, edges, _law_scale(Y), false)
+    scale = _law_scale(Y)
+    panels = _panel_edges(left, right, edges, scale, false)
     total = zero(right * density(right))
     for i in 1:(length(panels) - 1)
         a, b = _follow_edge(panels[i], (left, right, edges...)),
             _follow_edge(panels[i + 1], (left, right, edges...))
-        total += _step_panel(density, _shortest(Y), steep, a, b)
+        total += _step_panel(density, _shortest(Y), scale, steep, a, b)
     end
     return total
 end
 
 # The integral over a panel `[a, b]` of a step's density, which starts at its
-# `shortest` time.
-function _step_panel(f::F, shortest, steep, a, b) where {F}
+# `shortest` time and changes over about `scale`. A narrow panel needs half the
+# points.
+function _step_panel(f::F, shortest, scale, steep, a, b) where {F}
     start, stop = a - shortest, b - shortest
-    _break_value(start) < 0.1 * _break_value(b - a) && return _near_integral(
-        _shifted_value, start, stop, steep, f, shortest
+    narrow = !steep && _break_value(b - a) <= 1.5 * scale
+    if _break_value(start) >= 0.1 * _break_value(b - a)
+        narrow || return _shifted_sum(f, zero(a), _on_rule(a, b, _PANEL_RULE))
+        return _shifted_sum(f, zero(a), _on_rule(a, b, _NARROW_RULE))
+    end
+    from = _break_value(start) > 0 ? start : zero(stop)
+    narrow && return _shifted_sum(
+        f, shortest, _root_nodes(from, stop, Val(6), _NARROW_NEAR_RULE)
     )
-    us, ws = _window_nodes(a, b)
-    total = zero(ws[1] * f(us[1]))
-    for n in eachindex(us)
-        total += ws[n] * f(us[n])
+    steep && _break_value(start) <= 0 || return _shifted_sum(
+        f, shortest, _root_nodes(from, stop, Val(6), _NEAR_RULE)
+    )
+    split = stop * _STEEP_SPLIT
+    return _shifted_sum(
+        f, shortest, _root_nodes(from, split, Val(30), _NEAR_RULE)
+    ) + _shifted_sum(f, shortest, _root_nodes(split, stop, Val(6), _NEAR_RULE))
+end
+function _shifted_sum(f::F, shift, (xs, ws)) where {F}
+    total = zero(ws[1] * f(shift + xs[1]))
+    for n in eachindex(xs)
+        total += ws[n] * f(shift + xs[n])
     end
     return total
 end
 
-_shifted_value(past, f::F, shortest) where {F} = f(shortest + past)
-
-# The integral of `f(x, args...)` over `x` from `start`, or from zero when that
-# is later, to `stop`. `f` may be infinite (when `steep`) or not smooth at zero,
-# so the nodes are even in a root of the variable, which crowds them towards
-# zero. `f` takes `args` because Enzyme cannot compile a closure over them.
-function _near_integral(
-        f::F, start, stop, steep, args::Vararg{Any, N}
-    ) where {F, N}
-    _break_value(start) > 0 &&
-        return _root_integral(f, start, stop, Val(6), args...)
-    from = zero(stop)
-    steep || return _root_integral(f, from, stop, Val(6), args...)
-    split = stop / 1024
-    return _root_integral(f, from, split, Val(30), args...) +
-        _root_integral(f, split, stop, Val(6), args...)
-end
-function _root_integral(
-        f::F, start, stop, ::Val{P}, args::Vararg{Any, N}
-    ) where {F, P, N}
+# Nodes and weights for an integral from `start` to `stop`, both at or past
+# zero, of what may be infinite or not smooth at zero. The nodes are even in the
+# `P`-th root, which crowds them towards zero.
+#
+# A steep density needs a high root close to zero and a lower one further out,
+# so its integral from zero is split at a small part of its length.
+function _root_nodes(start, stop, ::Val{P}, rule) where {P}
     from = _break_value(start) > 0 ? start^(1 / P) : zero(stop)
     width = stop^(1 / P) - from
-    total = zero(stop * f(stop, args...))
-    for k in eachindex(_NEAR_RULE.nodes)
-        root = from + width * _NEAR_RULE.nodes[k]
-        total += P * root^(P - 1) * width * _NEAR_RULE.weights[k] *
-            f(root^P, args...)
-    end
-    return total
+    roots = map(x -> from + width * (x + 1) / 2, rule.nodes)
+    return map(r -> r^P, roots),
+        map((r, w) -> P * r^(P - 1) * width * w / 2, roots, rule.weights)
 end
+const _STEEP_SPLIT = 1 / 1024
 
-# A 24-point rule on `[0, 1]`.
-const _NEAR_RULE = let (nodes, weights) = gausslegendre(24)
-    (nodes = Tuple((nodes .+ 1) ./ 2), weights = Tuple(weights ./ 2))
-end
+# The rules `_root_nodes` uses, and the one for a narrow panel.
+const _NEAR_RULE = _legendre(24)
+const _NARROW_NEAR_RULE = _legendre(12)
+const _NARROW_RULE = _legendre(8)
 
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
 # mass of a step between a windowed start and a windowed end.
@@ -395,21 +412,6 @@ function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
     return oftype(mass, _quadrature_window_mass(L, w, hi, lo))::typeof(mass)
 end
 const _FAR_MASS = 1.0e-8
-
-# The Gauss-Legendre rule on `[-1, 1]` that every panel of a window uses, held
-# as tuples so the node maps keep a concrete type.
-const _PANEL_RULE = let (nodes, weights) = gausslegendre(16)
-    (nodes = Tuple(nodes), weights = Tuple(weights))
-end
-
-# Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
-function _window_nodes(lo::Real, hi::Real)
-    h = (hi - lo) / 2
-    m = (lo + hi) / 2
-    return m .+ h .* _PANEL_RULE.nodes, h .* _PANEL_RULE.weights
-end
-_window_nodes(o::_PlainWindow) = _window_nodes(o.lo, o.hi)
-_window_nodes(o::_Window) = o.mesh
 
 # --- messages between anchors -------------------------------------------------
 
@@ -483,14 +485,25 @@ function _near_panel(L, shortest, start, half, values, first)
     stop = start + 2 * half
     _break_value(stop) > 0 ||
         return zero(stop * pdf_ad_safe(L, shortest + half) * values[first])
-    return _near_integral(
-        _near_value, start, stop, _is_steep(L),
-        L, shortest, start, half, values, first
-    )
+    from = _break_value(start) > 0 ? start : zero(stop)
+    if _break_value(start) > 0 || !_is_steep(L)
+        nodes = _root_nodes(from, stop, Val(6), _NEAR_RULE)
+        return _near_sum(L, shortest, start, half, values, first, nodes)
+    end
+    split = stop * _STEEP_SPLIT
+    close = _root_nodes(from, split, Val(30), _NEAR_RULE)
+    further = _root_nodes(split, stop, Val(6), _NEAR_RULE)
+    return _near_sum(L, shortest, start, half, values, first, close) +
+        _near_sum(L, shortest, start, half, values, first, further)
 end
-function _near_value(past, L, shortest, start, half, values, first)
-    return pdf_ad_safe(L, shortest + past) *
-        _interpolate(values, first, (past - start) / half - 1)
+# A loop, because Enzyme cannot compile the same sum written with a closure.
+function _near_sum(L, shortest, start, half, values, first, (xs, ws))
+    total = zero(ws[1] * pdf_ad_safe(L, shortest + xs[1]) * values[first])
+    for k in eachindex(xs)
+        total += ws[k] * pdf_ad_safe(L, shortest + xs[k]) *
+            _interpolate(values, first, (xs[k] - start) / half - 1)
+    end
+    return total
 end
 
 # The value at `z` in `[-1, 1]` of the polynomial through a panel's `values`,
