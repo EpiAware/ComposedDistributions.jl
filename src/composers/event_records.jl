@@ -515,7 +515,8 @@ const _TO_SERIES = let N = length(_PANEL_RULE.nodes)
         ntuple(N) do n
             p, q = 1.0, 0.0
             for i in 1:(k - 1)
-                p, q = ((2i - 1) * _PANEL_RULE.nodes[n] * p - (i - 1) * q) / i, p
+                next = (2i - 1) * _PANEL_RULE.nodes[n] * p - (i - 1) * q
+                p, q = next / i, p
             end
             (2k - 1) / 2 * _PANEL_RULE.weights[n] * p
         end

@@ -69,7 +69,9 @@ end
     chain = sequential(:onset_report => step, :report_seen => Gamma(2.0, 1.0))
     split = resolve(:death => (step, 0.3), :leave => Gamma(2.0, 1.0))
     race = compete(:death => step, :leave => Gamma(2.0, 1.0))
-    seen = (onset = 4.0, report = 7.0, seen = 8.0, interval = 1.0, obs_time = 13.0)
+    seen = (
+        onset = 4.0, report = 7.0, seen = 8.0, interval = 1.0, obs_time = 13.0,
+    )
     left = (event_1 = 0.0, death = missing, leave = 2.0)
     for (d, record) in (
             chain => seen, chain => (onset_report = 3.0, report_seen = 1.0),
@@ -85,7 +87,8 @@ end
         @test logpdf(d, counted(0)) == 0
         # In a vector, in a table and grouped.
         rows = [counted(3), counted(1)]
-        cols = map(k -> [r[k] for r in rows], NamedTuple{keys(rows[1])}(keys(rows[1])))
+        names = keys(first(rows))
+        cols = NamedTuple{names}(map(k -> [r[k] for r in rows], names))
         @test logpdf(d, rows) ≈ 4 * score
         @test logpdf(d, cols) ≈ 4 * score
         @test logpdf(d, group_records(d, [rows; record])) ≈ 5 * score
