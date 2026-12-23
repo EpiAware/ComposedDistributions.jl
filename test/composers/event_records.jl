@@ -279,20 +279,49 @@ end
             obs_time,
         )
     end
-    # Worked out by hand: the onset is uniform on its day and shared by both
-    # branches, and the admission is integrated over its day, or over all the
-    # times it could have been.
-    for (record, by_hand) in (
-            daily(3.0, 4.0, 9.0, missing, 20.0) => -6.3036332527,
-            daily(3.0, 4.0, missing, 12.0, 20.0) => -5.6708768928,
-            daily(3.0, 4.0, missing, missing, 10.0) => -3.4095689748,
-            daily(missing, 4.0, 9.0, missing, 20.0) => -15.0540042916,
-            daily(3.0, missing, 9.0, missing, 20.0) => -4.781420937,
-            daily(3.0, missing, missing, missing, 6.0) => -2.9395859734,
-            daily(missing, missing, missing, missing, 5.0) => -2.9874809064,
-            daily(0.0, 0.0, missing, 0.0, 5.0) => -39.5511750296,
+    # By midpoint sums: the onset is uniform on its day and shared by both
+    # branches, and the admission is summed over its day, or over all the times
+    # it could have been. The sums are even in the cube root, for events that
+    # share a day.
+    admission, (to_death, to_discharge) = path.components[1],
+        path.components[2].delays
+    day(d, t, start) = cdf(d, t + 1 - start) - cdf(d, t - start)
+    function direct_sum(f, a, b, n)
+        return (b - a) / n * sum((i - 0.5) / n for i in 1:n) do z
+            3 * z^2 * f(a + (b - a) * z^3)
+        end
+    end
+    function after_admission(r, a)
+        r.death === missing || return 0.3 * day(to_death, r.death, a)
+        r.discharge === missing ||
+            return 0.7 * day(to_discharge, r.discharge, a)
+        return 1 - 0.3 * cdf(to_death, r.obs_time - a) -
+            0.7 * cdf(to_discharge, r.obs_time - a)
+    end
+    function given_onset(r, u)
+        reported = r.report === missing ? ccdf(report, r.obs_time - u) :
+            day(report, r.report, u)
+        out = coalesce(r.death, r.discharge, missing)
+        r.admit === missing && out === missing &&
+            return reported * ccdf(admission, r.obs_time - u)
+        from = r.admit === missing ? u : max(u, r.admit)
+        to = r.admit === missing ? out + 1 : r.admit + 1
+        return reported * direct_sum(from, to, 1000) do a
+            pdf(admission, a - u) * after_admission(r, a)
+        end
+    end
+    direct(r) = log(direct_sum(u -> given_onset(r, u), 0, 1, 1000))
+    for record in (
+            daily(3.0, 4.0, 9.0, missing, 20.0),
+            daily(3.0, 4.0, missing, 12.0, 20.0),
+            daily(3.0, 4.0, missing, missing, 10.0),
+            daily(missing, 4.0, 9.0, missing, 20.0),
+            daily(3.0, missing, 9.0, missing, 20.0),
+            daily(3.0, missing, missing, missing, 6.0),
+            daily(missing, missing, missing, missing, 5.0),
+            daily(0.0, 0.0, missing, 0.0, 5.0),
         )
-        @test logpdf(tree, record) ≈ by_hand atol = 2.0e-6
+        @test logpdf(tree, record) ≈ direct(record) atol = 2.0e-6
         @inferred logpdf(tree, record)
     end
 

@@ -354,8 +354,8 @@ end
 # points.
 function _step_panel(f::F, shortest, scale, steep, a, b) where {F}
     start, stop = a - shortest, b - shortest
-    narrow = !steep && _break_value(b - a) <= 1.5 * scale
-    if _break_value(start) >= 0.1 * _break_value(b - a)
+    narrow = !steep && _break_value(b - a) <= _NARROW_SCALES * scale
+    if _break_value(start) >= _CLEAR_START * _break_value(b - a)
         narrow || return _shifted_sum(f, zero(a), _on_rule(a, b, _PANEL_RULE))
         return _shifted_sum(f, zero(a), _on_rule(a, b, _NARROW_RULE))
     end
@@ -382,7 +382,7 @@ function _near_nodes(start, stop, steep)
     from = _break_value(start) > 0 ? start : zero(stop)
     steep && _break_value(start) <= 0 ||
         return _root_nodes(from, stop, Val(6), _NEAR_RULE)
-    split = stop / 1024
+    split = stop * _STEEP_SPLIT
     xs, ws = _root_nodes(from, split, Val(30), _NARROW_RULE)
     ys, vs = _root_nodes(split, stop, Val(6), _PANEL_RULE)
     return (xs..., ys...), (ws..., vs...)
@@ -396,7 +396,18 @@ function _root_nodes(from, stop, ::Val{P}, rule) where {P}
         map((r, w) -> P * r^(P - 1) * width * w / 2, roots, rule.weights)
 end
 
-# The rules `_root_nodes` uses, and the one for a narrow panel.
+# A panel that starts this part of its width or more after a step's shortest
+# time is clear of where the density starts, and needs no root.
+const _CLEAR_START = 0.1
+# Up to this many scales of the step wide, a panel takes half the points.
+const _NARROW_SCALES = 1.5
+# The part of a steep panel given to the 30th root. The 6th root alone is wrong
+# for a shape of 0.1.
+const _STEEP_SPLIT = 1 / 1024
+
+# The rules `_root_nodes` uses, and the one for a narrow panel. "a hidden event
+# before a race" and "events on one day" in the tests hold all of these to direct
+# sums.
 const _NEAR_RULE = _legendre(24)
 const _NARROW_NEAR_RULE = _legendre(12)
 const _NARROW_RULE = _legendre(8)
@@ -462,7 +473,7 @@ end
 function _panel_value(L, u, shortest, vs, ws, values, first)
     half = ws[first] / _PANEL_RULE.weights[1]
     start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
-    -2 < _break_value(start) / _break_value(half) < 0.2 &&
+    -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START &&
         return _near_panel(L, shortest, start, half, values, first)
     return _far_panel(L, u, vs, ws, values, first)
 end

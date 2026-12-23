@@ -241,3 +241,34 @@ end
         chain, merge(open_start, (admit = 3.0, death = 5.0))
     )
 end
+
+@testitem "a very narrow delay has a score" begin
+    using ComposedDistributions, Distributions, Test
+
+    record = (onset = 0.0, report = 3.0, interval = 1.0, obs_time = 10.0)
+    later = (onset = 0.0, report = 3.0, seen = 5.0, interval = 1.0)
+    for sigma in (1.0e-8, 1.0e-16, 1.0e-20)
+        # The report is `e` after an onset spread evenly over its day.
+        step = LogNormal(1.0, sigma)
+        tree = sequential(:onset_report => step)
+        @test logpdf(tree, record) ≈ log(exp(1) - 2)
+        cut = truncated(tree; on = :report)
+        @test logpdf(cut, record) ≈ logpdf(tree, record)
+        chain = sequential(:onset_report => step, :report_seen => Gamma(2.0, 1.0))
+        @test isfinite(logpdf(chain, later))
+    end
+end
+
+@testitem "a windowed event with nothing after it" begin
+    using ComposedDistributions, Distributions, Test
+
+    step = Gamma(2.0, 1.0)
+    chain = sequential(:onset_admit => step, :admit_death => LogNormal(0.5, 0.4))
+    window = (onset = 0.0, admit_lower = 1.0, admit_upper = 3.0)
+    mass = log(cdf(step, 3.0) - cdf(step, 1.0))
+    @test logpdf(sequential(:onset_admit => step), window) ≈ mass
+    @test logpdf(chain, merge(window, (death = missing,))) ≈ mass
+    @test logpdf(
+        sequential(:onset_admit => step), merge(window, (obs_time = 9.0,))
+    ) ≈ mass
+end
