@@ -529,3 +529,16 @@ end
     @test ComposedDistributions.shared_tag(event(tied_back, Symbol("b.c"))) ==
         :inc
 end
+
+@testitem "a truncated leaf compares by its law, not its stored mass" begin
+    using ComposedDistributions, Distributions, EpiAwareADTools, Test
+
+    plain = truncated(Gamma(2.0, 1.0); upper = 10.0)
+    safe = EpiAwareADTools.truncated_ad_safe(Gamma(2.0, 1.0); upper = 10.0)
+    other = truncated(Gamma(2.0, 1.0); upper = 9.0)
+    tree(leaf) = sequential(:a => leaf, :b => shared(:tie, leaf))
+    @test tree(plain) == tree(safe)
+    @test hash(tree(plain)) == hash(tree(safe))
+    @test tree(plain) != tree(other)
+    @test tree(plain) != sequential(:a => plain, :b => shared(:other, plain))
+end
