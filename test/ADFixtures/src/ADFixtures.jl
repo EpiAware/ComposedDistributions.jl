@@ -35,7 +35,7 @@ __precompile__(false)
 using ComposedDistributions
 using ComposedDistributions: event, unflatten, update, reconstruct
 using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
-    Normal, Poisson,
+    Normal, Poisson, Weibull,
     Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
@@ -1221,6 +1221,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(mean(two_ended)) + sum(var(two_ended)) + var(halved)
         end,
         [2.0, 1.5, 1.0], ()
+    )
+    _push!(
+        "Moments of truncated and censored steps",
+        θ -> begin
+            cut_step = truncated(LogNormal(θ[1], θ[2]); upper = 2.0)
+            held_step = censored(Weibull(θ[3], 2.0); upper = 4.0)
+            bounded_chain = sequential(:x => cut_step, :y => held_step)
+            mean(bounded_chain) + var(bounded_chain)
+        end,
+        [0.5, 0.4, 2.0], ()
     )
     _push!(
         "Time between two branches",
