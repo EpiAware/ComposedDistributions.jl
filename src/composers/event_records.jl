@@ -474,19 +474,23 @@ function _value_at(L, u::Real, nxt::_Window, ::_One)
 end
 function _value_at(L, u::Real, nxt::_Window, m::_Nodes)
     vs, ws = _window_nodes(nxt)
-    N = length(_PANEL_RULE.nodes)
-    return sum(1:N:length(vs)) do first
+    values = m.values
+    total = zero(ws[1] * pdf_ad_safe(L, vs[1] - u) * values[1])
+    for first in 1:length(_PANEL_RULE.nodes):length(vs)
         half = ws[first] / _PANEL_RULE.weights[1]
         start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u
-        _break_value(start) >= 2 * _break_value(half) &&
-            return _far_panel(L, u, vs, ws, m.values, first)
-        return _near_panel(L, start, half, m.values, first)
+        near = _break_value(start) < 2 * _break_value(half)
+        total += near ? _near_panel(L, start, half, values, first) :
+            _far_panel(L, u, vs, ws, values, first)
     end
+    return total
 end
 function _far_panel(L, u, vs, ws, values, first)
-    return sum(first:(first + length(_PANEL_RULE.nodes) - 1)) do n
-        ws[n] * pdf_ad_safe(L, vs[n] - u) * values[n]
+    total = zero(ws[first] * pdf_ad_safe(L, vs[first] - u) * values[first])
+    for n in first:(first + length(_PANEL_RULE.nodes) - 1)
+        total += ws[n] * pdf_ad_safe(L, vs[n] - u) * values[n]
     end
+    return total
 end
 
 # A panel that the step can end in after a gap near zero, as when two events
@@ -494,19 +498,23 @@ end
 # zero, so it is integrated on nodes that crowd towards one, and the later
 # message, which is smooth on a panel, is interpolated there. The panel runs
 # from a gap of `start` to one of `start + 2 * half`.
+#
+# Loops, here and above, because Enzyme cannot compile the same sums written
+# with a closure.
 function _near_panel(L, start, half, values, first)
     stop = start + 2 * half
-    none = zero(stop * pdf_ad_safe(L, stop) * values[first])
-    _break_value(stop) > 0 || return none
+    total = zero(stop * pdf_ad_safe(L, stop) * values[first])
+    _break_value(stop) > 0 || return total
     from = _break_value(start) > 0 ? start^(1 / 6) : zero(stop)
-    to = stop^(1 / 6)
-    return sum(eachindex(_NEAR_RULE.nodes)) do k
-        root = from + (to - from) * _NEAR_RULE.nodes[k]
+    width = stop^(1 / 6) - from
+    for k in eachindex(_NEAR_RULE.nodes)
+        root = from + width * _NEAR_RULE.nodes[k]
         gap = root^6
-        weight = 6 * root^5 * (to - from) * _NEAR_RULE.weights[k]
-        weight * pdf_ad_safe(L, gap) *
+        weight = 6 * root^5 * width * _NEAR_RULE.weights[k]
+        total += weight * pdf_ad_safe(L, gap) *
             _interpolate(values, first, (gap - start) / half - 1)
     end
+    return total
 end
 
 # A 24-point rule on `[0, 1]`.
