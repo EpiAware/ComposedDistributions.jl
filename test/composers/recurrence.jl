@@ -200,12 +200,16 @@ end
     @test kernel(ops.death) ≈ masses(cause, lags)
     @test sum(kernel(ops.death)) < sum(masses(node, lags))
 
-    nested = compete(
-        :death => sequential(:a => Gamma(1.0, 1.0), :b => Gamma(1.0, 1.0)),
-        :recover => Gamma(3.0, 2.0)
+    # A cause that is a chain races on its total time, censored once.
+    using ComposedDistributions: observed_distribution
+    chain = sequential(:a => Gamma(1.0, 1.0), :b => Gamma(1.0, 1.0))
+    nested = compete(:death => chain, :recover => Gamma(3.0, 2.0))
+    total = compete(
+        :death => observed_distribution(chain), :recover => Gamma(3.0, 2.0)
     )
-    @test_throws ArgumentError expectation(nested)
-    @test_throws ArgumentError masses(nested, lags)
+    @test keys(expectation(nested)) == (:death, :recover)
+    @test kernel(expectation(nested).death) ≈ kernel(expectation(total).death)
+    @test masses(nested, lags) ≈ masses(total, lags)
 end
 
 @testitem "Expectation lowering: rejected trees" setup = [RecurrenceTrees] begin
@@ -318,22 +322,12 @@ end
     @test_throws ArgumentError expectation(priored)
     @test_throws ArgumentError masses(priored, lags)
 
-    # A nested Choose, and a chain step after a one_of, have no fixed events,
-    # for both the per-event and the single-kernel views.
+    # A nested Choose has no fixed events.
     nested_choose = sequential(
         :a_b => Gamma(1.0, 1.0),
         :pick => choose(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0))
     )
     @test_throws ArgumentError expectation(nested_choose)
-    after_oneof = sequential(
-        :a_b => Gamma(1.0, 1.0),
-        :o => resolve(
-            :c => (Gamma(1.0, 1.0), 0.5), :d => (Gamma(2.0, 1.0), 0.5)
-        ),
-        :z => Gamma(1.0, 1.0)
-    )
-    @test_throws ArgumentError expectation(after_oneof)
-    @test_throws ArgumentError masses(after_oneof, lags)
 
     # A single delay is not a tree.
     @test_throws ArgumentError expectation(Gamma(2.0, 1.0))
@@ -635,4 +629,47 @@ end
         compete(:infect => Exponential(4.0), :isolate => Exponential(8.0))
     )
     @test_throws "`:transmit` outcome" lower(nameless, Expectation)
+
+@testitem "Expectation lowering: a step after a race or split" setup = [
+    RecurrenceTrees,
+] begin
+    # The step starts from whichever outcome happened, so its kernel is the
+    # node's own kernel, the sum over outcomes, convolved with the step.
+    split = resolve(:c => (Gamma(1.0, 1.0), 0.3), :d => (Gamma(2.0, 1.0), 0.7))
+    race = compete(:c => Gamma(1.0, 2.0), :d => Gamma(2.0, 1.0))
+    for node in (split, race)
+        tree = sequential(
+            :a_b => Gamma(1.0, 1.0), :o => node, :z => Gamma(1.5, 1.0)
+        )
+        ops = expectation(tree)
+        @test keys(ops) == Base.tail(event_names(tree))
+        @test kernel(ops[end]) ≈
+            masses((Gamma(1.0, 1.0), masses(node, lags), Gamma(1.5, 1.0)), lags)
+        @test masses(tree, lags) ≈ kernel(ops[end])
+    end
+
+    # A no-event outcome sends nothing on.
+    lost = resolve(:c => (Gamma(1.0, 1.0), 0.4), :none => (no_event(), 0.6))
+    tree = sequential(:o => lost, :z => Gamma(1.5, 1.0))
+    @test sum(expectation(tree)[end].kernel) ≈ 0.4 rtol = 1.0e-6
+end
+
+@testitem "Expectation lowering: a root split of trees" setup = [
+    RecurrenceTrees,
+] begin
+    chain = sequential(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0))
+    root = resolve(:death => (chain, 0.2), :recover => (Gamma(3.0, 1.0), 0.8))
+    ops = expectation(root)
+    @test keys(ops) == Base.tail(event_names(root))
+    two = masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags)
+    @test kernel(ops.death) ≈ 0.2 .* two
+    @test kernel(ops.recover) ≈ 0.8 .* masses(Gamma(3.0, 1.0), lags)
+    @test kernel(ops.death) .+ kernel(ops.recover) ≈ masses(root, lags)
+
+    # A parallel outcome has several endpoints, so it has no single event.
+    fork = resolve(
+        :hosp => (parallel(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0)), 0.3),
+        :home => (Gamma(3.0, 1.0), 0.7)
+    )
+    @test_throws "several endpoints" expectation(fork)
 end
