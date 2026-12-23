@@ -126,15 +126,16 @@ end
         cutoff = 1e-3, width = 1
     )
 
-Lower a branching process to its expected infections and case events.
+Lower a branching process to its expected arrivals and their courses.
 
-The expected infections follow the renewal equation, whose kernel is the
-mean number of contacts times the masses of the contact's `:transmit`
-outcome, a delay that may never happen.
+The expected arrivals of new cases, infections in an epidemic, follow the
+renewal equation, whose kernel is the mean number of contacts times the
+masses of the contact's `:transmit` outcome, a delay that may never happen.
 The kernel's sum is the reproduction number.
-The result is a `NamedTuple`: `infection`, a ComposableRecurrences
-`Recurrence` with that kernel, then one `Convolution` per event of the case
-course, as `lower(case, Expectation)` gives.
+The result is a `NamedTuple`: `arrival`, a ComposableRecurrences
+`Recurrence` with that kernel, then one `Convolution` per event of a case's
+course, as `lower(case, Expectation)` gives, or `course` for a course that
+is a single delay.
 
 The recurrence's input multiplies transmission, so `ones(T)` runs the process
 as built.
@@ -162,7 +163,7 @@ b = branching(Poisson(2.0), Gamma(2.0, 2.0),
     compete(:transmit => Exponential(4.0), :isolate => Exponential(8.0)))
 ops = lower(b, Expectation)
 index = [1.0; zeros(29)]
-infections = ops.infection(ones(30); history = [0.0], add = index)
+arrivals = ops.arrival(ones(30); history = [0.0], add = index)
 ```
 """
 function LoweredDistributions.lower(

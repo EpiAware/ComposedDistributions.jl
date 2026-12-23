@@ -244,11 +244,19 @@ function ComposedDistributions._event_convolutions(
     return NamedTuple{Tuple(names[keep])}(Tuple(ops))
 end
 
+# A delay's own length, cut to `max_delay` when that is shorter; the cut is
+# refused when it leaves out more than `cutoff` of the delay.
+function _capped_lags(l; max_delay, cutoff, width)
+    own = delay_lags(l; cutoff, width)
+    (max_delay === nothing || isinf(max_delay)) && return own
+    return min(own, delay_lags(l; max_delay, cutoff, width))
+end
+
 # A link on its own length. One that is already masses (a one_of outcome's
 # `[p]`) is kept as it is.
 _link_vector(l::AbstractVector; kwargs...) = l
 function _link_vector(l; max_delay, cutoff, width)
-    lags = delay_lags(l; max_delay, cutoff, width)
+    lags = _capped_lags(l; max_delay, cutoff, width)
     return ComposableRecurrences.delay_masses(l, lags; width)
 end
 
@@ -304,8 +312,9 @@ _kernels!(out, d::Choose, prefix) = _no_masses(d, _CHOOSE_WHY)
 
 # --- (iii) a branching process ---------------------------------------------
 
-# The renewal equation of the expected infections: kernel `E[offspring]`
-# times the `:transmit` masses, then the case course on the infections.
+# The renewal equation of the expected arrivals of new cases: kernel
+# `E[offspring]` times the `:transmit` masses, then each case's course on
+# the arrivals.
 function ComposedDistributions._branching_expectation(
         b::Branching; max_delay = nothing, cutoff = 1.0e-3, width = 1
     )
@@ -320,9 +329,9 @@ function ComposedDistributions._branching_expectation(
     _check_no_parent(b.case, "case course")
     masses = _transmit_masses(b.contact; max_delay, cutoff, width)
     k = mean(b.offspring) .* masses
-    infection = _renewal(k)
+    arrival = _renewal(k)
     course = _course_convolutions(b.case; max_delay, cutoff, width)
-    return (; infection, course...)
+    return (; arrival, course...)
 end
 
 # A tree that reads its infector's course has varying leaves.
@@ -363,7 +372,7 @@ end
 
 _course_convolutions(::Nothing; kwargs...) = (;)
 function _course_convolutions(case; kwargs...)
-    return (; case = Convolution(_link_vector(case; kwargs...)))
+    return (; course = Convolution(_link_vector(case; kwargs...)))
 end
 function _course_convolutions(
         case::Union{Sequential, Parallel, AbstractOneOf}; kwargs...

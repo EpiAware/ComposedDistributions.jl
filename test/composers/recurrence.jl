@@ -567,7 +567,7 @@ end
     race = compete(:transmit => Exponential(4.0), :isolate => Exponential(8.0))
     b = branching(Poisson(2.0), Gamma(2.0, 2.0), race)
     ops = expectation(b)
-    @test keys(ops) == (:infection, :case)
+    @test keys(ops) == (:arrival, :course)
 
     # The kernel's sum is R: the mean contacts times the chance a contact
     # transmits before it is blocked.
@@ -576,16 +576,16 @@ end
 
     # Growth satisfies Euler-Lotka with the kernel, the relation
     # ReproductionNumber uses between R, the GT and the growth rate.
-    y = ops.infection(ones(120); history = [0.0], add = [1.0; zeros(119)])
+    y = ops.arrival(ones(120); history = [0.0], add = [1.0; zeros(119)])
     ρ = log(y[end] / y[end - 1])
     @test sum(k .* exp.(-ρ .* (0:(length(k) - 1)))) ≈ 1 rtol = 1.0e-6
 
-    # The case course is applied to the infections.
-    @test ops.case.kernel ≈ masses(Gamma(2.0, 2.0), length(ops.case.kernel))
+    # The course is applied to the arrivals.
+    @test ops.course.kernel ≈ masses(Gamma(2.0, 2.0), length(ops.course.kernel))
 
     # A plain contact always transmits.
     plain = expectation(branching(Poisson(1.3), Gamma(2.0, 1.5)))
-    @test keys(plain) == (:infection,)
+    @test keys(plain) == (:arrival,)
 end
 
 @testitem "Expectation lowering: branching matches simulated trees" setup = [
@@ -604,7 +604,7 @@ end
     ops = lower(b, Expectation; width = w)
     steps = round(Int, T / w)
     index = [1.0; zeros(steps - 1)]
-    y = ops.infection(ones(steps); history = [0.0], add = index)
+    y = ops.arrival(ones(steps); history = [0.0], add = index)
     rng = MersenneTwister(11)
     n = 4000
     totals = map(1:n) do _
