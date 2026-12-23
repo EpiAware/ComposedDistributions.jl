@@ -80,8 +80,7 @@ function _covariate(ctx::Context, name::Symbol)
     return _covariate_named(ctx, name, keys(nt), values(nt))
 end
 
-# The value under `name`, by recursion over the keys: looking a run-time name
-# up in the NamedTuple itself boxes it.
+# The value under `name`, by recursion so that the covariates are not boxed.
 _covariate_named(ctx, name, ::Tuple{}, ::Tuple{}) =
     _throw_missing_covariate(ctx, name)
 function _covariate_named(ctx, name, ks::Tuple, vs::Tuple)

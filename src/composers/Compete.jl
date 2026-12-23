@@ -227,11 +227,12 @@ function _hazard_cause_logpdf(
         c::Compete, j::Int, t::Real, density::F = branch_logdensity
     ) where {F}
     ds = Tuple(c.delays)
+    1 <= j <= length(ds) || throw(BoundsError(ds, j))
     return _add_other_survivals(_cause_density(density, ds, j, t), ds, j, t, 1)
 end
 
-# The density of cause `j`, found by recursion over the causes: indexing a
-# tuple of causes of different types at a run-time `j` boxes it.
+# The density of cause `j`, by recursion so that causes of different types
+# are not boxed.
 _cause_density(density, ds::Tuple{Any}, j, t) = density(first(ds), t)
 function _cause_density(density, ds::Tuple, j, t)
     j == 1 && return density(first(ds), t)

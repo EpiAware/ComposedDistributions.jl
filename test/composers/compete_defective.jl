@@ -457,3 +457,20 @@ end
         @test ForwardDiff.gradient(f, [2.0])[1] ≈ fd rtol = 1.0e-6
     end
 end
+
+@testitem "Compete: scoring a cause of a mixed race does not allocate" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: _hazard_cause_logpdf
+
+    node = compete(
+        :a => Gamma(2.0, 1.5), :b => LogNormal(1.0, 0.5),
+        :c => Exponential(4.0)
+    )
+    score(c, j) = @allocated _hazard_cause_logpdf(c, j, 2.3, logpdf)
+    for j in 1:3
+        score(node, j)
+        @test score(node, j) == 0
+    end
+    @test_throws BoundsError _hazard_cause_logpdf(node, 0, 2.3, logpdf)
+    @test_throws BoundsError _hazard_cause_logpdf(node, 4, 2.3, logpdf)
+end
