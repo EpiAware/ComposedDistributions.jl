@@ -188,11 +188,11 @@ end
         cases = [
             (
                 id = 1, parent = missing, generation = 0, infection_time = 0.0,
-                n_contacts = missing, open = true, course = nothing,
+                n_contacts = 1, open = true, course = nothing,
             ),
             (
                 id = 2, parent = 1, generation = 1, infection_time = 2.0,
-                n_contacts = missing, open = true, course = nothing,
+                n_contacts = 0, open = true, course = nothing,
             ),
         ],
         contacts = [
@@ -284,4 +284,157 @@ end
         [0.0]
     @test_throws ArgumentError branching(Poisson(0.5), gt; seeds = Float64[])
     @test_throws ArgumentError branching(Poisson(0.5), gt; seeds = :daily)
+end
+
+@testitem "branching: every drawn tree can be scored" setup = [
+    BranchingTrees,
+] begin
+    # Times are sums, so the last infection can round to just past `obs_time`.
+    b = branching(Poisson(1.5), case, contact)
+    budgets = (
+        (max_cases = 30,), (max_time = 15.0,), (max_generations = 3,),
+        (max_cases = 30, observed = :infections),
+        (max_generations = 3, observed = :infections),
+    )
+    for seed in 1:200, budget in budgets
+        tree = rand(MersenneTwister(seed), b; max_cases = 200, budget...)
+        @test isfinite(logpdf(b, tree))
+    end
+    # A contact that may never happen is one that had not by `obs_time`.
+    chance = branching(
+        Poisson(2.0), resolve(:transmit => (gt, 0.4), :none => no_event())
+    )
+    for seed in 1:20
+        tree = rand(MersenneTwister(seed), chance; max_time = 10.0)
+        @test isfinite(logpdf(chance, tree))
+    end
+end
+
+@testitem "branching: cases whose contacts were not followed" setup = [
+    BranchingTrees,
+] begin
+    # Two generations, the second not followed: with no course, only the first
+    # case says anything about the number of contacts.
+    b(m) = branching(Poisson(m), gt)
+    for observed in (:contacts, :infections), seed in 1:20
+        tree = rand(
+            MersenneTwister(seed), b(1.5); max_generations = 1, observed
+        )
+        n = first(tree.cases).n_contacts
+        @test logpdf(b(3.0), tree) - logpdf(b(1.5), tree) ≈
+            logpdf(Poisson(3.0), n) - logpdf(Poisson(1.5), n)
+    end
+end
+
+@testitem "branching: the order and ids of the cases do not matter" setup = [
+    BranchingTrees,
+] begin
+    # A child's course depends on when its infector had symptoms.
+    after_infector = varying(
+        t -> Exponential(1 + min(t, 50.0) / 5); covariate = :parent_onset,
+        reference = Exponential(1.0)
+    )
+    b = branching(Poisson(2.0), sequential(:onset => after_infector), gt)
+    tree = rand(MersenneTwister(4), b; max_time = 9.0)
+    @test length(tree.cases) >= 5
+    score = logpdf(b, tree)
+    @test logpdf(b, merge(tree, (cases = reverse(tree.cases),))) ≈ score
+    @test logpdf(b, merge(tree, (contacts = reverse(tree.contacts),))) ≈ score
+    name(id) = id === missing ? missing : "case $id"
+    renamed = merge(
+        tree, (
+            cases = [
+                merge(c, (id = name(c.id), parent = name(c.parent)))
+                    for c in tree.cases
+            ],
+            contacts = [
+                merge(
+                    c, (
+                        infector = name(c.infector),
+                        infectee = name(c.infectee),
+                    )
+                ) for c in tree.contacts
+            ],
+        )
+    )
+    @test logpdf(b, renamed) ≈ score
+    @test_throws "numbered 1, 2" rand(b; given = renamed, max_time = 12.0)
+end
+
+@testitem "branching: the count of infections" setup = [BranchingTrees] begin
+    # `log Σ_n P(n) n! / (n - m)! (1 - p)^(n - m)`, summed in big floats.
+    count_weight = ComposedDistributions._thinned_count_logweight
+    law = NegativeBinomial(0.5, 0.5 / 3.5)
+    function direct(m, p)
+        r, s = big(0.5), big(0.5 / 3.5)
+        total, prob = big(0.0), s^r
+        for n in 0:4000
+            falling = prod(big(n - k) for k in 0:(m - 1); init = big(1.0))
+            total += prob * falling * (1 - big(p))^max(n - m, 0)
+            prob *= (r + n) / (n + 1) * (1 - s)
+        end
+        return Float64(log(total))
+    end
+    for (m, p) in ((0, 0.3), (3, 0.4), (20, 0.1), (60, 0.1))
+        @test count_weight(law, m, p) ≈ direct(m, p)
+        @test invoke(count_weight, Tuple{Any, Int, Any}, law, m, p) ≈
+            direct(m, p)
+    end
+    # Followed for ever: every contact has infected someone.
+    done(m) = (
+        cases = [
+            (
+                id = 1, parent = missing, generation = 0, infection_time = 0.0,
+                n_contacts = 1, open = false, course = nothing,
+            ),
+            (
+                id = 2, parent = 1, generation = 1, infection_time = 2.0,
+                n_contacts = 0, open = false, course = nothing,
+            ),
+        ],
+        contacts = [
+            (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+        ],
+        obs_time = Inf, observed = :infections,
+    )
+    for offspring in (Poisson(0.8), law, Binomial(4, 0.2))
+        @test logpdf(branching(offspring, gt), done(1)) ≈
+            logpdf(offspring, 1) + logpdf(offspring, 0) + logpdf(gt, 2.0)
+    end
+end
+
+@testitem "branching: a tree that contradicts itself is an error" setup = [
+    BranchingTrees,
+] begin
+    b = branching(Poisson(1.0), gt)
+    row(id, parent, time, n) = (;
+        id, parent, generation = 0, infection_time = time, n_contacts = n,
+        open = false, course = nothing,
+    )
+    link = (infector = 1, infectee = 2, outcome = :transmit, time = 2.0)
+    first_case, second = row(1, missing, 0.0, 1), row(2, 1, 2.0, 0)
+    tree(cases, contacts) = (; cases, contacts, obs_time = 10.0)
+    @test isfinite(logpdf(b, tree([first_case, second], [link])))
+    wrong = (
+        "its contact says" => tree([first_case, row(2, 1, 9.0, 0)], [link]),
+        "contact rows" => tree([row(1, missing, 0.0, 3)], [link][1:0]),
+        "contact rows" => tree([row(1, missing, 0.0, missing), second], [link]),
+        "has outcome" => tree(
+            [first_case, second], [merge(link, (outcome = :transmitt,))]
+        ),
+        "after obs_time" => tree(
+            [row(1, missing, 0.0, 1)],
+            [merge(link, (infectee = missing, time = 12.0))]
+        ),
+        "not among the cases" => tree([first_case], [link]),
+        "two cases have the id" => tree([first_case, first_case], [link]),
+        "index cases" => tree(
+            [first_case, second, row(3, missing, 1.0, 0)], [link]
+        ),
+    )
+    for (message, bad) in wrong
+        @test_throws message logpdf(b, bad)
+    end
+    seeded = branching(Poisson(1.0), gt; seeds = [0.0, 1.0])
+    @test_throws "`seeds`" logpdf(seeded, tree([first_case, second], [link]))
 end
