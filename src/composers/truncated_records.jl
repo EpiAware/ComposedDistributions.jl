@@ -60,7 +60,7 @@ function logpdf(t::TruncatedTree{on}, row::NamedTuple) where {on}
         _selection_logprob(t.tree, E, Val(on), row, D)
 end
 function logpdf(t::TruncatedTree, rows::AbstractVector{<:NamedTuple})
-    return sum(r -> logpdf(t, r), rows)
+    return _sum_records(t, rows)
 end
 
 @noinline function _throw_truncation_needs_obs_time(on)

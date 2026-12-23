@@ -220,46 +220,91 @@ function _panel_nodes(edges::Vector{Float64}, kinks::Tuple)
     return us, ws
 end
 
-_no_nodes(kinks::Tuple) = _panel_nodes([0.0], kinks)
-
 # A window with its nodes placed by the events around it.
 _with_panels(o, reaches::Tuple) = o
 function _with_panels(o::_Window, reaches::Tuple)
     kinks = _all_kinks(reaches)
     a, b = _cut_window(o.lo, o.hi, reaches)
     moving = (o.lo, o.hi, kinks...)
-    # Open at an end that no other event closes: only the window's mass is used.
-    isfinite(a) && isfinite(b) ||
-        return _Window(o.lo, o.hi, _no_nodes(moving))
+    isfinite(a) && isfinite(b) || _throw_open_event()
     edges = _panel_edges(
         a, b, kinks, _narrowest(reaches), any(r -> r.steep, reaches)
     )
     return _Window(o.lo, o.hi, _panel_nodes(edges, moving))
 end
 
+@noinline function _throw_open_event()
+    throw(
+        ArgumentError(
+            "nothing in the record or its delays bounds the time of an event " *
+                "that is missing or has an open window; give it a window " *
+                "with two ends"
+        )
+    )
+end
+
 # The log-likelihood `f(obs)` of a chain's events, with the nodes of each window
 # placed.
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
-    _only_masses(obs, D) && return f(obs)
     opened = _open_hidden(obs, steps)
-    any(o -> o isa _Window, opened) || return f(obs)
+    noded = _needing_nodes(opened, D)
+    _none_needed(noded) && return f(opened)
     T = _reach_type(steps, obs, D)
     before = _reach_forward(T, obs, steps, _no_reach(T))
     after = _reach_back(T, obs, steps, D)
-    from_before(r, law) = _with_jumps(r, law, 1)
-    from_after(r, law) = _with_jumps(r, law, -1)
-    reaches = map(
-        tuple, map(from_before, before, (nothing, steps...)),
-        map(from_after, after, (steps..., nothing))
+    return f(
+        _place_nodes(
+            opened, noded, before, after, (nothing, steps...),
+            (steps..., nothing)
+        )
     )
-    return f(map(_with_panels, opened, reaches))
+end
+_none_needed(noded::Tuple) = false
+_none_needed(::Tuple{Vararg{Union{Nothing, _Unseen, _Exact}}}) = true
+
+# Event by event rather than by `map` with a closure, which makes a Mooncake
+# gradient several times slower.
+_place_nodes(::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}) =
+    ()
+function _place_nodes(
+        obs::Tuple, noded::Tuple, before::Tuple, after::Tuple,
+        steps_in::Tuple, steps_out::Tuple
+    )
+    here = _placed(
+        first(obs), first(noded), first(before), first(after),
+        first(steps_in), first(steps_out)
+    )
+    later = _place_nodes(
+        Base.tail(obs), Base.tail(noded), Base.tail(before), Base.tail(after),
+        Base.tail(steps_in), Base.tail(steps_out)
+    )
+    return (here, later...)
+end
+_placed(o, ::Nothing, before, after, step_in, step_out) = o
+function _placed(o, _, before, after, step_in, step_out)
+    reaches = (
+        _with_jumps(before, step_in, 1), _with_jumps(after, step_out, -1),
+    )
+    return _with_panels(o, reaches)
 end
 
-# Whether only the mass of the second event's window is used, which needs no
-# nodes: nothing seen or at risk comes after it.
-_only_masses(obs::Tuple, D) = false
-_only_masses(obs::Tuple{_Anchor, _Window, Vararg{_Unseen}}, ::Nothing) = true
-_only_masses(obs::Tuple{_Anchor, _Window}, D::Real) = true
+# The events whose windows are integrated over by nodes, and `nothing` for the
+# others. The first and the last event seen have closed forms, except that the
+# next step may be at risk after the last.
+_needing_nodes(::Tuple{}, D) = ()
+function _needing_nodes(obs::Tuple, D)
+    o, later = first(obs), Base.tail(obs)
+    o isa _Unseen && return (nothing, _needing_nodes(later, D)...)
+    return (_at_end(o, later, D), _nodes_after(later, D)...)
+end
+_nodes_after(::Tuple{}, D) = ()
+function _nodes_after(obs::Tuple, D)
+    o, later = first(obs), Base.tail(obs)
+    here = _all_unseen(later) ? _at_end(o, later, D) : o
+    return (here, _nodes_after(later, D)...)
+end
+_at_end(o, later::Tuple, D) = nothing
+_at_end(o, later::Tuple{_Unseen, Vararg{_Unseen}}, D::Real) = o
 
 # A missing event between two observed ones happened at some time between them,
 # so it is a window with no ends of its own: the events around it close it.

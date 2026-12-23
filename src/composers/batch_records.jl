@@ -42,10 +42,10 @@ unambiguous. A column table (as `rand(d, n)` returns) is scored by the
 See also: `rand`, [`event_names`](@ref)
 """
 function logpdf(d::Sequential, x::AbstractVector{<:NamedTuple})
-    return sum(logpdf(d, r) for r in x)
+    return _sum_records(d, x)
 end
 function logpdf(d::Parallel, x::AbstractVector{<:NamedTuple})
-    return sum(logpdf(d, r) for r in x)
+    return _sum_records(d, x)
 end
 
 @doc """
@@ -83,7 +83,7 @@ function logpdf(
         kind::Union{Symbol, Nothing} = nothing
     )
     kind === nothing || return logpdf(_pick(d, kind), x)
-    return sum(logpdf(d, r) for r in x)
+    return _sum_records(d, x)
 end
 
 # Independent count draw of a standalone one_of node (`Resolve`/`Compete`): a
