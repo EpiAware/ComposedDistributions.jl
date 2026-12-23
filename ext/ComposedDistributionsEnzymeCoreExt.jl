@@ -13,10 +13,8 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep, _needs_panels,
     _cut_window, _panel_edges, _deep_quantile, _far_quantile,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
-    _time_at, _settle, _fitted, _case_covariates, _contact_covariates,
-    _course_record, _case_horizon, _contact_count, _tree_index,
-    _contact_time, _contact_record, _count_cutoff, _seed_times,
-    _seed_horizon, _score_type, _tree_data
+    _time_at, _settle, _fitted, _tree_index, _parent_events, _data_table,
+    _count_cutoff, _score_type
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
@@ -100,19 +98,11 @@ function EnzymeRules.reverse(
     return map(x -> x isa Active ? unknown : nothing, xs)
 end
 
-# What is read from the rows of a transmission tree is data when the tree is in
-# a `Ref`, which it is when none of its times is being fitted.
-EnzymeRules.inactive(::typeof(_tree_data), args...) = nothing
-EnzymeRules.inactive(::typeof(_case_covariates), b, ::Ref, index, i) = nothing
-EnzymeRules.inactive(::typeof(_contact_covariates), b, ::Ref, i) = nothing
-EnzymeRules.inactive(::typeof(_course_record), ::Ref, i) = nothing
-EnzymeRules.inactive(::typeof(_case_horizon), ::Ref, i) = nothing
-EnzymeRules.inactive(::typeof(_contact_count), args...) = nothing
+# Where the rows of a transmission tree are is an index, and what is read from
+# them is data when none of its times is being fitted.
 EnzymeRules.inactive(::typeof(_tree_index), args...) = nothing
-EnzymeRules.inactive(::typeof(_contact_time), ::Ref, j) = nothing
-EnzymeRules.inactive(::typeof(_contact_record), names, ::Ref, i, j) = nothing
-EnzymeRules.inactive(::typeof(_seed_times), ::Ref) = nothing
-EnzymeRules.inactive(::typeof(_seed_horizon), ::Ref, prev) = nothing
+EnzymeRules.inactive(::typeof(_data_table), args...) = nothing
+EnzymeRules.inactive(::typeof(_parent_events), args...) = nothing
 
 # Where a count sum stops is chosen from the parameters, like a node count.
 EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
