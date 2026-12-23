@@ -554,7 +554,8 @@ end
 # --- the walk from the last event back to the first --------------------------
 
 # The log-likelihood of events `obs` linked in order by `steps` (step `k` runs
-# from event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
+# from event `k` to event `k + 1`), with follow-up time `D` (`nothing` for
+# none).
 function _anchored_loglik(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
     return _on_mesh(steps, _close_windows(obs, D), D) do placed

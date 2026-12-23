@@ -72,7 +72,8 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # So are the panels of a windowed or hidden event, whose edges take a delay's
 # derivative back in `_panel_nodes`.
 for f in (
-        _law_scale, _is_steep, _deep_quantile, _deep_start, _far_quantile, _peak,
+        _law_scale, _is_steep, _deep_quantile, _deep_start, _far_quantile,
+        _peak,
     )
     @eval Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof($f), Any}
 end
