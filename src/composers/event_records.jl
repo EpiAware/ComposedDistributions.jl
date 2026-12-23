@@ -237,6 +237,7 @@ struct _OutcomeLaw{D, P} <: UnivariateDistribution{Continuous}
     p::P
 end
 pdf(d::_OutcomeLaw, x::Real) = d.p * pdf_ad_safe(d.dist, x)
+logpdf(d::_OutcomeLaw, x::Real) = log(d.p) + logpdf_ad_safe(d.dist, x)
 cdf(d::_OutcomeLaw, x::Real) = d.p * cdf_ad_safe(d.dist, x)
 function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
     return L.p * _uniform_window_mass(L.dist, w, hi, lo)
@@ -271,6 +272,7 @@ struct _QuadratureConvolution{A, B} <: UnivariateDistribution{Continuous}
     first::A
     second::B
 end
+logpdf(d::_QuadratureConvolution, x::Real) = log(pdf(d, x))
 function pdf(d::_QuadratureConvolution, x::Real)
     return _over_first(u -> pdf_ad_safe(d.second, x - u), d, x)
 end
@@ -327,8 +329,15 @@ function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     ) / w
 end
 
-# The mass of `L` on `(a, b]`: a cdf difference.
-_window_mass(L, a, b) = cdf_ad_safe(L, b) - cdf_ad_safe(L, a)
+# The mass of `L` on `(a, b]`: a difference of cdfs or, past the median, of
+# survivals, which do not both round to one far from the delay.
+function _window_mass(L, a, b)
+    below = cdf_ad_safe(L, a)
+    _break_value(below) > 0.5 &&
+        return ccdf_ad_safe(L, a) - ccdf_ad_safe(L, b)
+    return cdf_ad_safe(L, b) - below
+end
+_window_mass(L::_OutcomeLaw, a, b) = L.p * _window_mass(L.dist, a, b)
 
 # A race outcome's cdf is itself an integral of its density, so laws built on
 # it integrate that density instead, once, over the window.
@@ -389,8 +398,12 @@ end
 # mass of a step between a windowed start and a windowed end.
 function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
     G = convolved(Uniform(0.0, w), L)
-    return cdf_ad_safe(G, hi) - cdf_ad_safe(G, lo)
+    mass = cdf_ad_safe(G, hi) - cdf_ad_safe(G, lo)
+    _break_value(mass) > _FAR_MASS && return mass
+    # The difference is mostly rounding this far from the delay.
+    return _quadrature_window_mass(L, w, hi, lo)
 end
+const _FAR_MASS = 1.0e-8
 
 # The 32-point Gauss-Legendre rule on `[-1, 1]`, held as tuples so the node
 # maps keep a concrete type.
@@ -412,25 +425,37 @@ _nodes_start(o::_Window) = o.mesh[3]
 
 # --- messages between anchors -------------------------------------------------
 
-# The message an anchor sends back: `_One` when nothing after it constrains it,
-# a number for an exact anchor, values on its window's nodes otherwise.
+# The message an anchor sends back, which is the likelihood of what follows it:
+# `_One` when nothing does, its log for an exact anchor, and values on the
+# window's nodes otherwise.
 struct _One end
-# Values on a window's nodes: a tuple or a vector, as the quadrature rule gives.
-const _NodeValues = Union{Tuple, AbstractVector}
-_scalar(::_One) = true
-_scalar(m::Real) = m
+# `exp(scale) .* values` on a window's nodes. `values` is a tuple or a vector,
+# as the quadrature rule gives. `scale` holds the log-likelihood of exact events,
+# whose densities could underflow if they were multiplied.
+struct _Nodes{V <: Union{Tuple, AbstractVector}, S <: Real}
+    values::V
+    scale::S
+end
+_log_scale(::_One) = false
+_log_scale(m::Real) = m
+_log_scale(m::_Nodes) = m.scale
 
 # The message at anchor `o` from the next anchor `nxt` (message `m`), with `L`
 # the law between them.
-_anchor_message(L, o::_Exact, nxt, m) = _message_at(L, o.t, nxt, m)
+function _anchor_message(L, o::_Exact, nxt::_Exact, m)
+    return logpdf(L, nxt.t - o.t) + _log_scale(m)
+end
+function _anchor_message(L, o::_Exact, nxt::_Window, m)
+    return log(_value_at(L, o.t, nxt, m)) + _log_scale(m)
+end
 # A panel starts where the step from an exact time can first end, so its density
 # is smooth, or has its infinite start in the short panels, on every panel.
-function _anchor_message(L, o::_Exact, nxt::_Window, m::_NodeValues)
-    return _node_message(L, o.t, nxt, m)
+function _anchor_message(L, o::_Exact, nxt::_Window, m::_Nodes)
+    return log(_node_value(L, o.t, nxt, m)) + _log_scale(m)
 end
 function _anchor_message(L, o::_Window, nxt, m)
     us, _ = _window_nodes(o)
-    return _node_map(u -> _message_at(L, u, nxt, m), us)
+    return _Nodes(_node_map(u -> _value_at(L, u, nxt, m), us), _log_scale(m))
 end
 
 # `map` over the window's nodes: over a tuple as long as the rule, `map`
@@ -440,19 +465,22 @@ function _node_map(f::F, us::NTuple{N, Any}) where {F, N}
 end
 _node_map(f::F, us::AbstractVector) where {F} = map(f, us)
 
-_message_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u) * _scalar(m)
-function _message_at(L, u::Real, nxt::_Window, ::_One)
+# The message at a time `u`, without the scale of `m`.
+_value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
+function _value_at(L, u::Real, nxt::_Window, ::_One)
     return _window_mass(L, nxt.lo - u, nxt.hi - u)
 end
-function _message_at(L, u::Real, nxt::_Window, m::_NodeValues)
-    u >= nxt.lo && return _overlap_message(L, u, nxt, m)
-    return _node_message(L, u, nxt, m)
+function _value_at(L, u::Real, nxt::_Window, m::_Nodes)
+    u >= nxt.lo && return _overlap_value(L, u, nxt, m)
+    return _node_value(L, u, nxt, m)
 end
-function _node_message(L, u::Real, nxt::_Window, m::_NodeValues)
+function _node_value(L, u::Real, nxt::_Window, m::_Nodes)
     vs, ws = _window_nodes(nxt)
     # Two windows on the same day share nodes, so a gap can be exactly zero:
     # the AD-safe density is zero there with a zero derivative, not NaN.
-    return sum(ws[n] * pdf_ad_safe(L, vs[n] - u) * m[n] for n in eachindex(vs))
+    return sum(
+        ws[n] * pdf_ad_safe(L, vs[n] - u) * m.values[n] for n in eachindex(vs)
+    )
 end
 
 # The same integral when the step starts inside the next window, as when two
@@ -460,15 +488,15 @@ end
 # zero, so each node stands for its own cell of the window and is weighted by
 # the probability that the step ends in that cell. The cells follow epidisttree
 # (https://github.com/epinowcast/epidisttree).
-function _overlap_message(L, u::Real, nxt::_Window, m::_NodeValues)
+function _overlap_value(L, u::Real, nxt::_Window, m::_Nodes)
     _, ws = _window_nodes(nxt)
     edge = _nodes_start(nxt)
     below = cdf_ad_safe(L, edge - u)
-    total = zero(below * first(m))
+    total = zero(below * first(m.values))
     for n in eachindex(ws)
         edge += ws[n]
         upto = cdf_ad_safe(L, edge - u)
-        total += (upto - below) * m[n]
+        total += (upto - below) * m.values[n]
         below = upto
     end
     return total
@@ -481,54 +509,56 @@ function _tail_message(o, D::Real, after)
     after === nothing && return _One()
     return _at_risk(after, o, D)
 end
-_at_risk(T, o::_Exact, D::Real) = ccdf_ad_safe(T, D - o.t)
+_at_risk(T, o::_Exact, D::Real) = logccdf_ad_safe(T, D - o.t)
 function _at_risk(T, o::_Window, D::Real)
     us, _ = _window_nodes(o)
-    return _node_map(u -> ccdf_ad_safe(T, D - u), us)
+    return _Nodes(_node_map(u -> ccdf_ad_safe(T, D - u), us), false)
 end
 
-# The first anchor's total: its time is exact, or uniform on its window.
-_first_total(o::_Exact, m) = _scalar(m)
-_first_total(o::_Window, ::_One) = true
-_first_total(o::_Window, m::Real) = m
-function _first_total(o::_Window, m::_NodeValues)
+# The first anchor's log-likelihood: its time is exact, or uniform on its
+# window.
+_first_total(o, m) = _log_scale(m)
+function _first_total(o::_Window, m::_Nodes)
     _, ws = _window_nodes(o)
-    return sum(ws[n] * m[n] for n in eachindex(ws)) / (o.hi - o.lo)
+    total = sum(ws[n] * m.values[n] for n in eachindex(ws))
+    return log(total / (o.hi - o.lo)) + _log_scale(m)
 end
 
 # The first anchor with its next anchor, using a closed form where nothing
 # later depends on the windowed times.
-_first_segment(L, o::_Exact, nxt, m) = _scalar(_anchor_message(L, o, nxt, m))
+_first_segment(L, o::_Exact, nxt, m) = _log_scale(_anchor_message(L, o, nxt, m))
 function _first_segment(L, o::_Window, nxt::_Exact, m)
     mass = _window_mass(L, nxt.t - o.hi, nxt.t - o.lo)
-    return mass / (o.hi - o.lo) * _scalar(m)
+    return log(mass / (o.hi - o.lo)) + _log_scale(m)
 end
 function _first_segment(L, o::_Window, nxt::_Window, ::_One)
-    return _uniform_window_mass(L, o.hi - o.lo, nxt.hi - o.lo, nxt.lo - o.lo)
+    return log(
+        _uniform_window_mass(L, o.hi - o.lo, nxt.hi - o.lo, nxt.lo - o.lo)
+    )
 end
-function _first_segment(L, o::_Window, nxt::_Window, m::_NodeValues)
+function _first_segment(L, o::_Window, nxt::_Window, m::_Nodes)
     # The start is uniform on its window, so it integrates out exactly and only
     # the next event's time is left to the nodes.
     vs, ws = _window_nodes(nxt)
     total = sum(
-        ws[n] * _window_mass(L, vs[n] - o.hi, vs[n] - o.lo) * m[n]
+        ws[n] * _window_mass(L, vs[n] - o.hi, vs[n] - o.lo) * m.values[n]
             for n in eachindex(vs)
     )
-    return total / (o.hi - o.lo)
+    return log(total / (o.hi - o.lo)) + _log_scale(m)
 end
 
 # --- the walk from the last event back to the first --------------------------
 
-# The likelihood of events `obs` linked in order by `steps` (step `k` runs from
+# The log-likelihood of events `obs` linked in order by `steps` (step `k` runs from
 # event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
-function _anchored_likelihood(steps::Tuple, obs::Tuple, D)
+function _anchored_loglik(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
     return _on_mesh(steps, _close_windows(obs, D), D) do placed
         _from_tail(placed, steps, D, nothing, _Total())
     end
 end
 
-# Where the walk ends: the record's total likelihood, or the message at the
+# Where the walk ends: the record's log-likelihood, or the message at the
 # first event (an anchor), for a branch that shares its first event with others.
 struct _Total end
 struct _AtFirst end
@@ -550,7 +580,7 @@ function _from_tail(obs::Tuple, steps::Tuple, D, after, fin)
     return _from_tail(last(obs), obs, steps, D, after, fin)
 end
 function _from_tail(::_Unseen, obs::Tuple, steps::Tuple, D, after, fin)
-    length(obs) == 1 && return true
+    length(obs) == 1 && return false
     return _from_tail(Base.front(obs), Base.front(steps), D, last(steps), fin)
 end
 function _from_tail(o::_Anchor, obs::Tuple, steps::Tuple, D, after, fin)
@@ -588,7 +618,7 @@ function _chain_event_logpdf(d::Sequential, ::Val{E}, row::NamedTuple) where {E}
     return _chain_event_logpdf(c, c.components[end], obs, _follow_up(row))
 end
 function _chain_event_logpdf(d::Sequential, last, obs::Tuple, D)
-    return log(_anchored_likelihood(Tuple(d.components), obs, D))
+    return _anchored_loglik(Tuple(d.components), obs, D)
 end
 
 # A chain whose last step is a Resolve or Compete: the observed outcome's
@@ -622,18 +652,18 @@ end
 
 function _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D, ::Val{0})
     steps, obs = (leaves..., node), (chain_obs..., _Unseen())
-    return log(_anchored_likelihood(steps, obs, D))
+    return _anchored_loglik(steps, obs, D)
 end
 function _one_of_tail_logpdf(
         leaves, node, chain_obs, outcome_obs, D, ::Val{i}
     ) where {i}
     if node isa Resolve && node.delays[i] isa NoEvent
-        return log(_anchored_likelihood(leaves, chain_obs, nothing)) +
+        return _anchored_loglik(leaves, chain_obs, nothing) +
             log(node.branch_probs[i])
     end
     law = _outcome_sublaw(node, Val(i))
     steps, obs = (leaves..., law), (chain_obs..., outcome_obs[i])
-    return log(_anchored_likelihood(steps, obs, D))
+    return _anchored_loglik(steps, obs, D)
 end
 
 # A chain of leaves, optionally ending in a terminal Resolve or Compete, is
@@ -704,7 +734,7 @@ end
 
 function _parallel_total(branches::Tuple, origin, rest::Tuple, D)
     msg = _branch_messages(branches, origin, rest, D)
-    return log(_first_total(origin, msg))
+    return _first_total(origin, msg)
 end
 
 # What each branch's events say about when the origin was.
@@ -748,7 +778,7 @@ function _branch_messages(branches::Tuple, origin, rest::Tuple, D)
     block = ntuple(i -> rest[i], Val(n))
     others = ntuple(i -> rest[n + i], Val(length(rest) - n))
     m = _branch_message(b, origin, block, D)
-    return _mul(m, _branch_messages(Base.tail(branches), origin, others, D))
+    return _combine(m, _branch_messages(Base.tail(branches), origin, others, D))
 end
 
 # One branch's message at the origin. A one_of branch is one step to the
@@ -763,7 +793,7 @@ function _one_of_message(b, origin, block, D, ::Val{0})
     return _message_to_first((b,), (origin, _Unseen()), D)
 end
 function _one_of_message(b, origin, block, D, ::Val{i}) where {i}
-    b isa Resolve && b.delays[i] isa NoEvent && return b.branch_probs[i]
+    b isa Resolve && b.delays[i] isa NoEvent && return log(b.branch_probs[i])
     law = _outcome_sublaw(b, Val(i))
     return _message_to_first((law,), (origin, block[i]), D)
 end
@@ -774,13 +804,30 @@ _branch_nevents(b::AbstractOneOf) = length(b.delays)
 _branch_steps(b) = (b,)
 _branch_steps(b::Sequential) = Tuple(b.components)
 
-_mul(::_One, ::_One) = _One()
-_mul(::_One, b) = b
-_mul(a, ::_One) = a
-_mul(a::Real, b::Real) = a * b
-_mul(a::_NodeValues, b::_NodeValues) = a .* b
-_mul(a::Real, b::_NodeValues) = a .* b
-_mul(a::_NodeValues, b::Real) = a .* b
+# The same message with its largest value at one, so that a product of two does
+# not underflow.
+function _rescaled(m::_Nodes)
+    # A loop, because the type of a `maximum` nested in the sums around it is
+    # not inferred.
+    peak = first(m.values)
+    for v in m.values
+        peak = _break_value(v) > _break_value(peak) ? v : peak
+    end
+    _break_value(peak) > 0 || return _Nodes(m.values, m.scale + zero(peak))
+    return _Nodes(m.values ./ peak, m.scale + log(peak))
+end
+
+# Two messages at one anchor, multiplied.
+_combine(::_One, ::_One) = _One()
+_combine(::_One, b) = b
+_combine(a, ::_One) = a
+_combine(a::Real, b::Real) = a + b
+function _combine(a::_Nodes, b::_Nodes)
+    x, y = _rescaled(a), _rescaled(b)
+    return _Nodes(x.values .* y.values, x.scale + y.scale)
+end
+_combine(a::Real, b::_Nodes) = _Nodes(b.values, a + b.scale)
+_combine(a::_Nodes, b::Real) = _Nodes(a.values, a.scale + b)
 
 # Only branches starting at the shared origin are scored by event time here: a
 # leaf delay, or a chain of leaf delays. A leaf edge named for another event

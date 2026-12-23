@@ -1066,6 +1066,31 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [50.0, 2.0], ()
     )
+    # Events so far out that their densities multiply to nothing, and that the
+    # cdf at both ends of a day rounds to one.
+    _push!(
+        "Records far from the model logpdf",
+        θ -> begin
+            steps = sequential(
+                :onset_admit => Exponential(θ[1]),
+                :admit_death => Gamma(2.0, θ[2])
+            )
+            shared = parallel(
+                :onset_admit => Exponential(θ[1]),
+                :onset_report => Exponential(θ[2])
+            )
+            logpdf(steps, (onset = 0.0, admit = 800.0, death = 900.0)) +
+                logpdf(
+                steps, (onset = 0.0, admit = 50.0, death = 90.0, interval = 1.0)
+            ) + logpdf(
+                shared, (
+                    onset = missing, onset_lower = 0.0, onset_upper = 1.0,
+                    admit = 500.0, report = 500.0,
+                )
+            )
+        end,
+        [1.0, 1.5], ()
+    )
     # Times that are fitted, in a chain and at the ends of a window.
     _push!(
         "Chain with a fitted event time and follow-up logpdf",

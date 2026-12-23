@@ -239,7 +239,7 @@ function _with_panels(o::_Window, reaches::Tuple)
     return _Window(o.lo, o.hi, (us, ws, _follow_edge(first(edges), moving)))
 end
 
-# The likelihood `f(obs)` of a chain's events, with panels where a window needs
+# The log-likelihood `f(obs)` of a chain's events, with panels where a window needs
 # them. `f` is called in two places so that each is compiled for one kind of
 # window.
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
