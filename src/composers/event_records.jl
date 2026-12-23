@@ -403,11 +403,12 @@ function _value_at(L, u::Real, nxt::_Window, m::_Nodes)
     vs, ws = _window_nodes(nxt)
     values = m.values
     total = zero(ws[1] * pdf_ad_safe(L, vs[1] - u) * values[1])
+    shortest = _shortest(L)
     for first in 1:length(_PANEL_RULE.nodes):length(vs)
         half = ws[first] / _PANEL_RULE.weights[1]
-        start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u
+        start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
         near = _break_value(start) < 0.2 * _break_value(half)
-        total += near ? _near_panel(L, start, half, values, first) :
+        total += near ? _near_panel(L, shortest, start, half, values, first) :
             _far_panel(L, u, vs, ws, values, first)
     end
     return total
@@ -420,26 +421,26 @@ function _far_panel(L, u, vs, ws, values, first)
     return total
 end
 
-# A panel that the step can end in after a gap near zero, as when two events
-# share a day. The step's density may be infinite or not smooth at a gap of
-# zero, so it is integrated on nodes that crowd towards one, and the later
-# message, which is smooth on a panel, is interpolated there. The panel runs
-# from a gap of `start` to one of `start + 2 * half`.
+# A panel that the step can end in after close to its shortest time, as when two
+# events share a day. The step's density may be infinite or not smooth there, so
+# it is integrated on nodes that crowd towards it, and the later message, which
+# is smooth on a panel, is interpolated. The panel runs from `start` to
+# `start + 2 * half` past the shortest time.
 #
 # Loops, here and above, because Enzyme cannot compile the same sums written
 # with a closure.
-function _near_panel(L, start, half, values, first)
+function _near_panel(L, shortest, start, half, values, first)
     stop = start + 2 * half
-    total = zero(stop * pdf_ad_safe(L, stop) * values[first])
+    total = zero(stop * pdf_ad_safe(L, shortest + stop) * values[first])
     _break_value(stop) > 0 || return total
     from = _break_value(start) > 0 ? start^(1 / 6) : zero(stop)
     width = stop^(1 / 6) - from
     for k in eachindex(_NEAR_RULE.nodes)
         root = from + width * _NEAR_RULE.nodes[k]
-        gap = root^6
+        past = root^6
         weight = 6 * root^5 * width * _NEAR_RULE.weights[k]
-        total += weight * pdf_ad_safe(L, gap) *
-            _interpolate(values, first, (gap - start) / half - 1)
+        total += weight * pdf_ad_safe(L, shortest + past) *
+            _interpolate(values, first, (past - start) / half - 1)
     end
     return total
 end

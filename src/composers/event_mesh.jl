@@ -64,6 +64,7 @@ function _near_end(d)
 end
 # A race or a split is no earlier than the earliest of its delays. Its own
 # quantile is a search that takes Enzyme minutes to compile.
+@noinline _deep_quantile(d) = _break_value(quantile(d, 1.0e-16))
 @noinline _deep_start(d)::Float64 = _try_or(() -> _deep_quantile(d), -Inf)
 _deep_start(::NoEvent) = Inf
 _deep_start(d::_OutcomeLaw) = _deep_start(d.dist)
