@@ -22,6 +22,7 @@ part by giving its own type a method.
 module ComposedDistributionsComposableRecurrencesExt
 
 using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
+    EpiAwareADTools,
     Choose,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
     Varying, _HazardCauseDelay, _flat_event_names, component_names,
@@ -156,7 +157,10 @@ _race_cause(c) = _is_tree(c) ? observed_distribution(c) : c
 
 function _check_leaf_causes(d::Compete)
     for (k, delay) in enumerate(d.delays)
-        _loses_own_masses(delay) && _no_masses(
+        # Which method gives a cause's masses is found by reflection, which
+        # the AD backends cannot follow; it decides only whether to throw.
+        loses() = _loses_own_masses(delay)::Bool
+        EpiAwareADTools.nondifferentiable(loses)() && _no_masses(
             d,
             "cause $k is a $(nameof(typeof(delay))), whose own " *
                 "`delay_masses` differ from censoring its cdf; the race " *
