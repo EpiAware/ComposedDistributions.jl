@@ -18,7 +18,7 @@ module ComposedDistributionsCensoredDistributionsExt
 
 using ComposedDistributions: ComposedDistributions,
     AbstractComposedDistribution, AbstractContext, Shared, Uncertain,
-    has_uncertain, has_varying, shared_tag, _lower
+    has_uncertain, has_varying, shared_tag, _lower, _LoweredTime
 using CensoredDistributions: CensoredDistributions, IntervalCensored,
     PrimaryCensored, get_dist, get_primary_event, interval_censored,
     interval_width, is_regular_intervals, primary_censored, solver_method,
@@ -80,19 +80,22 @@ end
 # Resolve/Compete resolves) is lowered to it, and that time is censored; any
 # other tree is refused with the reason.
 
+# The same verbs apply again to a tree that waits for its parameters.
+const _Tree = Union{AbstractComposedDistribution, _LoweredTime}
+
 function CensoredDistributions.primary_censored(
-        d::AbstractComposedDistribution, primary_event; kwargs...
+        d::_Tree, primary_event; kwargs...
     )
     censor = x -> primary_censored(x, primary_event; kwargs...)
     return _lower(d, censor, "primary_censored")
 end
 function CensoredDistributions.interval_censored(
-        d::AbstractComposedDistribution, interval::Real
+        d::_Tree, interval::Real
     )
     return _lower(d, x -> interval_censored(x, interval), "interval_censored")
 end
 function CensoredDistributions.interval_censored(
-        d::AbstractComposedDistribution, boundaries::AbstractVector{<:Real}
+        d::_Tree, boundaries::AbstractVector{<:Real}
     )
     return _lower(
         d, x -> interval_censored(x, boundaries), "interval_censored"
