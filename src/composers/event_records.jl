@@ -4,14 +4,14 @@
 # exact time into the window `[t, t + interval)`, and `obs_time` is the record's
 # follow-up time.
 #
-# The likelihood is built from the observed events (the anchors). Between two
-# consecutive anchors the steps, including any whose events are missing, act as
-# one law: their convolution. A windowed anchor's time is integrated over its
-# window, with the first anchor's time uniform on its window. After the last
-# anchor, a record with a follow-up time adds the probability that the next
-# event had not happened by then. Each anchor passes a message back to the one
-# before it: a number for an exact anchor, values on Gauss-Legendre nodes for a
-# windowed one; the common cases use closed-form cdf differences instead.
+# The likelihood is built from the observed events (the anchors). A windowed
+# anchor's time is integrated over its window, with the first anchor's time
+# uniform on its window, and an event missing between two anchors is integrated
+# over all the times it could have been. After the last anchor, a record with a
+# follow-up time adds the probability that the next event had not happened by
+# then. Each anchor passes a message back to the one before it: a number for an
+# exact anchor, values on Gauss-Legendre nodes for a windowed one; the common
+# cases use closed-form cdf differences instead.
 #
 # A record's shape (which events are exact, windowed or missing, and whether it
 # carries `interval` or `obs_time`) is read from its field names and types, so
