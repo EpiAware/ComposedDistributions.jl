@@ -31,63 +31,82 @@ The outcome that did not occur is `missing`.
 ```@example censoring
 rng = Xoshiro(42)
 draws = [
-    event_record(tree, rand(rng, tree); origin = 35 * rand(rng)) for _ in 1:100
+    event_record(tree, rand(rng, tree); origin = 40 * rand(rng)) for _ in 1:600
 ]
 first(draws)
 ```
 
 A line list keeps the day of each event, so every time is floored and `interval = 1` reads each one as a window `[day, day + 1)`.
 The list was assembled on day 40, so events after that are not yet seen and `obs_time = 40` marks the follow-up.
-Every third case has no admission date.
+A third of admission dates were never written down.
 
 ```@example censoring
-D = 40.0
-by_day(t) = t === missing ? missing : floor(t)
-seen(t) = t === missing || t > D ? missing : t
+D, lost = 40.0, 1 / 3
+seen(t) = t === missing || t > D ? missing : floor(t)
 
-function line_list(r, k)
-    times = map(t -> by_day(seen(t)), r)
-    times = k % 3 == 0 ? merge(times, (admit = missing,)) : times
+function line_list(rng, r)
+    times = map(seen, r)
+    times = rand(rng) < lost ? merge(times, (admit = missing,)) : times
     return merge(times, (interval = 1.0, obs_time = D))
 end
 
-records = [line_list(r, k) for (k, r) in enumerate(draws)]
-records[1:4]
+records = [line_list(rng, r) for r in draws]
+first(records, 4)
 ```
 
-The records now mix four shapes:
+`logpdf` scores each record by what it holds:
 
-- every event known to a day;
-- a missing admission, so onset and outcome are linked by the convolution of both steps;
-- an admission but no outcome by day 40, which scores the probability the case was still in hospital;
-- both the admission and the outcome missing.
+- every event known to a day: each step's delay, over the windows at both ends;
+- an outcome but no admission: the two steps joined into one delay;
+- an admission but no outcome: the probability that the case was still in hospital on day 40;
+- neither: the probability that the case had **not been admitted** by day 40.
 
-## Scoring the records
+## Dates that were lost
 
-`logpdf` scores each record by its own shape, and the sum is the log-likelihood of the line list.
+The last shape is only right if a blank admission means that it had not happened.
+Here it can also mean that the date was lost, and scoring those cases as not admitted makes the delay look longer than it is.
+
+Such a case is a mix of the two.
+With the share of dates lost, it was admitted at some time by day 40 and the date was lost, or it was not admitted yet.
 
 ```@example censoring
-loglik(scale) = sum(r -> logpdf(model(scale), r), records)
-loglik(1.5)
+function with_lost_dates(tree, r)
+    all(ismissing, (r.admit, r.death, r.recover)) || return logpdf(tree, r)
+    window = (admit_lower = r.onset, admit_upper = D)
+    admitted = logpdf(tree, merge(r, window))
+    not_yet = logpdf(tree, r)
+    return log(lost * exp(admitted) + exp(not_yet))
+end
+nothing # hide
 ```
-
-Profiling the onset-to-admission scale peaks close to 1.5, the value the records were drawn with.
 
 ```@example censoring
-scales = 1.0:0.1:2.0
-ll = loglik.(scales)
-scales[argmax(ll)]
+using CairoMakie
+
+scales = 1.1:0.05:2.4
+profile(score) = [sum(r -> score(model(s), r), records) for s in scales]
+relative(ll) = ll .- maximum(ll)
+
+fig = Figure(size = (600, 350))
+ax = Axis(fig[1, 1]; xlabel = "mean days from onset to admission",
+    ylabel = "log-likelihood below its peak", limits = (nothing, (-8, 0.5)))
+lines!(ax, 2 .* scales, relative(profile(logpdf)); label = "blank is not admitted")
+lines!(ax, 2 .* scales, relative(profile(with_lost_dates)); label = "blank may be lost")
+vlines!(ax, [3.0]; color = :black, linestyle = :dash, label = "truth")
+axislegend(ax; position = :rb)
+fig
 ```
 
-The same function can be passed to an optimiser or a sampler.
-Each record shape compiles once, so a fit pays the compile cost only on its first evaluation.
+The share of dates lost is usually unknown.
+Cases with an outcome were certainly admitted, so the share of them with no admission date estimates it.
 
 ## What a record costs
 
 The cost of a record follows what it observes, not the size of the tree.
 
 - An exact event scores a density.
-- A window integrates its event over the window, with a closed form where one exists.
+- A window integrates its event over the window, with a closed form where one exists. A window that is wide beside the delays around it takes more points.
+- A window may have `Inf` as its upper end, which means that only its lower end is known.
 - A missing event convolves the steps either side of it into one delay.
 - A follow-up time adds the survival of the next step.
 

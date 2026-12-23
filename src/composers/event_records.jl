@@ -112,6 +112,31 @@ function _check_follow_up(obs::Tuple, D::Float64)
     end
     return nothing
 end
+# A window with no upper end stops at the follow-up time, by which every
+# observed event had happened. The first observed event is uniform on its
+# window, which needs both ends.
+function _close_windows(obs::Tuple, D)
+    _check_first_window(obs)
+    return map(o -> _close_window(o, D), obs)
+end
+_close_window(o, D) = o
+function _close_window(o::_Window{Nothing}, D::Float64)
+    return isinf(o.hi) ? _Window(o.lo, D) : o
+end
+_check_first_window(::Tuple{}) = nothing
+_check_first_window(obs::Tuple{_Unseen, Vararg}) =
+    _check_first_window(Base.tail(obs))
+_check_first_window(obs::Tuple{_Exact, Vararg}) = nothing
+function _check_first_window(obs::Tuple{_Window, Vararg})
+    o = first(obs)
+    isfinite(o.lo) && isfinite(o.hi) || throw(
+        ArgumentError(
+            "the first observed event of a record needs a window with two " *
+                "finite ends; got [$(o.lo), $(o.hi))"
+        )
+    )
+    return nothing
+end
 @noinline function _throw_after_follow_up(t, D)
     throw(
         ArgumentError(
@@ -257,10 +282,11 @@ function _over_first(g::F, d::_QuadratureConvolution, x::Real) where {F}
     f = u -> pdf_ad_safe(X, u) * g(u)
     scale = min(_law_scale(X), _law_scale(Y))
     a < b || return zero(f(a))
-    return _mesh_integral(f, a, b, kinks, scale)
+    return _mesh_integral(f, a, b, kinks, scale, _is_steep(X) || _is_steep(Y))
 end
 # The earliest time that matters of a first step that must end by `stop`: where
-# its support starts, or, for one with no start, where its density has died away.
+# its support starts, or, for one with no start, where its density has died
+# away.
 function _first_from(X, stop)
     start = _shortest(X)
     isfinite(start) && return start
@@ -283,7 +309,9 @@ function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     near, far = _shortest(L), _longest(L)
     kinks = (lo - near, hi - near, lo - far, hi - far)
     mass = u -> _window_mass(L, lo - u, hi - u)
-    return _mesh_integral(mass, 0.0, Float64(w), kinks, _law_scale(L)) / w
+    return _mesh_integral(
+        mass, 0.0, Float64(w), kinks, _law_scale(L), _is_steep(L)
+    ) / w
 end
 
 # The mass of `L` on `(a, b]`: a cdf difference.
@@ -382,6 +410,11 @@ _scalar(m::Real) = m
 # The message at anchor `o` from the next anchor `nxt` (message `m`), with `L`
 # the law between them.
 _anchor_message(L, o::_Exact, nxt, m) = _message_at(L, o.t, nxt, m)
+# A panel starts where the step from an exact time can first end, so its density
+# is smooth, or has its infinite start in the short panels, on every panel.
+function _anchor_message(L, o::_Exact, nxt::_Window, m::_NodeValues)
+    return _node_message(L, o.t, nxt, m)
+end
 function _anchor_message(L, o::_Window, nxt, m)
     us, _ = _window_nodes(o)
     return _node_map(u -> _message_at(L, u, nxt, m), us)
@@ -400,6 +433,9 @@ function _message_at(L, u::Real, nxt::_Window, ::_One)
 end
 function _message_at(L, u::Real, nxt::_Window, m::_NodeValues)
     u >= nxt.lo && return _overlap_message(L, u, nxt, m)
+    return _node_message(L, u, nxt, m)
+end
+function _node_message(L, u::Real, nxt::_Window, m::_NodeValues)
     vs, ws = _window_nodes(nxt)
     # Two windows on the same day share nodes, so a gap can be exactly zero:
     # the AD-safe density is zero there with a zero derivative, not NaN.
@@ -474,7 +510,7 @@ end
 # event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
 function _anchored_likelihood(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
-    return _on_mesh(steps, obs, D) do placed
+    return _on_mesh(steps, _close_windows(obs, D), D) do placed
         _from_tail(placed, steps, D, nothing, _Total())
     end
 end
@@ -489,7 +525,7 @@ struct _AtFirst end
 function _message_to_first(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
     # The first event is shared with other branches, so its nodes are kept.
-    return _on_mesh(steps, obs, D) do placed
+    return _on_mesh(steps, _close_windows(obs, D), D) do placed
         shared = (first(obs), Base.tail(placed)...)
         _from_tail(shared, steps, D, nothing, _AtFirst())
     end
