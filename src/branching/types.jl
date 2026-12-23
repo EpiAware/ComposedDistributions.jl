@@ -38,10 +38,21 @@ scores an observed tree with right-censoring at its `obs_time`.
 - `child`: one potential child's resolution from its parent's birth.
 - `seeds`: how ancestors arrive: `nothing` (one at time 0), their times, or
   the law of the gap between arrivals.
+- `parent_events`: the events of its parent's course that the course and the
+  child read, by covariate name, found once when the law is built.
 
 # See also
 - [`branching`](@ref): the constructor.
 """
+# The parent events of a law, by covariate name. Their names are values, so
+# this type does not depend on them and the type of `branching(...)` is known.
+# They are names, so they carry no derivative (see the AD extensions).
+struct _ParentEvents
+    events::NamedTuple
+end
+Base.getproperty(e::_ParentEvents, name::Symbol) =
+    getproperty(getfield(e, :events), name)
+
 struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
     "The number of potential children per individual."
     offspring::O
@@ -51,6 +62,18 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
     child::K
     "How ancestors arrive: `nothing`, their times, or the gap law."
     seeds::S
+    "The parent events the course and the child read, found once."
+    parent_events::_ParentEvents
+    # The events depend only on the laws, so they are found here rather than
+    # for every tree scored.
+    function Branching(
+            offspring::O, course::C, child::K, seeds::S
+        ) where {O, C, K, S}
+        events = _ParentEvents(
+            (course = _parent_events(course), child = _parent_events(child))
+        )
+        return new{O, C, K, S}(offspring, course, child, seeds, events)
+    end
 end
 
 const _Offspring = Distributions.DiscreteUnivariateDistribution
