@@ -248,18 +248,44 @@ end
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
     opened = _open_hidden(obs, steps)
     noded = _needing_nodes(opened, D)
-    any(o -> o isa _Window, noded) || return f(opened)
+    _none_needed(noded) && return f(opened)
     T = _reach_type(steps, obs, D)
     before = _reach_forward(T, obs, steps, _no_reach(T))
     after = _reach_back(T, obs, steps, D)
-    from_before(r, law) = _with_jumps(r, law, 1)
-    from_after(r, law) = _with_jumps(r, law, -1)
-    reaches = map(
-        tuple, map(from_before, before, (nothing, steps...)),
-        map(from_after, after, (steps..., nothing))
+    return f(
+        _place_nodes(
+            opened, noded, before, after, (nothing, steps...),
+            (steps..., nothing)
+        )
     )
-    placed = map(_with_panels, noded, reaches)
-    return f(map((o, p) -> p === nothing ? o : p, opened, placed))
+end
+_none_needed(noded::Tuple) = false
+_none_needed(::Tuple{Vararg{Union{Nothing, _Unseen, _Exact}}}) = true
+
+# Event by event rather than by `map` with a closure, which makes a Mooncake
+# gradient several times slower.
+_place_nodes(::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}, ::Tuple{}) =
+    ()
+function _place_nodes(
+        obs::Tuple, noded::Tuple, before::Tuple, after::Tuple,
+        steps_in::Tuple, steps_out::Tuple
+    )
+    here = _placed(
+        first(obs), first(noded), first(before), first(after),
+        first(steps_in), first(steps_out)
+    )
+    later = _place_nodes(
+        Base.tail(obs), Base.tail(noded), Base.tail(before), Base.tail(after),
+        Base.tail(steps_in), Base.tail(steps_out)
+    )
+    return (here, later...)
+end
+_placed(o, ::Nothing, before, after, step_in, step_out) = o
+function _placed(o, _, before, after, step_in, step_out)
+    reaches = (
+        _with_jumps(before, step_in, 1), _with_jumps(after, step_out, -1),
+    )
+    return _with_panels(o, reaches)
 end
 
 # The events whose windows are integrated over by nodes, and `nothing` for the
