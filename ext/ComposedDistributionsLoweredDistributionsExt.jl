@@ -46,7 +46,12 @@ links are convolved, so the kernel is as long as the chain needs:
     a [`NoEvent`](@ref ComposedDistributions.NoEvent) outcome has no event,
     and its mass is left out rather than renormalised;
   - a [`Compete`](@ref ComposedDistributions.Compete) cause adds its
-    cause-resolved (defective) delay.
+    cause-resolved (defective) delay; a cause that is itself a tree races on
+    its total time, which is censored once;
+  - a step after a `Resolve` or `Compete` starts from whichever outcome
+    happened, so it follows the node's own kernel, the sum over outcomes;
+  - a `Resolve` at the root whose outcomes are trees keys each outcome by
+    its terminal event.
 
 Each delay's kernel length comes from the delay itself, by
 `ComposableRecurrences.delay_lags`:
@@ -75,9 +80,9 @@ A tree with an uncertain or varying leaf is rejected: pin it with
 [`update`](@ref ComposedDistributions.update) or resolve it with
 [`instantiate`](@ref ComposedDistributions.instantiate) first (per time,
 inside a `ComposableRecurrences.TimeVarying`).
-A [`Choose`](@ref ComposedDistributions.Choose), a `Compete` whose cause is
-itself a tree, and a chain step after a `Parallel` or one_of node are rejected
-too.
+A [`Choose`](@ref ComposedDistributions.Choose), a chain step after a
+`Parallel`, and an outcome that is a `Parallel` where it would need a single
+event are rejected too, since a `Parallel` has several endpoints.
 A single delay is not a tree, so it has no `Expectation` lowering; use
 `Convolution(d; lags)` for it.
 
