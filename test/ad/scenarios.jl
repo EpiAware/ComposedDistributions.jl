@@ -520,15 +520,15 @@ end
             )
         )
     )
-    case(id, parent, generation, time, onset, isolation) = (;
-        id, parent, generation, infection_time = time, n_contacts = 1,
+    case(id, parent, generation, time, onset, isolation, n) = (;
+        id, parent, generation, infection_time = time, n_contacts = n,
         open = false, course = (; onset, isolation),
     )
-    function infections_tree(t)
+    function infections_tree(t; unseen = 0)
         return (
             cases = [
-                case(1, missing, 0, 0.0, 1.0, 2.0),
-                case(2, 1, 1, t, 1.0, missing),
+                case(1, missing, 0, 0.0, 1.0, 2.0, 1),
+                case(2, 1, 1, t, 1.0, missing, unseen),
             ],
             contacts = [
                 (infector = 1, infectee = 2, outcome = :transmit, time = t),
@@ -537,7 +537,7 @@ end
         )
     end
     function contacts_tree(t)
-        (; cases, contacts, obs_time) = infections_tree(t)
+        (; cases, contacts, obs_time) = infections_tree(t; unseen = 1)
         unseen = (
             infector = 2, infectee = missing, outcome = missing, time = missing,
         )

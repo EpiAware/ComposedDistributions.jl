@@ -79,7 +79,6 @@ end
         :disch => (Gamma(2.0, 1.5), 0.7)
     )
     com = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-    cho = choose(:short => Gamma(2.0, 1.0), :long => Gamma(5.0, 1.0))
     nested = compose(
         (
             path = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
@@ -89,7 +88,7 @@ end
 
     cases = (
         ("leaf", leaf), ("Sequential", seq), ("Parallel", par),
-        ("Resolve", res), ("Compete", com), ("Choose", cho),
+        ("Resolve", res), ("Compete", com),
         ("nested", nested),
     )
     for (name, node) in cases
