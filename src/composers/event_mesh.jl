@@ -162,9 +162,7 @@ function _cut_window(lo, hi, reaches::Tuple)
     return a < b ? (a, b) : (_break_value(lo), _break_value(hi))
 end
 
-# How many times the scale of the narrowest delay beside it a window on one
-# 32-point rule, and a panel on 16 points, may be.
-const _WINDOW_SCALES = 8.0
+# How many times the scale of the narrowest delay beside it a panel may be.
 const _PANEL_SCALES = 4.0
 const _MAX_PANELS = 64
 
@@ -180,7 +178,7 @@ _needs_panels(o, reaches::Tuple) = false
     _cut_window(lo, hi, reaches) == (lo, hi) || return true
     any(k -> lo < _break_value(k) < hi, _all_kinks(reaches)) && return true
     any(r -> r.steep, reaches) && return true
-    return hi - lo > _WINDOW_SCALES * _narrowest(reaches)
+    return hi - lo > _PANEL_SCALES * _narrowest(reaches)
 end
 
 # Where the short panels beside a kink end, in steps from it.
@@ -205,10 +203,6 @@ const _STEEP_STEPS = ntuple(i -> 16.0^-i, 8)
     return sort!(unique!(edges))
 end
 
-const _PANEL_RULE = let (nodes, weights) = gausslegendre(16)
-    (nodes = Tuple(nodes), weights = Tuple(weights))
-end
-
 # The nodes and weights on the panels, each edge that sits on a kink taking the
 # kink's derivative.
 function _panel_nodes(edges::Vector{Float64}, kinks::Tuple)
@@ -227,8 +221,7 @@ function _panel_nodes(edges::Vector{Float64}, kinks::Tuple)
     return us, ws
 end
 
-_no_nodes(kinks::Tuple) =
-    (_panel_nodes([0.0], kinks)..., _follow_edge(0.0, kinks))
+_no_nodes(kinks::Tuple) = _panel_nodes([0.0], kinks)
 
 # A window with its nodes placed by the events around it.
 _with_panels(o, reaches::Tuple) = o
@@ -242,8 +235,7 @@ function _with_panels(o::_Window, reaches::Tuple)
     edges = _panel_edges(
         a, b, kinks, _narrowest(reaches), any(r -> r.steep, reaches)
     )
-    us, ws = _panel_nodes(edges, moving)
-    return _Window(o.lo, o.hi, (us, ws, _follow_edge(first(edges), moving)))
+    return _Window(o.lo, o.hi, _panel_nodes(edges, moving))
 end
 
 # The log-likelihood `f(obs)` of a chain's events, with panels where a window
@@ -270,7 +262,7 @@ function _mesh_integral(
         f::F, a, b, kinks::Tuple, scale, steep
     ) where {F}
     lo, hi = _break_value(a), _break_value(b)
-    split = steep || hi - lo > _WINDOW_SCALES * scale ||
+    split = steep || hi - lo > _PANEL_SCALES * scale ||
         any(k -> lo < _break_value(k) < hi, kinks)
     split || return _weighted_sum(f, _window_nodes(a, b))
     edges = _panel_edges(a, b, kinks, scale, steep)

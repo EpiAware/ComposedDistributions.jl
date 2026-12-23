@@ -158,11 +158,7 @@ function _loglik_of_observations(d::Parallel, obs::Tuple)
     return _first_total(origin, msg)
 end
 function _loglik_of_observations(c::AbstractOneOf, obs::Tuple)
-    outcome_obs = Base.tail(obs)
-    return _one_of_tail_logpdf(
-        (), c, (first(obs),), outcome_obs, nothing,
-        _observed_outcome(outcome_obs)
-    )
+    return _one_of_tail_logpdf((), c, (first(obs),), Base.tail(obs), nothing)
 end
 
 # The selection is timed from the origin too, so it shifts with the record.
