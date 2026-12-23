@@ -37,7 +37,7 @@ pages = [
         "Multi-strata trees and parameter uncertainty" => "tutorials/strata-uncertainty.md",
         "Event skeletons: reusable topologies with @events" => "tutorials/event-skeletons.md",
         "Estimating a case fatality ratio in real time" => "tutorials/real-time-cfr.md",
-        "Transmission trees with branching" => "tutorials/transmission-trees.md",
+        "Branching trees with branching" => "tutorials/branching-trees.md",
     ],
     "How-to guides" => [
         "Time- and covariate-varying distributions" => "how-to/varying-distributions.md",

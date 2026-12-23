@@ -27,27 +27,27 @@ let
     law = branching(
         offspring, sequential(:onset => onset, :isolation => isolation),
         compete(
-            :transmit => gap,
+            :birth => gap,
             :isolate => varying(
                 t -> Dirac(t); covariate = :parent_isolation,
                 reference = Dirac(Inf)
             )
         )
     )
-    drawn = [rand(Xoshiro(s), law; max_cases = 60) for s in 1:60]
+    drawn = [rand(Xoshiro(s), law; max_individuals = 60) for s in 1:60]
     outbreaks = filter(tree -> !isfinite(tree.obs_time), drawn)
 
     # The same data for the hand version: each case's contacts and two delays,
-    # then whether each contact infected, when, and its infector's isolation.
+    # then whether each contact infected, when, and its parent's isolation.
     cases = [
-        (; contacts = Int(c.n_contacts), c.course.onset, c.course.isolation)
-            for tree in outbreaks for c in tree.cases
+        (; contacts = Int(c.n_children), c.course.onset, c.course.isolation)
+            for tree in outbreaks for c in tree.individuals
     ]
     contacts = [
         (;
-            infected = c.outcome === :transmit, c.time,
-            isolated = sum(tree.cases[c.infector].course),
-        ) for tree in outbreaks for c in tree.contacts
+            infected = c.outcome === :birth, c.time,
+            isolated = sum(tree.individuals[c.parent].course),
+        ) for tree in outbreaks for c in tree.children
     ]
     parts = (offspring, onset, isolation, gap, cases, contacts)
     tree_score(law, outbreaks) ≈ tree_score_by_hand(parts...) ||

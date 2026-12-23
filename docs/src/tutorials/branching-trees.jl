@@ -1,0 +1,209 @@
+# # [Branching trees with `branching`](@id branching-trees)
+#
+# ## Introduction
+#
+# Every other composer describes the events of one individual.
+# [`branching`](@ref) repeats them across generations: each individual has a
+# course of its own and a number of potential children, and each child that is
+# born starts an individual of its own.
+# This is the branching process, which describes dividing cells, family trees
+# and outbreaks alike.
+# The result is a distribution over branching trees, so simulation is `rand`
+# and the likelihood of an observed tree is `logpdf`.
+#
+# | Concept | Composed primitive |
+# |---|---|
+# | potential children per individual | an offspring law, e.g. `Poisson` |
+# | an individual's own course | a composed tree, or a single delay |
+# | a child is born unless blocked first | `compete(:birth => delay, :blocked => blocker)` |
+# | a child's timing read from its parent's course | a `varying` leaf on `parent_<event>` |
+# | ancestors arriving over time | `branching(...; seeds = gap_law)` |
+# | follow-up ends at a cut-off time | the tree record's `obs_time` |
+# | only children that were born are seen | `observed = :births` |
+
+using ComposedDistributions
+using Distributions
+using Random
+using AlgebraOfGraphics, CairoMakie
+
+# ## Dividing cells
+#
+# A cell grows for a while and then divides into two daughters.
+# Here a cell divides after a Gamma time with a mean of 10 hours.
+# Its course is that single delay, which `branching` names `course`, so a
+# daughter reads its mother's division time through the covariate
+# `parent_course`.
+# Both daughters are born at that time: each has a point mass at it.
+
+division = Gamma(4.0, 2.5)
+daughter = varying(
+    t -> Dirac(t); covariate = :parent_course, reference = Dirac(Inf)
+)
+cells = branching(Dirac(2), division, daughter)
+
+# A draw grows the tree in time order, here to 40 hours.
+# Each row of `individuals` is a cell: its parent, its generation, its birth
+# time and its course.
+
+culture = rand(Xoshiro(1), cells; max_time = 40.0)
+first(culture.individuals, 3)
+
+# A cell is alive at 40 hours when it was born by then and had not divided.
+
+function alive(tree, t)
+    return count(tree.individuals) do c
+        divided = c.course !== missing && c.birth_time + c.course <= t
+        c.birth_time <= t && !divided
+    end
+end
+alive(culture, 40.0)
+
+# Over many draws the mean is close to the exact expectation, which solves
+# `M(t) = 1 - G(t) + 2 ∫ M(t - s) dG(s)` for the division law `G`: about 16.2
+# cells at 40 hours.
+
+mean(alive(rand(Xoshiro(k), cells; max_time = 40.0), 40.0) for k in 1:4000)
+
+# ## An outbreak
+#
+# In an outbreak the same words have these meanings.
+#
+# | `branching` | An outbreak |
+# |---|---|
+# | individual | case |
+# | birth | infection |
+# | child | infectee, the contact who is infected |
+# | potential child | contact |
+# | parent | infector |
+# | ancestor | index case, or introduction |
+# | the child's delay | generation time |
+#
+# Each case develops symptoms after a log-normal incubation period and isolates
+# a few days later.
+# Each contact of a case would be infected after an exponential generation
+# time, unless the case isolates first.
+# The contact tree reads the infector's isolation time through the covariate
+# `parent_isolation`, so the blocker is a point mass at that time.
+
+case = sequential(
+    :onset => LogNormal(1.5, 0.5), :isolation => Exponential(2.0)
+)
+isolation_blocker = varying(
+    t -> Dirac(t); covariate = :parent_isolation, reference = Dirac(Inf)
+)
+contact = compete(:birth => Exponential(5.0), :isolate => isolation_blocker)
+offspring = NegativeBinomial(0.5, 0.5 / (0.5 + 3.0))
+
+b = branching(offspring, case, contact)
+
+# Offspring has mean 3, but isolation cuts transmission short, so fewer
+# contacts become cases.
+
+# ## Drawing an outbreak
+#
+# `rand` grows the tree in time order.
+# A budget stops it: here at 200 cases.
+# The tree records where it stopped as its `obs_time`, so the record is
+# right-censored there, just as a line list assembled on that day would be.
+
+tree = rand(Xoshiro(3), b; max_individuals = 200)
+(cases = length(tree.individuals), obs_time = round(tree.obs_time; digits = 1))
+
+# Each row of `individuals` holds a case's infector, its generation, its
+# infection time and its course; each row of `children` holds a contact's
+# outcome and time.
+
+first(tree.individuals, 2)
+
+# A case is open when its onward transmission is not fully seen by `obs_time`.
+
+length(ComposedDistributions.open_individuals(tree))
+
+# `logpdf` scores the whole tree, with survival terms for what had not happened
+# by `obs_time`.
+
+logpdf(b, tree)
+
+# ## Introductions over time
+#
+# Outbreaks often start from several introductions rather than one index case.
+# `seeds` gives the law of the gap between arrivals: here about one
+# introduction every two days.
+# Arrivals do not stop on their own, so the draw needs a budget; `truncated`
+# gives the law of a tree observed to day 30.
+
+seeded = branching(offspring, case, contact; seeds = Exponential(2.0))
+seen = truncated(seeded; on = :birth, upper = 30.0)
+outbreak = rand(Xoshiro(7), seen)
+length(outbreak.individuals)
+
+# Plotting infections by day separates the introductions (generation 0) from
+# onward transmission.
+
+infections = (
+    day = [c.birth_time for c in outbreak.individuals],
+    source = [
+        c.generation == 0 ? "Introduction" : "Onward transmission"
+            for c in outbreak.individuals
+    ],
+)
+plt = data(infections) *
+    mapping(:day => "Day of infection", color = :source => "") *
+    histogram(; bins = 0:2:30)
+draw(plt; axis = (ylabel = "Infections",))
+
+# ## When only infections are seen
+#
+# Contact tracing is rarely complete.
+# A record with `observed = :births` keeps only the contacts that infected
+# someone.
+# Each case then scores the timing of the infections it caused and how many it
+# caused by `obs_time`, through the offspring law thinned by the share of
+# contacts that infect by then.
+
+infections_only = rand(
+    Xoshiro(11), seeded; max_time = 30.0, observed = :births
+)
+logpdf(seeded, infections_only)
+
+# The likelihood of that record across the mean number of contacts shows how
+# much it says about transmission.
+
+means = 1.0:0.25:6.0
+loglik = map(means) do R
+    law = NegativeBinomial(0.5, 0.5 / (0.5 + R))
+    logpdf(
+        branching(law, case, contact; seeds = Exponential(2.0)),
+        infections_only
+    )
+end
+profile = (mean = collect(means), loglik = loglik .- maximum(loglik))
+draw(
+    data(profile) * mapping(
+        :mean => "Mean contacts per case",
+        :loglik => "Log-likelihood (relative)"
+    ) * visual(Lines)
+)
+
+# ## Forecasting from what is seen
+#
+# A forecast continues an observed tree.
+# It keeps every case and contact seen by `obs_time`, and draws what each case
+# had not yet shown given that it happens later.
+
+observed = rand(Xoshiro(13), seeded; max_time = 12.0)
+forecasts = [
+    length(
+        rand(Xoshiro(k), seeded; given = observed, max_time = 15.0).individuals
+    ) for k in 1:20
+]
+(seen_by_day_12 = length(observed.individuals), by_day_15 = median(forecasts))
+
+# ## Where next
+#
+# - [Competing outcomes](@ref competing-outcomes) for the race behind the
+#   contact tree.
+# - [Records, censoring and follow-up](@ref records-and-censoring) for how
+#   `obs_time` censors a record.
+# - [Time- and covariate-varying distributions](@ref varying-distributions)
+#   for the `parent_isolation` and `parent_course` covariates.
