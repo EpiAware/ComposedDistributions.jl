@@ -149,12 +149,17 @@ function _survival_mean(d)
 end
 
 # The quantile by bisection on the cdf: the upper bracket doubles until it holds
-# the level.
+# the level, and so does the lower one for a law with no earliest time.
 function quantile(d::_OutcomeTime, p::Real)
     0 <= p <= 1 || throw(DomainError(p, "a quantile level is in [0, 1]"))
     lo = float(minimum(d))
-    isfinite(lo) || (lo = -1.0)
     p == 0 && return lo
+    if !isfinite(lo)
+        lo = -1.0
+        while cdf(d, lo) > p && isfinite(lo)
+            lo *= 2
+        end
+    end
     hi = lo + 1.0
     n = 0
     while cdf(d, hi) < p && n < 200

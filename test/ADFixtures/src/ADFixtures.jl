@@ -945,6 +945,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0], (Constant(drawn_records),)
     )
 
+    # A cause that can be negative: the race is integrated from a low quantile.
+    _push!(
+        "Compete share and mean with a Normal cause",
+        θ -> begin
+            node = compete(:a => Normal(θ[1], θ[2]), :b => Exponential(θ[3]))
+            probs(node).a + mean(node) + logpdf(outcome_time(node, :b), 2.0)
+        end,
+        [5.0, 1.0, 5.0], ()
+    )
+
     # Where a cause's density starts, stops or sits is fitted: a shift, a bound
     # and a fixed time, in the winning probability, the density and `cdf` of the
     # time to an outcome, and the mean.
