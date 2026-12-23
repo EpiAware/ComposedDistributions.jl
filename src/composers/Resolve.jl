@@ -1249,7 +1249,7 @@ _rand_outcome(c::Resolve) = _rand_outcome(default_rng(), c)
 # A standalone one_of node (sampled on its own, not nested in a `compose(...)`
 # tree) draws the full named event record of the outcome that fired: a
 # `NamedTuple` keyed by
-# `_flat_event_names(c) = (:event_1, component_names(c)...)`, a positional
+# `_flat_event_names(c) = (:origin, component_names(c)...)`, an
 # origin slot (anchored at zero) then one slot per outcome, with the fired
 # outcome's time present and the others `missing`. This is the same
 # self-describing record the in-tree path produces, so a standalone draw

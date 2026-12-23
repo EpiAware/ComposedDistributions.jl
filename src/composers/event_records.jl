@@ -167,6 +167,9 @@ end
         (k in E || k in bounds) || return false
         k in V || (distinctive = true)
     end
+    repeated = _repeated_events(E)
+    distinctive && !isempty(repeated) &&
+        return :(_throw_repeated_events($repeated))
     return distinctive
 end
 
@@ -183,6 +186,12 @@ end
     end
     any(k -> k in E || k in bounds, K) || return :(nothing)
     valid = (_RESERVED_ROW_FIELDS..., E..., bounds...)
+    dated = findfirst(k -> (k in E || k in bounds) && !(k in V), K)
+    timed = findfirst(k -> k in V && !(k in E || k in bounds), K)
+    if dated !== nothing && timed !== nothing
+        event, step = QuoteNode(K[dated]), QuoteNode(K[timed])
+        return :(_throw_mixed_record($event, $step))
+    end
     for k in K
         (k in valid || k in V) && continue
         near = _closest_key(k, valid)
@@ -200,6 +209,16 @@ function _closest_key(k::Symbol, valid)
         dd < bestd && ((best, bestd) = (v, dd))
     end
     return bestd <= 2 ? best : nothing
+end
+
+@noinline function _throw_mixed_record(event, step)
+    throw(
+        ArgumentError(
+            "this record gives the time of the event $(repr(event)) and the " *
+                "duration of the step $(repr(step)); give the time of every " *
+                "event, or the duration of every step"
+        )
+    )
 end
 
 @noinline function _throw_unknown_record_key(k, near, events)

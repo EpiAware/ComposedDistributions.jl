@@ -50,7 +50,7 @@ end
     node = resolve(
         :death => (death, cfr), :recover => recover; covariate = :age
     )
-    @test event_names(node) == (:event_1, :death, :recover)
+    @test event_names(node) == (:origin, :death, :recover)
     @test has_varying(node)
 
     at80 = instantiate(node; age = 80.0)
@@ -77,7 +77,7 @@ end
 @testitem "covariate outcomes: a saturated probability differentiates" begin
     using ComposedDistributions, Distributions, ForwardDiff
 
-    rec = (event_1 = 0.0, death = 5.0, recover = missing)
+    rec = (origin = 0.0, death = 5.0, recover = missing)
     function score(b)
         node = resolve(
             :death => (Gamma(2.0, 3.0), age -> 1 / (1 + exp(-b * age))),
@@ -107,7 +107,7 @@ end
 
     # The fitted delay reaches the node instantiated at a record's age.
     fitted = instantiate(reconstruct(tree, [2.5]); age = 80.0)
-    rec = (event_1 = 0.0, death = 5.0, recover = missing)
+    rec = (origin = 0.0, death = 5.0, recover = missing)
     ref = log(cfr(80.0)) + logpdf(Gamma(2.5, 3.0), 5.0)
     @test logpdf(fitted.components[1], rec) ≈ ref
 end

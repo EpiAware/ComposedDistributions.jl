@@ -51,7 +51,7 @@ end
             peak = from_event(:onset, Normal(0.0, 1.0)),
         )
     )
-    rec = (infection = 0.0, onset = 4.0, event_1 = 3.5)
+    rec = (infection = 0.0, onset = 4.0, peak = 3.5)
     @test logpdf(peak, rec) ≈ logpdf(onset, 4.0) + logpdf(Normal(), -0.5)
 
     chain = sequential(
@@ -125,7 +125,7 @@ end
         )
     )
     windowed = (infection = 0.0, onset_lower = 3.0, onset_upper = 4.0)
-    @test_throws ArgumentError logpdf(peak, (; windowed..., event_1 = 3.5))
+    @test_throws ArgumentError logpdf(peak, (; windowed..., origin = 3.5))
     @test_throws ArgumentError logpdf(peak, (infection_onset = 4.0, peak = 0.5))
 
     unknown = compose(
@@ -134,7 +134,7 @@ end
             peak = from_event(:symptoms, Normal(0.0, 1.0)),
         )
     )
-    rec = (infection = 0.0, onset = 4.0, event_1 = 3.5)
+    rec = (infection = 0.0, onset = 4.0, peak = 3.5)
     @test_throws ArgumentError logpdf(unknown, rec)
 
     # The anchor comes after the leaf, so it is not drawn yet.
