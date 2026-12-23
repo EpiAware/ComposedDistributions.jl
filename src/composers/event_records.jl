@@ -1041,20 +1041,22 @@ Convert a drawn record of per-step values into an event-time record.
 
 The result is keyed by [`event_names`](@ref): the origin at `origin` and each
 later event at its absolute time. It is the record shape that
-`logpdf(chain, record)` scores by event time, where an event may also be
+`logpdf(tree, record)` scores by event time, where an event may also be
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
-A chain ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws a nested
+The branches of a [`Parallel`](@ref) tree all start at the origin.
+A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws a nested
 record for that node; each of its outcomes becomes an event, at its time if it
 occurred and `missing` otherwise.
 
 # Arguments
-- `d`: the chain (`Sequential` of leaf delays, optionally ending in a
-  `Resolve` or `Compete`) the draw came from.
+- `d`: the tree the draw came from: a chain of leaf delays that may end in a
+  `Resolve` or `Compete`, or a `Parallel` tree of such chains, leaf delays and
+  `Resolve` or `Compete` nodes.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
 # Keyword arguments
-- `origin`: the time of the chain's first event (default `0.0`).
+- `origin`: the time of the tree's first event (default `0.0`).
 
 # Examples
 ```jldoctest
@@ -1077,6 +1079,25 @@ function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
     t0 = float(origin)
     times = (t0, _step_event_times(t0, steps)...)
     return NamedTuple{_flat_event_names(d)}(times)
+end
+function event_record(d::Parallel, draw::NamedTuple; origin::Real = 0.0)
+    E = _flat_event_names(d)
+    _check_parallel_branches(d, first(E))
+    t0 = float(origin)
+    steps = values(NamedTuple{_value_names(d)}(draw))
+    times = (t0, _branch_event_times(t0, d.components, steps)...)
+    return NamedTuple{E}(times)
+end
+
+_branch_event_times(t0, ::Tuple{}, ::Tuple{}) = ()
+function _branch_event_times(t0, branches::Tuple, steps::Tuple)
+    b = first(branches)
+    n = b isa Sequential ? length(b.components) : 1
+    own, others = _split_block(steps, Val(n))
+    return (
+        _step_event_times(t0, own)...,
+        _branch_event_times(t0, Base.tail(branches), others)...,
+    )
 end
 
 # Each step's end time from the time `t` it starts; a final nested outcome

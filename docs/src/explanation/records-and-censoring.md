@@ -7,7 +7,7 @@ A composed tree can score a record in which some event times are only known to a
 A record keyed by a chain's steps (`onset_admit`, `admit_death`) gives each step's duration.
 A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_names`](@ref)) gives each event's time.
 Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record.
-[`event_record`](@ref) converts a step draw from a chain into an event-time record.
+[`event_record`](@ref) converts a step draw into an event-time record.
 
 In a step-keyed record, a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) node nested as a step or branch takes one slot.
 A draw fills that slot with a nested record keyed by the node's outcomes: the outcome that occurred holds its time and the others are `missing`.
@@ -47,6 +47,10 @@ For a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref Compos
 For a `Resolve`, that delay is scaled by the outcome's branch probability.
 For a `Compete`, the delay is the cause's share of the race.
 An observed non-occurrence (a [`no_event`](@ref) outcome) scores its probability alone.
+
+Branches that start together, such as a report beside an admission that ends in death or discharge, share the first event.
+Its time must be observed, exactly or by a window, and is integrated over once for all of them.
+Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end in one.
 
 Pass records of different types as a Tuple, not a Vector, so the score stays type-stable.
 

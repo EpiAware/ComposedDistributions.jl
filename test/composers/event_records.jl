@@ -261,6 +261,98 @@ end
     @test logpdf(p, rec) ≈ log(conv) + logpdf(g3, 2.0) rtol = 1.0e-8
 end
 
+@testitem "event records: a Parallel branch that ends in outcomes" begin
+    using ComposedDistributions, Distributions, Random
+
+    report = LogNormal(1.0, 0.5)
+    path = sequential(
+        :onset_admit => LogNormal(1.2, 0.6),
+        :admit_out => resolve(
+            :death => (LogNormal(1.8, 0.5), 0.3),
+            :discharge => LogNormal(2.2, 0.4)
+        )
+    )
+    tree = parallel(:onset_report => report, :path => path)
+    function daily(report, admit, death, discharge, obs_time)
+        return (;
+            onset = 0.0, report, admit, death, discharge, interval = 1.0,
+            obs_time,
+        )
+    end
+    # Worked out by hand: the onset is uniform on its day and shared by both
+    # branches, and the admission is integrated over its day, or over all the
+    # times it could have been.
+    for (record, by_hand) in (
+            daily(3.0, 4.0, 9.0, missing, 20.0) => -6.3036332527,
+            daily(3.0, 4.0, missing, 12.0, 20.0) => -5.6708768928,
+            daily(3.0, 4.0, missing, missing, 10.0) => -3.4095689748,
+            daily(missing, 4.0, 9.0, missing, 20.0) => -15.0540042916,
+            daily(3.0, missing, 9.0, missing, 20.0) => -4.781420937,
+            daily(3.0, missing, missing, missing, 6.0) => -2.9395859734,
+            daily(missing, missing, missing, missing, 5.0) => -2.9874809064,
+            daily(0.0, 0.0, missing, 0.0, 5.0) => -39.5511750296,
+        )
+        @test logpdf(tree, record) ≈ by_hand atol = 2.0e-6
+        @inferred logpdf(tree, record)
+    end
+
+    # From an exact onset the branches are independent.
+    for node in (
+            path.components[2],
+            compete(:death => Gamma(2.0, 3.0), :discharge => Gamma(3.0, 2.0)),
+            resolve(:death => (Gamma(2.0, 3.0), 0.4), :discharge => no_event()),
+        )
+        branch = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => node)
+        whole = parallel(:onset_report => report, :path => branch)
+        for seed in 1:4
+            draw = rand(Xoshiro(seed), whole)
+            row = event_record(whole, draw)
+            own = (; row.onset, row.admit, row.death, row.discharge)
+            @test logpdf(whole, row) ≈
+                logpdf(branch, own) + logpdf(report, row.report)
+            @test logpdf(whole, row) ≈ logpdf(whole, draw)
+        end
+    end
+
+    # Selection on an event of the branch.
+    seen = daily(3.0, 4.0, 9.0, missing, 20.0)
+    @test logpdf(truncated(tree; on = :admit), seen) ≈ logpdf(tree, seen) -
+        logpdf(
+        sequential(:onset_admit => LogNormal(1.2, 0.6)),
+        (onset_lower = 0.0, onset_upper = 1.0, admit_lower = 0.0, admit_upper = 20.0)
+    )
+end
+
+@testitem "event records: events on one day" begin
+    using ComposedDistributions, Distributions
+    using ConvolvedDistributions: GaussLegendre, integrate
+
+    # The chance that admission follows onset on one day, and the outcome falls
+    # on day `out`, by a fine rule on each side of the shared day. The nodes for
+    # the admission crowd towards the onset.
+    rule = GaussLegendre(; n = 48)
+    split_days(f) = sum(k -> integrate(rule, f, (k - 1) / 8, k / 8), 1:8)
+    outcome = LogNormal(2.2, 0.4)
+    report = LogNormal(1.0, 0.5)
+    window(d, lo) = cdf(d, lo + 1) - cdf(d, lo)
+    for admit in (
+                LogNormal(1.2, 0.6), Exponential(3.0), Gamma(0.7, 3.0),
+                LogNormal(0.0, 0.3),
+            ), out in (2.0, 5.0)
+        after(u) = split_days() do s
+            gap = (1 - u) * s^6
+            6 * (1 - u) * s^5 * pdf(admit, gap) * window(outcome, out - u - gap)
+        end
+        exact = log(split_days(u -> window(report, 3.0 - u) * after(u)))
+        tree = parallel(
+            :onset_report => report,
+            :path => sequential(:onset_admit => admit, :admit_death => outcome)
+        )
+        row = (onset = 0.0, report = 3.0, admit = 0.0, death = out)
+        @test logpdf(tree, (; row..., interval = 1.0)) ≈ exact atol = 1.0e-6
+    end
+end
+
 @testitem "event records: Parallel records that cannot be scored error" setup = [
     EventRecordFixture,
 ] begin
