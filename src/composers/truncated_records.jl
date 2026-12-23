@@ -155,7 +155,7 @@ end
 function _loglik_of_observations(d::Parallel, obs::Tuple)
     origin = first(obs)
     msg = _branch_messages(d.components, origin, Base.tail(obs), nothing)
-    return log(_first_total(origin, msg))
+    return _first_total(origin, msg)
 end
 function _loglik_of_observations(c::AbstractOneOf, obs::Tuple)
     outcome_obs = Base.tail(obs)

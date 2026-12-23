@@ -463,3 +463,35 @@ end
     one = map(column -> column[1:1], late)
     @test since_first_event(chain, one) === one
 end
+
+@testitem "event records: a record far from the model keeps its score" begin
+    using ComposedDistributions, Distributions
+
+    step = Exponential(1.0)
+    chain = sequential(:onset_admit => step, :admit_death => step)
+    score(; row...) = logpdf(chain, (; onset = 0.0, row...))
+    # The densities multiply to less than the smallest number there is.
+    @test score(admit = 800.0, death = 801.0) ≈ -801.0
+    @test score(admit = 800.0, death = missing, obs_time = 1700.0) ≈ -1700.0
+    @test score(admit = 800.0, death_lower = 801.0, death_upper = 803.0) ≈
+        -800.0 + log(exp(-1.0) - exp(-3.0))
+    # Both cdfs of a daily window round to one. The onset is uniform on its day.
+    day(k) = log((exp(1.0) - 1.0) * (1.0 - exp(-1.0))) - k
+    first_step = sequential(:onset_admit => step)
+    @test logpdf(first_step, (onset = 0.0, admit = 50.0, interval = 1.0)) ≈
+        day(50) rtol = 1.0e-10
+
+    both = parallel(:onset_admit => step, :onset_report => step)
+    @test logpdf(
+        both, (
+            onset_lower = 0.0, onset_upper = 1.0, admit = 500.0, report = 500.0,
+        )
+    ) ≈ -1000.0 + log((exp(2.0) - 1.0) / 2)
+    split = sequential(
+        :onset_admit => step,
+        :admit_end => resolve(:death => (step, 0.3), :none => no_event())
+    )
+    @test logpdf(
+        split, (onset = 0.0, admit = 800.0, death = 900.0, none = missing)
+    ) ≈ -900.0 + log(0.3)
+end
