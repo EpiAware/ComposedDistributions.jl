@@ -181,24 +181,23 @@ _needs_panels(o, reaches::Tuple) = false
     return hi - lo > _PANEL_SCALES * _narrowest(reaches)
 end
 
-# Where the short panels beside a kink end, in steps from it.
-const _NEAR_STEPS = (1 / 32, 1 / 8)
-const _STEEP_STEPS = ntuple(i -> 16.0^-i, 8)
+# Where the short panels beside a kink end, in steps from it, when a delay's
+# density is infinite where it starts.
+const _STEEP_STEPS = (1 / 256, 1 / 16, 1 / 4)
 
-# The panel edges on `[a, b]`: the kinks inside it, short panels beside each of
-# them, where a density can rise steeply, and even panels between.
+# The panel edges on `[a, b]`: the kinks inside it and even panels between them,
+# with short panels beside each when a density is infinite there.
 @noinline function _panel_edges(a, b, kinks, scale, steep)
     inside = Float64[_break_value(k) for k in kinks if a < _break_value(k) < b]
     points = sort!(unique!([_break_value(a); inside; _break_value(b)]))
     edges = [first(points)]
     for (p, q) in zip(points, Iterators.drop(points, 1))
-        step = min(isfinite(scale) && scale > 0 ? scale : q - p, q - p)
-        near = step .* (steep ? _STEEP_STEPS : _NEAR_STEPS)
-        n = ceil(Int, (q - p - step) / (_PANEL_SCALES * step))
-        inner = range(
-            p + step / 2, q - step / 2; length = clamp(n, 1, _MAX_PANELS) + 1
-        )
-        append!(edges, p .+ near, inner, q .- near, q)
+        width = isfinite(scale) && scale > 0 ? _PANEL_SCALES * scale : q - p
+        n = clamp(ceil(Int, (q - p) / width), 1, _MAX_PANELS)
+        append!(edges, range(p, q; length = n + 1))
+        steep || continue
+        near = ((q - p) / n / 2) .* _STEEP_STEPS
+        append!(edges, p .+ near, q .- near)
     end
     return sort!(unique!(edges))
 end
@@ -242,7 +241,8 @@ end
 # needs them. `f` is called in two places so that each is compiled for one kind
 # of window.
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
-    any(o -> o isa _Window, obs) || return f(obs)
+    opened = _open_hidden(obs, steps)
+    any(o -> o isa _Window, opened) || return f(obs)
     T = _reach_type(steps, obs, D)
     before = _reach_forward(T, obs, steps, _no_reach(T))
     after = _reach_back(T, obs, steps, D)
@@ -252,9 +252,35 @@ function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
         tuple, map(from_before, before, (nothing, steps...)),
         map(from_after, after, (steps..., nothing))
     )
-    any(map(_needs_panels, obs, reaches)) || return f(obs)
-    return f(map(_with_panels, obs, reaches))
+    any(map(_needs_panels, obs, reaches)) ||
+        return f(map(_place_hidden, obs, opened, reaches))
+    return f(map(_with_panels, opened, reaches))
 end
+
+# A missing event between two observed ones happened at some time between them,
+# so it is a window with no ends of its own: the events around it close it.
+# It stays missing, and its two steps are convolved, when either has no density.
+function _open_hidden(obs::Tuple, steps::Tuple)
+    first(obs) isa _Unseen && return isempty(steps) ? obs :
+        (first(obs), _open_hidden(Base.tail(obs), Base.tail(steps))...)
+    return (first(obs), _open_after(Base.tail(obs), steps)...)
+end
+_open_after(::Tuple{}, ::Tuple{}) = ()
+function _open_after(obs::Tuple, steps::Tuple)
+    o, later = first(obs), Base.tail(obs)
+    hidden = o isa _Unseen && !_all_unseen(later) &&
+        _has_density(steps[1]) && _has_density(steps[2])
+    here = hidden ? _Window(-Inf, Inf) : o
+    return (here, _open_after(later, Base.tail(steps))...)
+end
+_place_hidden(::_Unseen, o::_Window, reaches) = _with_panels(o, reaches)
+_place_hidden(o, _, reaches) = o
+
+_has_density(d) = Distributions.value_support(typeof(d)) === Continuous
+_has_density(::Distributions.Censored) = false
+_has_density(d::Truncated) = _has_density(d.untruncated)
+_has_density(d::_OutcomeLaw) = _has_density(d.dist)
+_has_density(d::_HazardCauseDelay) = _has_density(d.node.delays[d.cause])
 
 # The integral of `f` over `[a, b]`, with `kinks` where it is not smooth and
 # `scale` the narrowest width it changes over.

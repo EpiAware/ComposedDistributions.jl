@@ -248,70 +248,34 @@ function _outcome_sublaw(c::Resolve, ::Val{i}) where {i}
 end
 _outcome_sublaw(c::Compete, ::Val{i}) where {i} = _HazardCauseDelay(c, i)
 
-# The law of the steps between two anchors: the single step, or the
-# convolution of the steps in between.
+# The law between two anchors. Events hidden between them are integrated over
+# like windows (see event_mesh.jl), so it is a single step unless one beside a
+# hidden event has no density: a step that takes whole values is convolved.
 _segment_law(steps::Tuple{Any}) = only(steps)
-_segment_law(steps::Tuple) = _convolve_segment(Base.front(steps), last(steps))
-
-# A plain final step convolves with ConvolvedDistributions; a Resolve outcome's
-# sub-law scales the convolution of its delay; a race outcome or a whole one_of
-# node (left at risk) is convolved by quadrature.
+function _segment_law(steps::Tuple)
+    foreach(_check_convolves, steps)
+    return _convolve_segment(Base.front(steps), last(steps))
+end
 _convolve_segment(leading::Tuple, last) = convolved(leading..., last)
 function _convolve_segment(leading::Tuple, last::_OutcomeLaw)
     return _OutcomeLaw(convolved(leading..., last.dist), last.p)
 end
-function _convolve_segment(
-        leading::Tuple, last::Union{AbstractOneOf, _HazardCauseDelay}
+_check_convolves(d) = nothing
+_check_convolves(d::_OutcomeLaw) = _check_convolves(d.dist)
+_check_convolves(d::Distributions.Censored) = _throw_hidden_step("censored")
+_check_convolves(d::_HazardCauseDelay) = _throw_hidden_step("race")
+@noinline function _throw_hidden_step(kind)
+    throw(
+        ArgumentError(
+            "a record is missing the time of an event beside a $kind step, " *
+                "and the steps around it cannot be integrated over; give the " *
+                "event a time or a window"
+        )
     )
-    return _QuadratureConvolution(_segment_law(leading), last)
-end
-
-# `X + Y` for a leaf law `X` and a one_of law `Y`, by Gauss-Legendre over the
-# leaf's time. Only the density and cdf are needed by the record scorer.
-struct _QuadratureConvolution{A, B} <: UnivariateDistribution{Continuous}
-    first::A
-    second::B
-end
-logpdf(d::_QuadratureConvolution, x::Real) = log(pdf(d, x))
-function pdf(d::_QuadratureConvolution, x::Real)
-    return _over_first(u -> pdf_ad_safe(d.second, x - u), d, x)
-end
-cdf(d::_QuadratureConvolution, x::Real) = _quadrature_cdf(d, x)
-function _quadrature_cdf(d::_QuadratureConvolution, x::Real)
-    return _over_first(u -> cdf_ad_safe(d.second, x - u), d, x)
-end
-# `∫ f_X(u) g(u) du` over the times `u` of the first law that leave the second
-# at least its shortest time by `x`.
-function _over_first(g::F, d::_QuadratureConvolution, x::Real) where {F}
-    X, Y = d.first, d.second
-    kinks = (
-        x - _shortest(Y), x - _longest(Y), _longest(X),
-        map(e -> x - e, _inner_edges(Y))...,
-    )
-    a = _first_from(X, kinks[1])
-    b = min(first(kinks), _longest(X), _far_quantile(X))
-    f = u -> pdf_ad_safe(X, u) * g(u)
-    scale = min(_law_scale(X), _law_scale(Y))
-    a < b || return zero(f(a))
-    return _mesh_integral(f, a, b, kinks, scale, _is_steep(X) || _is_steep(Y))
-end
-# The earliest time that matters of a first step that must end by `stop`: where
-# its support starts, or, for one with no start, where its density has died
-# away.
-function _first_from(X, stop)
-    start = _shortest(X)
-    isfinite(start) && return start
-    return min(_deep_quantile(X), _break_value(stop) - 10 * _law_scale(X))
-end
-@noinline _deep_quantile(X) = _break_value(quantile(X, 1.0e-16))
-@noinline function _far_quantile(X)
-    isfinite(_break_value(_shortest(X))) && return Inf
-    return _break_value(quantile(X, 1 - 1.0e-16))
 end
 
 function _uniform_window_mass(
-        L::Union{_QuadratureConvolution, _HazardCauseDelay},
-        w::Real, hi::Real, lo::Real
+        L::_HazardCauseDelay, w::Real, hi::Real, lo::Real
     )
     return _quadrature_window_mass(L, w, hi, lo)
 end
@@ -329,9 +293,6 @@ function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     ) / w
 end
 
-_with_breaks(d::_QuadratureConvolution) =
-    _QuadratureConvolution(d.first, _with_breaks(d.second))
-
 # The mass of `L` on `(a, b]`: a difference of cdfs or, past the median, of
 # survivals, which do not both round to one far from the delay. They are taken
 # from their logs, which are right in the tail.
@@ -345,46 +306,13 @@ function _window_mass(L, a, b)
 end
 _window_mass(L::_OutcomeLaw, a, b) = L.p * _window_mass(L.dist, a, b)
 
-# A race outcome's cdf is itself an integral of its density, so laws built on
-# it integrate that density instead, once, over the window.
-_window_mass(Y::_HazardCauseDelay, a, b) = _against_cause(_ -> true, Y, a, b)
-function cdf(d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, x::Real)
-    return _against_cause(y -> cdf_ad_safe(d.first, x - y), d.second, -Inf, x)
-end
-function _window_mass(
-        d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, a, b
-    )
-    g = y -> _window_mass(d.first, a - y, b - y)
-    return _against_cause(g, d.second, -Inf, b, a)
-end
-function _uniform_window_mass(
-        L::_QuadratureConvolution{<:Any, <:_HazardCauseDelay},
-        w::Real, hi::Real, lo::Real
-    )
-    g = y -> _uniform_window_mass(L.first, w, hi - y, lo - y)
-    return _against_cause(g, L.second, -Inf, hi, lo - w, lo, hi - w)
-end
-
-# A convolved leading law has no cheap cdf, so it keeps the quadrature over its
-# own density.
-const _ConvolvedThenCause = _QuadratureConvolution{
-    <:Convolved, <:_HazardCauseDelay,
-}
-cdf(d::_ConvolvedThenCause, x::Real) = _quadrature_cdf(d, x)
-_window_mass(d::_ConvolvedThenCause, a, b) = cdf(d, b) - cdf(d, a)
-function _uniform_window_mass(
-        L::_ConvolvedThenCause, w::Real, hi::Real, lo::Real
-    )
-    return _quadrature_window_mass(L, w, hi, lo)
-end
-
-# `∫ g(y) dF_Y(y)` over `(a, b]` for a race outcome `Y`, panelled like its cdf
-# and split at the `kinks` where `g` is not smooth.
-function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
+# A race outcome's cdf is itself an integral of its density, so that is
+# integrated once, over the window, panelled like the cdf.
+function _window_mass(Y::_HazardCauseDelay, a, b)
     c, j = Y.node, Y.cause
     point = _point_mass(c.delays[j])
     if point !== nothing
-        mass = exp(_others_logsurvival(c, j, point)) * g(point)
+        mass = exp(_others_logsurvival(c, j, point))
         return a < point <= b ? mass : zero(mass)
     end
     lo, hi, all_breaks =
@@ -392,13 +320,12 @@ function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
     left, right = max(a, lo), min(b, hi)
     right > left || return zero(float(right))
     breaks = _breaks_between(
-        all_breaks, _break_value(left), _break_value(right),
-        map(_break_value, kinks)
+        all_breaks, _break_value(left), _break_value(right)
     )
     starts = _hazard_starts(c)
-    f = y -> exp(_hazard_cause_logpdf(c, j, y)) * g(y)
     return _hazard_integrate_over_breaks(
-        f, left, right, breaks, starts, _density_edges(c), starts[j]
+        y -> exp(_hazard_cause_logpdf(c, j, y)), left, right, breaks, starts,
+        _density_edges(c), starts[j]
     )
 end
 
@@ -479,7 +406,7 @@ function _value_at(L, u::Real, nxt::_Window, m::_Nodes)
     for first in 1:length(_PANEL_RULE.nodes):length(vs)
         half = ws[first] / _PANEL_RULE.weights[1]
         start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u
-        near = _break_value(start) < 2 * _break_value(half)
+        near = _break_value(start) < 0.2 * _break_value(half)
         total += near ? _near_panel(L, start, half, values, first) :
             _far_panel(L, u, vs, ws, values, first)
     end

@@ -778,16 +778,8 @@ function _window_and_breaks(c::Compete)
     return lo, hi, _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
 end
 
-# The breaks inside `(lo, hi)`, with `kinks`.
-function _breaks_between(
-        breaks::Vector{Float64}, lo::Float64, hi::Float64, kinks::Tuple
-    )
-    inside = filter(b -> lo < b < hi, breaks)
-    for k in kinks
-        lo < k < hi && push!(inside, k)
-    end
-    return sort!(unique!(inside))
-end
+_breaks_between(breaks::Vector{Float64}, lo::Float64, hi::Float64) =
+    filter(b -> lo < b < hi, breaks)
 
 # Per-panel rule: far fewer nodes than the single-window `_PRIMARY`, since
 # panelling already concentrates them where the mass is. `n = 16` mirrors
