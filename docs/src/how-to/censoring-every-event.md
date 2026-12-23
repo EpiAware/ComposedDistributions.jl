@@ -105,7 +105,8 @@ Cases with an outcome were certainly admitted, so the share of them with no admi
 The cost of a record follows what it observes, not the size of the tree.
 
 - An exact event scores a density.
-- A window integrates its event over the window, with a closed form where one exists. A window that is wide beside the delays around it takes more points.
+- A window integrates its event over the window, with a closed form where one exists.
+- A window that is wide beside the delays around it takes more points.
 - A window may have `Inf` as its upper end, which means that only its lower end is known.
 - A missing event convolves the steps either side of it into one delay.
 - A follow-up time adds the survival of the next step.
