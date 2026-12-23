@@ -775,3 +775,18 @@ end
     @test has_uncertain(resolved)
     @test_throws "reference" instantiate(tree(reference = Gamma()); time = 1.0)
 end
+
+@testitem "Context: a covariate is found by its name without allocating" begin
+    using ComposedDistributions
+    using ComposedDistributions: Context, _covariate
+
+    ctx = Context(time = 4.0, region = :north, age = 3)
+    @test _covariate(ctx, :time) == 4.0
+    @test _covariate(ctx, :age) == 3
+    lookup(c, n) = @allocated _covariate(c, n)
+    name = Ref(:time)
+    lookup(ctx, name[])
+    @test lookup(ctx, name[]) == 0
+    @test_throws ArgumentError _covariate(ctx, :height)
+    @test_throws ArgumentError _covariate(Context(), :time)
+end

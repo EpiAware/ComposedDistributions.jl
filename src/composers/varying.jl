@@ -76,8 +76,16 @@ Context(; covariates...) = Context(NamedTuple(covariates))
 # the context actually carries (a missing covariate is a caller mistake, not a
 # silent fallback).
 function _covariate(ctx::Context, name::Symbol)
-    haskey(ctx.covariates, name) || _throw_missing_covariate(ctx, name)
-    return ctx.covariates[name]
+    nt = ctx.covariates
+    return _covariate_named(ctx, name, keys(nt), values(nt))
+end
+
+# The value under `name`, by recursion so that the covariates are not boxed.
+_covariate_named(ctx, name, ::Tuple{}, ::Tuple{}) =
+    _throw_missing_covariate(ctx, name)
+function _covariate_named(ctx, name, ks::Tuple, vs::Tuple)
+    first(ks) === name && return first(vs)
+    return _covariate_named(ctx, name, Base.tail(ks), Base.tail(vs))
 end
 
 @noinline function _throw_missing_covariate(ctx::Context, name::Symbol)
