@@ -345,11 +345,10 @@ function _window_mass(Y::_HazardCauseDelay, a, b)
     _splits(left, right, edges, scale) || return panel(left, right)
     ends = (left, right, edges...)
     panels = _panel_edges(left, right, edges, scale, false)
-    total = zero(right * density(right))
-    for i in 1:(length(panels) - 1)
-        total += panel(
-            _follow_edge(panels[i], ends), _follow_edge(panels[i + 1], ends)
-        )
+    at(i) = _follow_edge(panels[i], ends)
+    total = panel(at(1), at(2))
+    for i in 2:(length(panels) - 1)
+        total += panel(at(i), at(i + 1))
     end
     return total
 end
@@ -371,8 +370,8 @@ function _step_panel(f::F, shortest, scale, steep, a, b) where {F}
     )
 end
 function _shifted_sum(f::F, shift, (xs, ws)) where {F}
-    total = zero(ws[1] * f(shift + xs[1]))
-    for n in eachindex(xs)
+    total = ws[1] * f(shift + xs[1])
+    for n in 2:length(xs)
         total += ws[n] * f(shift + xs[n])
     end
     return total
@@ -462,21 +461,22 @@ function _value_at(L, u::Real, nxt::_Window, ::_One)
 end
 function _value_at(L, u::Real, nxt::_Window, m::_Nodes)
     vs, ws = _window_nodes(nxt)
-    values = m.values
-    total = zero(ws[1] * pdf_ad_safe(L, vs[1] - u) * values[1])
     shortest = _shortest(L)
-    for first in 1:length(_PANEL_RULE.nodes):length(vs)
-        half = ws[first] / _PANEL_RULE.weights[1]
-        start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
-        near = _break_value(start) < 0.2 * _break_value(half)
-        total += near ? _near_panel(L, shortest, start, half, values, first) :
-            _far_panel(L, u, vs, ws, values, first)
+    N = length(_PANEL_RULE.nodes)
+    total = _panel_value(L, u, shortest, vs, ws, m.values, 1)
+    for first in (N + 1):N:length(vs)
+        total += _panel_value(L, u, shortest, vs, ws, m.values, first)
     end
     return total
 end
-function _far_panel(L, u, vs, ws, values, first)
-    total = zero(ws[first] * pdf_ad_safe(L, vs[first] - u) * values[first])
-    for n in first:(first + length(_PANEL_RULE.nodes) - 1)
+# The part of it from the panel whose nodes begin at index `first`.
+function _panel_value(L, u, shortest, vs, ws, values, first)
+    half = ws[first] / _PANEL_RULE.weights[1]
+    start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
+    -2 < _break_value(start) / _break_value(half) < 0.2 &&
+        return _near_panel(L, shortest, start, half, values, first)
+    total = ws[first] * pdf_ad_safe(L, vs[first] - u) * values[first]
+    for n in (first + 1):(first + length(_PANEL_RULE.nodes) - 1)
         total += ws[n] * pdf_ad_safe(L, vs[n] - u) * values[n]
     end
     return total
@@ -487,20 +487,18 @@ end
 # interpolated at the nodes the step's density needs. The panel runs from
 # `start` to `start + 2 * half` past the shortest time.
 function _near_panel(L, shortest, start, half, values, first)
-    stop = start + 2 * half
-    _break_value(stop) > 0 ||
-        return zero(stop * pdf_ad_safe(L, shortest + half) * values[first])
-    nodes = _near_nodes(start, stop, _is_steep(L))
-    return _near_sum(L, shortest, start, half, values, first, nodes)
-end
-# A loop, because Enzyme cannot compile the same sum written with a closure.
-function _near_sum(L, shortest, start, half, values, first, (xs, ws))
-    total = zero(ws[1] * pdf_ad_safe(L, shortest + xs[1]) * values[first])
-    for k in eachindex(xs)
-        total += ws[k] * pdf_ad_safe(L, shortest + xs[k]) *
-            _interpolate(values, first, (xs[k] - start) / half - 1)
+    xs, ws = _near_nodes(start, start + 2 * half, _is_steep(L))
+    total = _near_term(L, shortest, start, half, values, first, xs[1], ws[1])
+    for k in 2:length(xs)
+        total += _near_term(
+            L, shortest, start, half, values, first, xs[k], ws[k]
+        )
     end
     return total
+end
+function _near_term(L, shortest, start, half, values, first, x, w)
+    return w * pdf_ad_safe(L, shortest + x) *
+        _interpolate(values, first, (x - start) / half - 1)
 end
 
 # The value at `z` in `[-1, 1]` of the polynomial through a panel's `values`,
