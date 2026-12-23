@@ -690,20 +690,25 @@ end
 
 # A chain of leaves, optionally ending in a terminal Resolve or Compete, is
 # scored by event times here; any other nested node is not.
-function _check_flat_chain(d::Sequential)
-    for (k, c) in enumerate(d.components)
-        _check_resolved_node(c)
-        terminal = k == length(d.components) && c isa AbstractOneOf
-        terminal && !_is_nonterminal(c) && continue
-        c isa AbstractComposedDistribution && throw(
-            ArgumentError(
-                "an event-time record is scored for a chain of leaf " *
-                    "delays; this chain has a nested $(nameof(typeof(c))) " *
-                    "step. Score it with a record of step values instead."
-            )
+# Both checks take the steps one by one, so that they are settled by the types
+# and a gradient does not pay for them.
+_check_flat_chain(d::Sequential) = _check_flat_steps(Tuple(d.components))
+_check_flat_steps(::Tuple{}) = nothing
+function _check_flat_steps(steps::Tuple)
+    c, later = first(steps), Base.tail(steps)
+    _check_resolved_node(c)
+    flat = isempty(later) ? _is_ending(c) : _is_leaf_step(c)
+    flat || _throw_nested_step(nameof(typeof(c)))
+    return _check_flat_steps(later)
+end
+@noinline function _throw_nested_step(kind)
+    throw(
+        ArgumentError(
+            "an event-time record is scored for a chain of leaf " *
+                "delays; this chain has a nested $kind step. Score it with a " *
+                "record of step values instead."
         )
-    end
-    return nothing
+    )
 end
 
 # A covariate-indexed node is a node only once it is instantiated at a record's
@@ -846,23 +851,29 @@ _combine(a::_Nodes, b::Real) = _Nodes(a.values, a.scale + b)
 # leaf edge named for another event (`admit_death` beside `onset_admit`) would
 # hang off that event, not the origin, so it is refused.
 function _check_parallel_branches(d::Parallel, origin::Symbol)
-    names = component_names(d)
-    for (k, c) in enumerate(d.components)
-        _check_resolved_node(c)
-        if c isa Sequential
-            all(_is_leaf_step, Base.front(Tuple(c.components))) &&
-                _is_ending(c.components[end]) ||
-                _throw_parallel_branch(names[k])
-            foreach(_check_resolved_node, c.components)
-        elseif !_is_ending(c)
-            _throw_parallel_branch(names[k])
-        elseif _is_leaf_step(c)
-            split = _split_edge_name(names[k])
-            split === nothing || split[1] === origin ||
-                _throw_parallel_edge(names[k], origin)
-        end
+    return _check_branches(component_names(d), Tuple(d.components), origin)
+end
+_check_branches(::Tuple{}, ::Tuple{}, origin) = nothing
+function _check_branches(names::Tuple, branches::Tuple, origin)
+    name, b = first(names), first(branches)
+    _check_resolved_node(b)
+    if b isa Sequential
+        steps = Tuple(b.components)
+        all(_is_leaf_step, Base.front(steps)) && _is_ending(last(steps)) ||
+            _throw_parallel_branch(name)
+        foreach(_check_resolved_node, steps)
+    elseif !_is_ending(b)
+        _throw_parallel_branch(name)
+    elseif _is_leaf_step(b)
+        _starts_elsewhere(name, origin) && _throw_parallel_edge(name, origin)
     end
-    return nothing
+    return _check_branches(Base.tail(names), Base.tail(branches), origin)
+end
+Base.@assume_effects :foldable function _starts_elsewhere(
+        name::Symbol, origin::Symbol
+    )
+    split = _split_edge_name(name)
+    return split !== nothing && split[1] !== origin
 end
 _is_leaf_step(c) = !(c isa AbstractComposedDistribution)
 # What a run of steps can end in: a leaf, or a one_of node of leaves.
