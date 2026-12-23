@@ -322,38 +322,57 @@ function _window_mass(Y::_HazardCauseDelay, a, b)
         (right = oftype(right, last(_hazard_window(c))))
     right > left || return zero(float(right))
     density = y -> exp(_hazard_cause_logpdf(c, j, y))
+    steep = _is_steep(Y)
     panels = _panel_edges(left, right, edges, _law_scale(Y), false)
     total = zero(right * density(right))
     for i in 1:(length(panels) - 1)
         a, b = _follow_edge(panels[i], (left, right, edges...)),
             _follow_edge(panels[i + 1], (left, right, edges...))
-        total += _step_panel(density, _shortest(Y), a, b)
+        total += _step_panel(density, _shortest(Y), steep, a, b)
     end
     return total
 end
 
-# The integral over a panel `[a, b]` of a step's density, which may be infinite
-# or not smooth at its `shortest` time: the nodes crowd towards that when the
-# panel starts close to it.
-function _step_panel(f::F, shortest, a, b) where {F}
+# The integral over a panel `[a, b]` of a step's density, which starts at its
+# `shortest` time.
+function _step_panel(f::F, shortest, steep, a, b) where {F}
     start, stop = a - shortest, b - shortest
-    if _break_value(start) >= 0.1 * _break_value(b - a)
-        us, ws = _window_nodes(a, b)
-        total = zero(ws[1] * f(us[1]))
-        for n in eachindex(us)
-            total += ws[n] * f(us[n])
-        end
-        return total
-    end
-    from = _break_value(start) > 0 ? start^(1 / 6) : zero(stop)
-    width = stop^(1 / 6) - from
-    total = zero(stop * f(b))
-    for k in eachindex(_NEAR_RULE.nodes)
-        root = from + width * _NEAR_RULE.nodes[k]
-        total += 6 * root^5 * width * _NEAR_RULE.weights[k] *
-            f(shortest + root^6)
+    _break_value(start) < 0.1 * _break_value(b - a) && return _near_integral(
+        past -> f(shortest + past), start, stop, steep
+    )
+    us, ws = _window_nodes(a, b)
+    total = zero(ws[1] * f(us[1]))
+    for n in eachindex(us)
+        total += ws[n] * f(us[n])
     end
     return total
+end
+
+# The integral of `f` from `start`, or from zero when that is later, to `stop`.
+# `f` may be infinite (when `steep`) or not smooth at zero, so the nodes are
+# even in a root of the variable, which crowds them towards zero.
+function _near_integral(f::F, start, stop, steep) where {F}
+    _break_value(start) > 0 && return _root_integral(f, start, stop, Val(6))
+    from = zero(stop)
+    steep || return _root_integral(f, from, stop, Val(6))
+    split = stop / 1024
+    return _root_integral(f, from, split, Val(30)) +
+        _root_integral(f, split, stop, Val(6))
+end
+function _root_integral(f::F, start, stop, ::Val{P}) where {F, P}
+    from = _break_value(start) > 0 ? start^(1 / P) : zero(stop)
+    width = stop^(1 / P) - from
+    total = zero(stop * f(stop))
+    for k in eachindex(_NEAR_RULE.nodes)
+        root = from + width * _NEAR_RULE.nodes[k]
+        total += P * root^(P - 1) * width * _NEAR_RULE.weights[k] * f(root^P)
+    end
+    return total
+end
+
+# A 24-point rule on `[0, 1]`.
+const _NEAR_RULE = let (nodes, weights) = gausslegendre(24)
+    (nodes = Tuple((nodes .+ 1) ./ 2), weights = Tuple(weights ./ 2))
 end
 
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
@@ -448,32 +467,16 @@ function _far_panel(L, u, vs, ws, values, first)
 end
 
 # A panel that the step can end in after close to its shortest time, as when two
-# events share a day. The step's density may be infinite or not smooth there, so
-# it is integrated on nodes that crowd towards it, and the later message, which
-# is smooth on a panel, is interpolated. The panel runs from `start` to
-# `start + 2 * half` past the shortest time.
-#
-# Loops, here and above, because Enzyme cannot compile the same sums written
-# with a closure.
+# events share a day. The later message, which is smooth on a panel, is
+# interpolated at the nodes the step's density needs. The panel runs from
+# `start` to `start + 2 * half` past the shortest time.
 function _near_panel(L, shortest, start, half, values, first)
     stop = start + 2 * half
-    total = zero(stop * pdf_ad_safe(L, shortest + stop) * values[first])
-    _break_value(stop) > 0 || return total
-    from = _break_value(start) > 0 ? start^(1 / 6) : zero(stop)
-    width = stop^(1 / 6) - from
-    for k in eachindex(_NEAR_RULE.nodes)
-        root = from + width * _NEAR_RULE.nodes[k]
-        past = root^6
-        weight = 6 * root^5 * width * _NEAR_RULE.weights[k]
-        total += weight * pdf_ad_safe(L, shortest + past) *
-            _interpolate(values, first, (past - start) / half - 1)
-    end
-    return total
-end
-
-# A 24-point rule on `[0, 1]`.
-const _NEAR_RULE = let (nodes, weights) = gausslegendre(24)
-    (nodes = Tuple((nodes .+ 1) ./ 2), weights = Tuple(weights ./ 2))
+    _break_value(stop) > 0 ||
+        return zero(stop * pdf_ad_safe(L, shortest + half) * values[first])
+    f = past -> pdf_ad_safe(L, shortest + past) *
+        _interpolate(values, first, (past - start) / half - 1)
+    return _near_integral(f, start, stop, _is_steep(L))
 end
 
 # The value at `z` in `[-1, 1]` of the polynomial through a panel's `values`,
