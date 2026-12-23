@@ -257,17 +257,31 @@ end
 # reserved (non-event) fields, so every record scorer matches rows by name the
 # same way.
 
-# Reserved row fields that are not events: a multiplicity weight (`weight` /
-# `count`), a per-record observation horizon (`obs_time`, the
-# follow-up cut-off), a per-record δ-bounded
-# observation-window width (`obs_window`, which adds a lower edge a width δ
-# below the horizon, giving the finite window `[obs_time - δ, obs_time]`), and a
-# per-record Resolve branch-probability override (`branch_probs`) that rides a
-# nested-Resolve tree row and is excluded from by-name event matching.
-const _RESERVED_ROW_FIELDS = (
-    :weight, :count, :obs_time, :obs_window, :interval, :branch_probs,
-    :branch_prob,
-)
+# Record fields that are not events. `reserved_record_fields` says what each is.
+const _RESERVED_ROW_FIELDS = (:count, :obs_time, :obs_window, :interval)
+
+# A record with a `count` stands for that many people with the same record, so
+# its score is multiplied by it. No people score zero, even with a record that
+# cannot happen.
+function _counted_logpdf(d, x::NamedTuple)
+    n = _checked_count(x.count)
+    return n * ((n > 0) * logpdf(d, _without_count(x)))
+end
+function _checked_count(n)
+    n isa Real && isfinite(n) && isinteger(n) && n >= 0 || _throw_count(n)
+    return Int(n)
+end
+@noinline function _throw_count(n)
+    throw(
+        ArgumentError(
+            "a record's `count` must be a whole number of people, zero or " *
+                "more; got $(repr(n))"
+        )
+    )
+end
+@generated function _without_count(x::NamedTuple{K}) where {K}
+    return :(NamedTuple{$(filter(!=(:count), K))}(x))
+end
 
 @doc raw"""
 The reserved per-record field names in a scoring row.
@@ -278,8 +292,8 @@ instead of being treated as events, and every other field must be an event of
 the tree. Returned as a `Tuple` of `Symbol`s. Each reserved field, with its
 owner, type, default and when it is read:
 
-- `weight` / `count` (the scorer; `Real`; default `1`, unweighted): read when a
-  row carries a multiplicity.
+- `count` (every record scorer; a whole number; default `1`): how many people
+  have this record. Its score is multiplied by it.
 - `obs_time` (the record scorer; `Real`; default none): the record's follow-up
   time `D`. An event observed after it is an error, and a node with no outcome
   by `D` is right censored there: it scores the probability that no outcome has
@@ -292,8 +306,6 @@ owner, type, default and when it is read:
 - `interval` (the event-time scorer; `Real`; default none): the width of each
   exact event time's window, so a time `t` means the window `[t, t + interval)`
   (daily data has `interval = 1`).
-- `branch_probs` / `branch_prob` (a nested `Resolve`; probabilities; default the
-  node's own): read when a row overrides a Resolve's branch split.
 
 The covariate context read by a [`Varying`](@ref) leaf is a separate namespace:
 a single flat bag keyed by bare covariate name (`Context(time = 4.0)`), shared
@@ -312,7 +324,7 @@ reserved_record_fields()
 
 # output
 
-(:weight, :count, :obs_time, :obs_window, :interval, :branch_probs, :branch_prob)
+(:count, :obs_time, :obs_window, :interval)
 ```
 
 # See also

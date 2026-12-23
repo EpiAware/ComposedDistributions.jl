@@ -444,11 +444,11 @@ end
         (onset = 0.0, admit = 2.0, death = missing, obs_time = 7.0)
     )
     daily = (
-        onset = 10, admit = 12, death = 13, interval = 1, weight = 3,
+        onset = 10, admit = 12, death = 13, interval = 1, count = 3,
         obs_time = 20,
     )
     @test since_first_event(chain, daily) === (
-        onset = 0, admit = 2, death = 3, interval = 1, weight = 3,
+        onset = 0, admit = 2, death = 3, interval = 1, count = 3,
         obs_time = 10,
     )
     windowed = (
@@ -556,7 +556,7 @@ end
     )
     followed = (
         onset = [10.0, 30.0], admit = [12.0, missing], death = [missing, 35.0],
-        obs_time = [20.0, 40.0], weight = [2.0, 1.0],
+        obs_time = [20.0, 40.0], count = [2.0, 1.0],
     )
     for tree in (chain, truncated(chain; on = :admit)),
             table in (exact, windowed, followed)

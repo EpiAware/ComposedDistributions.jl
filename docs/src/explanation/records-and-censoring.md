@@ -55,6 +55,8 @@ Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end i
 ## Many records
 
 `logpdf(tree, records)` adds up the scores of a vector of records or of a column table, whose rows may differ in what is missing.
+A record that several people share can be given once with a `count`, as in `(onset = 0.0, admit = 2.0, count = 3)`.
+Its score is then multiplied by three.
 
 In a model you write yourself, call [`group_records`](@ref ComposedDistributions.group_records) on the data once, outside the model, and score what it returns.
 It sorts the records by what is missing and counts repeats, so each score and gradient takes less time.
