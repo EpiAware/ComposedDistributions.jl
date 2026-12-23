@@ -437,6 +437,11 @@ struct _Nodes{V <: Union{Tuple, AbstractVector}, S <: Real}
     values::V
     scale::S
 end
+# A message with its series on each panel, one after another as the values are.
+struct _Series{V, S}
+    values::V
+    series::S
+end
 _log_scale(::_One) = false
 _log_scale(m::Real) = m
 _log_scale(m::_Nodes) = m.scale
@@ -447,11 +452,12 @@ function _anchor_message(L, o::_Exact, nxt::_Exact, m)
     return logpdf(L, nxt.t - o.t) + _log_scale(m)
 end
 function _anchor_message(L, o::_Exact, nxt::_Window, m)
-    return log(_value_at(L, o.t, nxt, m)) + _log_scale(m)
+    return log(_value_at(L, o.t, nxt, _with_series(m))) + _log_scale(m)
 end
 function _anchor_message(L, o::_Window, nxt, m)
     us, _ = o.mesh
-    return _Nodes(map(u -> _value_at(L, u, nxt, m), us), _log_scale(m))
+    later = _with_series(m)
+    return _Nodes(map(u -> _value_at(L, u, nxt, later), us), _log_scale(m))
 end
 
 # The message at a time `u`, without the scale of `m`.
@@ -459,23 +465,23 @@ _value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
 function _value_at(L, u::Real, nxt::_Window, ::_One)
     return _window_mass(L, nxt.lo - u, nxt.hi - u)
 end
-function _value_at(L, u::Real, nxt::_Window, m::_Nodes)
+function _value_at(L, u::Real, nxt::_Window, m::_Series)
     vs, ws = nxt.mesh
     shortest = _shortest(L)
     N = length(_PANEL_RULE.nodes)
-    total = _panel_value(L, u, shortest, vs, ws, m.values, 1)
+    total = _panel_value(L, u, shortest, vs, ws, m, 1)
     for first in (N + 1):N:length(vs)
-        total += _panel_value(L, u, shortest, vs, ws, m.values, first)
+        total += _panel_value(L, u, shortest, vs, ws, m, first)
     end
     return total
 end
 # The part of it from the panel whose nodes begin at index `first`.
-function _panel_value(L, u, shortest, vs, ws, values, first)
+function _panel_value(L, u, shortest, vs, ws, m, first)
     half = ws[first] / _PANEL_RULE.weights[1]
     start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
     -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START &&
-        return _near_panel(L, shortest, start, half, values, first)
-    return _far_panel(L, u, vs, ws, values, first)
+        return _near_panel(L, shortest, start, half, _series_at(m, first))
+    return _far_panel(L, u, vs, ws, m.values, first)
 end
 function _far_panel(L, u, vs, ws, values, first)
     total = ws[first] * pdf_ad_safe(L, vs[first] - u) * values[first]
@@ -486,40 +492,63 @@ function _far_panel(L, u, vs, ws, values, first)
 end
 
 # A panel that the step can end in after close to its shortest time, as when two
-# events share a day. The later message, which is smooth on a panel, is
-# interpolated at the nodes the step's density needs. The panel runs from
-# `start` to `start + 2 * half` past the shortest time.
-function _near_panel(L, shortest, start, half, values, first)
+# events share a day. The later message, which is smooth on a panel, is taken as
+# a series at the nodes the step's density needs. The panel runs from `start` to
+# `start + 2 * half` past the shortest time.
+function _near_panel(L, shortest, start, half, series)
     xs, ws = _near_nodes(start, start + 2 * half, _is_steep(L))
-    total = _near_term(L, shortest, start, half, values, first, xs[1], ws[1])
+    total = _near_term(L, shortest, start, half, series, xs[1], ws[1])
     for k in 2:length(xs)
-        total += _near_term(
-            L, shortest, start, half, values, first, xs[k], ws[k]
-        )
+        total += _near_term(L, shortest, start, half, series, xs[k], ws[k])
     end
     return total
 end
-function _near_term(L, shortest, start, half, values, first, x, w)
+function _near_term(L, shortest, start, half, series, x, w)
     return w * pdf_ad_safe(L, shortest + x) *
-        _interpolate(values, first, (x - start) / half - 1)
+        _series_value(series, (x - start) / half - 1)
 end
 
-# The value at `z` in `[-1, 1]` of the polynomial through a panel's `values`,
-# the first of which is at index `first`, by the barycentric formula.
-const _BARYCENTRIC = ntuple(length(_PANEL_RULE.nodes)) do n
-    (-1)^n * sqrt((1 - _PANEL_RULE.nodes[n]^2) * _PANEL_RULE.weights[n])
-end
-function _interpolate(values, first, z)
-    above = below = zero(z * values[first])
-    for n in eachindex(_BARYCENTRIC)
-        away = z - _PANEL_RULE.nodes[n]
-        value = values[first + n - 1]
-        iszero(_break_value(away)) && return oftype(above, value)
-        c = _BARYCENTRIC[n] / away
-        above += c * value
-        below += c
+# The Legendre series through a panel's `values`, the first of which is at index
+# `first`: coefficient `k` is their sum weighted by row `k` of the matrix.
+const _TO_SERIES = let N = length(_PANEL_RULE.nodes)
+    ntuple(N) do k
+        ntuple(N) do n
+            p, q = 1.0, 0.0
+            for i in 1:(k - 1)
+                p, q = ((2i - 1) * _PANEL_RULE.nodes[n] * p - (i - 1) * q) / i, p
+            end
+            (2k - 1) / 2 * _PANEL_RULE.weights[n] * p
+        end
     end
-    return above / below
+end
+_with_series(m) = m
+function _with_series(m::_Nodes)
+    N = length(_TO_SERIES)
+    series = similar(m.values)
+    for first in 1:N:length(series), k in 1:N
+        row = _TO_SERIES[k]
+        total = row[1] * m.values[first]
+        for n in 2:N
+            total += row[n] * m.values[first + n - 1]
+        end
+        series[first + k - 1] = total
+    end
+    return _Series(m.values, series)
+end
+_series_at(m::_Series, first) = (m.series, first)
+# The series at `z` in `[-1, 1]`, by the recurrence of the polynomials.
+const _RECURRENCE = ntuple(
+    k -> ((2k - 1) / k, (k - 1) / k), length(_PANEL_RULE.nodes) - 1
+)
+function _series_value((series, first), z)
+    p, q = one(z), zero(z)
+    total = series[first] * p
+    for k in eachindex(_RECURRENCE)
+        a, b = _RECURRENCE[k]
+        p, q = a * z * p - b * q, p
+        total += series[first + k] * p
+    end
+    return total
 end
 
 # The last anchor's message from what follows it: nothing, or (with a
