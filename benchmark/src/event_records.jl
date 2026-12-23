@@ -37,6 +37,19 @@ let
                 interval = 1.0,
             ),
         ),
+        "report beside a chain to a split daily" => (
+            parallel(
+                :onset_report => l,
+                :path => sequential(
+                    :onset_admit => g,
+                    :admit_out => resolve(:death => (g, 0.3), :discharge => l)
+                )
+            ),
+            (
+                onset = 0.0, report = 2.0, admit = 1.0, death = 4.0,
+                discharge = missing, interval = 1.0,
+            ),
+        ),
     )
     for (name, (tree, record)) in records
         SUITE["Event records"][name] = @benchmarkable logpdf($tree, $record)

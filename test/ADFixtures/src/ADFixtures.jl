@@ -874,6 +874,40 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 0.5], (Constant(daily_records),)
     )
 
+    # A report beside a chain that ends in one of two outcomes: every date seen,
+    # no outcome yet, and onset and admission on one day with no report.
+    reported_records = (
+        (
+            onset = 0.0, report = 2.0, admit = 3.0, death = 6.0,
+            discharge = missing, interval = 1.0, obs_time = 12.0,
+        ),
+        (
+            onset = 0.0, report = 2.0, admit = 3.0, death = missing,
+            discharge = missing, interval = 1.0, obs_time = 12.0,
+        ),
+        (
+            onset = 0.0, report = missing, admit = 0.0, death = missing,
+            discharge = 5.0, interval = 1.0, obs_time = 12.0,
+        ),
+    )
+    _push!(
+        "Report beside a chain ending in outcomes, daily windows",
+        (θ, data) -> begin
+            reported = parallel(
+                :onset_report => LogNormal(θ[1], 0.5),
+                :path => sequential(
+                    :onset_admit => Gamma(θ[2], 1.5),
+                    :admit_out => resolve(
+                        :death => (Gamma(2.0, θ[3]), θ[4]),
+                        :discharge => LogNormal(1.5, 0.4)
+                    )
+                )
+            )
+            sum(r -> logpdf(reported, r), data)
+        end,
+        [1.0, 2.0, 1.5, 0.3], (Constant(reported_records),)
+    )
+
     # Two events on one day with a later one observed, first in a chain, then
     # after an earlier event, then under an origin another branch shares.
     same_day_records = (

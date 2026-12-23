@@ -53,11 +53,15 @@ links are convolved, so the kernel is as long as the chain needs:
   - a `Resolve` at the root whose outcomes are trees keys each outcome by
     its terminal event.
 
-With `max_delay`, every event's kernel has the lags from 0 to `max_delay`,
-whatever the delays' parameters, so a model can be laid out before they are
-drawn.
-A delay that ends sooner is padded with zeros, and what lies past
-`max_delay` is left out.
+With `max_delay`, every event's kernel has `1 + ceil(max_delay / width)`
+lags from lag 0, whatever the delays' parameters, so a model can be laid out
+before they are drawn, and the result's type is known when it compiles.
+A delay that ends sooner is padded with zeros.
+An event whose chain of delays puts more than `cutoff` of its mass past the
+last lag is an error, which names a larger `max_delay` and `cutoff = nothing`
+as the ways out.
+With `cutoff = nothing` what lies past it is left out: pass that where the
+delays are drawn at each step, and say what is left out.
 
 Without it, each delay's kernel length comes from the delay itself, by
 `ComposableRecurrences.delay_lags`:
@@ -96,8 +100,9 @@ A single delay is not a tree, so it has no `Expectation` lowering; use
 # Keyword Arguments
 - `max_delay`: the last lag of every kernel, in the delays' own unit;
   `nothing` (the default) lets each delay take its own length.
-- `cutoff`: the share of each delay's mass its kernel may leave out, when
-  there is no `max_delay`; `1e-3` by default.
+- `cutoff`: the share of each delay's mass its kernel may leave out, or with
+  `max_delay` the share of each event's mass past it; `1e-3` by default.
+  `nothing`, only with `max_delay`, leaves out whatever lies past it.
 - `width`: the width of a lag in the delays' own unit; `1` by default.
 
 # Examples
@@ -161,6 +166,10 @@ not spread: on a grid of whole days the first days then run a few per cent
 low.
 For such an ancestor use a smaller `width`; the difference shrinks in
 proportion.
+`max_delay` and `cutoff` act as for `lower(tree, Expectation)`: the course
+kernels have `1 + ceil(max_delay / width)` lags, and so does the birth kernel,
+whose lag 0 is the recurrence's same-day weight, so the recurrence itself
+holds one lag fewer.
 A child or course that reads its parent's course, through `parent_<event>`
 covariates, is refused: its kernel is an average over that course, which is
 not done yet.

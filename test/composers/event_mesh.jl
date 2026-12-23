@@ -29,6 +29,77 @@ end
     end
 end
 
+@testitem "a hidden event between two delays" setup = [DirectSum] begin
+    # The start is exact and the end is on day `d`, with `x^6` for the hidden
+    # time so that a density that is infinite at zero sums well.
+    function exact(first_step, second, d)
+        window(u) = cdf(second, d + 1 - u) - cdf(second, d - u)
+        # A second delay that can be negative lets the hidden time be later.
+        last = minimum(second) < 0 ? d + 20 : d + 1
+        return logdirect(0.0, last^(1 / 6)) do x
+            6 * x^5 * pdf(first_step, x^6) * window(x^6)
+        end
+    end
+    delays = (
+        LogNormal(1.2, 0.6), Gamma(1.3, 2.0), Gamma(0.7, 3.0),
+        Exponential(3.0), Normal(4.0, 1.0),
+    )
+    for first_step in delays[1:4], second in delays, d in (2.0, 9.0)
+        tree = sequential(:onset_admit => first_step, :admit_death => second)
+        record = (
+            onset = 0.0, admit = missing, death_lower = d, death_upper = d + 1,
+        )
+        @test logpdf(tree, record) ≈
+            exact(first_step, second, d) atol = 5.0e-6
+    end
+
+    # A delay of whole days beside the hidden event.
+    whole, rest = Poisson(2.0), Gamma(2.0, 1.0)
+    counted = sequential(:onset_admit => whole, :admit_death => rest)
+    by_day = log(sum(k -> pdf(whole, k) * pdf(rest, 5.0 - k), 0:4))
+    unseen = (onset = 0.0, admit = missing, death = 5.0)
+    @test logpdf(counted, unseen) ≈ by_day
+    # One with some of its chance at its bound cannot be integrated over.
+    held = sequential(
+        :onset_admit => censored(Gamma(2.0, 1.0); upper = 3.0),
+        :admit_death => Gamma(2.0, 1.0)
+    )
+    @test_throws "beside a censored step" logpdf(held, unseen)
+end
+
+@testitem "a hidden event with little or no time to happen in" setup = [
+    DirectSum,
+] begin
+    step = Gamma(2.0, 1.0)
+    outcome, other = Gamma(2.0, 3.0), Gamma(3.0, 1.0)
+    race = compete(:death => outcome, :recover => other)
+    dies(t) = pdf(outcome, t) * ccdf(other, t)
+    for (last_step, density) in ((outcome, t -> pdf(outcome, t)), (race, dies))
+        tree = sequential(:onset_admit => step, :admit_out => last_step)
+        function score(onset, death; row...)
+            ends = last_step === race ? (; death, recover = missing) :
+                (; out = death)
+            return logpdf(tree, (; onset, admit = missing, ends..., row...))
+        end
+        # Everything on one day: a sum over the admission, then its onset and
+        # its outcome.
+        together = logdirect(0.0, 1.0; n = 1000) do v
+            direct(u -> pdf(step, v - u), 0.0, v; n = 400) *
+                direct(y -> density(y - v), v, 1.0; n = 400)
+        end
+        @test score(0.0, 0.0; interval = 1.0) ≈ together atol = 1.0e-4
+        # No time between them, or less than none.
+        @test score(4.0, 4.0) == -Inf
+        @test score(5.0, 3.0) == -Inf
+        @test score(5.0, 3.0; interval = 1.0) == -Inf
+        # A window on the admission that one day allows.
+        within(hi) = score(
+            0.0, 2.0; interval = 1.0, admit_lower = 2.0, admit_upper = hi
+        )
+        @test within(9.0) ≈ within(3.0)
+    end
+end
+
 @testitem "a hidden event before a race with hard edges" setup = [
     DirectSum,
 ] begin
@@ -169,4 +240,37 @@ end
     @test_throws "two finite ends" logpdf(
         chain, merge(open_start, (admit = 3.0, death = 5.0))
     )
+end
+
+@testitem "a very narrow delay has a score" begin
+    using ComposedDistributions, Distributions, Test
+
+    record = (onset = 0.0, report = 3.0, interval = 1.0, obs_time = 10.0)
+    later = (onset = 0.0, report = 3.0, seen = 5.0, interval = 1.0)
+    for sigma in (1.0e-8, 1.0e-16, 1.0e-20)
+        # The report is `e` after an onset spread evenly over its day.
+        step = LogNormal(1.0, sigma)
+        tree = sequential(:onset_report => step)
+        @test logpdf(tree, record) ≈ log(exp(1) - 2)
+        cut = truncated(tree; on = :report)
+        @test logpdf(cut, record) ≈ logpdf(tree, record)
+        next = Gamma(2.0, 1.0)
+        chain = sequential(:onset_report => step, :report_seen => next)
+        @test isfinite(logpdf(chain, later))
+    end
+end
+
+@testitem "a windowed event with nothing after it" begin
+    using ComposedDistributions, Distributions, Test
+
+    step = Gamma(2.0, 1.0)
+    next = LogNormal(0.5, 0.4)
+    chain = sequential(:onset_admit => step, :admit_death => next)
+    window = (onset = 0.0, admit_lower = 1.0, admit_upper = 3.0)
+    mass = log(cdf(step, 3.0) - cdf(step, 1.0))
+    @test logpdf(sequential(:onset_admit => step), window) ≈ mass
+    @test logpdf(chain, merge(window, (death = missing,))) ≈ mass
+    @test logpdf(
+        sequential(:onset_admit => step), merge(window, (obs_time = 9.0,))
+    ) ≈ mass
 end

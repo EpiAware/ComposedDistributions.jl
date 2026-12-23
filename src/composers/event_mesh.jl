@@ -64,6 +64,7 @@ function _near_end(d)
 end
 # A race or a split is no earlier than the earliest of its delays. Its own
 # quantile is a search that takes Enzyme minutes to compile.
+@noinline _deep_quantile(d) = _break_value(quantile(d, 1.0e-16))
 @noinline _deep_start(d)::Float64 = _try_or(() -> _deep_quantile(d), -Inf)
 _deep_start(::NoEvent) = Inf
 _deep_start(d::_OutcomeLaw) = _deep_start(d.dist)
@@ -141,8 +142,10 @@ _reach_type(steps::Tuple, obs::Tuple, D) = promote_type(
     _time_type(D), map(_time_type, obs)...,
     map(d -> typeof(_shortest(d)), steps)...,
     map(d -> typeof(_longest(d)), steps)...,
-    map(d -> eltype(_inner_edges(d)), steps)...
+    map(d -> _edge_type(_inner_edges(d)), steps)...
 )
+# `eltype` of ends of different types is abstract.
+_edge_type(edges) = promote_type(map(typeof, edges)...)
 
 _time_type(_) = Float64
 _time_type(::T) where {T <: Real} = T
@@ -159,12 +162,14 @@ function _cut_window(lo, hi, reaches::Tuple)
         a = early > a ? early : a
         b = _break_value(late) < b ? _break_value(late) : b
     end
-    return a < b ? (a, b) : (_break_value(lo), _break_value(hi))
+    a < b && return a, b
+    isfinite(_break_value(lo)) && return _break_value(lo), _break_value(hi)
+    # The events around a missing one leave it no time to happen, so its record
+    # scores `-Inf` whatever the window. A day is given so that it has nodes.
+    return b, max(a, b + 1)
 end
 
-# How many times the scale of the narrowest delay beside it a window on one
-# 32-point rule, and a panel on 16 points, may be.
-const _WINDOW_SCALES = 8.0
+# How many times the scale of the narrowest delay beside it a panel may be.
 const _PANEL_SCALES = 4.0
 const _MAX_PANELS = 64
 
@@ -173,40 +178,28 @@ function _narrowest(reaches::Tuple)
 end
 _all_kinks(reaches::Tuple) = _flatten_edges(map(_kinks, reaches)...)
 
-# Whether one rule over the window would miss something.
-_needs_panels(o, reaches::Tuple) = false
-@noinline function _needs_panels(o::_Window, reaches::Tuple)
-    lo, hi = _break_value(o.lo), _break_value(o.hi)
-    _cut_window(lo, hi, reaches) == (lo, hi) || return true
-    any(k -> lo < _break_value(k) < hi, _all_kinks(reaches)) && return true
-    any(r -> r.steep, reaches) && return true
-    return hi - lo > _WINDOW_SCALES * _narrowest(reaches)
-end
+# Where the short panels beside a kink end, in steps from it, when a delay's
+# density is infinite where it starts.
+const _STEEP_STEPS = (1 / 256, 1 / 16, 1 / 4)
 
-# Where the short panels beside a kink end, in steps from it.
-const _NEAR_STEPS = (1 / 32, 1 / 8)
-const _STEEP_STEPS = ntuple(i -> 16.0^-i, 8)
-
-# The panel edges on `[a, b]`: the kinks inside it, short panels beside each of
-# them, where a density can rise steeply, and even panels between.
+# The panel edges on `[a, b]`: the kinks inside it and even panels between them,
+# with short panels beside each when a density is infinite there.
 @noinline function _panel_edges(a, b, kinks, scale, steep)
+    steep || _splits(a, b, kinks, scale) ||
+        return [_break_value(a), _break_value(b)]
     inside = Float64[_break_value(k) for k in kinks if a < _break_value(k) < b]
     points = sort!(unique!([_break_value(a); inside; _break_value(b)]))
     edges = [first(points)]
     for (p, q) in zip(points, Iterators.drop(points, 1))
-        step = min(isfinite(scale) && scale > 0 ? scale : q - p, q - p)
-        near = step .* (steep ? _STEEP_STEPS : _NEAR_STEPS)
-        n = ceil(Int, (q - p - step) / (_PANEL_SCALES * step))
-        inner = range(
-            p + step / 2, q - step / 2; length = clamp(n, 1, _MAX_PANELS) + 1
-        )
-        append!(edges, p .+ near, inner, q .- near, q)
+        width = isfinite(scale) && scale > 0 ? _PANEL_SCALES * scale : q - p
+        # Limited first: a very narrow delay needs more than an `Int` can hold.
+        n = Int(clamp(ceil((q - p) / width), 1, _MAX_PANELS))
+        append!(edges, range(p, q; length = n + 1))
+        steep || continue
+        near = ((q - p) / n / 2) .* _STEEP_STEPS
+        append!(edges, p .+ near, q .- near)
     end
     return sort!(unique!(edges))
-end
-
-const _PANEL_RULE = let (nodes, weights) = gausslegendre(16)
-    (nodes = Tuple(nodes), weights = Tuple(weights))
 end
 
 # The nodes and weights on the panels, each edge that sits on a kink taking the
@@ -227,8 +220,7 @@ function _panel_nodes(edges::Vector{Float64}, kinks::Tuple)
     return us, ws
 end
 
-_no_nodes(kinks::Tuple) =
-    (_panel_nodes([0.0], kinks)..., _follow_edge(0.0, kinks))
+_no_nodes(kinks::Tuple) = _panel_nodes([0.0], kinks)
 
 # A window with its nodes placed by the events around it.
 _with_panels(o, reaches::Tuple) = o
@@ -242,15 +234,15 @@ function _with_panels(o::_Window, reaches::Tuple)
     edges = _panel_edges(
         a, b, kinks, _narrowest(reaches), any(r -> r.steep, reaches)
     )
-    us, ws = _panel_nodes(edges, moving)
-    return _Window(o.lo, o.hi, (us, ws, _follow_edge(first(edges), moving)))
+    return _Window(o.lo, o.hi, _panel_nodes(edges, moving))
 end
 
-# The log-likelihood `f(obs)` of a chain's events, with panels where a window
-# needs them. `f` is called in two places so that each is compiled for one kind
-# of window.
+# The log-likelihood `f(obs)` of a chain's events, with the nodes of each window
+# placed.
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
-    any(o -> o isa _Window, obs) || return f(obs)
+    _only_masses(obs, D) && return f(obs)
+    opened = _open_hidden(obs, steps)
+    any(o -> o isa _Window, opened) || return f(obs)
     T = _reach_type(steps, obs, D)
     before = _reach_forward(T, obs, steps, _no_reach(T))
     after = _reach_back(T, obs, steps, D)
@@ -260,8 +252,43 @@ function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
         tuple, map(from_before, before, (nothing, steps...)),
         map(from_after, after, (steps..., nothing))
     )
-    any(map(_needs_panels, obs, reaches)) || return f(obs)
-    return f(map(_with_panels, obs, reaches))
+    return f(map(_with_panels, opened, reaches))
+end
+
+# Whether only the mass of the second event's window is used, which needs no
+# nodes: nothing seen or at risk comes after it.
+_only_masses(obs::Tuple, D) = false
+_only_masses(obs::Tuple{_Anchor, _Window, Vararg{_Unseen}}, ::Nothing) = true
+_only_masses(obs::Tuple{_Anchor, _Window}, D::Real) = true
+
+# A missing event between two observed ones happened at some time between them,
+# so it is a window with no ends of its own: the events around it close it.
+# It stays missing, and its two steps are convolved, when either has no density.
+function _open_hidden(obs::Tuple, steps::Tuple)
+    first(obs) isa _Unseen && return isempty(steps) ? obs :
+        (first(obs), _open_hidden(Base.tail(obs), Base.tail(steps))...)
+    return (first(obs), _open_after(Base.tail(obs), steps)...)
+end
+_open_after(::Tuple{}, ::Tuple{}) = ()
+function _open_after(obs::Tuple, steps::Tuple)
+    o, later = first(obs), Base.tail(obs)
+    hidden = o isa _Unseen && !_all_unseen(later) &&
+        _has_density(steps[1]) && _has_density(steps[2])
+    here = hidden ? _Window(-Inf, Inf) : o
+    return (here, _open_after(later, Base.tail(steps))...)
+end
+
+_has_density(d) = Distributions.value_support(typeof(d)) === Continuous
+_has_density(::Distributions.Censored) = false
+_has_density(d::Truncated) = _has_density(d.untruncated)
+_has_density(d::_OutcomeLaw) = _has_density(d.dist)
+_has_density(d::_HazardCauseDelay) = _has_density(d.node.delays[d.cause])
+
+# Whether an integral over `[a, b]` needs more than one panel.
+function _splits(a, b, kinks::Tuple, scale)
+    lo, hi = _break_value(a), _break_value(b)
+    return hi - lo > _PANEL_SCALES * scale ||
+        any(k -> lo < _break_value(k) < hi, kinks)
 end
 
 # The integral of `f` over `[a, b]`, with `kinks` where it is not smooth and
@@ -269,10 +296,6 @@ end
 function _mesh_integral(
         f::F, a, b, kinks::Tuple, scale, steep
     ) where {F}
-    lo, hi = _break_value(a), _break_value(b)
-    split = steep || hi - lo > _WINDOW_SCALES * scale ||
-        any(k -> lo < _break_value(k) < hi, kinks)
-    split || return _weighted_sum(f, _window_nodes(a, b))
     edges = _panel_edges(a, b, kinks, scale, steep)
     return _weighted_sum(f, _panel_nodes(edges, (a, b, kinks...)))
 end
