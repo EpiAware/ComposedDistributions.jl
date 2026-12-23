@@ -772,6 +772,23 @@ function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64)
     return breaks
 end
 
+# The race's whole window and the breaks inside it.
+function _window_and_breaks(c::Compete)
+    lo, hi = _hazard_window(c)
+    return lo, hi, _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
+end
+
+# The breaks inside `(lo, hi)`, with `kinks`.
+function _breaks_between(
+        breaks::Vector{Float64}, lo::Float64, hi::Float64, kinks::Tuple
+    )
+    inside = filter(b -> lo < b < hi, breaks)
+    for k in kinks
+        lo < k < hi && push!(inside, k)
+    end
+    return sort!(unique!(inside))
+end
+
 # Per-panel rule: far fewer nodes than the single-window `_PRIMARY`, since
 # panelling already concentrates them where the mass is. `n = 16` mirrors
 # ConvolvedDistributions' own tuned choice for its analogous quantile-panelled
@@ -911,6 +928,12 @@ struct _HazardCauseDelay{H <: Compete, B} <: UnivariateDistribution{Continuous}
 end
 _HazardCauseDelay(c::Compete, cause::Int) = _HazardCauseDelay(c, cause, nothing)
 
+# The same law with its race's window and breaks found once, for a law whose
+# mass is wanted on many windows.
+_with_breaks(d) = d
+_with_breaks(d::_HazardCauseDelay) =
+    _HazardCauseDelay(d.node, d.cause, _window_and_breaks(d.node))
+
 # Quadrature elsewhere (ConvolvedDistributions' window, used by
 # CensoredDistributions' primary censoring) evaluates its window on a copy with
 # AD-stripped parameters. The cause-resolved delay does not round-trip through
@@ -987,24 +1010,4 @@ function Base.show(io::IO, c::Compete)
     parts = ["$(names[k])~$(c.delays[k])" for k in 1:_n_branches(c)]
     print(io, "Compete(", join(parts, " | "), ")")
     return nothing
-end
-
-# The same law with its race's window and breaks found once, for a law whose
-# mass is wanted on many windows.
-_with_breaks(d) = d
-_with_breaks(d::_HazardCauseDelay) =
-    _HazardCauseDelay(d.node, d.cause, _window_and_breaks(d.node))
-function _window_and_breaks(c::Compete)
-    lo, hi = _hazard_window(c)
-    return lo, hi, _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
-end
-# The breaks inside `(lo, hi)`, with `kinks`.
-function _breaks_between(
-        breaks::Vector{Float64}, lo::Float64, hi::Float64, kinks::Tuple
-    )
-    inside = filter(b -> lo < b < hi, breaks)
-    for k in kinks
-        lo < k < hi && push!(inside, k)
-    end
-    return sort!(unique!(inside))
 end
