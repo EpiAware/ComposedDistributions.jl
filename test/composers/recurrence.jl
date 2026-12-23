@@ -634,8 +634,14 @@ end
 
     # With `max_delay` the birth kernel and the course have its length.
     fixed = lower(b, Expectation; max_delay = 20)
-    # The recurrence holds lags 1 to 20, and lag 0 as its same-day weight.
+    # The recurrence holds lags 1 to 20, and lag 0 as its same-day weight,
+    # given even when it is zero, so the result's type is known.
     @test length(fixed.birth.kernel.kernel) == 20
+    @inferred lower(b, Expectation; max_delay = 20)
+    @inferred lower(
+        branching(Poisson(1.3), Exponential(2.0)), Expectation;
+        max_delay = 20, cutoff = nothing
+    )
     @test length(fixed.course.kernel) == 21
 end
 

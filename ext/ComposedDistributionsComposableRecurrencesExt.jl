@@ -508,13 +508,14 @@ function _birth_masses(c::AbstractOneOf, rule)
     return ops.birth.kernel
 end
 
-# A recurrence runs from lag 1, with any lag-0 mass as its same-day weight.
+# A recurrence runs from lag 1, with the lag-0 mass as its same-day weight.
+# The weight is always given, even when it is zero, so the recurrence has one
+# type whatever the parameters.
 function _renewal(k)
     length(k) > 1 || throw(
         ArgumentError("the transmission kernel holds no lag after lag 0")
     )
-    rest = k[2:end]
-    return iszero(k[1]) ? Recurrence(rest) : Recurrence(rest; same_day = k[1])
+    return Recurrence(k[2:end]; same_day = k[1])
 end
 
 _course_convolutions(::Nothing, rule) = (;)
