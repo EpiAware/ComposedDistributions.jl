@@ -28,11 +28,10 @@ An alternative may itself be any distribution or a nested composer
 ([`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref), or another
 `Choose`), so a composed tree nests inside a data-selected split. A `Choose`
 may also nest the other way, as a child of a `Sequential` / `Parallel` /
-[`compose`](@ref) composer: the flat, data-free value path (`logpdf`/`rand`
-without a `kind`) commits to its first alternative, so the node's flat width is
-that alternative's leaf count; every alternative must share that leaf count for
-the nested `Choose` to occupy one fixed flat slot, or the parent's width query
-errors.
+[`compose`](@ref) composer. Such a tree is scored and drawn once an alternative
+is picked, with [`instantiate`](@ref)`(tree; kind = :name)`, and is an error
+before that. Every alternative must have the same number of leaves, so that the
+nested `Choose` takes one fixed place in the tree.
 
 For parameter introspection ([`composed_to_table`](@ref), [`update`](@ref)) the
 alternatives' parameters are namespaced per alternative:

@@ -49,7 +49,7 @@ end
 # differentiate (the regularised incomplete gamma, for a `Gamma`).
 flat_dimension(d::Truncated{<:_FitFamily}) = flat_dimension(d.untruncated)
 function reconstruct(d::Truncated{<:_FitFamily}, x::AbstractVector)
-    return EpiAwareADTools.truncated_ad_safe(
+    return truncated_ad_safe(
         reconstruct(d.untruncated, x), d.lower, d.upper
     )
 end

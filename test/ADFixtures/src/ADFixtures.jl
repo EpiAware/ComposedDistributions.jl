@@ -33,7 +33,7 @@ module ADFixtures
 __precompile__(false)
 
 using ComposedDistributions
-using ComposedDistributions: unflatten, update, reconstruct
+using ComposedDistributions: event, unflatten, update, reconstruct
 using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Normal, Poisson,
     Uniform,
@@ -302,7 +302,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # moment generating function, at the share of contacts the isolation
     # blocker lets infect by then.
     infections_tree = (
-        cases = transmission_tree.cases,
+        cases = map(transmission_tree.cases, (2, 0, 0)) do c, infected
+            merge(c, (n_contacts = infected,))
+        end,
         contacts = [
             (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
             (infector = 1, infectee = 3, outcome = :transmit, time = 2.5),
@@ -328,6 +330,86 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), tree
         ),
         [2.0, 5.0], (Constant(infections_tree),)
+    )
+
+    # A finished outbreak where only infections are seen, and one whose second
+    # generation was not followed for contacts, with delays that reach each
+    # backend through their AD-safe tails.
+    function pair_tree(; followed, obs_time)
+        plain = (open = false, course = nothing)
+        return (
+            cases = [
+                (
+                    id = 1, parent = missing, generation = 0,
+                    infection_time = 0.0, n_contacts = 1, plain...,
+                ),
+                (
+                    id = 2, parent = 1, generation = 1, infection_time = 2.0,
+                    n_contacts = followed ? 0 : missing, plain...,
+                ),
+            ],
+            contacts = [
+                (infector = 1, infectee = 2, outcome = :transmit, time = 2.0),
+            ],
+            obs_time = obs_time, observed = :infections,
+        )
+    end
+    pair_trees = (
+        pair_tree(; followed = true, obs_time = Inf),
+        pair_tree(; followed = false, obs_time = 6.0),
+        pair_tree(; followed = true, obs_time = 250.0),
+    )
+    for (name, offspring) in (
+            "Poisson" => θ -> Poisson(θ[1]),
+            "NegativeBinomial" => θ -> NegativeBinomial(θ[1], 0.4),
+        )
+        _push!(
+            "Branching infections of a followed outbreak logpdf, $name",
+            (θ, trees) -> sum(
+                tree -> logpdf(
+                    branching(offspring(θ), Gamma(θ[2], θ[3])), tree
+                ), trees
+            ),
+            [0.8, 2.0, 1.5], (Constant(pair_trees),)
+        )
+    end
+    # A plain Gamma contact, one of them still to be resolved.
+    waiting_tree = (
+        cases = [
+            merge(first(pair_trees[1].cases), (n_contacts = 2,)),
+            last(pair_trees[1].cases),
+        ],
+        contacts = [
+            pair_trees[1].contacts[1],
+            (
+                infector = 1, infectee = missing, outcome = missing,
+                time = missing,
+            ),
+        ],
+        obs_time = 6.0,
+    )
+    _push!(
+        "Branching tree with a plain Gamma contact and seed gap logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson(θ[1]), Gamma(θ[2], 1.5); seeds = Gamma(θ[3], 4.0)
+            ), tree
+        ),
+        [0.8, 2.0, 1.5],
+        (
+            Constant(
+                merge(
+                    waiting_tree, (
+                        cases = map(
+                            c -> merge(
+                                c, (infection_time = c.infection_time + 1.0,)
+                            ),
+                            waiting_tree.cases
+                        ),
+                    )
+                )
+            ),
+        )
     )
 
     # Index cases arriving with exponential gaps: two arrive by day 6, one of
@@ -943,6 +1025,31 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             data
         ),
         [2.0, 3.0], (Constant(drawn_records),)
+    )
+
+    # A fitted parameter of a truncated leaf: the mass between the bounds
+    # depends on it.
+    truncated_tree = sequential(
+        :a => truncated(
+            uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0)); upper = 3.0
+        ), :b => LogNormal(0.5, 0.4)
+    )
+    _push!(
+        "Truncated leaf updated from a flat vector logpdf",
+        θ -> logpdf(
+            event(update(truncated_tree, unflatten(truncated_tree, θ)), :a), 1.0
+        ),
+        [2.5], ()
+    )
+
+    # A cause that can be negative: the race is integrated from a low quantile.
+    _push!(
+        "Compete share and mean with a Normal cause",
+        θ -> begin
+            node = compete(:a => Normal(θ[1], θ[2]), :b => Exponential(θ[3]))
+            probs(node).a + mean(node) + logpdf(outcome_time(node, :b), 2.0)
+        end,
+        [5.0, 1.0, 5.0], ()
     )
 
     # An event hidden, or in a window wide beside the delays around it. Its

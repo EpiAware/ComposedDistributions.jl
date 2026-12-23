@@ -84,8 +84,28 @@ struct Compete{names, D <: Tuple} <: AbstractOneOf
                     "with `interval = 1`"
             )
         )
+        _check_no_fixed_tie(map(_fixed_time, delays), names)
         return new{names, D}(delays)
     end
+end
+
+# Two causes fixed at one time tie, which leaves no winner. Causes fixed at
+# `Inf` never fire, so they do not.
+function _check_no_fixed_tie(times::Tuple, names)
+    for i in eachindex(times), j in 1:(i - 1)
+        isfinite(times[i]) && times[i] == times[j] && throw(
+            ArgumentError(
+                "outcomes $(repr(names[j])) and $(repr(names[i])) of this " *
+                    "race are both fixed at $(times[i]), so neither wins; " *
+                    "give them different times"
+            )
+        )
+    end
+    return nothing
+end
+function _fixed_time(d)
+    at = _point_mass(free_leaf(d))
+    return at === nothing ? NaN : _break_value(at)
 end
 
 # Whether a delay takes several separate values, so that another such delay can
@@ -249,12 +269,14 @@ pdf(c::Compete, t::Real) = exp(logpdf(c, t))
 function _hazard_marginal_window(c::Compete)
     return _follow_edge(_hazard_marginal_bound(c), _density_edges(c))
 end
+# Where the integral of a race's survival starts: zero, or the race's earliest
+# time when that is negative. The survival is one before it either way.
+_hazard_marginal_floor(c::Compete) =
+    min(0.0, _break_value(first(_hazard_bounds(c))))
 function _hazard_marginal_bound(c::Compete)
     hi = _hazard_support_ceiling(c)
     isfinite(hi) && return hi
-    # A moment weights the tail by time, so its window reaches further out than
-    # the one the winning probabilities need.
-    return _hazard_quad_window(c, 1 - 1.0e-12)
+    return _hazard_quad_window(c)
 end
 
 # The shared 64-node Gauss-Legendre solver for the racing-hazard moment /
@@ -284,8 +306,8 @@ function mean(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("mean")
     _check_proper_race(c, "mean")
     hi = _hazard_marginal_window(c)
-    lo = zero(hi)
-    return _hazard_panelled_integrate(
+    lo = _hazard_marginal_floor(c)
+    return lo + _hazard_panelled_integrate(
         t -> exp(_hazard_logsurvival(c, t)), lo, hi, c
     )
 end
@@ -294,10 +316,10 @@ function var(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("var")
     _check_proper_race(c, "variance")
     hi = _hazard_marginal_window(c)
-    lo = zero(hi)
-    m = mean(c)
+    lo = _hazard_marginal_floor(c)
+    m = mean(c) - lo
     e2 = _hazard_panelled_integrate(
-        t -> 2 * t * exp(_hazard_logsurvival(c, t)), lo, hi, c
+        t -> 2 * (t - lo) * exp(_hazard_logsurvival(c, t)), lo, hi, c
     )
     # Two independent quadratures can leave `e2 - m^2` a tiny negative for a
     # near-degenerate node; clamp to keep the variance non-negative.
@@ -530,7 +552,7 @@ end
 function _hazard_bounds(c::Compete)
     lo = _hazard_support_floor(c)
     hi_raw = _hazard_support_ceiling(c)
-    hi = isfinite(hi_raw) ? hi_raw : lo + _hazard_quad_window(c)
+    hi = isfinite(hi_raw) ? hi_raw : max(lo, zero(lo)) + _hazard_quad_window(c)
     return lo, hi
 end
 
@@ -552,7 +574,13 @@ end
 # no such method) contributes `0`/`Inf` respectively instead of stopping the
 # whole node's `probs`/`mean`/`var` from computing over the other causes.
 function _hazard_support_floor(c::Compete)
-    return minimum(map(d -> _try_or(() -> float(minimum(d)), 0.0), c.delays))
+    return minimum(map(_support_floor, c.delays))
+end
+# A cause with no earliest time starts where almost none of its mass is earlier.
+function _support_floor(d)
+    lo = _try_or(() -> float(minimum(d)), 0.0)
+    lo == -Inf || return lo
+    return oftype(lo, _break_value(quantile(d, _mass_level(d, 1.0e-16))))
 end
 function _hazard_support_ceiling(c::Compete)
     ends = map(d -> _try_or(() -> float(maximum(d)), Inf), c.delays)
@@ -567,22 +595,22 @@ end
 # quantile of the soonest-firing marginal, so the tail beyond it carries
 # negligible mass for the winning-probability integral. Falls back to a
 # moment-based window (`mean + 10*std`) when a cause has no `quantile` method
-# (e.g. a composite/convolved cause) or the quantile at `0.9999` of the mass
-# it holds (`0.9999 p` for a defective cause) is itself non-finite; a cause
+# (e.g. a composite/convolved cause) or the quantile at `1 - 1e-12` of the mass
+# it holds is itself non-finite; a cause
 # with neither a usable `quantile` nor usable moments is ignored rather than
 # letting it poison the shared window. Errors only if no cause has any usable
 # bound.
 #
 # This only chooses the window's SIZE. Making the quadrature accurate over
 # that window (however wide) is `_hazard_panelled_integrate`'s job, below.
-function _hazard_quad_window(c::Compete, level = 0.9999)
+function _hazard_quad_window(c::Compete)
     windows = filter(
-        isfinite, map(d -> _component_quad_window(d, level), c.delays)
+        isfinite, map(_component_quad_window, c.delays)
     )
     isempty(windows) && throw(
         ArgumentError(
             "no cause of this Compete node has a usable quadrature " *
-                "window (a finite `quantile(cause, 0.9999 * p)` and a finite " *
+                "window (a finite far `quantile(cause, p)` and a finite " *
                 "`mean`/`std` are both unavailable for every cause); provide " *
                 "at least one cause with one of these"
         )
@@ -590,11 +618,11 @@ function _hazard_quad_window(c::Compete, level = 0.9999)
     return maximum(windows)
 end
 
-# The quadrature window bound for one cause: its own quantile at `level` of its
-# mass when finite, else a moment-based `mean + 10*std` window, else `Inf` (no
+# The quadrature window bound for one cause: its own far quantile when
+# finite, else a moment-based `mean + 10*std` window, else `Inf` (no
 # usable bound; the caller ignores this cause).
-function _component_quad_window(d, level)
-    q = _try_or(() -> float(quantile(d, _mass_level(d, level))), Inf)
+function _component_quad_window(d)
+    q = _try_or(() -> float(quantile(d, _mass_level(d, 1 - 1.0e-12))), Inf)
     isfinite(q) && return q
     return _try_or(() -> float(mean(d) + 10 * std(d)), Inf)
 end

@@ -874,6 +874,30 @@ end
     @test event(sp, :admit_death) isa Sequential
 end
 
+@testitem "structural edits: prune keeps priors and rules" begin
+    using ComposedDistributions: component_names, prune
+    using Distributions
+
+    node = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3),
+        :disch => (Gamma(2.0, 1.5), 0.5), :transfer => (Gamma(1.0, 1.0), 0.2)
+    )
+    node = uncertain(node; branch_probs = Dirichlet([2.0, 3.0, 4.0]))
+    pruned = prune(node, :disch)
+    @test pruned.branch_prob_prior == Dirichlet([2.0, 4.0])
+
+    byage = choose(
+        :old => (Gamma(4.0, 1.0), x -> x.age > 65),
+        :child => (Gamma(3.0, 1.0), x -> x.age < 18),
+        :other => Gamma(2.0, 1.0)
+    )
+    pruned = prune(byage, :old)
+    @test component_names(pruned) == (:child, :other)
+    @test instantiate(pruned; age = 10) == Gamma(3.0, 1.0)
+    @test instantiate(pruned; age = 70) == Gamma(2.0, 1.0)
+    @test_throws "cannot be dropped" prune(byage, :other)
+end
+
 @testitem "structural edits: prune/splice boundary guards" begin
     using ComposedDistributions: Parallel, Resolve, Choose
     using ComposedDistributions: prune, splice
