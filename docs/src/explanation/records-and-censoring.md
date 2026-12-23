@@ -67,6 +67,7 @@ A record keyed by steps can carry `obs_time` too.
 For a `parallel` record, each missing step scores `1 - F(D)` and each observed step scores its density.
 For a `sequential` record, the steps before the first missing step are observed, and the first missing step scores `1 - F(D - t)`, where `t` is the sum of the observed steps.
 Every step after the first missing one must also be missing.
+A step that is a `Resolve` or `Compete` node is missing when none of its outcomes has a time, and then scores the probability that no outcome had occurred.
 A record with a missing step between observed ones cannot be scored this way: use the event-time record, which handles gaps by convolution.
 
 This keeps one proper likelihood for a record set that mixes resolved and unresolved records.
