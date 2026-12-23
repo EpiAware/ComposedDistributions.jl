@@ -13,7 +13,7 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _hazard_marginal_bound,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _settle, _fitted, _case_covariates, _contact_covariates,
-    _course_record, _case_horizon, _contact_count, _contacts_of,
+    _course_record, _case_horizon, _contact_count, _tree_index,
     _contact_time, _contact_record, _count_cutoff, _seed_times,
     _seed_horizon, _score_type, _tree_data
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
@@ -92,12 +92,12 @@ end
 # What is read from the rows of a transmission tree is data when the tree is in
 # a `Ref`, which it is when none of its times is being fitted.
 EnzymeRules.inactive(::typeof(_tree_data), args...) = nothing
-EnzymeRules.inactive(::typeof(_case_covariates), b, ::Ref, i) = nothing
+EnzymeRules.inactive(::typeof(_case_covariates), b, ::Ref, index, i) = nothing
 EnzymeRules.inactive(::typeof(_contact_covariates), b, ::Ref, i) = nothing
 EnzymeRules.inactive(::typeof(_course_record), ::Ref, i) = nothing
 EnzymeRules.inactive(::typeof(_case_horizon), ::Ref, i) = nothing
 EnzymeRules.inactive(::typeof(_contact_count), args...) = nothing
-EnzymeRules.inactive(::typeof(_contacts_of), args...) = nothing
+EnzymeRules.inactive(::typeof(_tree_index), args...) = nothing
 EnzymeRules.inactive(::typeof(_contact_time), ::Ref, j) = nothing
 EnzymeRules.inactive(::typeof(_contact_record), names, ::Ref, i, j) = nothing
 EnzymeRules.inactive(::typeof(_seed_times), ::Ref) = nothing
