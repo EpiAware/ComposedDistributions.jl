@@ -80,18 +80,16 @@ function _bounded_moment(moment::F, leaf, ::Type{Continuous}) where {F}
     return moment(compete(:leaf => leaf, :never => Distributions.Dirac(Inf)))
 end
 
-# A count is summed instead: `E[X - lo]` is the sum of `P(X > k)` from `lo` up,
-# and `E[(X - lo)^2]` that of `(2 (k - lo) + 1) P(X > k)`.
+# A count is summed instead, from its smallest value until nothing is left.
 function _bounded_moment(moment::F, leaf, ::Type{Discrete}) where {F}
     lo = Int(minimum(leaf))
-    above = float(ccdf(leaf, lo))
-    first_moment, second_moment = zero(above), zero(above)
-    steps = 0
-    while above > 1.0e-16
-        first_moment += above
-        second_moment += (2 * steps + 1) * above
-        steps += 1
-        above = float(ccdf(leaf, lo + steps))
+    first_moment = second_moment = zero(float(pdf(leaf, lo)))
+    k = 0
+    while ccdf(leaf, lo + k) > 1.0e-16
+        k += 1
+        mass = pdf(leaf, lo + k)
+        first_moment += k * mass
+        second_moment += k^2 * mass
     end
     moment === mean && return lo + first_moment
     return second_moment - first_moment^2
