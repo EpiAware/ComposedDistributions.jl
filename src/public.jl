@@ -190,3 +190,7 @@ public AbstractContext, NoPrior
 # The cases of a transmission tree whose onward transmission is not fully
 # seen, the tree variate, and the law of a tree observed to a horizon.
 public open_cases, TransmissionTree, TruncatedBranching
+
+# A record with its times measured from its first event, so that records of the
+# same delays on different dates are equal.
+public since_first_event

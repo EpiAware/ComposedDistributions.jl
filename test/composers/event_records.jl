@@ -306,3 +306,102 @@ end
     @test isfinite(grad)
     @test grad ≈ (score(2.0 + h) - score(2.0 - h)) / (2h) rtol = 1.0e-5
 end
+
+@testitem "event records: measured from the first event" setup = [
+    EventRecordFixture,
+] begin
+    using ComposedDistributions: since_first_event
+
+    exact = (onset = 103.0, admit = 105.0, death = missing, obs_time = 110.0)
+    @test isequal(
+        since_first_event(chain, exact),
+        (onset = 0.0, admit = 2.0, death = missing, obs_time = 7.0)
+    )
+    daily = (
+        onset = 10, admit = 12, death = 13, interval = 1, weight = 3,
+        obs_time = 20,
+    )
+    @test since_first_event(chain, daily) === (
+        onset = 0, admit = 2, death = 3, interval = 1, weight = 3,
+        obs_time = 10,
+    )
+    windowed = (
+        onset_lower = 5.0, onset_upper = 6.0,
+        admit = 8.25, death_lower = 9.0, death_upper = 10.0,
+    )
+    @test since_first_event(chain, windowed) === (
+        onset_lower = 0.0, onset_upper = 1.0,
+        admit = 3.25, death_lower = 4.0, death_upper = 5.0,
+    )
+
+    open_ended = (onset = 5.0, admit_lower = 8.0, admit_upper = Inf)
+    @test since_first_event(chain, open_ended) ===
+        (onset = 0.0, admit_lower = 3.0, admit_upper = Inf)
+
+    # The score is the same, for every kind of tree and record.
+    race = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 1.0))
+    split = resolve(:death => (g1, 0.3), :recover => g2)
+    fork = parallel(:onset_admit => g1, :onset_report => g2)
+    nested = sequential(:onset_admit => g1, :admit_out => race)
+    seen = (event_1 = 7.3, death = missing, recover = 9.1)
+    waiting = (
+        event_1 = 7.3, death = missing, recover = missing, obs_time = 11.3,
+    )
+    at_risk = (onset = 1.7, admit = missing, death = missing, obs_time = 6.0)
+    cases = (
+        (chain, exact), (chain, daily), (chain, windowed),
+        (chain, (onset = 1.7, admit = missing, death = 4.9)),
+        (chain, at_risk),
+        (truncated(chain; on = :admit), exact),
+        (truncated(chain; on = :admit), (; exact..., obs_window = 6.0)),
+        (fork, (onset = 40.0, admit = 41.6, report = missing)),
+        (fork, (onset = 40, admit = 42, report = 41, interval = 1)),
+        (nested, (onset = 3.0, admit = 4.5, death = missing, recover = 6.1)),
+        (race, seen), (split, seen), (race, waiting), (split, waiting),
+        (race, (event_1 = 2, death = 5, recover = missing, interval = 1)),
+    )
+    for (tree, record) in cases
+        shifted = since_first_event(tree, record)
+        @test !isequal(shifted, record)
+        @test logpdf(tree, shifted) ≈ logpdf(tree, record)
+        @test isequal(since_first_event(tree, shifted), shifted)
+    end
+
+    # The same delays from another date give an equal record.
+    later = map(v -> v isa Real ? v + 21.0 : v, exact)
+    @test isequal(
+        since_first_event(chain, later), since_first_event(chain, exact)
+    )
+
+    # A field that may be missing keeps its type.
+    R = @NamedTuple{
+        onset::Float64, admit::Union{Missing, Float64}, death::Float64,
+    }
+    @test since_first_event(chain, R((2.0, missing, 5.0))) isa R
+end
+
+@testitem "event records: left alone where a shift is not safe" setup = [
+    EventRecordFixture,
+] begin
+    using ComposedDistributions: since_first_event
+    unchanged(tree, record) = since_first_event(tree, record) === record
+
+    @test unchanged(chain, (onset_admit = 2.5, admit_death = 1.0))
+    @test unchanged(
+        chain, (onset_admit = 2.5, admit_death = 1.0, obs_time = 9.0)
+    )
+    @test unchanged(chain, (onset = missing, admit = 3.0, death = 4.0))
+    @test unchanged(chain, (onset = 1.0, admit = 3.0, death = 4.0, age = 30))
+    race = compete(:death => g1, :recover => g2)
+    @test unchanged(race, (event_1 = missing, death = 3.0, recover = missing))
+
+    by_time = sequential(
+        :onset_admit => varying(t -> Gamma(2.0 + t, 1.0)),
+        :admit_death => g2
+    )
+    @test unchanged(by_time, (onset = 1.0, admit = 3.0, death = 4.0))
+    either = choose(:short => chain, :long => chain)
+    @test unchanged(either, (onset = 1.0, admit = 3.0, death = 4.0))
+    @test unchanged(g1, (onset = 1.0, admit = 3.0))
+    @test unchanged(g1, 3.0)
+end
