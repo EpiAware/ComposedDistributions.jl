@@ -1,0 +1,225 @@
+# Where the quadrature points of a windowed or hidden event go.
+#
+# A window that is narrow beside the delays on each side of it is integrated on
+# one Gauss-Legendre rule. A wide one is cut where the events around it make it
+# impossible, split where a delay's density can jump, and then split into
+# panels no wider than a few times the scale of the narrowest delay beside it.
+
+# What the events on one side of an event say about its time: the earliest and
+# latest time of the nearest observed one, moved by the shortest (`lo`, `hi`)
+# and by the longest (`lo_far`, `hi_far`) that the delays in between can be, the
+# scale of those delays, and whether a density is infinite where one of them
+# starts. `NaN` when no event on that side is observed.
+struct _Reach{T}
+    lo::T
+    hi::T
+    lo_far::T
+    hi_far::T
+    scale::Float64
+    steep::Bool
+end
+function _no_reach(::Type{T}) where {T}
+    return _Reach{T}(NaN, NaN, NaN, NaN, NaN, false)
+end
+_reach_at(::Type{T}, o::_Exact) where {T} = _reach_from(T, o.t, o.t)
+_reach_at(::Type{T}, o::_Window) where {T} = _reach_from(T, o.lo, o.hi)
+_reach_from(::Type{T}, lo, hi) where {T} = _Reach{T}(lo, hi, lo, hi, 0.0, false)
+
+# The reach of an event one step after (`sign = 1`) or before (`sign = -1`) it.
+function _step_reach(r::_Reach{T}, law, sign) where {T}
+    near, far = _shortest(law), _longest(law)
+    return _Reach{T}(
+        r.lo + sign * near, r.hi + sign * near,
+        r.lo_far + sign * far, r.hi_far + sign * far,
+        hypot(r.scale, _law_scale(law)), r.steep || _is_steep(law)
+    )
+end
+_shortest(d) = _has_edge(minimum, d) ? float(minimum(d)) : -Inf
+_longest(d) = _has_edge(maximum, d) ? float(maximum(d)) : Inf
+_shortest(d::_OutcomeLaw) = _shortest(d.dist)
+_longest(d::_OutcomeLaw) = _longest(d.dist)
+
+# Whether a delay's density is infinite where it starts, as for a `Gamma` with a
+# shape below one. Read from plain parameters, because the derivative there
+# would put a `NaN` on a ReverseDiff tape.
+@noinline function _is_steep(d)
+    return _try_or(() -> _starts_infinite(_plain(d)), false)
+end
+_plain(d) = EpiAwareADTools.primal_distribution(d)
+_starts_infinite(d) = isinf(pdf(d, minimum(d)))
+_is_steep(d::_OutcomeLaw) = _is_steep(d.dist)
+_is_steep(d::_HazardCauseDelay) = _is_steep(d.node.delays[d.cause])
+_is_steep(d::AbstractOneOf) = false
+
+# The width over which a delay's density changes. It is well below the standard
+# deviation for a skewed delay, whose mass sits near its start.
+@noinline function _law_scale(d)
+    s = _try_or(() -> _break_value(std(d)), NaN)
+    isfinite(s) && s > 0 || return _spread(d)
+    m = _try_or(() -> _break_value(mean(d) - minimum(d)), NaN)
+    return isfinite(m) && m > 0 ? s * m / (s + m) : s
+end
+_law_scale(d::_OutcomeLaw) = _law_scale(d.dist)
+_law_scale(d::_HazardCauseDelay) = _law_scale(d.node)
+function _law_scale(c::AbstractOneOf)
+    scales = map(d -> _is_no_event(d) ? Inf : _law_scale(d), c.delays)
+    return minimum(scales)
+end
+function _spread(d)
+    q(p) = _try_or(() -> _break_value(quantile(d, _mass_level(d, p))), NaN)
+    return q(0.75) - q(0.25)
+end
+
+# The reach of each event from the events before it, and from those after it.
+# Without an observed event after it, the last observed event is held by the
+# follow-up time, by which the next one had not happened.
+function _reach_forward(::Type{T}, obs::Tuple, steps::Tuple, r) where {T}
+    here = first(obs) isa _Unseen ? r : _reach_at(T, first(obs))
+    isempty(steps) && return (r,)
+    next = _step_reach(here, first(steps), 1)
+    return (r, _reach_forward(T, Base.tail(obs), Base.tail(steps), next)...)
+end
+function _reach_back(::Type{T}, obs::Tuple, steps::Tuple, D) where {T}
+    isempty(steps) && return (_no_reach(T),)
+    later = _reach_back(T, Base.tail(obs), Base.tail(steps), D)
+    o = obs[2]
+    from = if !(o isa _Unseen)
+        _reach_at(T, o)
+    elseif _all_unseen(Base.tail(obs))
+        D === nothing ? _no_reach(T) : _reach_from(T, D, Inf)
+    else
+        first(later)
+    end
+    return (_step_reach(from, first(steps), -1), later...)
+end
+
+# The number type of the reaches: that of the ends of the delays' supports.
+_reach_type(steps::Tuple) = promote_type(
+    Float64, map(d -> typeof(_shortest(d)), steps)...,
+    map(d -> typeof(_longest(d)), steps)...
+)
+
+_kinks(r::_Reach) = (r.lo, r.hi, r.lo_far, r.hi_far)
+
+# The ends of a window once the events around it are taken into account.
+function _cut_window(lo, hi, reaches::Tuple)
+    a, b = lo, hi
+    for r in reaches
+        early, late = _break_value(min(r.lo, r.lo_far)), max(r.hi, r.hi_far)
+        a = early > a ? early : a
+        b = _break_value(late) < b ? _break_value(late) : b
+    end
+    return a < b ? (a, b) : (lo, hi)
+end
+
+# How many times the scale of the narrowest delay beside it a window on one
+# 32-point rule, and a panel on 16 points, may be.
+const _WINDOW_SCALES = 8.0
+const _PANEL_SCALES = 4.0
+const _MAX_PANELS = 64
+
+function _narrowest(reaches::Tuple)
+    return minimum(map(r -> isnan(r.scale) ? Inf : r.scale, reaches))
+end
+_all_kinks(reaches::Tuple) = _flatten_edges(map(_kinks, reaches)...)
+
+# Whether one rule over the window would miss something.
+_needs_panels(o, reaches::Tuple) = false
+@noinline function _needs_panels(o::_Window, reaches::Tuple)
+    lo, hi = o.lo, o.hi
+    _cut_window(lo, hi, reaches) == (lo, hi) || return true
+    any(k -> lo < _break_value(k) < hi, _all_kinks(reaches)) && return true
+    any(r -> r.steep, reaches) && return true
+    return hi - lo > _WINDOW_SCALES * _narrowest(reaches)
+end
+
+# Where the short panels beside a kink end, in steps from it.
+const _NEAR_STEPS = (1 / 32, 1 / 8)
+const _STEEP_STEPS = ntuple(i -> 16.0^-i, 8)
+
+# The panel edges on `[a, b]`: the kinks inside it, short panels beside each of
+# them, where a density can rise steeply, and even panels between.
+@noinline function _panel_edges(a, b, kinks, scale, steep)
+    inside = Float64[_break_value(k) for k in kinks if a < _break_value(k) < b]
+    points = sort!(unique!([_break_value(a); inside; _break_value(b)]))
+    edges = [first(points)]
+    for (p, q) in zip(points, Iterators.drop(points, 1))
+        step = min(isfinite(scale) && scale > 0 ? scale : q - p, q - p)
+        near = step .* (steep ? _STEEP_STEPS : _NEAR_STEPS)
+        n = ceil(Int, (q - p - step) / (_PANEL_SCALES * step))
+        inner = range(
+            p + step / 2, q - step / 2; length = clamp(n, 1, _MAX_PANELS) + 1
+        )
+        append!(edges, p .+ near, inner, q .- near, q)
+    end
+    return sort!(unique!(edges))
+end
+
+const _PANEL_RULE = let (nodes, weights) = gausslegendre(16)
+    (nodes = Tuple(nodes), weights = Tuple(weights))
+end
+
+# The nodes and weights on the panels, each edge that sits on a kink taking the
+# kink's derivative.
+function _panel_nodes(edges::Vector{Float64}, kinks::Tuple)
+    T = typeof(_follow_edge(first(edges), kinks))
+    N = length(_PANEL_RULE.nodes)
+    us = Vector{T}(undef, N * (length(edges) - 1))
+    ws = similar(us)
+    for i in 1:(length(edges) - 1)
+        a, b = _follow_edge(edges[i], kinks), _follow_edge(edges[i + 1], kinks)
+        h, m = (b - a) / 2, (a + b) / 2
+        for j in 1:N
+            us[N * (i - 1) + j] = m + h * _PANEL_RULE.nodes[j]
+            ws[N * (i - 1) + j] = h * _PANEL_RULE.weights[j]
+        end
+    end
+    return us, ws
+end
+
+_no_nodes(kinks::Tuple) =
+    (_panel_nodes([0.0], kinks)..., _follow_edge(0.0, kinks))
+
+# A window with its nodes placed by the events around it.
+_with_panels(o, reaches::Tuple) = o
+function _with_panels(o::_Window, reaches::Tuple)
+    kinks = _all_kinks(reaches)
+    a, b = _cut_window(o.lo, o.hi, reaches)
+    # Open at an end that no other event closes: only the window's mass is used.
+    isfinite(a) && isfinite(b) || return _Window(o.lo, o.hi, _no_nodes(kinks))
+    edges = _panel_edges(
+        a, b, kinks, _narrowest(reaches), any(r -> r.steep, reaches)
+    )
+    us, ws = _panel_nodes(edges, kinks)
+    return _Window(o.lo, o.hi, (us, ws, _follow_edge(first(edges), kinks)))
+end
+
+# The likelihood `f(obs)` of a chain's events, with panels where a window needs
+# them. `f` is called in two places so that each is compiled for one kind of
+# window.
+function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
+    any(o -> o isa _Window, obs) || return f(obs)
+    T = _reach_type(steps)
+    reaches = map(
+        tuple, _reach_forward(T, obs, steps, _no_reach(T)),
+        _reach_back(T, obs, steps, D)
+    )
+    any(map(_needs_panels, obs, reaches)) || return f(obs)
+    return f(map(_with_panels, obs, reaches))
+end
+
+# The integral of `f` over `[a, b]`, with `kinks` where it is not smooth and
+# `scale` the narrowest width it changes over.
+function _mesh_integral(
+        f::F, a, b, kinks::Tuple, scale, steep
+    ) where {F}
+    lo, hi = _break_value(a), _break_value(b)
+    split = steep || hi - lo > _WINDOW_SCALES * scale ||
+        any(k -> lo < _break_value(k) < hi, kinks)
+    split || return _weighted_sum(f, _window_nodes(a, b))
+    edges = _panel_edges(a, b, kinks, scale, steep)
+    return _weighted_sum(f, _panel_nodes(edges, (a, b, kinks...)))
+end
+function _weighted_sum(f::F, (us, ws)) where {F}
+    return sum(ws[n] * f(us[n]) for n in eachindex(us))
+end
