@@ -6,6 +6,9 @@ A composed tree can score a record in which some event times are only known to a
 
 A record keyed by a chain's steps (`onset_admit`, `admit_death`) gives each step's duration.
 A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_names`](@ref)) gives each event's time.
+A step named after one event, such as `:admit`, gives its name to both.
+So a record of times must include the first event, as in `(origin = 0.0, admit = 2.0, death = 5.0)`.
+Without it, `(admit = 2.0, death = 5.0)` is read as two durations.
 Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record.
 [`event_record`](@ref) converts a step draw into an event-time record.
 

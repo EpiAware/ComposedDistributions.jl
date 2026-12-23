@@ -46,7 +46,7 @@ end
     @test wins / n ≈ probs(weighted).a atol = 0.01
     # The record likelihood keeps it.
     t = 2.3
-    rec = (event_1 = 0.0, a = t, b = missing)
+    rec = (origin = 0.0, a = t, b = missing)
     @test logpdf(weighted, rec) ≈
         2.0 * logpdf(LogNormal(1.0, 0.5), t) + logccdf(Gamma(3.0, 1.0), t)
 end
@@ -68,7 +68,7 @@ end
             (cdf(weighted, t + h) - cdf(weighted, t - h)) / (2h) rtol = 1.0e-5
     end
     t = 2.3
-    @test logpdf(weighted, (event_1 = 0.0, a = t, b = missing)) ≈
+    @test logpdf(weighted, (origin = 0.0, a = t, b = missing)) ≈
         log(0.4) + 2.0 * logpdf(LogNormal(1.0, 0.5), t)
     # A tie is transparent to the branch density.
     tied = resolve(

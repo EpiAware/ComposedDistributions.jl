@@ -129,7 +129,7 @@ event_names(tree)
 
 # output
 
-(:event_1, :event_2, :event_3, :death, :discharge)
+(:origin, :onset, :admission, :death, :discharge)
 ```
 
 # See also

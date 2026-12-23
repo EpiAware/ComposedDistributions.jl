@@ -120,21 +120,21 @@ end
 ] begin
     g = Gamma(2.0, 3.0)
     r = resolve(:death => (g, 0.3), :recover => no_event())
-    @test event_names(r) == (:event_1, :death, :recover)
+    @test event_names(r) == (:origin, :death, :recover)
     ref = 0.3 * quadgk(s -> cdf(g, 6.0 - s) - cdf(g, 5.0 - s), 0.0, 1.0)[1]
     windows = (
-        event_1_lower = 0.0, event_1_upper = 1.0,
+        origin_lower = 0.0, origin_upper = 1.0,
         death_lower = 5.0, death_upper = 6.0, recover = missing,
     )
     @test logpdf(r, windows) ≈ log(ref) rtol = 1.0e-8
-    daily = (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0)
+    daily = (origin = 0.0, death = 5.0, recover = missing, interval = 1.0)
     @test logpdf(r, daily) ≈ log(ref) rtol = 1.0e-8
     # An observed non-occurrence scores its probability alone.
-    recovered = (event_1 = 0.0, death = missing, recover = 3.0, interval = 1.0)
+    recovered = (origin = 0.0, death = missing, recover = 3.0, interval = 1.0)
     @test logpdf(r, recovered) ≈ log(0.7)
     # No outcome by the follow-up time, with a windowed origin.
     at_risk = (
-        event_1_lower = 0.0, event_1_upper = 1.0, death = missing,
+        origin_lower = 0.0, origin_upper = 1.0, death = missing,
         recover = missing, obs_time = 8.0,
     )
     ref3 = quadgk(s -> 1 - 0.3 * cdf(g, 8.0 - s), 0.0, 1.0)[1]
@@ -147,9 +147,9 @@ end
     c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
     sub(t) = pdf(Gamma(2.0, 1.0), t) * ccdf(LogNormal(0.5, 0.4), t)
     ref = quadgk(s -> quadgk(t -> sub(t - s), 2.0, 3.0)[1], 0.0, 1.0)[1]
-    rec = (event_1 = 0.0, a = 2.0, b = missing, interval = 1.0)
+    rec = (origin = 0.0, a = 2.0, b = missing, interval = 1.0)
     @test logpdf(c, rec) ≈ log(ref) rtol = 1.0e-8
-    two = (event_1 = 0.0, a = 2.0, b = 2.5, interval = 1.0)
+    two = (origin = 0.0, a = 2.0, b = 2.5, interval = 1.0)
     @test_throws ArgumentError logpdf(c, two)
 end
 
@@ -469,9 +469,9 @@ end
     split = resolve(:death => (g1, 0.3), :recover => g2)
     fork = parallel(:onset_admit => g1, :onset_report => g2)
     nested = sequential(:onset_admit => g1, :admit_out => race)
-    seen = (event_1 = 7.3, death = missing, recover = 9.1)
+    seen = (origin = 7.3, death = missing, recover = 9.1)
     waiting = (
-        event_1 = 7.3, death = missing, recover = missing, obs_time = 11.3,
+        origin = 7.3, death = missing, recover = missing, obs_time = 11.3,
     )
     at_risk = (onset = 1.7, admit = missing, death = missing, obs_time = 6.0)
     cases = (
@@ -484,7 +484,7 @@ end
         (fork, (onset = 40, admit = 42, report = 41, interval = 1)),
         (nested, (onset = 3.0, admit = 4.5, death = missing, recover = 6.1)),
         (race, seen), (split, seen), (race, waiting), (split, waiting),
-        (race, (event_1 = 2, death = 5, recover = missing, interval = 1)),
+        (race, (origin = 2, death = 5, recover = missing, interval = 1)),
     )
     for (tree, record) in cases
         shifted = since_first_event(tree, record)
@@ -519,7 +519,7 @@ end
     @test unchanged(chain, (onset = missing, admit = 3.0, death = 4.0))
     @test unchanged(chain, (onset = 1.0, admit = 3.0, death = 4.0, age = 30))
     race = compete(:death => g1, :recover => g2)
-    @test unchanged(race, (event_1 = missing, death = 3.0, recover = missing))
+    @test unchanged(race, (origin = missing, death = 3.0, recover = missing))
 
     by_time = sequential(
         :onset_admit => varying(t -> Gamma(2.0 + t, 1.0)),

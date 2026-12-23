@@ -72,7 +72,7 @@ end
     seen = (
         onset = 4.0, report = 7.0, seen = 8.0, interval = 1.0, obs_time = 13.0,
     )
-    left = (event_1 = 0.0, death = missing, leave = 2.0)
+    left = (origin = 0.0, death = missing, leave = 2.0)
     for (d, record) in (
             chain => seen, chain => (onset_report = 3.0, report_seen = 1.0),
             parallel(:onset_report => step) => (onset_report = 3.0,),
@@ -106,7 +106,7 @@ end
     split = resolve(:death => (Gamma(), 0.3), :leave => Gamma(2.0, 1.0))
     chain = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => split)
     seen = (onset = 0.0, admit = 1.0, death = 3.0, leave = missing)
-    left = (event_1 = 0.0, death = missing, leave = 2.0)
+    left = (origin = 0.0, death = missing, leave = 2.0)
     for (d, record) in (chain => seen, split => left),
             field in ((weight = 2.0,), (branch_probs = (0.9, 0.1),))
         @test_throws ArgumentError logpdf(d, merge(record, field))

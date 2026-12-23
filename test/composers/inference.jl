@@ -84,7 +84,7 @@ end
     trunc_rec = merge(rec, (obs_time = 5.0,))
     @inferred logpdf(cut(θ), trunc_rec)
     follow_up = (
-        event_1 = 2.0, death = missing, recover = missing, interval = 1.0,
+        origin = 2.0, death = missing, recover = missing, interval = 1.0,
         obs_time = 9.0,
     )
     @inferred logpdf(split(θ), follow_up)
@@ -221,8 +221,8 @@ end
     race = compete(:die => Gamma(2.0, 1.0), :leave => LogNormal(0.5, 0.6))
     split = resolve(:die => (Gamma(2.0, 1.0), 0.3), :leave => Exponential(2.0))
     rows = [
-        (event_1 = 0.0, die = 1.0, leave = missing),
-        (event_1 = 0.0, die = missing, leave = 1.5),
+        (origin = 0.0, die = 1.0, leave = missing),
+        (origin = 0.0, die = missing, leave = 1.5),
     ]
     for node in (race, split)
         @test @inferred(logpdf(node, rows)) ≈ sum(r -> logpdf(node, r), rows)

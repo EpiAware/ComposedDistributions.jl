@@ -53,7 +53,7 @@ death = [d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies)]
 # Cases with the same onset and death days share one record, and `count` says how many there are.
 #
 # The record's fields are the node's [`event_names`](@ref): the origin
-# `event_1` (onset) and one field per outcome.
+# `origin` (onset) and one field per outcome.
 
 model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => no_event())
 event_names(model_of(true_cfr, true_delay))
@@ -67,7 +67,7 @@ function records_at(T)
     end
     return [
         (
-            event_1 = k[1], death = k[2], recover = missing,
+            origin = k[1], death = k[2], recover = missing,
             interval = 1.0, obs_time = Float64(T), count = c,
         ) for (k, c) in counts
     ]
@@ -173,7 +173,7 @@ function age_records_at(T)
     return [
         (
             (
-                event_1 = floor(o), death = dt < T ? floor(dt) : missing,
+                origin = floor(o), death = dt < T ? floor(dt) : missing,
                 recover = missing, interval = 1.0, obs_time = Float64(T),
             ),
             a,
