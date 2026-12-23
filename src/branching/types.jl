@@ -25,7 +25,7 @@ struct BranchingTree <: VariateForm end
 
 @doc """
 
-    Branching{O, C, K, S}
+    Branching{O, C, K, S, E}
 
 A distribution over branching trees, built with [`branching`](@ref).
 
@@ -38,11 +38,13 @@ scores an observed tree with right-censoring at its `obs_time`.
 - `child`: one potential child's resolution from its parent's birth.
 - `seeds`: how ancestors arrive: `nothing` (one at time 0), their times, or
   the law of the gap between arrivals.
+- `parent_events`: the events of its parent's course that the course and the
+  child read, found once when the distribution is built.
 
 # See also
 - [`branching`](@ref): the constructor.
 """
-struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
+struct Branching{O, C, K, S, E} <: Distribution{BranchingTree, Continuous}
     "The number of potential children per individual."
     offspring::O
     "An individual's own course from its birth, or `nothing`."
@@ -51,6 +53,20 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
     child::K
     "How ancestors arrive: `nothing`, their times, or the gap law."
     seeds::S
+    "The parent events the course and the child read."
+    parent_events::E
+    # The events depend on the laws only, so they are found here rather than
+    # for each tree that is scored.
+    function Branching(
+            offspring::O, course::C, child::K, seeds::S
+        ) where {O, C, K, S}
+        events = (
+            course = _parent_events(course), child = _parent_events(child),
+        )
+        return new{O, C, K, S, typeof(events)}(
+            offspring, course, child, seeds, events
+        )
+    end
 end
 
 const _Offspring = Distributions.DiscreteUnivariateDistribution
