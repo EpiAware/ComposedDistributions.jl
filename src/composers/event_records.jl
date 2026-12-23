@@ -559,7 +559,8 @@ end
 # --- the walk from the last event back to the first --------------------------
 
 # The log-likelihood of events `obs` linked in order by `steps` (step `k` runs
-# from event `k` to event `k + 1`), with follow-up time `D` (`nothing` for none).
+# from event `k` to event `k + 1`), with follow-up time `D` (`nothing` for
+# none).
 function _anchored_loglik(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
     return _on_mesh(steps, _close_windows(obs, D), D) do placed
@@ -950,11 +951,18 @@ function _branch_terms(steps::Tuple, vals::Tuple, D)
     return _branch_term(first(steps), first(vals), D) +
         _branch_terms(Base.tail(steps), Base.tail(vals), D)
 end
-_branch_term(step, ::Missing, D) = logccdf_ad_safe(step, D)
-function _branch_term(step, v::Real, D)
-    v <= D || _throw_after_follow_up(v, D)
-    return logpdf(step, v)
+function _branch_term(step, v, D)
+    _unrealised(v) && return _step_survival(step, D)
+    t = _step_time(v)
+    t <= D || _throw_after_follow_up(t, D)
+    return _value_logpdf(step, nothing, v)
 end
+
+# A step's own time: that of the outcome seen, for a nested outcome record.
+_step_time(v::Real) = v
+_step_time(v::NamedTuple) = coalesce(values(v)...)
+_step_survival(step, t) = logccdf_ad_safe(step, t)
+_step_survival(step::AbstractOneOf, t) = _one_of_logsurvival(step, t)
 
 # A chain's steps run one after another: the steps before the first missing one
 # are observed, that step had not finished by `D` (less the time already
@@ -963,25 +971,29 @@ function _step_follow_up_terms(::Sequential, steps::Tuple, vals::Tuple, D)
     return _chain_terms(steps, vals, D, false)
 end
 _chain_terms(::Tuple{}, ::Tuple{}, D, spent) = false
-function _chain_terms(steps::Tuple, vals::Tuple{Missing, Vararg}, D, spent)
-    all(ismissing, Base.tail(vals)) || _throw_gap_in_steps()
-    return logccdf_ad_safe(first(steps), D - spent)
-end
 function _chain_terms(steps::Tuple, vals::Tuple, D, spent)
     v = first(vals)
-    spent += v
+    if _unrealised(v)
+        all(_unrealised, Base.tail(vals)) || _throw_gap_in_steps()
+        return _step_survival(first(steps), D - spent)
+    end
+    spent += _step_time(v)
     spent <= D || _throw_after_follow_up(spent, D)
-    return logpdf(first(steps), v) +
+    return _value_logpdf(first(steps), nothing, v) +
         _chain_terms(Base.tail(steps), Base.tail(vals), D, spent)
 end
 
-# Follow-up on a step-keyed record needs each step to be a leaf delay.
+# Follow-up on a step-keyed record needs each step to be a leaf delay, or a
+# one_of node whose outcomes are.
+_is_one_step(c) = !(c isa AbstractComposedDistribution)
+_is_one_step(c::AbstractOneOf) = !_is_nonterminal(c)
 function _check_leaf_steps(d::Union{Sequential, Parallel})
-    any(c -> c isa AbstractComposedDistribution, d.components) && throw(
+    all(_is_one_step, d.components) || throw(
         ArgumentError(
-            "obs_time on a step-keyed record needs every step to be a " *
-                "leaf delay; this $(nameof(typeof(d))) has a nested node. " *
-                "Score it with an event-keyed record instead"
+            "obs_time on a step-keyed record needs every step to be a leaf " *
+                "delay, or a resolve or compete node of leaf delays; this " *
+                "$(nameof(typeof(d))) has another nested node. Score it with " *
+                "an event-keyed record instead"
         )
     )
     return nothing

@@ -311,6 +311,38 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ],
         obs_time = 4.0, observed = :infections,
     )
+    # A course that ends in a race, seen and not yet seen.
+    ended_case(id, parent, time, onset, out, n) = (;
+        id, parent, generation = id - 1, infection_time = time,
+        n_contacts = n, open = false, course = (; onset, out),
+    )
+    ended_tree = (
+        cases = [
+            ended_case(
+                1, missing, 0.0, 2.0, (death = missing, recover = 3.0), 1
+            ),
+            ended_case(
+                2, 1, 4.0, 1.5, (death = missing, recover = missing), 0
+            ),
+        ],
+        contacts = [
+            (infector = 1, infectee = 2, outcome = :transmit, time = 4.0),
+        ],
+        obs_time = 9.0,
+    )
+    _push!(
+        "Branching tree whose courses end in a race logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson(1.5), sequential(
+                    :onset => LogNormal(θ[1], 0.5), :out => compete(
+                        :death => Gamma(3.0, θ[2]), :recover => Gamma(2.0, θ[3])
+                    )
+                ), Exponential(θ[4])
+            ), tree
+        ),
+        [1.5, 3.0, 2.0, 5.0], (Constant(ended_tree),)
+    )
     _push!(
         "Branching infections-only tree logpdf",
         (θ, tree) -> logpdf(
@@ -1131,6 +1163,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 quantile(sequential(:x => Gamma(θ[1]), :y => racing), θ[3])
         end,
         [2.0, 1.5, 0.4], ()
+    )
+    _push!(
+        "Quantile at a point mass",
+        θ -> begin
+            stopped = compete(
+                :a => Dirac(θ[1]), :b => Exponential(θ[2])
+            )
+            quantile(stopped, 0.9) + quantile(stopped, 0.3)
+        end,
+        [3.0, 5.0], ()
     )
     _push!(
         "Moments of a race, a split and a parallel tree",

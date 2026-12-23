@@ -255,3 +255,55 @@ end
     @test p_quantile_path.composite ≈ ref.composite atol = 1.0e-6
     @test p_quantile_path.b ≈ ref.b atol = 1.0e-6
 end
+
+@testitem "a quantile at a point mass" begin
+    using ComposedDistributions, Distributions, ForwardDiff
+
+    rest = Exponential(5.0)
+    capped = censored(Gamma(2.0, 1.3); lower = 1.0, upper = 4.0)
+    dies = resolve(:d => (Dirac(2.0), 0.5), :r => (rest, 0.5))
+    laws = (
+        dies, compete(:d => Dirac(3.0), :r => rest),
+        compete(:d => capped, :r => rest),
+        resolve(:d => (capped, 0.6), :r => (rest, 0.4)),
+        resolve(:d => (Poisson(3.0), 0.4), :r => (Poisson(6.0), 0.6)),
+        resolve(:d => (Poisson(3.0), 0.4), :r => (rest, 0.6)),
+        outcome_time(compete(:d => capped, :r => rest), :d),
+        sequential(:a => capped, :b => rest),
+    )
+    for law in laws
+        total = law isa ComposedDistributions.Sequential ?
+            observed_distribution(law) : law
+        # Levels just below and just above each jump, and between them.
+        jumps = [
+            cdf(total, t + s * 1.0e-9) for t in 0:10 for s in (-1, 1)
+        ]
+        levels = filter(
+            p -> 0.001 < p < 0.999,
+            [0.02:0.02:0.98; jumps .- 1.0e-4; jumps .+ 1.0e-4]
+        )
+        for p in levels
+            q = quantile(law, p)
+            # The smallest time by which the event has happened with
+            # probability `p`.
+            @test cdf(total, q + 1.0e-7) >= p - 1.0e-9
+            @test cdf(total, q - 1.0e-7) <= p + 1.0e-9
+        end
+    end
+    @test quantile(dies, 0.45) ≈ 2.0 rtol = 1.0e-14
+    @test quantile(laws[3], 0.2) ≈ 1.0 rtol = 1.0e-14
+    @test quantile(laws[3], 0.95) ≈ 4.0 rtol = 1.0e-14
+
+    # The quantile there moves only with the point mass.
+    at(θ) = quantile(
+        resolve(:d => (Dirac(θ[1]), θ[2]), :r => (rest, 1 - θ[2])), θ[3]
+    )
+    @test ForwardDiff.gradient(at, [2.0, 0.5, 0.45]) == [1.0, 0.0, 0.0]
+    top(θ) = quantile(
+        compete(
+            :d => censored(Gamma(2.0, θ[1]); lower = 1.0, upper = θ[2]),
+            :r => rest
+        ), 0.95
+    )
+    @test ForwardDiff.gradient(top, [1.3, 4.0]) == [0.0, 1.0]
+end
