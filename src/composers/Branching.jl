@@ -707,7 +707,9 @@ An infector's course event not seen enters its children's trees as `Inf`.
 
 Case ids can be any distinct values, and the rows can be in any order.
 A case's `n_contacts` is the number of its contact rows, or `missing` when its
-contacts were not followed, and then only its course is scored.
+contacts were not followed.
+Then only its course is scored, and the case says nothing about transmission.
+A case that was followed and infected nobody has `n_contacts = 0`.
 A tree that contradicts itself is an error: an infection time that its contact
 does not give, an outcome the contact does not have, or index cases that
 `seeds` does not allow.
