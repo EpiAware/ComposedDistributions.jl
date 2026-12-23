@@ -247,8 +247,8 @@ function _with_panels(o::_Window, reaches::Tuple)
 end
 
 # The log-likelihood `f(obs)` of a chain's events, with panels where a window
-# needs them. `f` is called in two places so that each is compiled for one kind of
-# window.
+# needs them. `f` is called in two places so that each is compiled for one kind
+# of window.
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
     any(o -> o isa _Window, obs) || return f(obs)
     T = _reach_type(steps, obs, D)
