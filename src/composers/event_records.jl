@@ -1168,8 +1168,7 @@ which a caller can score once and count twice.
 The first event's time is subtracted from every event, window bound and
 `obs_time`.
 Where the first event has only a window, the start of the window is subtracted.
-Durations (`interval`, `obs_window`), weights and branch probabilities do not
-change.
+Durations (`interval`, `obs_window`) and the `count` do not change.
 A column table is shifted row by row, each row by its own first event.
 
 A record is returned as it is where the shift could change its score or its

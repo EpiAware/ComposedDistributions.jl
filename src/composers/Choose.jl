@@ -435,6 +435,7 @@ function logpdf(
     # A column table (a `NamedTuple` of vectors) is a multi-record source: sum
     # the per-record scorer over its rows. A single tagged record scores below.
     Tables.istable(x) && return _sum_rows(d, x)
+    haskey(x, :count) && return _counted_logpdf(d, x)
     haskey(x, d.selector) || throw(
         ArgumentError(
             "logpdf(::Choose, record) needs the selector field " *
@@ -468,6 +469,12 @@ function _choose_record_logpdf(d, inner::NamedTuple)
     haskey(inner, :value) || throw(
         ArgumentError(
             "a leaf Choose alternative record needs a `value` field; got " *
+                "fields $(collect(keys(inner)))"
+        )
+    )
+    length(inner) == 1 || throw(
+        ArgumentError(
+            "a leaf Choose alternative is scored from its `value` alone; got " *
                 "fields $(collect(keys(inner)))"
         )
     )

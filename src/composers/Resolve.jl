@@ -1338,7 +1338,9 @@ end
 # read in one step, because Mooncake cannot read such a record.
 function _one_of_table_logpdf(c::AbstractOneOf, ::Type{R}, table) where {R}
     enames = _flat_event_names(c)
-    (_is_nonterminal(c) || _uses_event_windows(Val(enames), R)) &&
+    by_row = _is_nonterminal(c) || _uses_event_windows(Val(enames), R) ||
+        :count in fieldnames(R)
+    by_row &&
         return _sum_settled(c, Tables.namedtupleiterator(table))
     outcomes = _recorded_outcomes(c, enames, table)
     times = _recorded_times(_score_type(R), Val(enames), table)
@@ -1407,6 +1409,7 @@ See also: `rand`, [`event_names`](@ref),
 """
 function logpdf(c::Resolve, x::NamedTuple)
     Tables.istable(x) && return _one_of_columns_logpdf(c, x)
+    haskey(x, :count) && return _counted_logpdf(c, x)
     _has_open_field(typeof(x)) && return _settled_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     enames = _flat_event_names(c)

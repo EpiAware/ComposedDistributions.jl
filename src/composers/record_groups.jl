@@ -18,6 +18,7 @@ rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
 It also lets every automatic differentiation backend take records that differ in
 what is missing.
+A record's `count` is how many people have it.
 Each record is first measured from its first event
 ([`since_first_event`](@ref)), so the same delays on different dates are scored
 once and counted twice.
@@ -51,9 +52,11 @@ function group_records(tree, records::AbstractVector{<:NamedTuple})
     counts = Dict{NamedTuple, Int}()
     distinct = NamedTuple[]
     for record in records
-        row = _settle(since_first_event(tree, record))
+        n = haskey(record, :count) ? _checked_count(record.count) : 1
+        n == 0 && continue
+        row = _settle(since_first_event(tree, _without_count(record)))
         haskey(counts, row) || push!(distinct, row)
-        counts[row] = get(counts, row, 0) + 1
+        counts[row] = get(counts, row, 0) + n
     end
     types = unique(map(typeof, distinct))
     groups = map(types) do T

@@ -1326,7 +1326,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # row and then sorted once.
     line_list = [
         (onset = 0.0, admit = 4.0, death = 9.0, leave = missing),
-        (onset = 0.0, admit = 2.0, death = missing, leave = 7.0),
+        (onset = 0.0, admit = 2.0, death = missing, leave = 7.0, count = 2),
         (onset = 0.0, admit = missing, death = 6.0, leave = missing),
         (onset = 1.0, admit = 5.0, death = 10.0, leave = missing),
     ]

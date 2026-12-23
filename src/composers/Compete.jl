@@ -395,6 +395,7 @@ See also: `rand`, [`event_names`](@ref),
 """
 function logpdf(c::Compete, x::NamedTuple)
     Tables.istable(x) && return _one_of_columns_logpdf(c, x)
+    haskey(x, :count) && return _counted_logpdf(c, x)
     _has_open_field(typeof(x)) && return _settled_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     enames = _flat_event_names(c)
