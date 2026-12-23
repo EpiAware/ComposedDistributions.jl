@@ -173,32 +173,32 @@ function _slot_time(x::NamedTuple)
     return Inf
 end
 
-# The covariates a child's tree reads: `parent_<event>` for each of the parent's
-# course events, shifted by `shift` (the child's origin from the parent's
-# infection). Covariates a tree requires that the parent does not supply (the
-# root case has no parent) are `Inf`: that parent event never happened.
-function _parent_covariates(times::NamedTuple, shift)
-    names = map(n -> Symbol(:parent_, n), keys(times))
-    return NamedTuple{names}(map(t -> t - shift, values(times)))
+# The covariates `tree` requires, read from the course of its infector:
+# `parent_<event>` is the time of that event from the origin of `tree`, `shift`
+# after the infector's infection. One the course does not supply (an index case
+# has no infector) is `Inf`: that event never happened.
+_covariates_at(tree, times::NamedTuple, shift) =
+    _covariates_at(_parent_events(tree), times, shift)
+function _covariates_at(events::NamedTuple, times::NamedTuple, shift)
+    return map(e -> _data_float(get(times, e, Inf) - shift), events)
 end
 
-function _instantiate_with_parent(tree, covs::NamedTuple)
-    return _instantiate_at(tree, _fill_covariates(tree, covs))
+# The event of its infector that each covariate of a tree is the time of.
+_parent_events(::Nothing) = NamedTuple()
+function _parent_events(tree)
+    names = Tuple(keys(required_covariates(tree)))
+    return NamedTuple{names}(map(_parent_event, names))
 end
-
-# The covariates `tree` requires, at their values in `covs`, or `Inf`.
-_fill_covariates(::Nothing, covs::NamedTuple) = NamedTuple()
-function _fill_covariates(tree, covs::NamedTuple)
-    required = Tuple(keys(required_covariates(tree)))
-    return NamedTuple{required}(
-        map(
-            n -> _data_float(get(covs, n, Inf)), required
-        )
-    )
+function _parent_event(name::Symbol)
+    s = String(name)
+    return startswith(s, "parent_") ? Symbol(chopprefix(s, "parent_")) : :_
 end
 
 function _instantiate_at(tree, covs::NamedTuple)
     return isempty(covs) ? tree : instantiate(tree; covs...)
+end
+function _instantiate_with_parent(tree, times::NamedTuple, shift)
+    return _instantiate_at(tree, _covariates_at(tree, times, shift))
 end
 
 # --- one contact --------------------------------------------------------------
@@ -398,7 +398,7 @@ function _grow_tree(
             push!(generation, 0)
             push!(
                 courses, _draw_course(
-                    rng, _instantiate_with_parent(b.case, (;))
+                    rng, _instantiate_with_parent(b.case, (;), 0.0)
                 )
             )
             b.seeds isa UnivariateDistribution &&
@@ -406,11 +406,10 @@ function _grow_tree(
         else
             push!(parent, infector)
             push!(generation, generation[infector] + 1)
-            covs = _parent_covariates(
-                _course_times(b.case, courses[infector]),
+            child_case = _instantiate_with_parent(
+                b.case, _course_times(b.case, courses[infector]),
                 t - infection[infector]
             )
-            child_case = _instantiate_with_parent(b.case, covs)
             push!(courses, _draw_course(rng, child_case))
         end
         push!(n_contacts, missing)
@@ -439,8 +438,9 @@ function _draw_contacts!(
     generation[id] >= max_generations && return nothing
     n = rand(rng, b.offspring)
     n_contacts[id] = n
-    covs = _parent_covariates(_course_times(b.case, courses[id]), 0.0)
-    contact = _instantiate_with_parent(b.contact, covs)
+    contact = _instantiate_with_parent(
+        b.contact, _course_times(b.case, courses[id]), 0.0
+    )
     for _ in 1:n
         outcome, time = _draw_contact(rng, contact)
         push!(
@@ -484,7 +484,20 @@ function _censored_tree(
             course = _censor_course(b.case, courses[i], horizon),
         )
     end
-    return (cases = cases, contacts = rows, obs_time = obs_time)
+    return (;
+        cases = _one_row_type(cases), contacts = _one_row_type(rows), obs_time,
+    )
+end
+
+# Rows whose fields differ in type only by `missing`, as one row type, so that a
+# tree is read quickly.
+function _one_row_type(rows::AbstractVector)
+    (isempty(rows) || isconcretetype(eltype(rows))) && return rows
+    columns = map(keys(first(rows))) do n
+        [getfield(row, n) for row in rows]
+    end
+    R = NamedTuple{keys(first(rows)), Tuple{map(eltype, columns)...}}
+    return R[R(row) for row in map(tuple, columns...)]
 end
 
 # --- continuing an observed tree ---------------------------------------------
@@ -516,7 +529,12 @@ function _forecast_tree(rng, b, given, max_cases, max_generations, horizon)
     n_contacts = Union{Int, Missing}[c.n_contacts for c in cases]
     courses = Any[]
     for (i, c) in enumerate(cases)
-        case_tree = _case_tree_of(b, cases, i, index.parents[i])
+        k = index.parents[i]
+        case_tree = k == 0 ? _instantiate_with_parent(b.case, (;), 0.0) :
+            _instantiate_with_parent(
+                b.case, _course_times(b.case, cases[k].course),
+                infection[i] - infection[k]
+            )
         push!(
             courses, _continue_course(
                 rng, case_tree, c.course,
@@ -530,9 +548,7 @@ function _forecast_tree(rng, b, given, max_cases, max_generations, horizon)
         i = row.infector
         if row.time isa Missing
             contact = _instantiate_with_parent(
-                b.contact, _parent_covariates(
-                    _course_times(b.case, courses[i]), 0.0
-                )
+                b.contact, _course_times(b.case, courses[i]), 0.0
             )
             outcome, time = _draw_contact_beyond(
                 rng, contact, seen - infection[i]
@@ -557,7 +573,9 @@ function _forecast_tree(rng, b, given, max_cases, max_generations, horizon)
         )
     end
     _check_budget(b.seeds, max_cases, max_generations, horizon)
-    _continue_seeds!(rng, pending, b.seeds, _seed_times(given), seen)
+    _continue_seeds!(
+        rng, pending, b.seeds, _seed_times(infection, index), seen
+    )
     return _grow_tree(
         rng, b, infection, parent, generation, courses, n_contacts,
         contacts, pending, max_cases, max_generations, horizon
@@ -577,12 +595,6 @@ function _continue_seeds!(
     last = isempty(arrivals) ? 0.0 : maximum(arrivals)
     gap = _draw_beyond(rng, _gap_law(seeds, last), seen - last)
     return _enqueue!(pending, (Float64(last + gap), 0, 0))
-end
-
-# Case `i`'s course tree, instantiated at its infector's observed course.
-function _case_tree_of(b, cases, i, parent)
-    covs = _infector_covariates(b, cases, i, parent)
-    return _instantiate_with_parent(b.case, covs)
 end
 
 # Continue an observed course: keep the steps seen, and draw the unseen ones
@@ -729,137 +741,164 @@ function logpdf(b::Branching, record::NamedTuple)
         )
     )
     index = _tree_index(b, record)
-    # Two calls rather than one on either kind of tree, so each is compiled for
-    # a known type.
-    return iszero(fitted) ?
-        _tree_logpdf(T, b, _tree_data(record), index, _observed(record)) :
-        _tree_logpdf(T, b, FittedTree(record), index, _observed(record))
+    infections = Val(_observed(record) === :infections)
+    # Two calls rather than one on either table, so that Enzyme knows whether
+    # the table is data.
+    score = iszero(fitted) ?
+        _tree_logpdf(T, b, _data_table(b, record, index), index, infections) :
+        _tree_logpdf(T, b, _tree_table(b, record, index), index, infections)
+    return _score_term(T, score)
 end
 
 function _tree_logpdf(
-        ::Type{T}, b::Branching, tree, index, observed
+        ::Type{T}, b::Branching, table, index, infections::Val
     ) where {T}
-    total = _score_term(T, _seeds_logpdf(b.seeds, tree))
-    infections = observed === :infections
-    for i in eachindex(tree[].cases)
-        term = infections ? _infections_case_logpdf(T, b, tree, index, i) :
-            _case_logpdf(T, b, tree, index, i)
-        total += term
+    total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
+    for i in eachindex(table.infection)
+        case = _instantiate_at(b.case, table.case_covariates[i])
+        horizon = table.horizon[i]
+        total += _course_logpdf(T, case, table.courses[i], horizon)
+        index.followed[i] || continue
+        contact = _instantiate_at(b.contact, table.contact_covariates[i])
+        total += _contacts_logpdf(
+            T, b.offspring, contact, table.times, index, i, horizon, infections
+        )
     end
     return total
 end
 
-# One case's terms: its course and, when its contacts are known, the offspring
-# count and each contact.
-function _case_logpdf(::Type{T}, b::Branching, tree, index, i::Int) where {T}
-    case = _instantiate_at(b.case, _case_covariates(b, tree, index, i))
-    total = _course_logpdf(T, case, tree, i)
-    n = _contact_count(tree, i)
-    n < 0 && return total
-    total += _score_term(T, logpdf(b.offspring, n))
-    contact = _instantiate_at(b.contact, _contact_covariates(b, tree, i))
-    for j in _contacts_of(index, i)
-        total += _contact_logpdf(T, contact, tree, i, j)
+# A case's contacts: the offspring count and each contact.
+function _contacts_logpdf(
+        ::Type{T}, offspring, contact, times, index, i::Int, horizon,
+        ::Val{false}
+    ) where {T}
+    rows = index.contacts[i]
+    total = _score_term(T, logpdf(offspring, length(rows)))
+    for j in rows
+        term = _contact_logpdf(contact, index.outcomes[j], times[j], horizon)
+        total += _score_term(T, term)
     end
     return total
 end
 
-# One case's terms when only infections are seen: its course and, when it was
-# followed for them, the density of each infection it caused and the chance of
-# its count of infections by the tree's `obs_time`. With `n` potential contacts,
-# each infecting by then with probability `p`, `m` labelled infections have
-# weight `n! / (n - m)!` and the rest none by then, so the count term is
+# A case's contacts when only infections are seen: the density of each
+# infection it caused and the chance of its count of infections by the tree's
+# `obs_time`. With `n` potential contacts, each infecting by then with
+# probability `p`, `m` labelled infections have weight `n! / (n - m)!` and the
+# rest none by then, so the count term is
 # `Σ_n P(n) n! / (n - m)! (1 - p)^(n - m)`.
-function _infections_case_logpdf(
-        ::Type{T}, b::Branching, tree, index, i::Int
+function _contacts_logpdf(
+        ::Type{T}, offspring, contact, times, index, i::Int, horizon,
+        ::Val{true}
     ) where {T}
-    case = _instantiate_at(b.case, _case_covariates(b, tree, index, i))
-    total = _course_logpdf(T, case, tree, i)
-    _contact_count(tree, i) < 0 && return total
-    contact = _instantiate_at(b.contact, _contact_covariates(b, tree, i))
+    rows = index.contacts[i]
     law = _transmit_law(contact)
-    infections = _contacts_of(index, i)
-    for j in infections
-        total += _score_term(T, logpdf(law, _contact_time(tree, j)))
-    end
-    m = length(infections)
-    weight = _thinned_count_logweight(
-        b.offspring, m, _infected_by(law, _case_horizon(tree, i))
+    total = _score_term(
+        T, _thinned_count_logweight(
+            offspring, length(rows), _infected_by(law, horizon)
+        )
     )
-    return total + _score_term(T, weight)
+    for j in rows
+        total += _score_term(T, logpdf(law, times[j]))
+    end
+    return total
 end
 # The chance of having infected by `h`.
 _infected_by(law, h) = isinf(h) ? occurrence_probability(law) :
     cdf_ad_safe(law, h)
 
 # A case's course, or its survival to `obs_time` when none of it was seen.
-_course_logpdf(::Type{T}, ::Nothing, tree, i::Int) where {T} = zero(T)
-function _course_logpdf(::Type{T}, case, tree, i::Int) where {T}
-    record = _course_record(tree, i)
-    term = record isa Missing ? logccdf_ad_safe(case, _case_horizon(tree, i)) :
-        logpdf(case, record)
-    return _score_term(T, term)
+function _course_logpdf(::Type{T}, case, course, horizon) where {T}
+    case === nothing && return zero(T)
+    course === missing && return _score_term(T, logccdf_ad_safe(case, horizon))
+    return _score_term(T, logpdf(case, course))
 end
 
-# Contact `j` of case `i`: its outcome at its time or, when that is not seen,
-# no outcome by the tree's `obs_time`.
-function _contact_logpdf(
-        ::Type{T}, c::AbstractOneOf, tree, i::Int, j::Int
-    ) where {T}
-    record = _contact_record(event_names(c), tree, i, j)
-    return _score_term(T, logpdf(c, record))
+# A contact that had outcome `k` at `time` or, when `k` is zero, no outcome by
+# `horizon`, each from its infector's infection.
+function _contact_logpdf(c::AbstractOneOf, k::Int, time, horizon)
+    _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
+    return _one_of_times_logpdf(c, k, 0.0, time, horizon)
 end
-function _contact_logpdf(::Type{T}, c, tree, i::Int, j::Int) where {T}
-    time = _contact_time(tree, j)
-    term = time < Inf ? logpdf(c, time) :
-        logccdf_ad_safe(c, _case_horizon(tree, i))
-    return _score_term(T, term)
+function _contact_logpdf(c, k::Int, time, horizon)
+    return k == 0 ? logccdf_ad_safe(c, horizon) : logpdf(c, time)
 end
 
 # --- reading a tree's data ----------------------------------------------------
 #
-# A row's type is only known at run time, because a field not seen is `missing`.
-# These functions are the only ones that read rows while scoring, and Enzyme is
-# told that what they return is data when the tree is in a `Ref` (see the
-# EnzymeCore extension), one pointer that Enzyme can follow as constant.
-_tree_data(tree) = Ref(tree)
+# A row's type is only known at run time, because a field not seen is
+# `missing`. So the rows are read once, into columns whose types are known.
 
-# A tree whose times are being fitted, which Enzyme differentiates as any other
-# value.
-struct FittedTree{T <: NamedTuple}
-    record::T
+# The times of a tree: those of each case, with what its trees read from the
+# course of its infector and from its own, and the time of each contact from
+# its infector's infection. It is one pointer, which Enzyme can follow as
+# constant.
+mutable struct _TreeTable{C, P, K}
+    const obs_time::Float64
+    const infection::Vector{Float64}
+    const horizon::Vector{Float64}
+    const courses::Vector{C}
+    const case_covariates::Vector{P}
+    const contact_covariates::Vector{K}
+    const times::Vector{Float64}
 end
-Base.getindex(tree::FittedTree) = tree.record
+function _tree_table(b::Branching, tree, index)
+    return _tree_table(
+        b.case, _parent_events(b.case), _parent_events(b.contact), tree, index
+    )
+end
+function _tree_table(
+        case, case_events::NamedTuple, contact_events::NamedTuple, tree, index
+    )
+    (; cases, contacts, obs_time) = tree
+    infection = Float64[_data_float(c.infection_time) for c in cases]
+    horizon = Float64[_data_float(obs_time - t) for t in infection]
+    times = [_course_times(case, c.course) for c in cases]
+    case_covariates = map(eachindex(cases)) do i
+        k = index.parents[i]
+        k == 0 ? _covariates_at(case_events, NamedTuple(), 0.0) :
+            _covariates_at(case_events, times[k], infection[i] - infection[k])
+    end
+    return _TreeTable(
+        _data_float(obs_time), infection, horizon,
+        [_with_horizon(c.course, h) for (c, h) in zip(cases, horizon)],
+        case_covariates,
+        [_covariates_at(contact_events, t, 0.0) for t in times],
+        Float64[_data_float(_slot_time(c.time)) for c in contacts]
+    )
+end
+# The same for a tree that is data, which is how Enzyme is told so.
+_data_table(b::Branching, tree, index) = _tree_table(b, tree, index)
+
+_with_horizon(course, horizon) = course
+_with_horizon(course::NamedTuple, horizon) =
+    merge(course, (obs_time = horizon,))
 
 # Where each case's infector is among the rows (`0` for an index case) and which
-# contact rows are its own, found once for the whole tree, which is checked on
-# the way.
+# contact rows are its own, whether its contacts were followed, and which
+# outcome each contact had (`0` for none seen). It is found once for the whole
+# tree, which is checked on the way.
 struct _TreeIndex
     parents::Vector{Int}
     contacts::Vector{Vector{Int}}
+    followed::Vector{Bool}
+    outcomes::Vector{Int}
 end
 function _tree_index(b::Branching, tree)
     (; cases, contacts, obs_time) = tree
-    row_of = Dict{Any, Int}()
-    for (i, c) in enumerate(cases)
-        haskey(row_of, c.id) && _throw_tree("two cases have the id $(c.id)")
-        row_of[c.id] = i
-    end
-    row(id, what) = get(row_of, id) do
-        _throw_tree("$what $id, who is not among the cases")
-    end
-    parents = map(cases) do c
+    row_of = _rows_by_id([c.id for c in cases])
+    parents = Int[
         c.parent isa Missing ? 0 :
-            row(c.parent, "case $(c.id) was infected by")
-    end
+            _row(row_of, c.parent, "the infector of case ", c.id) for c in cases
+    ]
     mine = [Int[] for _ in cases]
     infected_by = zeros(Int, length(cases))
     for (j, c) in enumerate(contacts)
-        i = row(c.infector, "a contact's infector is")
+        i = _row(row_of, c.infector, "the infector of contact row ", j)
         push!(mine[i], j)
         _check_contact(b.contact, c, cases[i], obs_time)
         c.infectee isa Missing && continue
-        child = row(c.infectee, "a contact infected")
+        child = _row(row_of, c.infectee, "the infectee of contact row ", j)
         infected_by[child] == 0 ||
             _throw_tree("case $(c.infectee) was infected by two contacts")
         infected_by[child] = j
@@ -878,7 +917,29 @@ function _tree_index(b::Branching, tree)
     end
     index_cases = [c for (c, k) in zip(cases, parents) if k == 0]
     _check_seeds(b.seeds, index_cases, obs_time)
-    return _TreeIndex(parents, mine)
+    followed = Bool[!(c.n_contacts isa Missing) for c in cases]
+    names = _contact_outcomes(b.contact)
+    outcomes = Int[
+        something(findfirst(n -> n === c.outcome, names), 0) for c in contacts
+    ]
+    return _TreeIndex(parents, mine, followed, outcomes)
+end
+
+# The row of each case by its id. Ids that number the rows are their own lookup,
+# as in a tree from `rand`.
+function _rows_by_id(ids)
+    isequal(ids, eachindex(ids)) && return ids
+    row_of = Dict{eltype(ids), Int}()
+    for (i, id) in enumerate(ids)
+        haskey(row_of, id) && _throw_tree("two cases have the id $id")
+        row_of[id] = i
+    end
+    return row_of
+end
+function _row(row_of, id, what, whose)::Int
+    row = get(row_of, id, 0)
+    row == 0 && _throw_tree("$what$whose is $id, who is not among the cases")
+    return row
 end
 
 # Times are compared with room for the rounding of a sum.
@@ -944,64 +1005,6 @@ end
 
 @noinline function _throw_tree(what)
     throw(ArgumentError("the transmission tree contradicts itself: $what"))
-end
-
-# The covariates of case `i`'s course tree, from its infector's course.
-function _case_covariates(b::Branching, tree, index, i::Int)
-    covs = _infector_covariates(b, tree[].cases, i, index.parents[i])
-    return _fill_covariates(b.case, covs)
-end
-function _infector_covariates(b, cases, i::Int, parent::Int)
-    parent == 0 && return NamedTuple()
-    c, p = cases[i], cases[parent]
-    return _parent_covariates(
-        _course_times(b.case, p.course), c.infection_time - p.infection_time
-    )
-end
-
-# The covariates of the contacts of case `i`, from its own course.
-function _contact_covariates(b::Branching, tree, i::Int)
-    times = _course_times(b.case, tree[].cases[i].course)
-    return _fill_covariates(b.contact, _parent_covariates(times, 0.0))
-end
-
-# A case's course record, with the tree's `obs_time` from the case's infection.
-function _course_record(tree, i::Int)
-    course = tree[].cases[i].course
-    course isa NamedTuple || return course
-    return merge(course, (obs_time = _case_horizon(tree, i),))
-end
-
-# The tree's `obs_time` from the infection of case `i`.
-function _case_horizon(tree, i::Int)
-    return _data_float(tree[].obs_time - tree[].cases[i].infection_time)
-end
-
-# The number of potential contacts of case `i`, or -1 when it was not seen.
-function _contact_count(tree, i::Int)
-    n = tree[].cases[i].n_contacts
-    return n isa Missing ? -1 : Int(n)
-end
-
-_contacts_of(index, i::Int) = index.contacts[i]
-
-# The time of contact `j` from its infector's infection, `Inf` when not seen.
-_contact_time(tree, j::Int) = _slot_time(tree[].contacts[j].time)
-
-# A contact's event record: the origin at 0, and the outcome that occurred at
-# its time or, when none has, the tree's `obs_time` from the infector's
-# infection. `_tree_index` has checked that an outcome seen is by `obs_time`.
-function _contact_record(names::Tuple, tree, i::Int, j::Int)
-    (; time, outcome) = tree[].contacts[j]
-    slots = Base.tail(names)
-    vals = map(
-        n -> time isa Missing || n !== outcome ? missing : _data_float(time),
-        slots
-    )
-    return merge(
-        NamedTuple{(first(names),)}((0.0,)), NamedTuple{slots}(vals),
-        (obs_time = time isa Missing ? _case_horizon(tree, i) : missing,)
-    )
 end
 
 # The sub-law of a contact's `:transmit` outcome: its density is that of
@@ -1071,31 +1074,22 @@ end
 # The arrival term of the index cases: none for a fixed start, and for a gap
 # law the density of each gap from time 0 and the chance that no further index
 # case had arrived by `obs_time`.
-_seeds_logpdf(::Union{Nothing, AbstractVector}, tree) = 0.0
-function _seeds_logpdf(seeds::UnivariateDistribution, tree)
-    arrivals = _seed_times(tree)
+_seeds_logpdf(::Union{Nothing, AbstractVector}, table, index) = 0.0
+function _seeds_logpdf(seeds::UnivariateDistribution, table, index)
     prev = 0.0
     total = 0.0
-    for t in arrivals
+    for t in _seed_times(table.infection, index)
         total += logpdf(_gap_law(seeds, prev), t - prev)
         prev = t
     end
     gap = _gap_law(seeds, prev)
-    return total + logccdf_ad_safe(gap, _seed_horizon(tree, prev))
+    return total + logccdf_ad_safe(gap, table.obs_time - prev)
 end
 
-# The infection times of the index cases (no infector), in order, read from
-# the data.
-function _seed_times(tree)
-    return sort!(
-        Float64[
-            _data_float(c.infection_time)
-                for c in tree.cases if c.parent isa Missing
-        ]
-    )
+# The infection times of the index cases, in order.
+function _seed_times(infection, index)
+    return sort(infection[findall(iszero, index.parents)])
 end
-_seed_times(tree::Union{Ref, FittedTree}) = _seed_times(tree[])
-_seed_horizon(tree, prev) = _data_float(tree[].obs_time - prev)
 
 # The type of a tree's log-likelihood: the promoted number type of every
 # parameter the law holds (an AD number when it is being differentiated). The
