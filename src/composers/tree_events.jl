@@ -171,8 +171,8 @@ end
 
 # Append one edge's target event(s) and return the edge's terminal event name
 # (what a following chain step hangs off). A leaf edge pushes its single target;
-# a nested composer recurses and returns its terminal (its last leaf for a chain,
-# the shared origin for a parallel).
+# a nested composer recurses and returns its terminal (its last leaf for a
+# chain, the shared origin for a parallel).
 function _walk_edge!(
         names, edge_name::Symbol, ::Type, origin::Symbol, counter
     )
