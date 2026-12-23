@@ -33,7 +33,8 @@ function _step_reach(r::_Reach{T}, law, sign) where {T}
     near, far = _shortest(law), _longest(law)
     inner = _inner_edges(law)
     jumps = (
-        map(e -> r.lo + sign * e, inner)..., map(e -> r.hi + sign * e, inner)...,
+        map(e -> r.lo + sign * e, inner)...,
+        map(e -> r.hi + sign * e, inner)...,
     )
     return _Reach{T, length(jumps)}(
         r.lo + sign * near, r.hi + sign * near,

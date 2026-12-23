@@ -730,7 +730,9 @@ end
 # Where a cause's density can jump: the ends of its support and its own
 # `panel_breaks`, with their derivatives, and `NaN` for an end that is infinite
 # or that the cause does not define.
-_density_edges(c::AbstractOneOf) = _flatten_edges(map(_cause_edges, c.delays)...)
+function _density_edges(c::AbstractOneOf)
+    return _flatten_edges(map(_cause_edges, c.delays)...)
+end
 function _cause_edges(d)
     return (
         _has_edge(minimum, d) ? float(minimum(d)) : NaN,
