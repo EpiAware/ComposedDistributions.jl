@@ -145,6 +145,41 @@
     ) isa ComposedDistributions.AbstractComposedDistribution
 end
 
+@testitem "censoring and truncating a tree with an uncertain step" begin
+    using CensoredDistributions
+    using ComposedDistributions
+    using ComposedDistributions: flat_dimension, reconstruct, unflatten,
+        update
+    using Distributions
+
+    unsure = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.5, 0.2))
+    rest = LogNormal(0.5, 0.4)
+    chain(a) = sequential(:onset_admit => a, :admit_death => rest)
+    split(a) = resolve(:death => (a, 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
+    day = Uniform(0.0, 1.0)
+    verbs = (
+        d -> double_interval_censored(d, day; interval = 1.0),
+        d -> double_interval_censored(d, day; upper = 10.0),
+        d -> double_interval_censored(d, day; lower = 1.0, upper = 10.0),
+        d -> double_interval_censored(d, day; interval = 1.0, upper = 10.0),
+        d -> interval_censored(truncated(d; upper = 10.0), 1.0),
+        d -> interval_censored(d, 1.0),
+        d -> primary_censored(truncated(d; lower = 1.0), day),
+        d -> censored(truncated(d, 1.0, 10), 2.0, 6.0),
+        d -> truncated(censored(d; upper = 8.0); lower = 1.0),
+    )
+    for tree in (chain, split), verb in verbs
+        fitted = verb(tree(unsure))
+        fixed = verb(tree(Gamma(3.0, 1.0)))
+        set = update(fitted, unflatten(tree(unsure), [3.0]))
+        @test [logpdf(set, t) for t in 0:9] ≈ [logpdf(fixed, t) for t in 0:9]
+        @test flat_dimension(fitted) == 1
+        @test logpdf(reconstruct(fitted, [3.0]), 4.0) ≈ logpdf(fixed, 4.0)
+        @test 0 <= rand(fitted) <= 1.0e3
+        @test_throws "until the leaf is resolved" logpdf(fitted, 3.0)
+    end
+end
+
 @testitem "CensoredDistributions extension: censoring a whole tree" begin
     using ComposedDistributions: Sequential
     using CensoredDistributions
