@@ -1241,21 +1241,10 @@ end
 # Score a vector or column table of standalone one_of records.
 function logpdf(c::AbstractOneOf, rows::AbstractVector{<:NamedTuple})
     R = eltype(rows)
-    isconcretetype(R) || return _sum_mixed_rows(_score_type(typeof(c)), c, rows)
-    _has_open_field(R) || return sum(r -> logpdf(c, r), rows)
+    isconcretetype(R) && _has_open_field(R) || return _sum_records(c, rows)
     return _data_term(rows) + _one_of_table_logpdf(c, R, rows)
 end
 
-# The type of each row is only known at run time, so the score takes its type
-# `T` from the node: Enzyme's forward mode can be wrong, without an error, for a
-# score whose type is not known.
-function _sum_mixed_rows(::Type{T}, c::AbstractOneOf, rows) where {T}
-    total = zero(T)
-    for r in rows
-        total += _score_term(T, logpdf(c, r))
-    end
-    return total
-end
 function _one_of_columns_logpdf(c::AbstractOneOf, cols::NamedTuple)
     R = _row_type(typeof(cols))
     _has_open_field(R) || return _sum_rows(c, cols)
@@ -1267,7 +1256,7 @@ end
 function _one_of_table_logpdf(c::AbstractOneOf, ::Type{R}, table) where {R}
     enames = _flat_event_names(c)
     (_is_nonterminal(c) || _uses_event_windows(Val(enames), R)) &&
-        return sum(r -> _data_logpdf(c, r), Tables.namedtupleiterator(table))
+        return _sum_settled(c, Tables.namedtupleiterator(table))
     outcomes = _recorded_outcomes(c, enames, table)
     times = _recorded_times(_score_type(R), Val(enames), table)
     return sum(eachindex(outcomes)) do i

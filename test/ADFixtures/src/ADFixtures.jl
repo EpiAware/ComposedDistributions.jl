@@ -1321,6 +1321,26 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             [3.0, 0.5], ()
         )
     end
+    # A line list whose rows differ in which dates are missing.
+    line_list = [
+        (onset = 0.0, admit = 4.0, death = 9.0, leave = missing),
+        (onset = 0.0, admit = 2.0, death = missing, leave = 7.0),
+        (onset = 0.0, admit = missing, death = 6.0, leave = missing),
+    ]
+    _push!(
+        "Vector of records that differ in what is missing",
+        (θ, rows) -> logpdf(
+            sequential(
+                :onset_admit => LogNormal(θ[1], 0.6),
+                :admit_out => resolve(
+                    :death => (LogNormal(θ[2], 0.5), exp(θ[3]) / 2),
+                    :leave => LogNormal(2.2, 0.4)
+                )
+            ), rows
+        ),
+        [1.2, 1.8, -1.2], (Constant(line_list),)
+    )
+
     # Records that saw different outcomes, one of them at a fitted time.
     _push!(
         "Compete rows of two outcomes with a fitted time",
