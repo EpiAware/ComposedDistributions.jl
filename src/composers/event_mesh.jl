@@ -176,16 +176,6 @@ function _narrowest(reaches::Tuple)
 end
 _all_kinks(reaches::Tuple) = _flatten_edges(map(_kinks, reaches)...)
 
-# Whether one rule over the window would miss something.
-_needs_panels(o, reaches::Tuple) = false
-@noinline function _needs_panels(o::_Window, reaches::Tuple)
-    lo, hi = _break_value(o.lo), _break_value(o.hi)
-    _cut_window(lo, hi, reaches) == (lo, hi) || return true
-    any(k -> lo < _break_value(k) < hi, _all_kinks(reaches)) && return true
-    any(r -> r.steep, reaches) && return true
-    return hi - lo > _PANEL_SCALES * _narrowest(reaches)
-end
-
 # Where the short panels beside a kink end, in steps from it, when a delay's
 # density is infinite where it starts.
 const _STEEP_STEPS = (1 / 256, 1 / 16, 1 / 4)
@@ -242,9 +232,8 @@ function _with_panels(o::_Window, reaches::Tuple)
     return _Window(o.lo, o.hi, _panel_nodes(edges, moving))
 end
 
-# The log-likelihood `f(obs)` of a chain's events, with panels where a window
-# needs them. `f` is called in two places so that each is compiled for one kind
-# of window.
+# The log-likelihood `f(obs)` of a chain's events, with the nodes of each window
+# placed.
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
     opened = _open_hidden(obs, steps)
     any(o -> o isa _Window, opened) || return f(obs)
@@ -257,8 +246,6 @@ function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
         tuple, map(from_before, before, (nothing, steps...)),
         map(from_after, after, (steps..., nothing))
     )
-    any(map(_needs_panels, obs, reaches)) ||
-        return f(map(_place_hidden, obs, opened, reaches))
     return f(map(_with_panels, opened, reaches))
 end
 
@@ -278,8 +265,6 @@ function _open_after(obs::Tuple, steps::Tuple)
     here = hidden ? _Window(-Inf, Inf) : o
     return (here, _open_after(later, Base.tail(steps))...)
 end
-_place_hidden(::_Unseen, o::_Window, reaches) = _with_panels(o, reaches)
-_place_hidden(o, _, reaches) = o
 
 _has_density(d) = Distributions.value_support(typeof(d)) === Continuous
 _has_density(::Distributions.Censored) = false
@@ -300,7 +285,7 @@ function _mesh_integral(
         f::F, a, b, kinks::Tuple, scale, steep
     ) where {F}
     steep || _splits(a, b, kinks, scale) ||
-        return _weighted_sum(f, _window_nodes(a, b))
+        return _weighted_sum(f, _on_rule(a, b, _PANEL_RULE))
     edges = _panel_edges(a, b, kinks, scale, steep)
     return _weighted_sum(f, _panel_nodes(edges, (a, b, kinks...)))
 end

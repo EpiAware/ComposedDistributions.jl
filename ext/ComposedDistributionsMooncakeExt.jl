@@ -34,7 +34,7 @@ module ComposedDistributionsMooncakeExt
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _check_parallel_branches, Sequential, Parallel, Compete,
     _hazard_bounds, _hazard_panel_breaks, _hazard_starts, _has_edge,
-    _hazard_marginal_bound, _law_scale, _is_steep, _needs_panels,
+    _hazard_marginal_bound, _law_scale, _is_steep,
     _cut_window, _panel_edges, _deep_quantile, _deep_start,
     _peak,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
@@ -74,9 +74,6 @@ for f in (
     )
     @eval Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof($f), Any}
 end
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_needs_panels), Any, Tuple,
-}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_cut_window), Any, Any, Tuple,
 }

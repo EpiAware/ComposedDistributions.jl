@@ -23,15 +23,14 @@ struct _Unseen end
 struct _Exact{T}
     t::T
 end
-# `mesh` is `nothing` for a window on one panel, or its nodes and their weights
-# on several (see event_mesh.jl).
+# `mesh` holds the nodes a window is integrated on and their weights, or
+# `nothing` until they are placed (see event_mesh.jl).
 struct _Window{T, M}
     lo::T
     hi::T
     mesh::M
 end
 _Window(lo, hi) = _Window(promote(lo, hi)..., nothing)
-const _PlainWindow = _Window{<:Any, Nothing}
 const _Anchor = Union{_Exact, _Window}
 _start(o::_Exact) = o.t
 _start(o::_Window) = o.lo
@@ -126,7 +125,7 @@ function _close_windows(obs::Tuple, D)
     return map(o -> _close_window(o, D), obs)
 end
 _close_window(o, D) = o
-function _close_window(o::_PlainWindow, D::Real)
+function _close_window(o::_Window{<:Any, Nothing}, D::Real)
     return isinf(o.hi) ? _Window(o.lo, D) : o
 end
 _check_first_window(::Tuple{}) = nothing
@@ -237,14 +236,11 @@ _legendre(n) = NamedTuple{(:nodes, :weights)}(map(Tuple, gausslegendre(n)))
 const _PANEL_RULE = _legendre(16)
 
 # Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
-_window_nodes(lo::Real, hi::Real) = _on_rule(lo, hi, _PANEL_RULE)
 function _on_rule(lo::Real, hi::Real, rule)
     h = (hi - lo) / 2
     m = (lo + hi) / 2
     return m .+ h .* rule.nodes, h .* rule.weights
 end
-_window_nodes(o::_PlainWindow) = _window_nodes(o.lo, o.hi)
-_window_nodes(o::_Window) = o.mesh
 
 # --- laws between anchors -----------------------------------------------------
 
@@ -443,16 +439,9 @@ function _anchor_message(L, o::_Exact, nxt::_Window, m)
     return log(_value_at(L, o.t, nxt, m)) + _log_scale(m)
 end
 function _anchor_message(L, o::_Window, nxt, m)
-    us, _ = _window_nodes(o)
-    return _Nodes(_node_map(u -> _value_at(L, u, nxt, m), us), _log_scale(m))
+    us, _ = o.mesh
+    return _Nodes(map(u -> _value_at(L, u, nxt, m), us), _log_scale(m))
 end
-
-# `map` over the window's nodes: over a tuple as long as the rule, `map`
-# infers only `Tuple`, so build it with `ntuple` to keep the element type.
-function _node_map(f::F, us::NTuple{N, Any}) where {F, N}
-    return ntuple(i -> f(us[i]), Val(N))
-end
-_node_map(f::F, us::AbstractVector) where {F} = map(f, us)
 
 # The message at a time `u`, without the scale of `m`.
 _value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
@@ -460,7 +449,7 @@ function _value_at(L, u::Real, nxt::_Window, ::_One)
     return _window_mass(L, nxt.lo - u, nxt.hi - u)
 end
 function _value_at(L, u::Real, nxt::_Window, m::_Nodes)
-    vs, ws = _window_nodes(nxt)
+    vs, ws = nxt.mesh
     shortest = _shortest(L)
     N = length(_PANEL_RULE.nodes)
     total = _panel_value(L, u, shortest, vs, ws, m.values, 1)
@@ -528,15 +517,15 @@ function _tail_message(o, D::Real, after)
 end
 _at_risk(T, o::_Exact, D::Real) = logccdf_ad_safe(T, D - o.t)
 function _at_risk(T, o::_Window, D::Real)
-    us, _ = _window_nodes(o)
-    return _Nodes(_node_map(u -> ccdf_ad_safe(T, D - u), us), false)
+    us, _ = o.mesh
+    return _Nodes(map(u -> ccdf_ad_safe(T, D - u), us), false)
 end
 
 # The first anchor's log-likelihood: its time is exact, or uniform on its
 # window.
 _first_total(o, m) = _log_scale(m)
 function _first_total(o::_Window, m::_Nodes)
-    _, ws = _window_nodes(o)
+    _, ws = o.mesh
     total = sum(ws[n] * m.values[n] for n in eachindex(ws))
     return log(total / (o.hi - o.lo)) + _log_scale(m)
 end
@@ -556,7 +545,7 @@ end
 function _first_segment(L, o::_Window, nxt::_Window, m::_Nodes)
     # The start is uniform on its window, so it integrates out exactly and only
     # the next event's time is left to the nodes.
-    vs, ws = _window_nodes(nxt)
+    vs, ws = nxt.mesh
     total = sum(
         ws[n] * _window_mass(L, vs[n] - o.hi, vs[n] - o.lo) * m.values[n]
             for n in eachindex(vs)
@@ -747,10 +736,7 @@ function _parallel_event_logpdf(
     branches = _anchor_parallel(d, obs, _record_clock(Val(E), obs))
     rest = Base.tail(obs)
     reaches = _branch_reaches(branches, origin, rest, D)
-    # Called in two places so that each is compiled for one kind of window.
-    return _needs_panels(origin, reaches) ?
-        _parallel_total(branches, _with_panels(origin, reaches), rest, D) :
-        _parallel_total(branches, origin, rest, D)
+    return _parallel_total(branches, _with_panels(origin, reaches), rest, D)
 end
 
 @noinline function _throw_unseen_origin()
