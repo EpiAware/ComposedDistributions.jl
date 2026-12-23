@@ -970,6 +970,7 @@ function _shift_columns(E::Val, table::NamedTuple{K}) where {K}
     origins = [
         _first_event_time(E, row) for row in Tables.namedtupleiterator(table)
     ]
+    all(ismissing, origins) && return table
     times = _time_fields(E)
     none = zero(nonmissingtype(eltype(origins)))
     return NamedTuple{K}(

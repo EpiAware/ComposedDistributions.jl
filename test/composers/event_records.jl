@@ -452,4 +452,12 @@ end
     end
     empty = (onset = Float64[], admit = Float64[], death = Float64[])
     @test since_first_event(chain, empty) == empty
+    # No row has its first event, so nothing is shifted.
+    late = (
+        onset = Union{Missing, Float64}[missing, missing],
+        admit = [51.0, 60.0], death = [54.0, 61.0],
+    )
+    @test since_first_event(chain, late) === late
+    one = map(column -> column[1:1], late)
+    @test since_first_event(chain, one) === one
 end
