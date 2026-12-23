@@ -78,13 +78,19 @@ const _RecordScored = Union{
     Sequential, Parallel, AbstractOneOf, Choose, TruncatedTree,
 }
 function logpdf(tree::_RecordScored, records::RecordGroups)
-    return _sum_groups(_score_type(typeof(tree)), tree, records.groups)
+    isempty(records.groups) && return 0.0
+    return _sum_groups(tree, records.groups)
 end
-_sum_groups(::Type{T}, tree, ::Tuple{}) where {T} = zero(T)
-function _sum_groups(::Type{T}, tree, groups::Tuple) where {T}
-    (; rows, counts) = first(groups)
-    total = _sum_groups(T, tree, Base.tail(groups))
-    for i in eachindex(rows)
+# Nothing here starts from a zero: Enzyme's forward mode gives an error, or a
+# wrong gradient without one, when a constant is added to the score.
+_sum_groups(tree, groups::Tuple{Any}) = _sum_group(tree, only(groups))
+function _sum_groups(tree, groups::Tuple)
+    return _sum_group(tree, first(groups)) +
+        _sum_groups(tree, Base.tail(groups))
+end
+function _sum_group(tree, (; rows, counts))
+    total = counts[1] * logpdf(tree, rows[1])
+    for i in 2:length(rows)
         total += counts[i] * logpdf(tree, rows[i])
     end
     return total
