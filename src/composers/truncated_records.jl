@@ -164,3 +164,8 @@ function _loglik_of_observations(c::AbstractOneOf, obs::Tuple)
         _observed_outcome(outcome_obs)
     )
 end
+
+# The selection is timed from the origin too, so it shifts with the record.
+function since_first_event(tree::TruncatedTree, record::NamedTuple)
+    return since_first_event(tree.tree, record)
+end
