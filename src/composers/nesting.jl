@@ -536,11 +536,20 @@ end
 function child_logpdf(c::Union{Sequential, Parallel}, x, offset, n::Int)
     return logpdf(c, @view x[(offset + 1):(offset + n)])
 end
-# A nested `Choose` in the data-free flat value-vector path commits to its first
-# alternative (a deterministic default so flat `logpdf`/`rand` round-trip); the
-# selector-driven choice lives in the row/record path, not the flat path.
-function child_logpdf(c::Choose, x, offset, n::Int)
-    return child_logpdf(_flat_select_alternative(c), x, offset, n)
+# A nested `Choose` needs an alternative picked before it is scored or drawn, as
+# one at the top of a tree does.
+child_logpdf(c::Choose, x, offset, ::Int) = _throw_unpicked(c)
+@noinline function _throw_unpicked(c::Choose)
+    names = component_names(c)
+    how = c.rules === nothing ?
+        "$(c.selector) = $(repr(first(names)))" : "the covariates of its rules"
+    throw(
+        ArgumentError(
+            "this tree holds a `choose` between $(join(repr.(names), ", ", " and ")) " *
+                "with none picked; pick one with `instantiate(tree; ...)` and " *
+                "$how"
+        )
+    )
 end
 # Any OTHER multivariate composer node: sum the per-child log-densities over
 # the matching sub-slices of this node's own slice, the generic
@@ -554,9 +563,8 @@ function child_logpdf(
     )
 end
 
-# The alternative a nested Choose commits to on the data-free path: the first.
-# A record picks its alternative by its own selector value instead. Every tree
-# walk that has no record uses this one rule.
+# The alternative that gives the event names and width of a nested Choose before
+# one is picked: the first, as every alternative has the same width.
 _flat_select_alternative(c::Choose) = first(c.alternatives)
 
 # Concatenate the per-child draws into one flat vector of element type `T`.
@@ -657,11 +665,7 @@ function child_rand!(
     end
     return nothing
 end
-# A nested `Choose` samples its first alternative on the flat path, matching the
-# committed alternative the flat `child_logpdf` scores.
-function child_rand!(out, offset, rng::AbstractRNG, c::Choose)
-    return child_rand!(out, offset, rng, _flat_select_alternative(c))
-end
+child_rand!(out, offset, ::AbstractRNG, c::Choose) = _throw_unpicked(c)
 # Any OTHER multivariate composer node: draw each child in turn into the
 # matching sub-slice of this node's own slice, the generic "concatenating"
 # default (see `child_nleaves` above).

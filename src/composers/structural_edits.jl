@@ -117,7 +117,8 @@ Drop a branch from a composed distribution (a topology edit).
 
 `prune(d, path)` removes the node addressed by `path` from its parent, changing
 the tree shape. A [`Resolve`](@ref) arm is removed and the remaining branch
-probabilities are renormalised to sum to one; a [`Choose`](@ref) alternative or
+probabilities are renormalised to sum to one, and a `Dirichlet` prior on them
+keeps the weights that are left; a [`Choose`](@ref) alternative (and its rule) or
 a [`Sequential`](@ref)/[`Parallel`](@ref) step is removed. The parent must keep
 at least the minimum number of children (two for `Resolve`/`Choose`, one for
 `Sequential`/`Parallel`). The result is a valid composed distribution that
@@ -211,7 +212,23 @@ function _drop_child(c::Resolve, name::Symbol)
     probs = map(p -> p / total, kept_probs)
     return Resolve(
         Tuple(names[i] for i in keep),
-        Tuple(c.delays[i] for i in keep), probs
+        Tuple(c.delays[i] for i in keep), probs,
+        _keep_prior(c.branch_prob_prior, keep)
+    )
+end
+
+# The prior of the outcomes that are kept, given that none of the others
+# happens: a `Dirichlet` with the weights that are left.
+_keep_prior(prior::Union{Nothing, NoPrior}, keep) = prior
+_keep_prior(prior::Distributions.Dirichlet, keep) =
+    Distributions.Dirichlet(prior.alpha[keep])
+function _keep_prior(prior, keep)
+    throw(
+        ArgumentError(
+            "prune: the branch probabilities of this Resolve have a " *
+                "$(nameof(typeof(prior))) prior, which cannot be cut down to " *
+                "the outcomes left; build the smaller node with its own prior"
+        )
     )
 end
 
@@ -223,10 +240,17 @@ function _drop_child(d::Choose, name::Symbol)
             "prune: Choose needs at least two remaining alternatives"
         )
     )
+    d.rules !== nothing && idx == length(names) && throw(
+        ArgumentError(
+            "prune: $(repr(name)) is what this Choose falls back to when no " *
+                "rule picks another alternative, so it cannot be dropped"
+        )
+    )
     keep = filter(!=(idx), 1:length(names))
+    rules = d.rules === nothing ? nothing : Tuple(d.rules[i] for i in keep)
     return Choose(
         Tuple(names[i] for i in keep),
-        Tuple(d.alternatives[i] for i in keep), d.selector
+        Tuple(d.alternatives[i] for i in keep), d.selector, rules
     )
 end
 
