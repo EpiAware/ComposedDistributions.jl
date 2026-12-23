@@ -735,11 +735,8 @@ function _parallel_event_logpdf(
     obs = _event_observations(Val(E), row)::Tuple
     origin = first(obs)
     origin isa _Unseen && _throw_unseen_origin()
-    D = _follow_up(row)
     branches = _anchor_parallel(d, obs, _record_clock(Val(E), obs))
-    rest = Base.tail(obs)
-    reaches = _branch_reaches(branches, origin, rest, D)
-    return _parallel_total(branches, _with_panels(origin, reaches), rest, D)
+    return _parallel_loglik(branches, obs, _follow_up(row))
 end
 
 @noinline function _throw_unseen_origin()
@@ -751,9 +748,11 @@ end
     )
 end
 
-function _parallel_total(branches::Tuple, origin, rest::Tuple, D)
-    msg = _branch_messages(branches, origin, rest, D)
-    return _first_total(origin, msg)
+function _parallel_loglik(branches::Tuple, obs::Tuple, D)
+    rest = Base.tail(obs)
+    reaches = _branch_reaches(branches, first(obs), rest, D)
+    origin = _with_panels(first(obs), reaches)
+    return _first_total(origin, _branch_messages(branches, origin, rest, D))
 end
 
 # What each branch's events say about when the origin was.

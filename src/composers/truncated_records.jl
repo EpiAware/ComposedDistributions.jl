@@ -153,9 +153,7 @@ function _loglik_of_observations(d::Sequential, obs::Tuple)
     return _chain_event_logpdf(d, d.components[end], obs, nothing)
 end
 function _loglik_of_observations(d::Parallel, obs::Tuple)
-    origin = first(obs)
-    msg = _branch_messages(d.components, origin, Base.tail(obs), nothing)
-    return _first_total(origin, msg)
+    return _parallel_loglik(d.components, obs, nothing)
 end
 function _loglik_of_observations(c::AbstractOneOf, obs::Tuple)
     return _one_of_tail_logpdf((), c, (first(obs),), Base.tail(obs), nothing)
