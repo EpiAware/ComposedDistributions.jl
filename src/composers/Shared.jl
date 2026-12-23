@@ -122,6 +122,11 @@ end
 # straight through. Only the introspection/reconstruction layers read the tag.
 # Rebuild with AD-stripped parameters (e.g. a shared cause inside a race whose
 # quadrature window needs a primal copy).
+# Leaves tied to different groups are not the same, whatever their delays.
+function _same_law(a::Shared{s}, b::Shared{t}) where {s, t}
+    return s === t && _same_law(a.dist, b.dist)
+end
+
 function EpiAwareADTools.primal_distribution(d::Shared{tag}) where {tag}
     return Shared{tag}(EpiAwareADTools.primal_distribution(d.dist))
 end

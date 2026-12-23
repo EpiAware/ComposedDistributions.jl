@@ -33,7 +33,7 @@ module ADFixtures
 __precompile__(false)
 
 using ComposedDistributions
-using ComposedDistributions: unflatten, update, reconstruct
+using ComposedDistributions: event, unflatten, update, reconstruct
 using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Normal, Poisson,
     Uniform,
@@ -943,6 +943,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             data
         ),
         [2.0, 3.0], (Constant(drawn_records),)
+    )
+
+    # A fitted parameter of a truncated leaf: the mass between the bounds
+    # depends on it.
+    truncated_tree = sequential(
+        :a => truncated(
+            uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0)); upper = 3.0
+        ), :b => LogNormal(0.5, 0.4)
+    )
+    _push!(
+        "Truncated leaf updated from a flat vector logpdf",
+        θ -> logpdf(
+            event(update(truncated_tree, unflatten(truncated_tree, θ)), :a), 1.0
+        ),
+        [2.5], ()
     )
 
     # A cause that can be negative: the race is integrated from a low quantile.

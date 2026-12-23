@@ -489,8 +489,10 @@ end
         )
     )
 end
+# The AD-safe constructor, because the mass between the bounds depends on the
+# parameters: Enzyme drops its derivative from `truncated`, without an error.
 function rewrap_leaf(d::Truncated, inner)
-    return truncated(
+    return truncated_ad_safe(
         rewrap_leaf(d.untruncated, inner); lower = d.lower,
         upper = d.upper
     )
@@ -733,7 +735,7 @@ Parameters:
 set_extra_leaf_params(leaf, ::NamedTuple{()}) = leaf
 set_extra_leaf_params(d::Truncated, ::NamedTuple{()}) = d
 function set_extra_leaf_params(d::Truncated, vals::NamedTuple)
-    return truncated(
+    return truncated_ad_safe(
         set_extra_leaf_params(d.untruncated, vals);
         lower = d.lower, upper = d.upper
     )

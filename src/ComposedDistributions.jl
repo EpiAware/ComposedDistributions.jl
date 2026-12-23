@@ -88,7 +88,7 @@ const _CompositeLeaf = Union{Convolved, _PairLeaf}
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
 using EpiAwareADTools: EpiAwareADTools, ccdf_ad_safe, cdf_ad_safe,
-    logccdf_ad_safe, pdf_ad_safe, primal
+    logccdf_ad_safe, pdf_ad_safe, primal, truncated_ad_safe
 # Shared distribution vocabulary owned by ConvolvedDistributions, so every
 # EpiAware package extends one function rather than exporting its own.
 import ConvolvedDistributions: get_dist, occurrence_probability
