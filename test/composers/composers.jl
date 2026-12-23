@@ -1700,6 +1700,28 @@ end
     @test occurrence_probability(unsure_node) ≈ 0.4
 end
 
+@testitem "a tree built from delays of one type infers" begin
+    using Distributions
+
+    builders = (
+        θ -> sequential(:o_a => Exponential(θ[1]), :a_d => Exponential(θ[2])),
+        θ -> sequential((o_a = Exponential(θ[1]), a_d = Exponential(θ[2]))),
+        θ -> parallel(:o_a => Exponential(θ[1]), :o_d => Exponential(θ[2])),
+        θ -> compose((o_a = Exponential(θ[1]), o_d = Exponential(θ[2]))),
+        θ -> choose(:a => Exponential(θ[1]), :d => Exponential(θ[2])),
+        θ -> compete(:a => Exponential(θ[1]), :d => Exponential(θ[2])),
+    )
+    for build in builders
+        @test @inferred(build([1.0, 2.0])) == build([1.0, 2.0])
+    end
+    # So the score of a record in a function of the parameters does too.
+    record = (o = 0.0, a = 2.0, d = 5.0, interval = 1.0)
+    score(build, θ, record) = logpdf(build(θ), record)
+    for build in builders[1:4]
+        @test @inferred(score(build, [1.0, 2.0], record)) isa Float64
+    end
+end
+
 @testitem "sequential/parallel infer a concrete delay tuple" begin
     using ComposedDistributions: Sequential, Parallel
     using Distributions
