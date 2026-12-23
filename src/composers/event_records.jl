@@ -805,16 +805,21 @@ _branch_steps(b) = (b,)
 _branch_steps(b::Sequential) = Tuple(b.components)
 
 # The same message with its largest value at one, so that a product of two does
-# not underflow.
+# not underflow. The largest value is a plain number: it cancels, so it needs no
+# derivative, and its square, which one would divide by, does underflow.
 function _rescaled(m::_Nodes)
-    # A loop, because the type of a `maximum` nested in the sums around it is
-    # not inferred.
-    peak = first(m.values)
-    for v in m.values
-        peak = _break_value(v) > _break_value(peak) ? v : peak
-    end
-    _break_value(peak) > 0 || return _Nodes(m.values, m.scale + zero(peak))
+    peak = _peak(m.values)
+    peak > 0 || return _Nodes(m.values, m.scale + 0.0)
     return _Nodes(m.values ./ peak, m.scale + log(peak))
+end
+# A loop, because the type of a `maximum` nested in the sums around it is not
+# inferred.
+@noinline function _peak(values)::Float64
+    peak = 0.0
+    for v in values
+        peak = max(peak, _break_value(v))
+    end
+    return peak
 end
 
 # Two messages at one anchor, multiplied.
