@@ -60,8 +60,15 @@ _longest(d) = _has_edge(maximum, d) ? float(maximum(d)) : Inf
 function _near_end(d)
     near = _shortest(d)
     isfinite(_break_value(near)) && return near
-    return oftype(near, _try_or(() -> _deep_quantile(d), -Inf))
+    return oftype(near, _deep_start(d))
 end
+# A race or a split is no earlier than the earliest of its delays. Its own
+# quantile is a search that takes Enzyme minutes to compile.
+@noinline _deep_start(d)::Float64 = _try_or(() -> _deep_quantile(d), -Inf)
+_deep_start(::NoEvent) = Inf
+_deep_start(d::_OutcomeLaw) = _deep_start(d.dist)
+_deep_start(d::_HazardCauseDelay) = _deep_start(d.node.delays[d.cause])
+_deep_start(c::AbstractOneOf) = minimum(map(_deep_start, c.delays))
 _shortest(d::_OutcomeLaw) = _shortest(d.dist)
 _longest(d::_OutcomeLaw) = _longest(d.dist)
 
