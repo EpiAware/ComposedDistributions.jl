@@ -627,3 +627,38 @@ end
         fitted_infections, AutoEnzyme(mode = active), θ_tree
     )
 end
+
+# Every backend can agree on a wrong gradient when a term is lost before any of
+# them sees it, so these are checked against values worked out by hand.
+@testitem "ForwardDiff: a fitted edge of a race's delay" tags = [
+    :ad, :forwarddiff,
+] begin
+    using ADTypes: AutoForwardDiff
+    using ComposedDistributions
+    using DifferentiationInterface: derivative
+    using Distributions: Dirac, Exponential, Uniform, logpdf, mean, probs
+    using ForwardDiff
+
+    slope(f, x) = derivative(f, AutoForwardDiff(), x)
+    other = Exponential(5.0)
+    shifted(m) = probs(compete(:a => m + Exponential(2.0), :b => other))
+    @test slope(m -> shifted(m).a, 3.0) ≈ -exp(-3 / 5) / 7 rtol = 1.0e-6
+    @test slope(m -> shifted(m).b, 3.0) ≈ exp(-3 / 5) / 7 rtol = 1.0e-6
+
+    # `P(U < E) = 5 (1 - exp(-u / 5)) / u` for `U` uniform on `[0, u]`.
+    bounded(u) = probs(compete(:a => Uniform(0.0, u), :b => other)).a
+    share = 5 * (1 - exp(-3 / 5)) / 3
+    @test slope(bounded, 3.0) ≈ (exp(-3 / 5) - share) / 3 rtol = 1.0e-6
+
+    # The mean of the first of two uniforms, on `[0, u]` and `[0, u + 1]`, is
+    # `u / 2 - u^2 / (6 (u + 1))`.
+    first_of(u) = mean(
+        compete(:a => Uniform(0.0, u), :b => Uniform(0.0, u + 1))
+    )
+    @test slope(first_of, 3.0) ≈ 0.34375 rtol = 1.0e-6
+
+    # A fixed time cuts the other delay off: the density at 1 is divided by the
+    # chance of an exponential time before the cut.
+    cut(t) = logpdf(outcome_time(compete(:a => other, :b => Dirac(t)), :a), 1.0)
+    @test slope(cut, 3.0) ≈ -exp(-3 / 5) / (5 * (1 - exp(-3 / 5))) rtol = 1.0e-6
+end
