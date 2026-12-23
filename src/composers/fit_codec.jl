@@ -70,6 +70,13 @@ function reconstruct(d::Uncertain, x::AbstractVector)
     return only(reconstruct(_one_leaf_tree(d), x).components)
 end
 
+# A tree whose observed time is truncated or censored is fitted through the
+# tree, and the time of the rebuilt tree is truncated or censored again.
+flat_dimension(d::_LoweredTime) = flat_dimension(d.tree)
+function reconstruct(d::_LoweredTime, x::AbstractVector)
+    return _lower(reconstruct(d.tree, x), d.wrap, d.verb)
+end
+
 # A tree truncated on one event is fitted through the tree it wraps, and the
 # truncation is put back on the rebuilt tree.
 flat_dimension(d::TruncatedTree) = flat_dimension(d.tree)
