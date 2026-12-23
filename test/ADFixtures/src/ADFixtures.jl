@@ -970,6 +970,34 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [5.0, 1.0, 5.0], ()
     )
 
+    # An event hidden, or in a window wide beside the delays around it. Its
+    # quadrature points sit where those delays put them, fitted shifts included.
+    _push!(
+        "Hidden event before a race logpdf",
+        θ -> logpdf(
+            sequential(
+                :infect_onset => Normal(θ[1], 0.1),
+                :onset_end => compete(
+                    :death => Exponential(θ[2]), :recover => Exponential(2.0)
+                )
+            ), (infect = 0.0, onset = missing, death = 52.0, recover = missing)
+        ),
+        [50.0, 2.0], ()
+    )
+    _push!(
+        "Wide window between fitted shifts logpdf",
+        θ -> logpdf(
+            sequential(
+                :onset_admit => θ[1] + Exponential(2.0),
+                :admit_death => θ[2] + LogNormal(0.0, θ[3])
+            ), (
+                onset = 0.0, admit = missing, admit_lower = 0.0,
+                admit_upper = 30.0, death = 6.0,
+            )
+        ),
+        [1.0, 0.7, 0.2], ()
+    )
+
     # Where a cause's density starts, stops or sits is fitted: a shift, a bound
     # and a fixed time, in the winning probability, the density and `cdf` of the
     # time to an outcome, and the mean.
