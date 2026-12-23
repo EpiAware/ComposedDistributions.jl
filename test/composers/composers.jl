@@ -94,6 +94,8 @@ end
     )
     mix = MixtureModel([Gamma(1.5, 1.0), Gamma(2.0, 1.5)], [cfr, 1 - cfr])
     @test mean(r) ≈ mean(mix)
+    @test @inferred(minimum(r)) == 0.0
+    @test @inferred(maximum(r)) == Inf
     @test logpdf(r, 2.0) ≈ logpdf(mix, 2.0)
     @test cdf(r, 2.0) ≈ cdf(mix, 2.0)
     @test probs(r) == (death = 0.3, disch = 0.7)

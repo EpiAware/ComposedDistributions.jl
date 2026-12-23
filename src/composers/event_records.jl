@@ -4,14 +4,14 @@
 # exact time into the window `[t, t + interval)`, and `obs_time` is the record's
 # follow-up time.
 #
-# The likelihood is built from the observed events (the anchors). Between two
-# consecutive anchors the steps, including any whose events are missing, act as
-# one law: their convolution. A windowed anchor's time is integrated over its
-# window, with the first anchor's time uniform on its window. After the last
-# anchor, a record with a follow-up time adds the probability that the next
-# event had not happened by then. Each anchor passes a message back to the one
-# before it: a number for an exact anchor, values on Gauss-Legendre nodes for a
-# windowed one; the common cases use closed-form cdf differences instead.
+# The likelihood is built from the observed events (the anchors). A windowed
+# anchor's time is integrated over its window, with the first anchor's time
+# uniform on its window, and an event missing between two anchors is integrated
+# over all the times it could have been. After the last anchor, a record with a
+# follow-up time adds the probability that the next event had not happened by
+# then. Each anchor passes a message back to the one before it: a number for an
+# exact anchor, values on Gauss-Legendre nodes for a windowed one; the common
+# cases use closed-form cdf differences instead.
 #
 # A record's shape (which events are exact, windowed or missing, and whether it
 # carries `interval` or `obs_time`) is read from its field names and types, so
@@ -23,15 +23,14 @@ struct _Unseen end
 struct _Exact{T}
     t::T
 end
-# `mesh` is `nothing` for a window on one quadrature rule, or its nodes, their
-# weights and where they start (see event_mesh.jl).
+# `mesh` holds the nodes a window is integrated on and their weights, or
+# `nothing` until they are placed (see event_mesh.jl).
 struct _Window{T, M}
     lo::T
     hi::T
     mesh::M
 end
 _Window(lo, hi) = _Window(promote(lo, hi)..., nothing)
-const _PlainWindow = _Window{<:Any, Nothing}
 const _Anchor = Union{_Exact, _Window}
 _start(o::_Exact) = o.t
 _start(o::_Window) = o.lo
@@ -126,7 +125,7 @@ function _close_windows(obs::Tuple, D)
     return map(o -> _close_window(o, D), obs)
 end
 _close_window(o, D) = o
-function _close_window(o::_PlainWindow, D::Real)
+function _close_window(o::_Window{<:Any, Nothing}, D::Real)
     return isinf(o.hi) ? _Window(o.lo, D) : o
 end
 _check_first_window(::Tuple{}) = nothing
@@ -229,6 +228,20 @@ end
     return false
 end
 
+# --- quadrature on a panel ----------------------------------------------------
+
+# The Gauss-Legendre rule on `[-1, 1]` that every panel of a window uses, held
+# as tuples so the node maps keep a concrete type.
+_legendre(n) = NamedTuple{(:nodes, :weights)}(map(Tuple, gausslegendre(n)))
+const _PANEL_RULE = _legendre(16)
+
+# Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
+function _on_rule(lo::Real, hi::Real, rule)
+    h = (hi - lo) / 2
+    m = (lo + hi) / 2
+    return m .+ h .* rule.nodes, h .* rule.weights
+end
+
 # --- laws between anchors -----------------------------------------------------
 
 # Outcome `i` of a Resolve: its delay scaled by its branch probability.
@@ -248,70 +261,34 @@ function _outcome_sublaw(c::Resolve, ::Val{i}) where {i}
 end
 _outcome_sublaw(c::Compete, ::Val{i}) where {i} = _HazardCauseDelay(c, i)
 
-# The law of the steps between two anchors: the single step, or the
-# convolution of the steps in between.
+# The law between two anchors. Events hidden between them are integrated over
+# like windows (see event_mesh.jl), so it is a single step unless one beside a
+# hidden event has no density: a step that takes whole values is convolved.
 _segment_law(steps::Tuple{Any}) = only(steps)
-_segment_law(steps::Tuple) = _convolve_segment(Base.front(steps), last(steps))
-
-# A plain final step convolves with ConvolvedDistributions; a Resolve outcome's
-# sub-law scales the convolution of its delay; a race outcome or a whole one_of
-# node (left at risk) is convolved by quadrature.
+function _segment_law(steps::Tuple)
+    foreach(_check_convolves, steps)
+    return _convolve_segment(Base.front(steps), last(steps))
+end
 _convolve_segment(leading::Tuple, last) = convolved(leading..., last)
 function _convolve_segment(leading::Tuple, last::_OutcomeLaw)
     return _OutcomeLaw(convolved(leading..., last.dist), last.p)
 end
-function _convolve_segment(
-        leading::Tuple, last::Union{AbstractOneOf, _HazardCauseDelay}
+_check_convolves(d) = nothing
+_check_convolves(d::_OutcomeLaw) = _check_convolves(d.dist)
+_check_convolves(d::Distributions.Censored) = _throw_hidden_step("censored")
+_check_convolves(d::_HazardCauseDelay) = _throw_hidden_step("race")
+@noinline function _throw_hidden_step(kind)
+    throw(
+        ArgumentError(
+            "a record is missing the time of an event beside a $kind step, " *
+                "and the steps around it cannot be integrated over; give the " *
+                "event a time or a window"
+        )
     )
-    return _QuadratureConvolution(_segment_law(leading), last)
-end
-
-# `X + Y` for a leaf law `X` and a one_of law `Y`, by Gauss-Legendre over the
-# leaf's time. Only the density and cdf are needed by the record scorer.
-struct _QuadratureConvolution{A, B} <: UnivariateDistribution{Continuous}
-    first::A
-    second::B
-end
-logpdf(d::_QuadratureConvolution, x::Real) = log(pdf(d, x))
-function pdf(d::_QuadratureConvolution, x::Real)
-    return _over_first(u -> pdf_ad_safe(d.second, x - u), d, x)
-end
-cdf(d::_QuadratureConvolution, x::Real) = _quadrature_cdf(d, x)
-function _quadrature_cdf(d::_QuadratureConvolution, x::Real)
-    return _over_first(u -> cdf_ad_safe(d.second, x - u), d, x)
-end
-# `∫ f_X(u) g(u) du` over the times `u` of the first law that leave the second
-# at least its shortest time by `x`.
-function _over_first(g::F, d::_QuadratureConvolution, x::Real) where {F}
-    X, Y = d.first, d.second
-    kinks = (
-        x - _shortest(Y), x - _longest(Y), _longest(X),
-        map(e -> x - e, _inner_edges(Y))...,
-    )
-    a = _first_from(X, kinks[1])
-    b = min(first(kinks), _longest(X), _far_quantile(X))
-    f = u -> pdf_ad_safe(X, u) * g(u)
-    scale = min(_law_scale(X), _law_scale(Y))
-    a < b || return zero(f(a))
-    return _mesh_integral(f, a, b, kinks, scale, _is_steep(X) || _is_steep(Y))
-end
-# The earliest time that matters of a first step that must end by `stop`: where
-# its support starts, or, for one with no start, where its density has died
-# away.
-function _first_from(X, stop)
-    start = _shortest(X)
-    isfinite(start) && return start
-    return min(_deep_quantile(X), _break_value(stop) - 10 * _law_scale(X))
-end
-@noinline _deep_quantile(X) = _break_value(quantile(X, 1.0e-16))
-@noinline function _far_quantile(X)
-    isfinite(_break_value(_shortest(X))) && return Inf
-    return _break_value(quantile(X, 1 - 1.0e-16))
 end
 
 function _uniform_window_mass(
-        L::Union{_QuadratureConvolution, _HazardCauseDelay},
-        w::Real, hi::Real, lo::Real
+        L::_HazardCauseDelay, w::Real, hi::Real, lo::Real
     )
     return _quadrature_window_mass(L, w, hi, lo)
 end
@@ -329,9 +306,6 @@ function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     ) / w
 end
 
-_with_breaks(d::_QuadratureConvolution) =
-    _QuadratureConvolution(d.first, _with_breaks(d.second))
-
 # The mass of `L` on `(a, b]`: a difference of cdfs or, past the median, of
 # survivals, which do not both round to one far from the delay. They are taken
 # from their logs, which are right in the tail.
@@ -345,62 +319,98 @@ function _window_mass(L, a, b)
 end
 _window_mass(L::_OutcomeLaw, a, b) = L.p * _window_mass(L.dist, a, b)
 
-# A race outcome's cdf is itself an integral of its density, so laws built on
-# it integrate that density instead, once, over the window.
-_window_mass(Y::_HazardCauseDelay, a, b) = _against_cause(_ -> true, Y, a, b)
-function cdf(d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, x::Real)
-    return _against_cause(y -> cdf_ad_safe(d.first, x - y), d.second, -Inf, x)
-end
-function _window_mass(
-        d::_QuadratureConvolution{<:Any, <:_HazardCauseDelay}, a, b
-    )
-    g = y -> _window_mass(d.first, a - y, b - y)
-    return _against_cause(g, d.second, -Inf, b, a)
-end
-function _uniform_window_mass(
-        L::_QuadratureConvolution{<:Any, <:_HazardCauseDelay},
-        w::Real, hi::Real, lo::Real
-    )
-    g = y -> _uniform_window_mass(L.first, w, hi - y, lo - y)
-    return _against_cause(g, L.second, -Inf, hi, lo - w, lo, hi - w)
-end
-
-# A convolved leading law has no cheap cdf, so it keeps the quadrature over its
-# own density.
-const _ConvolvedThenCause = _QuadratureConvolution{
-    <:Convolved, <:_HazardCauseDelay,
-}
-cdf(d::_ConvolvedThenCause, x::Real) = _quadrature_cdf(d, x)
-_window_mass(d::_ConvolvedThenCause, a, b) = cdf(d, b) - cdf(d, a)
-function _uniform_window_mass(
-        L::_ConvolvedThenCause, w::Real, hi::Real, lo::Real
-    )
-    return _quadrature_window_mass(L, w, hi, lo)
-end
-
-# `∫ g(y) dF_Y(y)` over `(a, b]` for a race outcome `Y`, panelled like its cdf
-# and split at the `kinks` where `g` is not smooth.
-function _against_cause(g::F, Y::_HazardCauseDelay, a, b, kinks...) where {F}
+# A race outcome's cdf is itself an integral of its density, so that is
+# integrated once, over the window.
+function _window_mass(Y::_HazardCauseDelay, a, b)
     c, j = Y.node, Y.cause
     point = _point_mass(c.delays[j])
     if point !== nothing
-        mass = exp(_others_logsurvival(c, j, point)) * g(point)
+        mass = exp(_others_logsurvival(c, j, point))
         return a < point <= b ? mass : zero(mass)
     end
-    lo, hi, all_breaks =
-        Y.breaks === nothing ? _window_and_breaks(c) : Y.breaks
-    left, right = max(a, lo), min(b, hi)
+    edges = _density_edges(c)
+    left, right = max(a, _shortest(Y)), min(b, _longest(Y))
+    isfinite(_break_value(left)) || (left = oftype(left, _deep_start(Y)))
+    isfinite(_break_value(right)) ||
+        (right = oftype(right, last(_hazard_window(c))))
     right > left || return zero(float(right))
-    breaks = _breaks_between(
-        all_breaks, _break_value(left), _break_value(right),
-        map(_break_value, kinks)
-    )
-    starts = _hazard_starts(c)
-    f = y -> exp(_hazard_cause_logpdf(c, j, y)) * g(y)
-    return _hazard_integrate_over_breaks(
-        f, left, right, breaks, starts, _density_edges(c), starts[j]
+    density = y -> exp(_hazard_cause_logpdf(c, j, y))
+    steep = _is_steep(Y)
+    scale = _law_scale(Y)
+    panel(a, b) = _step_panel(density, _shortest(Y), scale, steep, a, b)
+    _splits(left, right, edges, scale) || return panel(left, right)
+    ends = (left, right, edges...)
+    panels = _panel_edges(left, right, edges, scale, false)
+    at(i) = _follow_edge(panels[i], ends)
+    total = panel(at(1), at(2))
+    for i in 2:(length(panels) - 1)
+        total += panel(at(i), at(i + 1))
+    end
+    return total
+end
+
+# The integral over a panel `[a, b]` of a step's density, which starts at its
+# `shortest` time and changes over about `scale`. A narrow panel needs half the
+# points.
+function _step_panel(f::F, shortest, scale, steep, a, b) where {F}
+    start, stop = a - shortest, b - shortest
+    narrow = !steep && _break_value(b - a) <= _NARROW_SCALES * scale
+    if _break_value(start) >= _CLEAR_START * _break_value(b - a)
+        narrow || return _shifted_sum(f, zero(a), _on_rule(a, b, _PANEL_RULE))
+        return _shifted_sum(f, zero(a), _on_rule(a, b, _NARROW_RULE))
+    end
+    narrow || return _shifted_sum(f, shortest, _near_nodes(start, stop, steep))
+    from = _break_value(start) > 0 ? start : zero(stop)
+    return _shifted_sum(
+        f, shortest, _root_nodes(from, stop, Val(6), _NARROW_NEAR_RULE)
     )
 end
+function _shifted_sum(f::F, shift, (xs, ws)) where {F}
+    total = ws[1] * f(shift + xs[1])
+    for n in 2:length(xs)
+        total += ws[n] * f(shift + xs[n])
+    end
+    return total
+end
+
+# Nodes and weights for an integral from `start`, or from zero when that is
+# later, to `stop`, of what may be infinite (when `steep`) or not smooth at
+# zero. A steep one needs a high root close to zero and a lower one further out,
+# so it is split at a small part of its length. There are as many nodes either
+# way, so the type does not depend on which it is.
+function _near_nodes(start, stop, steep)
+    from = _break_value(start) > 0 ? start : zero(stop)
+    steep && _break_value(start) <= 0 ||
+        return _root_nodes(from, stop, Val(6), _NEAR_RULE)
+    split = stop * _STEEP_SPLIT
+    xs, ws = _root_nodes(from, split, Val(30), _NARROW_RULE)
+    ys, vs = _root_nodes(split, stop, Val(6), _PANEL_RULE)
+    return (xs..., ys...), (ws..., vs...)
+end
+# Nodes even in the `P`-th root, which crowds them towards zero.
+function _root_nodes(from, stop, ::Val{P}, rule) where {P}
+    first_root = _break_value(from) > 0 ? from^(1 / P) : zero(stop)
+    width = stop^(1 / P) - first_root
+    roots = map(x -> first_root + width * (x + 1) / 2, rule.nodes)
+    return map(r -> r^P, roots),
+        map((r, w) -> P * r^(P - 1) * width * w / 2, roots, rule.weights)
+end
+
+# A panel that starts this part of its width or more after a step's shortest
+# time is clear of where the density starts, and needs no root.
+const _CLEAR_START = 0.1
+# Up to this many scales of the step wide, a panel takes half the points.
+const _NARROW_SCALES = 1.5
+# The part of a steep panel given to the 30th root. The 6th root alone is wrong
+# for a shape of 0.1.
+const _STEEP_SPLIT = 1 / 1024
+
+# The rules `_root_nodes` uses, and the one for a narrow panel. The tests hold
+# all of these to direct sums ("a hidden event before a race" and "events on one
+# day").
+const _NEAR_RULE = _legendre(24)
+const _NARROW_NEAR_RULE = _legendre(12)
+const _NARROW_RULE = _legendre(8)
 
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
 # mass of a step between a windowed start and a windowed end.
@@ -413,24 +423,6 @@ function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
     return oftype(mass, _quadrature_window_mass(L, w, hi, lo))::typeof(mass)
 end
 const _FAR_MASS = 1.0e-8
-
-# The 32-point Gauss-Legendre rule on `[-1, 1]`, held as tuples so the node
-# maps keep a concrete type.
-const _EVENT_RECORD_RULE = let (nodes, weights) = gausslegendre(32)
-    (nodes = Tuple(nodes), weights = Tuple(weights))
-end
-
-# Gauss-Legendre nodes and weights mapped onto `[lo, hi)`.
-function _window_nodes(lo::Real, hi::Real)
-    rule = _EVENT_RECORD_RULE
-    h = (hi - lo) / 2
-    m = (lo + hi) / 2
-    return m .+ h .* rule.nodes, h .* rule.weights
-end
-_window_nodes(o::_PlainWindow) = _window_nodes(o.lo, o.hi)
-_window_nodes(o::_Window) = (o.mesh[1], o.mesh[2])
-_nodes_start(o::_PlainWindow) = o.lo
-_nodes_start(o::_Window) = o.mesh[3]
 
 # --- messages between anchors -------------------------------------------------
 
@@ -457,23 +449,10 @@ end
 function _anchor_message(L, o::_Exact, nxt::_Window, m)
     return log(_value_at(L, o.t, nxt, m)) + _log_scale(m)
 end
-# A panel starts where the step from an exact time can first end, so its density
-# is smooth, or has its infinite start in the short panels, on every panel.
-function _anchor_message(L, o::_Exact, nxt::_Window, m::_Nodes)
-    return log(_node_value(L, o.t, nxt, m)) + _log_scale(m)
-end
 function _anchor_message(L, o::_Window, nxt, m)
-    us, _ = _window_nodes(o)
-    law = _with_breaks(L)
-    return _Nodes(_node_map(u -> _value_at(law, u, nxt, m), us), _log_scale(m))
+    us, _ = o.mesh
+    return _Nodes(map(u -> _value_at(L, u, nxt, m), us), _log_scale(m))
 end
-
-# `map` over the window's nodes: over a tuple as long as the rule, `map`
-# infers only `Tuple`, so build it with `ntuple` to keep the element type.
-function _node_map(f::F, us::NTuple{N, Any}) where {F, N}
-    return ntuple(i -> f(us[i]), Val(N))
-end
-_node_map(f::F, us::AbstractVector) where {F} = map(f, us)
 
 # The message at a time `u`, without the scale of `m`.
 _value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
@@ -481,35 +460,66 @@ function _value_at(L, u::Real, nxt::_Window, ::_One)
     return _window_mass(L, nxt.lo - u, nxt.hi - u)
 end
 function _value_at(L, u::Real, nxt::_Window, m::_Nodes)
-    u >= nxt.lo && return _overlap_value(L, u, nxt, m)
-    return _node_value(L, u, nxt, m)
-end
-function _node_value(L, u::Real, nxt::_Window, m::_Nodes)
-    vs, ws = _window_nodes(nxt)
-    # Two windows on the same day share nodes, so a gap can be exactly zero:
-    # the AD-safe density is zero there with a zero derivative, not NaN.
-    return sum(
-        ws[n] * pdf_ad_safe(L, vs[n] - u) * m.values[n] for n in eachindex(vs)
-    )
-end
-
-# The same integral when the step starts inside the next window, as when two
-# events share a day. The step's density jumps, or is infinite, at a gap of
-# zero, so each node stands for its own cell of the window and is weighted by
-# the probability that the step ends in that cell. The cells follow epidisttree
-# (https://github.com/epinowcast/epidisttree).
-function _overlap_value(L, u::Real, nxt::_Window, m::_Nodes)
-    _, ws = _window_nodes(nxt)
-    edge = _nodes_start(nxt)
-    below = cdf_ad_safe(L, edge - u)
-    total = zero(below * first(m.values))
-    for n in eachindex(ws)
-        edge += ws[n]
-        upto = cdf_ad_safe(L, edge - u)
-        total += (upto - below) * m.values[n]
-        below = upto
+    vs, ws = nxt.mesh
+    shortest = _shortest(L)
+    N = length(_PANEL_RULE.nodes)
+    total = _panel_value(L, u, shortest, vs, ws, m.values, 1)
+    for first in (N + 1):N:length(vs)
+        total += _panel_value(L, u, shortest, vs, ws, m.values, first)
     end
     return total
+end
+# The part of it from the panel whose nodes begin at index `first`.
+function _panel_value(L, u, shortest, vs, ws, values, first)
+    half = ws[first] / _PANEL_RULE.weights[1]
+    start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
+    -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START &&
+        return _near_panel(L, shortest, start, half, values, first)
+    return _far_panel(L, u, vs, ws, values, first)
+end
+function _far_panel(L, u, vs, ws, values, first)
+    total = ws[first] * pdf_ad_safe(L, vs[first] - u) * values[first]
+    for n in (first + 1):(first + length(_PANEL_RULE.nodes) - 1)
+        total += ws[n] * pdf_ad_safe(L, vs[n] - u) * values[n]
+    end
+    return total
+end
+
+# A panel that the step can end in after close to its shortest time, as when two
+# events share a day. The later message, which is smooth on a panel, is
+# interpolated at the nodes the step's density needs. The panel runs from
+# `start` to `start + 2 * half` past the shortest time.
+function _near_panel(L, shortest, start, half, values, first)
+    xs, ws = _near_nodes(start, start + 2 * half, _is_steep(L))
+    total = _near_term(L, shortest, start, half, values, first, xs[1], ws[1])
+    for k in 2:length(xs)
+        total += _near_term(
+            L, shortest, start, half, values, first, xs[k], ws[k]
+        )
+    end
+    return total
+end
+function _near_term(L, shortest, start, half, values, first, x, w)
+    return w * pdf_ad_safe(L, shortest + x) *
+        _interpolate(values, first, (x - start) / half - 1)
+end
+
+# The value at `z` in `[-1, 1]` of the polynomial through a panel's `values`,
+# the first of which is at index `first`, by the barycentric formula.
+const _BARYCENTRIC = ntuple(length(_PANEL_RULE.nodes)) do n
+    (-1)^n * sqrt((1 - _PANEL_RULE.nodes[n]^2) * _PANEL_RULE.weights[n])
+end
+function _interpolate(values, first, z)
+    above = below = zero(z * values[first])
+    for n in eachindex(_BARYCENTRIC)
+        away = z - _PANEL_RULE.nodes[n]
+        value = values[first + n - 1]
+        iszero(_break_value(away)) && return oftype(above, value)
+        c = _BARYCENTRIC[n] / away
+        above += c * value
+        below += c
+    end
+    return above / below
 end
 
 # The last anchor's message from what follows it: nothing, or (with a
@@ -521,15 +531,15 @@ function _tail_message(o, D::Real, after)
 end
 _at_risk(T, o::_Exact, D::Real) = logccdf_ad_safe(T, D - o.t)
 function _at_risk(T, o::_Window, D::Real)
-    us, _ = _window_nodes(o)
-    return _Nodes(_node_map(u -> ccdf_ad_safe(T, D - u), us), false)
+    us, _ = o.mesh
+    return _Nodes(map(u -> ccdf_ad_safe(T, D - u), us), false)
 end
 
 # The first anchor's log-likelihood: its time is exact, or uniform on its
 # window.
 _first_total(o, m) = _log_scale(m)
 function _first_total(o::_Window, m::_Nodes)
-    _, ws = _window_nodes(o)
+    _, ws = o.mesh
     total = sum(ws[n] * m.values[n] for n in eachindex(ws))
     return log(total / (o.hi - o.lo)) + _log_scale(m)
 end
@@ -549,7 +559,7 @@ end
 function _first_segment(L, o::_Window, nxt::_Window, m::_Nodes)
     # The start is uniform on its window, so it integrates out exactly and only
     # the next event's time is left to the nodes.
-    vs, ws = _window_nodes(nxt)
+    vs, ws = nxt.mesh
     total = sum(
         ws[n] * _window_mass(L, vs[n] - o.hi, vs[n] - o.lo) * m.values[n]
             for n in eachindex(vs)
@@ -638,12 +648,14 @@ end
 # of the leaf steps.
 function _chain_event_logpdf(d::Sequential, node::AbstractOneOf, obs::Tuple, D)
     leaves = Base.front(Tuple(d.components))
-    K = length(leaves) + 1
-    chain_obs = ntuple(i -> obs[i], Val(K))
-    outcome_obs = ntuple(i -> obs[K + i], Val(length(obs) - K))
-    return _one_of_tail_logpdf(
-        leaves, node, chain_obs, outcome_obs, D, _observed_outcome(outcome_obs)
-    )
+    chain_obs, outcome_obs = _split_block(obs, Val(length(leaves) + 1))
+    return _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D)
+end
+
+# The first `N` of a tuple, and the rest.
+function _split_block(xs::Tuple, ::Val{N}) where {N}
+    return ntuple(i -> xs[i], Val(N)),
+        ntuple(i -> xs[N + i], Val(length(xs) - N))
 end
 
 # The index of the observed outcome, settled from the observation types: `0`
@@ -661,20 +673,30 @@ end
     )
 end
 
-function _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D, ::Val{0})
-    steps, obs = (leaves..., node), (chain_obs..., _Unseen())
-    return _anchored_loglik(steps, obs, D)
+function _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D)
+    path = _outcome_path(
+        leaves, node, chain_obs, outcome_obs, D, _observed_outcome(outcome_obs)
+    )
+    return _add_log(_anchored_loglik(path.steps, path.obs, path.D), path.logp)
 end
-function _one_of_tail_logpdf(
+
+# What a record says about a run of steps from one event: the `steps`, the
+# observations `obs` they link, the follow-up time and, when the run is known
+# to end with no event, the log of that outcome's probability.
+_path(steps, obs, D, logp = nothing) = (; steps, obs, D, logp)
+_add_log(total, ::Nothing) = total
+_add_log(total, logp::Real) = total + logp
+
+function _outcome_path(leaves, node, chain_obs, outcome_obs, D, ::Val{0})
+    return _path((leaves..., node), (chain_obs..., _Unseen()), D)
+end
+function _outcome_path(
         leaves, node, chain_obs, outcome_obs, D, ::Val{i}
     ) where {i}
-    if node isa Resolve && node.delays[i] isa NoEvent
-        return _anchored_loglik(leaves, chain_obs, nothing) +
-            log(node.branch_probs[i])
-    end
+    node isa Resolve && node.delays[i] isa NoEvent &&
+        return _path(leaves, chain_obs, nothing, log(node.branch_probs[i]))
     law = _outcome_sublaw(node, Val(i))
-    steps, obs = (leaves..., law), (chain_obs..., outcome_obs[i])
-    return _anchored_loglik(steps, obs, D)
+    return _path((leaves..., law), (chain_obs..., outcome_obs[i]), D)
 end
 
 # A chain of leaves, optionally ending in a terminal Resolve or Compete, is
@@ -713,10 +735,10 @@ end
 # ------------------------------------------------------------
 #
 # A Parallel tree's branches all start at its shared origin: a leaf delay, a
-# chain of leaf delays, or a one_of node. Each branch passes its message back to
-# the origin, and the origin combines them; its own time is exact, or uniform on
-# its window. The origin must be observed (exactly or by window), because
-# branches that share an unseen origin are not independent.
+# one_of node, or a chain of leaf delays that may end in one. Each branch passes
+# its message back to the origin, and the origin combines them; its own time is
+# exact, or uniform on its window. The origin must be observed (exactly or by
+# window), because branches that share an unseen origin are not independent.
 
 function _parallel_event_logpdf(
         d::Parallel, ::Val{E}, row::NamedTuple
@@ -724,14 +746,8 @@ function _parallel_event_logpdf(
     obs = _event_observations(Val(E), row)::Tuple
     origin = first(obs)
     origin isa _Unseen && _throw_unseen_origin()
-    D = _follow_up(row)
     branches = _anchor_parallel(d, obs, _record_clock(Val(E), obs))
-    rest = Base.tail(obs)
-    reaches = _branch_reaches(branches, origin, rest, D)
-    # Called in two places so that each is compiled for one kind of window.
-    return _needs_panels(origin, reaches) ?
-        _parallel_total(branches, _with_panels(origin, reaches), rest, D) :
-        _parallel_total(branches, origin, rest, D)
+    return _parallel_loglik(branches, obs, _follow_up(row))
 end
 
 @noinline function _throw_unseen_origin()
@@ -743,39 +759,46 @@ end
     )
 end
 
-function _parallel_total(branches::Tuple, origin, rest::Tuple, D)
-    msg = _branch_messages(branches, origin, rest, D)
-    return _first_total(origin, msg)
+function _parallel_loglik(branches::Tuple, obs::Tuple, D)
+    rest = Base.tail(obs)
+    reaches = _branch_reaches(branches, first(obs), rest, D)
+    origin = _with_panels(first(obs), reaches)
+    return _first_total(origin, _branch_messages(branches, origin, rest, D))
 end
 
 # What each branch's events say about when the origin was.
 _branch_reaches(::Tuple{}, origin, rest::Tuple{}, D) = ()
 function _branch_reaches(branches::Tuple, origin, rest::Tuple, D)
     b = first(branches)
-    n = _branch_nevents(b)
-    block = ntuple(i -> rest[i], Val(n))
-    others = ntuple(i -> rest[n + i], Val(length(rest) - n))
+    block, others = _split_block(rest, Val(_branch_nevents(b)))
+    path = _branch_path(b, origin, block, D)
     return (
-        _branch_reach(b, origin, block, D),
+        _first_reach(path.steps, path.obs, path.D),
         _branch_reaches(Base.tail(branches), origin, others, D)...,
     )
 end
-function _branch_reach(b, origin, block::Tuple, D)
-    steps = _branch_steps(b)
-    return _first_reach(steps, (origin, block...), D)
+
+# A branch's steps and what is seen of them, from the shared origin on.
+_branch_path(b, origin, block::Tuple, D) = _path((b,), (origin, block...), D)
+function _branch_path(b::AbstractOneOf, origin, block::Tuple, D)
+    return _outcome_path(
+        (), b, (origin,), block, D, _observed_outcome(block)
+    )
 end
-function _branch_reach(b::AbstractOneOf, origin, block::Tuple, D)
-    return _one_of_reach(b, origin, block, D, _observed_outcome(block))
+function _branch_path(b::Sequential, origin, block::Tuple, D)
+    return _chain_path(b, b.components[end], (origin, block...), D)
 end
-function _one_of_reach(b, origin, block, D, ::Val{0})
-    return _first_reach((b,), (origin, _Unseen()), D)
+_chain_path(b, last, obs::Tuple, D) = _path(Tuple(b.components), obs, D)
+function _chain_path(b, node::AbstractOneOf, obs::Tuple, D)
+    leaves = Base.front(Tuple(b.components))
+    chain_obs, outcome_obs = _split_block(obs, Val(length(leaves) + 1))
+    return _outcome_path(
+        leaves, node, chain_obs, outcome_obs, D, _observed_outcome(outcome_obs)
+    )
 end
-function _one_of_reach(b, origin, block, D, ::Val{i}) where {i}
-    b isa Resolve && b.delays[i] isa NoEvent && return _no_reach(Float64)
-    steps = (_outcome_sublaw(b, Val(i)),)
-    return _first_reach(steps, (origin, block[i]), D)
-end
+
 # What the events after the first say about when it was.
+_first_reach(::Tuple{}, obs::Tuple, D) = _no_reach(Float64)
 function _first_reach(steps::Tuple, obs::Tuple, D)
     reach = first(_reach_back(_reach_type(steps, obs, D), obs, steps, D))
     return _with_jumps(reach, first(steps), -1)
@@ -785,35 +808,20 @@ end
 _branch_messages(::Tuple{}, origin, rest::Tuple{}, D) = _One()
 function _branch_messages(branches::Tuple, origin, rest::Tuple, D)
     b = first(branches)
-    n = _branch_nevents(b)
-    block = ntuple(i -> rest[i], Val(n))
-    others = ntuple(i -> rest[n + i], Val(length(rest) - n))
-    m = _branch_message(b, origin, block, D)
-    return _combine(m, _branch_messages(Base.tail(branches), origin, others, D))
+    block, others = _split_block(rest, Val(_branch_nevents(b)))
+    path = _branch_path(b, origin, block, D)
+    m = _message_to_first(path.steps, path.obs, path.D)
+    return _combine(
+        _combine(m, _log_message(path.logp)),
+        _branch_messages(Base.tail(branches), origin, others, D)
+    )
 end
-
-# One branch's message at the origin. A one_of branch is one step to the
-# observed outcome, or the node left at risk when no outcome is observed.
-function _branch_message(b, origin, block::Tuple, D)
-    return _message_to_first(_branch_steps(b), (origin, block...), D)
-end
-function _branch_message(b::AbstractOneOf, origin, block::Tuple, D)
-    return _one_of_message(b, origin, block, D, _observed_outcome(block))
-end
-function _one_of_message(b, origin, block, D, ::Val{0})
-    return _message_to_first((b,), (origin, _Unseen()), D)
-end
-function _one_of_message(b, origin, block, D, ::Val{i}) where {i}
-    b isa Resolve && b.delays[i] isa NoEvent && return log(b.branch_probs[i])
-    law = _outcome_sublaw(b, Val(i))
-    return _message_to_first((law,), (origin, block[i]), D)
-end
+_log_message(::Nothing) = _One()
+_log_message(logp::Real) = logp
 
 _branch_nevents(b) = 1
-_branch_nevents(b::Sequential) = length(b.components)
 _branch_nevents(b::AbstractOneOf) = length(b.delays)
-_branch_steps(b) = (b,)
-_branch_steps(b::Sequential) = Tuple(b.components)
+_branch_nevents(b::Sequential) = sum(_branch_nevents, b.components)
 
 # The same message with its largest value at one, so that a product of two does
 # not underflow. The largest value is a plain number: it cancels, so it needs no
@@ -845,22 +853,21 @@ end
 _combine(a::Real, b::_Nodes) = _Nodes(b.values, a + b.scale)
 _combine(a::_Nodes, b::Real) = _Nodes(a.values, a.scale + b)
 
-# Only branches starting at the shared origin are scored by event time here: a
-# leaf delay, or a chain of leaf delays. A leaf edge named for another event
-# (`admit_death` beside `onset_admit`) would hang off that event, not the
-# origin, so it is refused.
+# Only branches starting at the shared origin are scored by event time here. A
+# leaf edge named for another event (`admit_death` beside `onset_admit`) would
+# hang off that event, not the origin, so it is refused.
 function _check_parallel_branches(d::Parallel, origin::Symbol)
     names = component_names(d)
     for (k, c) in enumerate(d.components)
         _check_resolved_node(c)
         if c isa Sequential
-            any(x -> x isa AbstractComposedDistribution, c.components) &&
+            all(_is_leaf_step, Base.front(Tuple(c.components))) &&
+                _is_ending(c.components[end]) ||
                 _throw_parallel_branch(names[k])
-        elseif c isa AbstractOneOf
-            _is_nonterminal(c) && _throw_parallel_branch(names[k])
-        elseif c isa AbstractComposedDistribution
+            foreach(_check_resolved_node, c.components)
+        elseif !_is_ending(c)
             _throw_parallel_branch(names[k])
-        else
+        elseif _is_leaf_step(c)
             split = _split_edge_name(names[k])
             split === nothing || split[1] === origin ||
                 _throw_parallel_edge(names[k], origin)
@@ -868,12 +875,17 @@ function _check_parallel_branches(d::Parallel, origin::Symbol)
     end
     return nothing
 end
+_is_leaf_step(c) = !(c isa AbstractComposedDistribution)
+# What a run of steps can end in: a leaf, or a one_of node of leaves.
+_is_ending(c) = _is_leaf_step(c)
+_is_ending(c::AbstractOneOf) = !_is_nonterminal(c)
 @noinline function _throw_parallel_branch(name)
     throw(
         ArgumentError(
             "an event-time record is scored for a Parallel tree whose " *
-                "branches are leaf delays, chains of leaf delays or " *
-                "one_of nodes; branch $(repr(name)) is another node"
+                "branches are leaf delays, one_of nodes, or chains of leaf " *
+                "delays that may end in a one_of node; branch " *
+                "$(repr(name)) is another tree"
         )
     )
 end
@@ -986,10 +998,8 @@ end
 
 # Follow-up on a step-keyed record needs each step to be a leaf delay, or a
 # one_of node whose outcomes are.
-_is_one_step(c) = !(c isa AbstractComposedDistribution)
-_is_one_step(c::AbstractOneOf) = !_is_nonterminal(c)
 function _check_leaf_steps(d::Union{Sequential, Parallel})
-    all(_is_one_step, d.components) || throw(
+    all(_is_ending, d.components) || throw(
         ArgumentError(
             "obs_time on a step-keyed record needs every step to be a leaf " *
                 "delay, or a resolve or compete node of leaf delays; this " *
@@ -1017,20 +1027,22 @@ Convert a drawn record of per-step values into an event-time record.
 
 The result is keyed by [`event_names`](@ref): the origin at `origin` and each
 later event at its absolute time. It is the record shape that
-`logpdf(chain, record)` scores by event time, where an event may also be
+`logpdf(tree, record)` scores by event time, where an event may also be
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
-A chain ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws a nested
-record for that node; each of its outcomes becomes an event, at its time if it
-occurred and `missing` otherwise.
+The branches of a [`Parallel`](@ref) tree all start at the origin.
+A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
+a nested record for that node; each of its outcomes becomes an event, at its
+time if it occurred and `missing` otherwise.
 
 # Arguments
-- `d`: the chain (`Sequential` of leaf delays, optionally ending in a
-  `Resolve` or `Compete`) the draw came from.
+- `d`: the tree the draw came from: a chain of leaf delays that may end in a
+  `Resolve` or `Compete`, or a `Parallel` tree of such chains, leaf delays and
+  `Resolve` or `Compete` nodes.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
 # Keyword arguments
-- `origin`: the time of the chain's first event (default `0.0`).
+- `origin`: the time of the tree's first event (default `0.0`).
 
 # Examples
 ```jldoctest
@@ -1053,6 +1065,25 @@ function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
     t0 = float(origin)
     times = (t0, _step_event_times(t0, steps)...)
     return NamedTuple{_flat_event_names(d)}(times)
+end
+function event_record(d::Parallel, draw::NamedTuple; origin::Real = 0.0)
+    E = _flat_event_names(d)
+    _check_parallel_branches(d, first(E))
+    t0 = float(origin)
+    steps = values(NamedTuple{_value_names(d)}(draw))
+    times = (t0, _branch_event_times(t0, d.components, steps)...)
+    return NamedTuple{E}(times)
+end
+
+_branch_event_times(t0, ::Tuple{}, ::Tuple{}) = ()
+function _branch_event_times(t0, branches::Tuple, steps::Tuple)
+    b = first(branches)
+    n = b isa Sequential ? length(b.components) : 1
+    own, others = _split_block(steps, Val(n))
+    return (
+        _step_event_times(t0, own)...,
+        _branch_event_times(t0, Base.tail(branches), others)...,
+    )
 end
 
 # Each step's end time from the time `t` it starts; a final nested outcome
@@ -1077,10 +1108,7 @@ function _one_of_event_logpdf(c::AbstractOneOf, row::NamedTuple)
     obs = _event_observations(Val(_flat_event_names(c)), row)::Tuple
     origin = (first(obs),)
     outcome_obs = Base.tail(obs)
-    D = _follow_up(row)
-    return _one_of_tail_logpdf(
-        (), c, origin, outcome_obs, D, _observed_outcome(outcome_obs)
-    )
+    return _one_of_tail_logpdf((), c, origin, outcome_obs, _follow_up(row))
 end
 
 # --- a record measured from its first event -----------------------------------
