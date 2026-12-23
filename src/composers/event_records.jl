@@ -364,17 +364,11 @@ function _step_panel(f::F, shortest, scale, steep, a, b) where {F}
         narrow || return _shifted_sum(f, zero(a), _on_rule(a, b, _PANEL_RULE))
         return _shifted_sum(f, zero(a), _on_rule(a, b, _NARROW_RULE))
     end
+    narrow || return _shifted_sum(f, shortest, _near_nodes(start, stop, steep))
     from = _break_value(start) > 0 ? start : zero(stop)
-    narrow && return _shifted_sum(
+    return _shifted_sum(
         f, shortest, _root_nodes(from, stop, Val(6), _NARROW_NEAR_RULE)
     )
-    steep && _break_value(start) <= 0 || return _shifted_sum(
-        f, shortest, _root_nodes(from, stop, Val(6), _NEAR_RULE)
-    )
-    split = stop * _STEEP_SPLIT
-    return _shifted_sum(
-        f, shortest, _root_nodes(from, split, Val(30), _NEAR_RULE)
-    ) + _shifted_sum(f, shortest, _root_nodes(split, stop, Val(6), _NEAR_RULE))
 end
 function _shifted_sum(f::F, shift, (xs, ws)) where {F}
     total = zero(ws[1] * f(shift + xs[1]))
@@ -384,20 +378,28 @@ function _shifted_sum(f::F, shift, (xs, ws)) where {F}
     return total
 end
 
-# Nodes and weights for an integral from `start` to `stop`, both at or past
-# zero, of what may be infinite or not smooth at zero. The nodes are even in the
-# `P`-th root, which crowds them towards zero.
-#
-# A steep density needs a high root close to zero and a lower one further out,
-# so its integral from zero is split at a small part of its length.
-function _root_nodes(start, stop, ::Val{P}, rule) where {P}
-    from = _break_value(start) > 0 ? start^(1 / P) : zero(stop)
-    width = stop^(1 / P) - from
-    roots = map(x -> from + width * (x + 1) / 2, rule.nodes)
+# Nodes and weights for an integral from `start`, or from zero when that is
+# later, to `stop`, of what may be infinite (when `steep`) or not smooth at
+# zero. A steep one needs a high root close to zero and a lower one further out,
+# so it is split at a small part of its length. There are as many nodes either
+# way, so the type does not depend on which it is.
+function _near_nodes(start, stop, steep)
+    from = _break_value(start) > 0 ? start : zero(stop)
+    steep && _break_value(start) <= 0 ||
+        return _root_nodes(from, stop, Val(6), _NEAR_RULE)
+    split = stop / 1024
+    xs, ws = _root_nodes(from, split, Val(30), _NARROW_RULE)
+    ys, vs = _root_nodes(split, stop, Val(6), _PANEL_RULE)
+    return (xs..., ys...), (ws..., vs...)
+end
+# Nodes even in the `P`-th root, which crowds them towards zero.
+function _root_nodes(from, stop, ::Val{P}, rule) where {P}
+    first_root = _break_value(from) > 0 ? from^(1 / P) : zero(stop)
+    width = stop^(1 / P) - first_root
+    roots = map(x -> first_root + width * (x + 1) / 2, rule.nodes)
     return map(r -> r^P, roots),
         map((r, w) -> P * r^(P - 1) * width * w / 2, roots, rule.weights)
 end
-const _STEEP_SPLIT = 1 / 1024
 
 # The rules `_root_nodes` uses, and the one for a narrow panel.
 const _NEAR_RULE = _legendre(24)
@@ -488,16 +490,8 @@ function _near_panel(L, shortest, start, half, values, first)
     stop = start + 2 * half
     _break_value(stop) > 0 ||
         return zero(stop * pdf_ad_safe(L, shortest + half) * values[first])
-    from = _break_value(start) > 0 ? start : zero(stop)
-    if _break_value(start) > 0 || !_is_steep(L)
-        nodes = _root_nodes(from, stop, Val(6), _NEAR_RULE)
-        return _near_sum(L, shortest, start, half, values, first, nodes)
-    end
-    split = stop * _STEEP_SPLIT
-    close = _root_nodes(from, split, Val(30), _NEAR_RULE)
-    further = _root_nodes(split, stop, Val(6), _NEAR_RULE)
-    return _near_sum(L, shortest, start, half, values, first, close) +
-        _near_sum(L, shortest, start, half, values, first, further)
+    nodes = _near_nodes(start, stop, _is_steep(L))
+    return _near_sum(L, shortest, start, half, values, first, nodes)
 end
 # A loop, because Enzyme cannot compile the same sum written with a closure.
 function _near_sum(L, shortest, start, half, values, first, (xs, ws))
