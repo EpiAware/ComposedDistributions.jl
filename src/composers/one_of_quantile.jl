@@ -83,19 +83,44 @@ See also: [`Resolve`](@ref), [`Compete`](@ref), [`cdf`](@ref)
 """
 quantile(d::AbstractOneOf, p::Real) = _searched_quantile(_one_of_quantile, d, p)
 
-# A quantile found by a search, which carries no derivative of its own. One
-# Newton step from it leaves the value as it is, to rounding, and gives it the
-# derivative of the inverse of the cdf. A quantile at an atom or where the law
-# has no density, such as an end of its support, is left as the search gave it.
+# A quantile found by a search, which carries no derivative of its own. The
+# value is the search's, and is never moved. Where the cdf rises smoothly
+# through `p`, the derivative is that of the inverse of the cdf. Where it jumps
+# over `p`, the quantile sits on a point mass and moves only with it.
 function _searched_quantile(search::S, d, p::Real) where {S}
     T = promote_type(_score_type(typeof(d)), typeof(float(p)))
     level = EpiAwareADTools.primal(p)
     find() = Float64(search(_plain_law(d), level))::Float64
     q = EpiAwareADTools.nondifferentiable(find)()
-    slope() = isfinite(q) ? _plain_density(_plain_law(d), q)::Float64 : 0.0
+    isfinite(q) || return convert(T, q)
+    slope() = _smooth_slope(_plain_law(d), q, level)::Float64
     density = EpiAwareADTools.nondifferentiable(slope)()
+    isnan(density) && return convert(T, _follow_mass(q, _mass_points(d)))
     0 < density < Inf || return convert(T, q)
-    return convert(T, q - (cdf(d, q) - p) / density)
+    step = (cdf(d, q) - p) / density
+    value() = _break_value(step)
+    return convert(T, q - (step - EpiAwareADTools.nondifferentiable(value)()))
+end
+
+# The density at the quantile `q` of level `p`, or `NaN` when the cdf jumps
+# over `p` there.
+function _smooth_slope(law, q, p)
+    abs(cdf(law, q) - p) > _JUMP && return NaN
+    return _plain_density(law, q)
+end
+const _JUMP = 1.0e-7
+
+# Where a point mass of the law can sit: the ends of a delay, as for a `Dirac`
+# or a censored one.
+_mass_points(d) = ()
+_mass_points(c::AbstractOneOf) = _density_edges(c)
+# The point mass the search ended at, to its rounding.
+_follow_mass(q, ::Tuple{}) = q
+function _follow_mass(q, points::Tuple)
+    T = promote_type(typeof(q), map(typeof, points)...)
+    at = first(points)
+    near = abs(_break_value(at) - q) <= 1.0e-8 * max(1.0, abs(q))
+    return near ? T(at) : T(_follow_mass(q, Base.tail(points)))
 end
 
 # The law with plain parameters, or itself when a delay in it has none to read.

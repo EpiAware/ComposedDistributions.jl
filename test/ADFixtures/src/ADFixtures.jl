@@ -1105,6 +1105,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5, 0.4], ()
     )
     _push!(
+        "Quantile at a point mass",
+        θ -> begin
+            stopped = compete(
+                :a => Dirac(θ[1]), :b => Exponential(θ[2])
+            )
+            quantile(stopped, 0.9) + quantile(stopped, 0.3)
+        end,
+        [3.0, 5.0], ()
+    )
+    _push!(
         "Moments of a race, a split and a parallel tree",
         θ -> begin
             running = compete(
