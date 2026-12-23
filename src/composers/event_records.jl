@@ -282,7 +282,10 @@ end
 # at least its shortest time by `x`.
 function _over_first(g::F, d::_QuadratureConvolution, x::Real) where {F}
     X, Y = d.first, d.second
-    kinks = (x - _shortest(Y), x - _longest(Y), _longest(X))
+    kinks = (
+        x - _shortest(Y), x - _longest(Y), _longest(X),
+        map(e -> x - e, _inner_edges(Y))...,
+    )
     a = _first_from(X, kinks[1])
     b = min(first(kinks), _longest(X), _far_quantile(X))
     f = u -> pdf_ad_safe(X, u) * g(u)
@@ -313,7 +316,11 @@ end
 # The same mass by Gauss-Legendre over the uniform start.
 function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     near, far = _shortest(L), _longest(L)
-    kinks = (lo - near, hi - near, lo - far, hi - far)
+    inner = _inner_edges(L)
+    kinks = (
+        lo - near, hi - near, lo - far, hi - far,
+        map(e -> lo - e, inner)..., map(e -> hi - e, inner)...,
+    )
     mass = u -> _window_mass(L, lo - u, hi - u)
     return _mesh_integral(
         mass, zero(w), w, kinks, _law_scale(L), _is_steep(L)
@@ -714,20 +721,23 @@ function _branch_reaches(branches::Tuple, origin, rest::Tuple, D)
 end
 function _branch_reach(b, origin, block::Tuple, D)
     steps = _branch_steps(b)
-    obs = (origin, block...)
-    return first(_reach_back(_reach_type(steps, obs, D), obs, steps, D))
+    return _first_reach(steps, (origin, block...), D)
 end
 function _branch_reach(b::AbstractOneOf, origin, block::Tuple, D)
     return _one_of_reach(b, origin, block, D, _observed_outcome(block))
 end
 function _one_of_reach(b, origin, block, D, ::Val{0})
-    obs = (origin, _Unseen())
-    return first(_reach_back(_reach_type((b,), obs, D), obs, (b,), D))
+    return _first_reach((b,), (origin, _Unseen()), D)
 end
 function _one_of_reach(b, origin, block, D, ::Val{i}) where {i}
     b isa Resolve && b.delays[i] isa NoEvent && return _no_reach(Float64)
-    steps, obs = (_outcome_sublaw(b, Val(i)),), (origin, block[i])
-    return first(_reach_back(_reach_type(steps, obs, D), obs, steps, D))
+    steps = (_outcome_sublaw(b, Val(i)),)
+    return _first_reach(steps, (origin, block[i]), D)
+end
+# What the events after the first say about when it was.
+function _first_reach(steps::Tuple, obs::Tuple, D)
+    reach = first(_reach_back(_reach_type(steps, obs, D), obs, steps, D))
+    return _with_jumps(reach, first(steps), -1)
 end
 
 # The product of every branch's message at the origin.

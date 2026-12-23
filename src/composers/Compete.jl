@@ -730,7 +730,9 @@ end
 # Where a cause's density can jump: the ends of its support and its own
 # `panel_breaks`, with their derivatives, and `NaN` for an end that is infinite
 # or that the cause does not define.
-_density_edges(c::Compete) = _flatten_edges(map(_cause_edges, c.delays)...)
+function _density_edges(c::AbstractOneOf)
+    return _flatten_edges(map(_cause_edges, c.delays)...)
+end
 function _cause_edges(d)
     return (
         _has_edge(minimum, d) ? float(minimum(d)) : NaN,
@@ -748,6 +750,15 @@ function _follow_edge(x, edges::Tuple)
     T = promote_type(typeof(x), map(typeof, edges)...)
     return _break_value(first(edges)) == _break_value(x) ? T(first(edges)) :
         T(_follow_edge(x, Base.tail(edges)))
+end
+# A loop when the edges are of one type: there can be too many for the types of
+# the recursion above to be inferred.
+function _follow_edge(x, edges::Tuple{E, Vararg{E}}) where {E}
+    T = promote_type(typeof(x), E)
+    for edge in edges
+        _break_value(edge) == _break_value(x) && return T(edge)
+    end
+    return T(x)
 end
 
 # Every cause's breaks, pooled, sorted and deduplicated (a shared marker two
@@ -933,10 +944,10 @@ function quantile(d::_HazardCauseDelay, p::Real)
     return quantile(d.node, _mass_level(d.node, q))
 end
 
-Base.minimum(d::_HazardCauseDelay) = minimum(d.node)
-Base.maximum(d::_HazardCauseDelay) = maximum(d.node)
+Base.minimum(d::_HazardCauseDelay) = minimum(d.node.delays[d.cause])
+Base.maximum(d::_HazardCauseDelay) = maximum(d.node.delays[d.cause])
 function insupport(d::_HazardCauseDelay, x::Real)
-    return insupport(d.node, x)
+    return insupport(d.node.delays[d.cause], x)
 end
 function logpdf(d::_HazardCauseDelay, t::Real)
     return _hazard_cause_logpdf(d.node, d.cause, t)
