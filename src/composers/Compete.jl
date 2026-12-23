@@ -226,14 +226,25 @@ _cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
 function _hazard_cause_logpdf(
         c::Compete, j::Int, t::Real, density::F = branch_logdensity
     ) where {F}
-    n = _n_branches(c)
-    return density(c.delays[j], t) +
-        sum(
-        ntuple(
-            k -> k == j ? zero(_cause_logsurvival(c.delays[k], t)) :
-                _cause_logsurvival(c.delays[k], t), n
-        )
-    )
+    ds = Tuple(c.delays)
+    1 <= j <= length(ds) || throw(BoundsError(ds, j))
+    return _add_other_survivals(_cause_density(density, ds, j, t), ds, j, t, 1)
+end
+
+# The density of cause `j`, by recursion so that causes of different types
+# are not boxed.
+_cause_density(density, ds::Tuple{Any}, j, t) = density(first(ds), t)
+function _cause_density(density, ds::Tuple, j, t)
+    j == 1 && return density(first(ds), t)
+    return _cause_density(density, Base.tail(ds), j - 1, t)
+end
+
+# `acc` plus the log survival of every cause but `j`, by recursion over the
+# causes so the winning cause's survival is never evaluated and the sum infers.
+_add_other_survivals(acc, ::Tuple{}, j, t, k) = acc
+function _add_other_survivals(acc, ds::Tuple, j, t, k)
+    acc = k == j ? acc : acc + _cause_logsurvival(first(ds), t)
+    return _add_other_survivals(acc, Base.tail(ds), j, t, k + 1)
 end
 
 @doc """
