@@ -1010,6 +1010,7 @@ The first event's time is subtracted from every event, window bound and
 Where the first event has only a window, the start of the window is subtracted.
 Durations (`interval`, `obs_window`), weights and branch probabilities do not
 change.
+A column table is shifted row by row, each row by its own first event.
 
 A record is returned as it is where the shift could change its score or its
 meaning:
@@ -1023,7 +1024,8 @@ meaning:
 
 # Arguments
 - `tree`: the tree that scores the record.
-- `record`: a `NamedTuple` keyed by the tree's events.
+- `record`: a `NamedTuple` keyed by the tree's events, or a column table of
+  such records.
 
 # Examples
 ```jldoctest
@@ -1049,6 +1051,7 @@ function since_first_event(
     E = Val(_flat_event_names(tree))
     _is_event_record(E, Val(_step_keys(tree)), typeof(record)) || return record
     has_varying(tree) && return record
+    Tables.istable(record) && return _shift_columns(E, record)
     origin = _first_event_time(E, record)
     return origin === missing ? record : _shift_times(E, record, origin)
 end
@@ -1063,15 +1066,35 @@ function _first_event_time(::Val{E}, record::NamedTuple) where {E}
     return start === missing ? get(record, first(E), missing) : start
 end
 
+# The columns of a table with each row's own first event subtracted. A row
+# whose first event is missing is left as it is.
+function _shift_columns(E::Val, table::NamedTuple{K}) where {K}
+    origins = [
+        _first_event_time(E, row) for row in Tables.namedtupleiterator(table)
+    ]
+    all(ismissing, origins) && return table
+    times = _time_fields(E)
+    none = zero(nonmissingtype(eltype(origins)))
+    return NamedTuple{K}(
+        map(K, values(table)) do k, column
+            k in times || return column
+            [t - (o === missing ? none : o) for (t, o) in zip(column, origins)]
+        end
+    )
+end
+
+# The fields of a record that hold a time.
+function _time_fields(::Val{E}) where {E}
+    bounds = [Symbol(e, end_) for e in E for end_ in (:_lower, :_upper)]
+    return (:obs_time, E..., bounds...)
+end
+
 # Subtract `origin` from the fields that hold a time. A field that may be
 # `missing` keeps a type that says so, as a table of records needs.
 @generated function _shift_times(
         ::Val{E}, record::NamedTuple{K, T}, origin
     ) where {E, K, T}
-    times = Set{Symbol}((:obs_time,))
-    for e in E
-        push!(times, e, Symbol(e, :_lower), Symbol(e, :_upper))
-    end
+    times = _time_fields(Val(E))
     shifted = [k in times ? :(record.$k - origin) : :(record.$k) for k in K]
     all(isconcretetype, fieldtypes(T)) &&
         return :(NamedTuple{K}(($(shifted...),)))
