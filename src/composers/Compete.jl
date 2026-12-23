@@ -771,15 +771,22 @@ function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64)
     sort!(unique!(breaks))
     return breaks
 end
-# The same breaks with extra `kinks` inside `(lo, hi)` added as panel edges.
-function _hazard_panel_breaks(
-        c::Compete, lo::Float64, hi::Float64, kinks::Tuple
+
+# The race's whole window and the breaks inside it.
+function _window_and_breaks(c::Compete)
+    lo, hi = _hazard_window(c)
+    return lo, hi, _hazard_panel_breaks(c, _break_value(lo), _break_value(hi))
+end
+
+# The breaks inside `(lo, hi)`, with `kinks`.
+function _breaks_between(
+        breaks::Vector{Float64}, lo::Float64, hi::Float64, kinks::Tuple
     )
-    breaks = _hazard_panel_breaks(c, lo, hi)
+    inside = filter(b -> lo < b < hi, breaks)
     for k in kinks
-        lo < k < hi && push!(breaks, k)
+        lo < k < hi && push!(inside, k)
     end
-    return sort!(unique!(breaks))
+    return sort!(unique!(inside))
 end
 
 # Per-panel rule: far fewer nodes than the single-window `_PRIMARY`, since
@@ -912,10 +919,20 @@ end
 # masses are exactly the sub-stochastic per-outcome stream (no renormalise);
 # the ComposableRecurrences extension is its intended consumer. AD-safe: the
 # leaf params flow through the log-sum / quadrature.
-struct _HazardCauseDelay{H <: Compete} <: UnivariateDistribution{Continuous}
+# `breaks` holds the race's window and its panel breaks when many windows of one
+# delay are integrated (see `_with_breaks`), and is `nothing` otherwise.
+struct _HazardCauseDelay{H <: Compete, B} <: UnivariateDistribution{Continuous}
     node::H
     cause::Int
+    breaks::B
 end
+_HazardCauseDelay(c::Compete, cause::Int) = _HazardCauseDelay(c, cause, nothing)
+
+# The same law with its race's window and breaks found once, for a law whose
+# mass is wanted on many windows.
+_with_breaks(d) = d
+_with_breaks(d::_HazardCauseDelay) =
+    _HazardCauseDelay(d.node, d.cause, _window_and_breaks(d.node))
 
 # Quadrature elsewhere (ConvolvedDistributions' window, used by
 # CensoredDistributions' primary censoring) evaluates its window on a copy with
