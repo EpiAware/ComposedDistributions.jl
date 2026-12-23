@@ -1,9 +1,20 @@
 # Records sorted by which of their fields are missing, so that a fit scores
 # records of one type at a time.
 
-# `groups` is a tuple of `(; rows, counts)`: distinct records of one concrete
-# type and how often each occurs. Each keeps its own type in the tuple.
+@doc raw"""
+    RecordGroups
+
+What [`group_records`](@ref) returns, for `logpdf`.
+
+The type is public so that a fitting package can give grouped records a method
+of its own.
+Its contents are not.
+
+See also: [`group_records`](@ref)
+"""
 struct RecordGroups{G <: Tuple}
+    # A tuple of `(; rows, counts)`: distinct records of one concrete type and
+    # how often each occurs. Each keeps its own type in the tuple.
     groups::G
 end
 
@@ -46,7 +57,8 @@ ComposedDistributions.group_records(tree, records)
 RecordGroups(3 records, 2 distinct, 2 patterns of missing dates)
 ```
 
-See also: [`since_first_event`](@ref), [`event_record`](@ref)
+See also: [`RecordGroups`](@ref), [`since_first_event`](@ref),
+[`event_record`](@ref)
 """
 function group_records(tree, records::AbstractVector{<:NamedTuple})
     counts = Dict{NamedTuple, Int}()
