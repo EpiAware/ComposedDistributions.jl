@@ -629,6 +629,7 @@ end
         compete(:infect => Exponential(4.0), :isolate => Exponential(8.0))
     )
     @test_throws "`:transmit` outcome" lower(nameless, Expectation)
+end
 
 @testitem "Expectation lowering: a step after a race or split" setup = [
     RecurrenceTrees,
