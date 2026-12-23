@@ -2,12 +2,13 @@
 #
 # ## Introduction
 #
-# A branching process describes an outbreak case by case: each case has some
-# number of contacts, and each contact may become a new case.
-# [`branching`](@ref) makes this a distribution over transmission trees, so
-# simulation is `rand` and the likelihood of an observed tree is `logpdf`.
-# It is built from parts the package already has: an offspring law, a case's
-# own course and a contact's resolution, each an ordinary composed tree.
+# Every other composer describes the events of one person.
+# [`branching`](@ref) describes how infection passes between people, and is
+# named after the branching process, which follows an outbreak case by case.
+# It repeats two ordinary composed trees, a case's own course and the fate of
+# one contact, and each contact that ends in `:transmit` starts a new case.
+# The result is a distribution over transmission trees, so simulation is `rand`
+# and the likelihood of an observed tree is `logpdf`.
 #
 # | Modelling concept | Composed primitive |
 # |---|---|
