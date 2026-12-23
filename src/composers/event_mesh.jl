@@ -239,6 +239,7 @@ end
 # The log-likelihood `f(obs)` of a chain's events, with the nodes of each window
 # placed.
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
+    _only_masses(obs, D) && return f(obs)
     opened = _open_hidden(obs, steps)
     any(o -> o isa _Window, opened) || return f(obs)
     T = _reach_type(steps, obs, D)
@@ -252,6 +253,12 @@ function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
     )
     return f(map(_with_panels, opened, reaches))
 end
+
+# Whether only the mass of the second event's window is used, which needs no
+# nodes: nothing seen or at risk comes after it.
+_only_masses(obs::Tuple, D) = false
+_only_masses(obs::Tuple{_Anchor, _Window, Vararg{_Unseen}}, ::Nothing) = true
+_only_masses(obs::Tuple{_Anchor, _Window}, D::Real) = true
 
 # A missing event between two observed ones happened at some time between them,
 # so it is a window with no ends of its own: the events around it close it.
