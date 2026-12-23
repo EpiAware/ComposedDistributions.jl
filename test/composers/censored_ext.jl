@@ -153,7 +153,8 @@ end
     using Distributions
 
     unsure = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.5, 0.2))
-    chain(a) = sequential(:onset_admit => a, :admit_death => LogNormal(0.5, 0.4))
+    rest = LogNormal(0.5, 0.4)
+    chain(a) = sequential(:onset_admit => a, :admit_death => rest)
     split(a) = resolve(:death => (a, 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
     day = Uniform(0.0, 1.0)
     verbs = (
