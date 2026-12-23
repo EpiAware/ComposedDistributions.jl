@@ -307,7 +307,7 @@ end
 _window_mass(L::_OutcomeLaw, a, b) = L.p * _window_mass(L.dist, a, b)
 
 # A race outcome's cdf is itself an integral of its density, so that is
-# integrated once, over the window, panelled like the cdf.
+# integrated once, over the window.
 function _window_mass(Y::_HazardCauseDelay, a, b)
     c, j = Y.node, Y.cause
     point = _point_mass(c.delays[j])
@@ -315,18 +315,45 @@ function _window_mass(Y::_HazardCauseDelay, a, b)
         mass = exp(_others_logsurvival(c, j, point))
         return a < point <= b ? mass : zero(mass)
     end
-    lo, hi, all_breaks =
-        Y.breaks === nothing ? _window_and_breaks(c) : Y.breaks
-    left, right = max(a, lo), min(b, hi)
+    edges = _density_edges(c)
+    left, right = max(a, _shortest(Y)), min(b, _longest(Y))
+    isfinite(_break_value(left)) || (left = oftype(left, _deep_start(Y)))
+    isfinite(_break_value(right)) ||
+        (right = oftype(right, last(_hazard_window(c))))
     right > left || return zero(float(right))
-    breaks = _breaks_between(
-        all_breaks, _break_value(left), _break_value(right)
-    )
-    starts = _hazard_starts(c)
-    return _hazard_integrate_over_breaks(
-        y -> exp(_hazard_cause_logpdf(c, j, y)), left, right, breaks, starts,
-        _density_edges(c), starts[j]
-    )
+    density = y -> exp(_hazard_cause_logpdf(c, j, y))
+    panels = _panel_edges(left, right, edges, _law_scale(Y), false)
+    total = zero(right * density(right))
+    for i in 1:(length(panels) - 1)
+        a, b = _follow_edge(panels[i], (left, right, edges...)),
+            _follow_edge(panels[i + 1], (left, right, edges...))
+        total += _step_panel(density, _shortest(Y), a, b)
+    end
+    return total
+end
+
+# The integral over a panel `[a, b]` of a step's density, which may be infinite
+# or not smooth at its `shortest` time: the nodes crowd towards that when the
+# panel starts close to it.
+function _step_panel(f::F, shortest, a, b) where {F}
+    start, stop = a - shortest, b - shortest
+    if _break_value(start) >= 0.1 * _break_value(b - a)
+        us, ws = _window_nodes(a, b)
+        total = zero(ws[1] * f(us[1]))
+        for n in eachindex(us)
+            total += ws[n] * f(us[n])
+        end
+        return total
+    end
+    from = _break_value(start) > 0 ? start^(1 / 6) : zero(stop)
+    width = stop^(1 / 6) - from
+    total = zero(stop * f(b))
+    for k in eachindex(_NEAR_RULE.nodes)
+        root = from + width * _NEAR_RULE.nodes[k]
+        total += 6 * root^5 * width * _NEAR_RULE.weights[k] *
+            f(shortest + root^6)
+    end
+    return total
 end
 
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
@@ -383,8 +410,7 @@ function _anchor_message(L, o::_Exact, nxt::_Window, m)
 end
 function _anchor_message(L, o::_Window, nxt, m)
     us, _ = _window_nodes(o)
-    law = _with_breaks(L)
-    return _Nodes(_node_map(u -> _value_at(law, u, nxt, m), us), _log_scale(m))
+    return _Nodes(_node_map(u -> _value_at(L, u, nxt, m), us), _log_scale(m))
 end
 
 # `map` over the window's nodes: over a tuple as long as the rule, `map`
