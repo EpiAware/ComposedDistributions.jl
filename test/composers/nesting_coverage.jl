@@ -60,24 +60,32 @@ end
     @test !is_composable(:a)
 end
 
-@testitem "nesting: a nested Choose on the flat value-vector path" begin
+@testitem "nesting: a nested Choose needs an alternative picked" begin
     using ComposedDistributions
     using Distributions
     using Random
 
     pick = choose(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
     tree = parallel(:x => pick, :y => Gamma(1.0, 1.0))
-    # One flat slot, filled and scored by the first alternative.
     @test length(tree) == 2
-    v = rand(Xoshiro(4), tree)
-    @test length(v) == 2
-    @test logpdf(tree, [1.5, 0.5]) ≈
-        logpdf(Gamma(2.0, 1.0), 1.5) + logpdf(Gamma(1.0, 1.0), 0.5)
-    # Its event layout spans the shared alternative width, which the node
-    # interface checks against the tree's event names.
+    @test_throws "kind = :a" logpdf(tree, [1.5, 0.5])
+    @test_throws "none picked" rand(Xoshiro(4), tree)
+    for (kind, delay) in (:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+        picked = instantiate(tree; kind)
+        @test length(rand(Xoshiro(4), picked)) == 2
+        @test logpdf(picked, [1.5, 0.5]) ≈
+            logpdf(delay, 1.5) + logpdf(Gamma(1.0, 1.0), 0.5)
+    end
+    # The events have their names before an alternative is picked.
     chain = sequential(:a_b => Gamma(1.0, 1.0), :b_c => pick)
-    @test length(event_names(chain)) == 3
-    ComposedDistributions.TestUtils.test_node_interface(chain; name = "chain")
+    @test event_names(chain) == event_names(instantiate(chain; kind = :b))
+    ruled = choose(
+        :a => (Gamma(2.0, 1.0), x -> x.age > 60), :b => Gamma(1.0, 1.0)
+    )
+    tree = parallel(:x => ruled, :y => Gamma(1.0, 1.0))
+    @test_throws "covariates its rules use" logpdf(tree, [1.5, 0.5])
+    @test logpdf(instantiate(tree; age = 70), [1.5, 0.5]) ≈
+        logpdf(Gamma(2.0, 1.0), 1.5) + logpdf(Gamma(1.0, 1.0), 0.5)
     # Alternatives of different widths cannot share one flat slot.
     uneven = choose(
         :a => Gamma(2.0, 1.0),

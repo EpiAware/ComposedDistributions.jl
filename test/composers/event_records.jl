@@ -285,7 +285,9 @@ end
 ] begin
     pick = choose(:a => g1, :b => g2)
     for d in (compose((x = pick, y = g2)), sequential(:x => pick, :y => g2))
-        @test logpdf(d, (x = 1.0, y = 2.0)) ≈ logpdf(d, [1.0, 2.0])
+        @test_throws "none picked" logpdf(d, (x = 1.0, y = 2.0))
+        @test logpdf(instantiate(d; kind = :b), (x = 1.0, y = 2.0)) ≈
+            logpdf(g2, 1.0) + logpdf(g2, 2.0)
     end
 end
 

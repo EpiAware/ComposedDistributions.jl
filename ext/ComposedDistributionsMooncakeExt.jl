@@ -37,7 +37,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _hazard_marginal_bound, _law_scale, _is_steep, _needs_panels,
     _cut_window, _panel_edges, _deep_quantile, _far_quantile,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
-    _settle, _data_term, _contact_count, _contacts_of, AbstractOneOf,
+    _settle, _data_term, _contact_count, _tree_index, AbstractOneOf,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch, _count_cutoff
@@ -88,12 +88,13 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_count_cutoff), DiscreteUnivariateDistribution,
 }
 
-# How many contacts a case had, and which rows they are, are counts and indices.
+# How many contacts a case had, and where a tree's rows are, are counts and
+# indices.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_contact_count), Any, Int,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_contacts_of), Any, Int,
+    typeof(_tree_index), Any, Any,
 }
 
 # A tree's event and value names are built from its edge names with string
