@@ -285,7 +285,9 @@ end
 ] begin
     pick = choose(:a => g1, :b => g2)
     for d in (compose((x = pick, y = g2)), sequential(:x => pick, :y => g2))
-        @test logpdf(d, (x = 1.0, y = 2.0)) ≈ logpdf(d, [1.0, 2.0])
+        @test_throws "none picked" logpdf(d, (x = 1.0, y = 2.0))
+        @test logpdf(instantiate(d; kind = :b), (x = 1.0, y = 2.0)) ≈
+            logpdf(g2, 1.0) + logpdf(g2, 2.0)
     end
 end
 
@@ -404,4 +406,60 @@ end
     @test unchanged(either, (onset = 1.0, admit = 3.0, death = 4.0))
     @test unchanged(g1, (onset = 1.0, admit = 3.0))
     @test unchanged(g1, 3.0)
+end
+
+@testitem "event records: a table is shifted row by row" setup = [
+    EventRecordFixture,
+] begin
+    using ComposedDistributions: since_first_event
+    using Tables
+
+    # The second row has no first event, and the third has no event at all.
+    exact = (
+        onset = [103.0, missing, missing], admit = [105.0, 51.0, missing],
+        death = [106.0, 54.0, missing],
+    )
+    @test isequal(
+        since_first_event(chain, exact), (
+            onset = [0.0, missing, missing], admit = [2.0, 51.0, missing],
+            death = [3.0, 54.0, missing],
+        )
+    )
+    windowed = (
+        onset_lower = [5, missing], onset_upper = [6, missing],
+        admit = [8, 20], death = [missing, 23], interval = [1, 1],
+        obs_time = [12, 30],
+    )
+    followed = (
+        onset = [10.0, 30.0], admit = [12.0, missing], death = [missing, 35.0],
+        obs_time = [20.0, 40.0], weight = [2.0, 1.0],
+    )
+    for tree in (chain, truncated(chain; on = :admit)),
+            table in (exact, windowed, followed)
+
+        # The selection needs its origin, its event and a follow-up time.
+        tree === chain || table === followed || continue
+        shifted = since_first_event(tree, table)
+        rows = Tables.namedtupleiterator(table)
+        @test isequal(
+            collect(Tables.namedtupleiterator(shifted)),
+            [since_first_event(tree, row) for row in rows]
+        )
+        tree === chain || continue
+        scored = filter(r -> !all(ismissing, (r.admit, r.death)), collect(rows))
+        @test logpdf(tree, Tables.columntable(scored)) ≈
+            sum(r -> logpdf(tree, since_first_event(tree, r)), scored)
+        rest = Tables.columntable(scored)
+        @test logpdf(tree, since_first_event(tree, rest)) ≈ logpdf(tree, rest)
+    end
+    empty = (onset = Float64[], admit = Float64[], death = Float64[])
+    @test since_first_event(chain, empty) == empty
+    # No row has its first event, so nothing is shifted.
+    late = (
+        onset = Union{Missing, Float64}[missing, missing],
+        admit = [51.0, 60.0], death = [54.0, 61.0],
+    )
+    @test since_first_event(chain, late) === late
+    one = map(column -> column[1:1], late)
+    @test since_first_event(chain, one) === one
 end

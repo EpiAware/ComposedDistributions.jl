@@ -58,3 +58,64 @@ end
     node = resolve(:death => (Gamma(2.0, 1.0), 0.3), :rec => no_event())
     @test_throws "has no time" outcome_time(node, :rec)
 end
+
+# Each quantity of a race whose delays can be negative, against direct sums that
+# use none of its code.
+@testitem "a race with a delay that can be negative" begin
+    using ComposedDistributions, Distributions, Test
+
+    function direct(f, a, b; n = 100_000)
+        h = (b - a) / n
+        return h * sum(f(a + (i - 0.5) * h) for i in 1:n)
+    end
+    races = (
+        (Normal(5.0, 1.0), Exponential(5.0)),
+        (Normal(-3.0, 1.0), Normal(-2.0, 2.0)),
+        (Normal(0.0, 1.0), Uniform(-2.0, 1.0)),
+    )
+    lo, hi = -20.0, 100.0
+    for (a, b) in races
+        race = compete(:death => a, :recover => b)
+        first_by(t) = pdf(a, t) * ccdf(b, t)
+        still(t) = ccdf(a, t) * ccdf(b, t)
+        share = direct(first_by, lo, hi)
+        average = lo + direct(still, lo, hi)
+        spread = direct(t -> 2 * (t - lo) * still(t), lo, hi) -
+            (average - lo)^2
+        @test probs(race).death ≈ share atol = 1.0e-6
+        @test sum(probs(race)) ≈ 1
+        @test mean(race) ≈ average atol = 1.0e-6
+        @test var(race) ≈ spread atol = 1.0e-5
+
+        law = outcome_time(race, :death)
+        @test mean(law) ≈ direct(t -> t * first_by(t), lo, hi) / share atol =
+            1.0e-6
+        x = mean(law)
+        @test cdf(law, x) ≈ direct(first_by, lo, x) / share atol = 1.0e-6
+        @test cdf(law, quantile(law, 0.3)) ≈ 0.3
+        @test cdf(race, quantile(race, 0.3)) ≈ 0.3
+    end
+
+    race = compete(:death => Normal(5.0, 1.0), :recover => Exponential(5.0))
+    stay = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_end => race)
+    record = (
+        onset = 0.0, admit = 2.0, death = 6.0, recover = missing,
+        interval = 1.0,
+    )
+    @test isfinite(logpdf(stay, record))
+end
+
+@testitem "two causes fixed at one time are refused" begin
+    using ComposedDistributions, Distributions, Test
+
+    @test_throws "neither wins" compete(
+        :trace => Dirac(3.0), :test => Dirac(3.0)
+    )
+    late = compete(:trace => Dirac(3.0), :test => Dirac(4.0))
+    @test values(probs(late)) == (1.0, 0.0)
+    # A cause fixed at `Inf` never happens, so two of them do not tie.
+    never = compete(
+        :trace => Dirac(Inf), :test => Dirac(Inf), :end => Gamma(2.0, 1.0)
+    )
+    @test last(probs(never)) ≈ 1
+end
