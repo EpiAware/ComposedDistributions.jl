@@ -67,6 +67,39 @@ end
     @test_throws "beside a censored step" logpdf(held, unseen)
 end
 
+@testitem "a hidden event with little or no time to happen in" setup = [
+    DirectSum,
+] begin
+    step = Gamma(2.0, 1.0)
+    outcome, other = Gamma(2.0, 3.0), Gamma(3.0, 1.0)
+    race = compete(:death => outcome, :recover => other)
+    dies(t) = pdf(outcome, t) * ccdf(other, t)
+    for (last_step, density) in ((outcome, t -> pdf(outcome, t)), (race, dies))
+        tree = sequential(:onset_admit => step, :admit_out => last_step)
+        function score(onset, death; row...)
+            ends = last_step isa Compete ? (; death, recover = missing) :
+                (; out = death)
+            return logpdf(tree, (; onset, admit = missing, ends..., row...))
+        end
+        # Everything on one day: a sum over the admission, then its onset and
+        # its outcome.
+        together = logdirect(0.0, 1.0; n = 1000) do v
+            direct(u -> pdf(step, v - u), 0.0, v; n = 400) *
+                direct(y -> density(y - v), v, 1.0; n = 400)
+        end
+        @test score(0.0, 0.0; interval = 1.0) ≈ together atol = 1.0e-4
+        # No time between them, or less than none.
+        @test score(4.0, 4.0) == -Inf
+        @test score(5.0, 3.0) == -Inf
+        @test score(5.0, 3.0; interval = 1.0) == -Inf
+        # A window on the admission that one day allows.
+        within(hi) = score(
+            0.0, 2.0; interval = 1.0, admit_lower = 2.0, admit_upper = hi
+        )
+        @test within(9.0) ≈ within(3.0)
+    end
+end
+
 @testitem "a hidden event before a race with hard edges" setup = [
     DirectSum,
 ] begin

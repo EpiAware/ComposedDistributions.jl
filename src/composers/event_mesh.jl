@@ -160,7 +160,11 @@ function _cut_window(lo, hi, reaches::Tuple)
         a = early > a ? early : a
         b = _break_value(late) < b ? _break_value(late) : b
     end
-    return a < b ? (a, b) : (_break_value(lo), _break_value(hi))
+    a < b && return a, b
+    isfinite(_break_value(lo)) && return _break_value(lo), _break_value(hi)
+    # A hidden event with no time it could have been: any window does, as one of
+    # the steps beside it has no density at every time in it.
+    return b, max(a, b + 1)
 end
 
 # How many times the scale of the narrowest delay beside it a panel may be.
