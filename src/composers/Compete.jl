@@ -751,6 +751,15 @@ function _follow_edge(x, edges::Tuple)
     return _break_value(first(edges)) == _break_value(x) ? T(first(edges)) :
         T(_follow_edge(x, Base.tail(edges)))
 end
+# A loop when the edges are of one type: there can be too many for the types of
+# the recursion above to be inferred.
+function _follow_edge(x, edges::Tuple{E, Vararg{E}}) where {E}
+    T = promote_type(typeof(x), E)
+    for edge in edges
+        _break_value(edge) == _break_value(x) && return T(edge)
+    end
+    return T(x)
+end
 
 # Every cause's breaks, pooled, sorted and deduplicated (a shared marker two
 # causes agree on is one panel edge, not two).

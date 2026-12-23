@@ -715,20 +715,23 @@ function _branch_reaches(branches::Tuple, origin, rest::Tuple, D)
 end
 function _branch_reach(b, origin, block::Tuple, D)
     steps = _branch_steps(b)
-    return first(_reach_back(_reach_type(steps), (origin, block...), steps, D))
+    return _first_reach(steps, (origin, block...), D)
 end
 function _branch_reach(b::AbstractOneOf, origin, block::Tuple, D)
     return _one_of_reach(b, origin, block, D, _observed_outcome(block))
 end
 function _one_of_reach(b, origin, block, D, ::Val{0})
-    return first(_reach_back(_reach_type((b,)), (origin, _Unseen()), (b,), D))
+    return _first_reach((b,), (origin, _Unseen()), D)
 end
 function _one_of_reach(b, origin, block, D, ::Val{i}) where {i}
     b isa Resolve && b.delays[i] isa NoEvent && return _no_reach(Float64)
     steps = (_outcome_sublaw(b, Val(i)),)
-    return first(
-        _reach_back(_reach_type(steps), (origin, block[i]), steps, D)
-    )
+    return _first_reach(steps, (origin, block[i]), D)
+end
+# What the events after the first say about when it was.
+function _first_reach(steps::Tuple, obs::Tuple, D)
+    reach = first(_reach_back(_reach_type(steps), obs, steps, D))
+    return _with_jumps(reach, first(steps), -1)
 end
 
 # The product of every branch's message at the origin.
