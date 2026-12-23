@@ -36,6 +36,49 @@
     @test !has_uncertain(event(utree, :tail))
 end
 
+@testitem "branch_probs: a prior given to resolve" begin
+    using ComposedDistributions: event, update
+    using Distributions
+
+    death, disch, stay = Gamma(1.5, 1.0), Gamma(2.0, 1.5), Gamma(1.0, 1.0)
+    fixed = resolve(:death => (death, 0.3), :disch => disch)
+    node = @inferred (
+        () -> resolve(:death => (Gamma(1.5, 1.0), Beta(3, 7)), :disch => Gamma())
+    )()
+    @test node.branch_probs == (0.3, 0.7)
+
+    # One prior, written as a `Beta`, as a `Dirichlet`, or attached later.
+    node = resolve(:death => (death, Beta(3, 7)), :disch => disch)
+    prior = Dirichlet([3.0, 7.0])
+    @test node.branch_prob_prior == prior
+    whole = resolve(:death => death, :disch => disch; branch_probs = prior)
+    attached = update(fixed, (branch_probs = prior,))
+    for other in (whole, attached)
+        @test other.branch_prob_prior == prior
+        @test collect(other.branch_probs) ≈ collect(node.branch_probs)
+    end
+    @test has_uncertain(node)
+
+    named = resolve(
+        (death = death, disch = disch, stay = stay);
+        branch_probs = Dirichlet([1.0, 2.0, 1.0])
+    )
+    @test named.branch_probs == (0.25, 0.5, 0.25)
+
+    @test_throws "a `Beta` on the first of two" resolve(
+        :death => (death, Uniform()), :disch => disch
+    )
+    @test_throws "a `Beta` on the first of two" resolve(
+        :death => (death, Beta(1, 1)), :disch => disch, :stay => stay
+    )
+    @test_throws "no probability of its own" resolve(
+        :death => (death, 0.3), :disch => disch; branch_probs = prior
+    )
+    @test_throws "must have one weight per outcome" resolve(
+        :death => death, :disch => disch; branch_probs = Dirichlet(ones(3))
+    )
+end
+
 @testitem "branch_probs: parameter walk emits stick rows with Beta priors" begin
     using ComposedDistributions: update, _param_rows
     using Distributions

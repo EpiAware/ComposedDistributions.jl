@@ -145,8 +145,8 @@ Being univariate, a `Resolve` nests as a child of [`Sequential`](@ref) or
 selection and censoring are not part of this type.
 
 The branch probabilities are ordinarily fixed structure. To estimate them,
-attach a simplex-valued `Distributions.Dirichlet` prior (or the
-[`no_prior`](@ref)`()` marker, free with no prior chosen yet) with
+give [`resolve`](@ref) a prior for them, or attach a `Distributions.Dirichlet`
+prior (or the [`no_prior`](@ref)`()` marker, free with no prior chosen yet) with
 [`update`](@ref)`(node, (branch_probs = Dirichlet(α),))`: the `Dirichlet` is
 what you write, but the codec estimates the node through the `Dirichlet`'s K-1
 stick-breaking coordinates (`:stick_1 … :stick_{K-1}`, each a `Beta`, so every
@@ -441,6 +441,12 @@ last, or more than one, is rejected. To omit every probability (a racing-hazard
 node where the winning probability is derived from the hazards) use
 [`compete`](@ref) instead.
 
+With two outcomes, the first probability may be a `Beta` prior, for a
+probability to be estimated; the second outcome is then given as a bare delay.
+With more, give every outcome as a bare delay and pass a `Dirichlet` prior as
+`branch_probs`.
+The node's own probabilities are then the means of the prior.
+
 A branch probability may be a function of a covariate, such as
 `age -> 1 / (1 + exp(-(age - 60) / 10))`.
 The node then depends on the `covariate` keyword's value: [`instantiate`](@ref)
@@ -460,6 +466,8 @@ Until it is instantiated, `probs`, `mean` and `logpdf` throw an error, and
 # Keyword Arguments
 - `covariate`: the covariate a callable branch probability reads (default
   `:time`).
+- `branch_probs`: a `Dirichlet` prior for the branch probabilities, with one
+  weight per outcome (default `nothing`).
 
 # Examples
 ```jldoctest
@@ -503,6 +511,19 @@ mean(node)
 2.55
 ```
 
+```jldoctest
+using ComposedDistributions, Distributions
+
+# A prior for the probability of death.
+node = resolve(:death => (Gamma(1.5, 1.0), Beta(3.0, 7.0)),
+    :disch => Gamma(2.0, 1.5))
+probs(node)
+
+# output
+
+(death = 0.3, disch = 0.7)
+```
+
 # See also
 - [`Resolve`](@ref): the composer type
 - [`compete`](@ref): the racing-hazard sibling constructor (bare delays)
@@ -510,13 +531,19 @@ mean(node)
 - [`compose`](@ref): the front-end that nests a `Resolve` as a branch
 - [`Sequential`](@ref), [`Parallel`](@ref): the sibling composers
 """
-function resolve(outcomes::Pair...; covariate::Symbol = :time)
+function resolve(
+        outcomes::Pair...; covariate::Symbol = :time, branch_probs = nothing
+    )
     length(outcomes) >= 2 ||
         throw(ArgumentError("resolve needs at least two outcomes"))
     # `map`, not `Tuple(gen)`, to keep the payload tuple type-stable and off the
     # `collect_to!` `Array` temporary Enzyme cannot type-analyse (see the
     # `Resolve` constructor).
     payloads = map(o -> o.second, outcomes)
+    branch_probs === nothing ||
+        return _resolve_with_prior(outcomes, branch_probs)
+    any(_is_prior_payload, payloads) &&
+        return _resolve_with_prior(_split_prior(payloads, outcomes)...)
     # A callable branch probability makes the node depend on a covariate.
     _has_callable_prob(payloads) &&
         return _covariate_resolve(outcomes, covariate)
@@ -548,6 +575,51 @@ function resolve(outcomes::Pair...; covariate::Symbol = :time)
                 "but the last (`name => delay`), which then takes the " *
                 "residual `1 - sum(others)`; the given mix is unclear. For " *
                 "an all-bare-delay racing-hazard node use `compete`"
+        )
+    )
+end
+
+# A split whose probabilities have a prior, from bare `name => delay` outcomes.
+Base.@constprop :aggressive function _resolve_with_prior(
+        outcomes::NTuple{K, Any}, prior
+    ) where {K}
+    _validate_branch_prob_prior(prior, length(outcomes))
+    delays = map(last, outcomes)
+    all(_is_bare_payload, delays) || throw(
+        ArgumentError(
+            "`resolve` with a prior for its `branch_probs` needs each outcome " *
+                "as `name => delay`, with no probability of its own"
+        )
+    )
+    centre = _prior_centre(prior)
+    probs = ntuple(k -> centre[k], Val(K))
+    return Resolve(map(first, outcomes), delays, probs, prior)
+end
+_prior_centre(prior::Distributions.Dirichlet) = prior.alpha ./ prior.alpha0
+_prior_centre(::NoPrior) = throw(
+    ArgumentError(
+        "no_prior() gives `resolve` no probabilities to start from; give " *
+            "each outcome a probability and attach it with `uncertain`"
+    )
+)
+
+# `Beta(a, b)` for the first of two outcomes is `Dirichlet([a, b])` for both.
+Base.@constprop :aggressive function _split_prior(
+        payloads::Tuple, outcomes::Tuple
+    )
+    length(outcomes) == 2 && _is_prior_payload(payloads[1]) &&
+        _is_bare_payload(payloads[2]) || _throw_split_prior()
+    delay, prior = payloads[1]
+    prior isa Distributions.Beta || _throw_split_prior()
+    bare = (first(outcomes[1]) => delay, outcomes[2])
+    return bare, Distributions.Dirichlet(collect(params(prior)))
+end
+@noinline function _throw_split_prior()
+    throw(
+        ArgumentError(
+            "a prior for one branch probability must be a `Beta` on the first " *
+                "of two outcomes, with the second a bare `name => delay`; for " *
+                "more outcomes pass `branch_probs = Dirichlet(...)`"
         )
     )
 end
@@ -696,6 +768,8 @@ end
 # rejected by the `Compete` constructor.
 _is_prob_payload(p::Tuple{Any, <:Real}) = is_composable(p[1])
 _is_prob_payload(::Any) = false
+_is_prior_payload(p::Tuple{Any, <:Distribution}) = is_composable(p[1])
+_is_prior_payload(::Any) = false
 _is_bare_payload(x) = is_composable(x)
 
 function _one_of_delay(payload::Tuple{Any, <:Real})
