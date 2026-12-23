@@ -889,3 +889,93 @@ function _one_of_event_logpdf(c::AbstractOneOf, row::NamedTuple)
         (), c, origin, outcome_obs, D, _observed_outcome(outcome_obs)
     )
 end
+
+# --- a record measured from its first event -----------------------------------
+
+@doc raw"""
+    since_first_event(tree, record)
+
+The record with its times measured from the tree's first event.
+
+A tree's score of a record depends only on the time between events, so the
+score does not change, up to rounding.
+Two people with the same delays on different dates then have the same record,
+which a caller can score once and count twice.
+
+The first event's time is subtracted from every event, window bound and
+`obs_time`.
+Where the first event has only a window, the start of the window is subtracted.
+Durations (`interval`, `obs_window`), weights and branch probabilities do not
+change.
+
+A record is returned as it is where the shift could change its score or its
+meaning:
+- it is keyed by steps rather than events
+- its first event is missing
+- it has a field that is neither an event nor a
+  [reserved field](@ref reserved_record_fields)
+- the tree still has covariates to read ([`has_varying`](@ref))
+- the tree is not built from `sequential`, `parallel`, `resolve` or `compete`,
+  or a truncation of these
+
+# Arguments
+- `tree`: the tree that scores the record.
+- `record`: a `NamedTuple` keyed by the tree's events.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+tree = sequential(
+    :onset_admit => Gamma(2.0, 1.0), :admit_death => LogNormal(0.5, 0.4)
+)
+record = (onset = 103.0, admit = 105.0, death = missing, obs_time = 110.0)
+ComposedDistributions.since_first_event(tree, record)
+
+# output
+
+(onset = 0.0, admit = 2.0, death = missing, obs_time = 7.0)
+```
+
+See also: [`event_record`](@ref), [`event_names`](@ref)
+"""
+since_first_event(tree, record) = record
+function since_first_event(
+        tree::Union{Sequential, Parallel, AbstractOneOf}, record::NamedTuple
+    )
+    E = Val(_flat_event_names(tree))
+    _is_event_record(E, Val(_step_keys(tree)), typeof(record)) || return record
+    has_varying(tree) && return record
+    origin = _first_event_time(E, record)
+    return origin === missing ? record : _shift_times(E, record, origin)
+end
+
+# The keys that would make a record one of steps. A one_of record has none.
+_step_keys(tree::Union{Sequential, Parallel}) = _value_names(tree)
+_step_keys(::AbstractOneOf) = ()
+
+# The start of the first event's window, or its time where it has none.
+function _first_event_time(::Val{E}, record::NamedTuple) where {E}
+    start = get(record, Symbol(first(E), :_lower), missing)
+    return start === missing ? get(record, first(E), missing) : start
+end
+
+# Subtract `origin` from the fields that hold a time. A field that may be
+# `missing` keeps a type that says so, as a table of records needs.
+@generated function _shift_times(
+        ::Val{E}, record::NamedTuple{K, T}, origin
+    ) where {E, K, T}
+    times = Set{Symbol}((:obs_time,))
+    for e in E
+        push!(times, e, Symbol(e, :_lower), Symbol(e, :_upper))
+    end
+    shifted = [k in times ? :(record.$k - origin) : :(record.$k) for k in K]
+    all(isconcretetype, fieldtypes(T)) &&
+        return :(NamedTuple{K}(($(shifted...),)))
+    types = map(K, fieldtypes(T)) do k, F
+        k in times && F !== Missing || return F
+        S = Base.promote_op(-, nonmissingtype(F), origin)
+        return Missing <: F ? Union{Missing, S} : S
+    end
+    return :(NamedTuple{K, $(Tuple{types...})}(($(shifted...),)))
+end
