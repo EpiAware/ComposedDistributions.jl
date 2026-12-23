@@ -192,12 +192,13 @@ _with_panels(o, reaches::Tuple) = o
 function _with_panels(o::_Window, reaches::Tuple)
     kinks = _all_kinks(reaches)
     a, b = _cut_window(o.lo, o.hi, reaches)
+    moving = (o.lo, o.hi, kinks...)
     # Open at an end that no other event closes: only the window's mass is used.
-    isfinite(a) && isfinite(b) || return _Window(o.lo, o.hi, _no_nodes((o.lo, o.hi, kinks...)))
+    isfinite(a) && isfinite(b) ||
+        return _Window(o.lo, o.hi, _no_nodes(moving))
     edges = _panel_edges(
         a, b, kinks, _narrowest(reaches), any(r -> r.steep, reaches)
     )
-    moving = (o.lo, o.hi, kinks...)
     us, ws = _panel_nodes(edges, moving)
     return _Window(o.lo, o.hi, (us, ws, _follow_edge(first(edges), moving)))
 end
