@@ -88,14 +88,13 @@ function ConvolvedDistributions.convolved(d::Sequential)
     return observed_distribution(d)
 end
 
-# A `Sequential` has no closed-form quantile of its own; its overall quantile
-# is that of the collapsed observed total (a single leaf, or the `Convolved`
-# sum `observed_distribution` builds). A one-step chain collapses to a bare
-# leaf and needs nothing further; a multi-step chain needs `Convolved`'s own
-# `quantile`, which needs ConvolvedDistributions' Optimization extension
-# (load Optimization.jl and OptimizationOptimJL.jl); without it the call
-# errors.
-quantile(d::Sequential, p::Real) = quantile(observed_distribution(d), p)
+# The quantile of a chain is that of its total: the one leaf of a one-step
+# chain, or a sum, whose cdf is inverted as a one_of node's is.
+quantile(d::Sequential, p::Real) = _total_quantile(observed_distribution(d), p)
+_total_quantile(d, p::Real) = quantile(d, p)
+function _total_quantile(d::Convolved, p::Real)
+    return _searched_quantile(_one_of_quantile, d, p)
+end
 
 # Flatten a composer's components to the leaves whose sum is the chain's
 # terminal time. A nested `Sequential` contributes its own steps; a nested

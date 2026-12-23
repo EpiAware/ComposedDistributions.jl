@@ -20,17 +20,18 @@
 
 # One event's observation.
 struct _Unseen end
-struct _Exact
-    t::Float64
+struct _Exact{T}
+    t::T
 end
 # `mesh` is `nothing` for a window on one quadrature rule, or its nodes, their
 # weights and where they start (see event_mesh.jl).
-struct _Window{M}
-    lo::Float64
-    hi::Float64
+struct _Window{T, M}
+    lo::T
+    hi::T
     mesh::M
 end
-_Window(lo, hi) = _Window(lo, hi, nothing)
+_Window(lo, hi) = _Window(promote(lo, hi)..., nothing)
+const _PlainWindow = _Window{<:Any, Nothing}
 const _Anchor = Union{_Exact, _Window}
 _start(o::_Exact) = o.t
 _start(o::_Window) = o.lo
@@ -59,18 +60,22 @@ _event_obs(e, v, ::Missing, ::Missing, width) = _value_obs(v, width)
 _event_obs(e, v, lo::Real, hi::Real, width) = _window_obs(e, v, lo, hi)
 _event_obs(e, v, lo, hi, width) = _throw_half_window(e)
 
+# A time as a `Float64`, or as the AD number it is when it is being fitted.
+_as_time(t::Union{AbstractFloat, Integer, Rational}) = Float64(t)
+_as_time(t::Real) = float(t)
+
 _value_obs(::Missing, width) = _Unseen()
-_value_obs(v::Real, ::Missing) = _Exact(Float64(v))
+_value_obs(v::Real, ::Missing) = _Exact(_as_time(v))
 function _value_obs(v::Real, width::Real)
     width > 0 || _throw_bad_interval(width)
-    t = Float64(v)
-    return _Window(t, t + Float64(width))
+    t = _as_time(v)
+    return _Window(t, t + _as_time(width))
 end
 
 function _window_obs(e, v, lo::Real, hi::Real)
     lo < hi || _throw_empty_window(e, lo, hi)
     v === missing || lo <= v < hi || _throw_outside_window(e, v, lo, hi)
-    return _Window(Float64(lo), Float64(hi))
+    return _Window(_as_time(lo), _as_time(hi))
 end
 
 @noinline function _throw_half_window(e)
@@ -100,14 +105,15 @@ function _follow_up(row::NamedTuple{K}) where {K}
     return :obs_time in K ? _time_or_nothing(row.obs_time) : nothing
 end
 _time_or_nothing(::Missing) = nothing
-_time_or_nothing(t::Real) = Float64(t)
+_time_or_nothing(t::Real) = _as_time(t)
 
 # Every anchor must start by the follow-up time.
 _check_follow_up(obs::Tuple, ::Nothing) = nothing
-function _check_follow_up(obs::Tuple, D::Float64)
+function _check_follow_up(obs::Tuple, D::Real)
     foreach(obs) do o
         o isa _Unseen && return nothing
-        _start(o) <= D || _throw_after_follow_up(_start(o), D)
+        _break_value(_start(o)) <= _break_value(D) ||
+            _throw_after_follow_up(_start(o), D)
         return nothing
     end
     return nothing
@@ -120,7 +126,7 @@ function _close_windows(obs::Tuple, D)
     return map(o -> _close_window(o, D), obs)
 end
 _close_window(o, D) = o
-function _close_window(o::_Window{Nothing}, D::Float64)
+function _close_window(o::_PlainWindow, D::Real)
     return isinf(o.hi) ? _Window(o.lo, D) : o
 end
 _check_first_window(::Tuple{}) = nothing
@@ -317,7 +323,7 @@ function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     )
     mass = u -> _window_mass(L, lo - u, hi - u)
     return _mesh_integral(
-        mass, 0.0, Float64(w), kinks, _law_scale(L), _is_steep(L)
+        mass, zero(w), w, kinks, _law_scale(L), _is_steep(L)
     ) / w
 end
 
@@ -399,9 +405,9 @@ function _window_nodes(lo::Real, hi::Real)
     m = (lo + hi) / 2
     return m .+ h .* rule.nodes, h .* rule.weights
 end
-_window_nodes(o::_Window{Nothing}) = _window_nodes(o.lo, o.hi)
+_window_nodes(o::_PlainWindow) = _window_nodes(o.lo, o.hi)
 _window_nodes(o::_Window) = (o.mesh[1], o.mesh[2])
-_nodes_start(o::_Window{Nothing}) = o.lo
+_nodes_start(o::_PlainWindow) = o.lo
 _nodes_start(o::_Window) = o.mesh[3]
 
 # --- messages between anchors -------------------------------------------------
@@ -471,12 +477,12 @@ end
 # The last anchor's message from what follows it: nothing, or (with a
 # follow-up time) the next step had not happened by then.
 _tail_message(o, ::Nothing, after) = _One()
-function _tail_message(o, D::Float64, after)
+function _tail_message(o, D::Real, after)
     after === nothing && return _One()
     return _at_risk(after, o, D)
 end
-_at_risk(T, o::_Exact, D::Float64) = ccdf_ad_safe(T, D - o.t)
-function _at_risk(T, o::_Window, D::Float64)
+_at_risk(T, o::_Exact, D::Real) = ccdf_ad_safe(T, D - o.t)
+function _at_risk(T, o::_Window, D::Real)
     us, _ = _window_nodes(o)
     return _node_map(u -> ccdf_ad_safe(T, D - u), us)
 end
@@ -730,7 +736,7 @@ function _one_of_reach(b, origin, block, D, ::Val{i}) where {i}
 end
 # What the events after the first say about when it was.
 function _first_reach(steps::Tuple, obs::Tuple, D)
-    reach = first(_reach_back(_reach_type(steps), obs, steps, D))
+    reach = first(_reach_back(_reach_type(steps, obs, D), obs, steps, D))
     return _with_jumps(reach, first(steps), -1)
 end
 

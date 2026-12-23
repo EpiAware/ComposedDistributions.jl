@@ -32,7 +32,7 @@ end
 # The reach of an event one step after (`sign = 1`) or before (`sign = -1`) it.
 # `jumps` holds where the step starts until `_with_jumps` moves it.
 function _step_reach(r::_Reach{T}, law, sign) where {T}
-    near, far = _shortest(law), _longest(law)
+    near, far = _near_end(law), _longest(law)
     return _Reach{T, 2}(
         r.lo + sign * near, r.hi + sign * near,
         r.lo_far + sign * far, r.hi_far + sign * far,
@@ -55,6 +55,20 @@ function _with_jumps(r::_Reach{T}, law, sign) where {T}
 end
 _shortest(d) = _has_edge(minimum, d) ? float(minimum(d)) : -Inf
 _longest(d) = _has_edge(maximum, d) ? float(maximum(d)) : Inf
+# The shortest a delay can be or, for one with no start, a time before which
+# almost none of its mass is, so that it closes an open window too.
+function _near_end(d)
+    near = _shortest(d)
+    isfinite(_break_value(near)) && return near
+    return oftype(near, _deep_start(d))
+end
+# A race or a split is no earlier than the earliest of its delays. Its own
+# quantile is a search that takes Enzyme minutes to compile.
+@noinline _deep_start(d)::Float64 = _try_or(() -> _deep_quantile(d), -Inf)
+_deep_start(::NoEvent) = Inf
+_deep_start(d::_OutcomeLaw) = _deep_start(d.dist)
+_deep_start(d::_HazardCauseDelay) = _deep_start(d.node.delays[d.cause])
+_deep_start(c::AbstractOneOf) = minimum(map(_deep_start, c.delays))
 _shortest(d::_OutcomeLaw) = _shortest(d.dist)
 _longest(d::_OutcomeLaw) = _longest(d.dist)
 
@@ -121,24 +135,31 @@ function _reach_back(::Type{T}, obs::Tuple, steps::Tuple, D) where {T}
     return (_step_reach(from, first(steps), -1), later...)
 end
 
-# The number type of the reaches: that of the ends of the delays' supports.
-_reach_type(steps::Tuple) = promote_type(
-    Float64, map(d -> typeof(_shortest(d)), steps)...,
+# The number type of the reaches: that of the observed times, the follow-up time
+# and the ends of the delays' supports.
+_reach_type(steps::Tuple, obs::Tuple, D) = promote_type(
+    _time_type(D), map(_time_type, obs)...,
+    map(d -> typeof(_shortest(d)), steps)...,
     map(d -> typeof(_longest(d)), steps)...,
     map(d -> eltype(_inner_edges(d)), steps)...
 )
+
+_time_type(_) = Float64
+_time_type(::T) where {T <: Real} = T
+_time_type(::_Exact{T}) where {T} = T
+_time_type(::_Window{T}) where {T} = T
 
 _kinks(r::_Reach) = (r.lo, r.hi, r.lo_far, r.hi_far, r.jumps...)
 
 # The ends of a window once the events around it are taken into account.
 function _cut_window(lo, hi, reaches::Tuple)
-    a, b = lo, hi
+    a, b = _break_value(lo), _break_value(hi)
     for r in reaches
         early, late = _break_value(min(r.lo, r.lo_far)), max(r.hi, r.hi_far)
         a = early > a ? early : a
         b = _break_value(late) < b ? _break_value(late) : b
     end
-    return a < b ? (a, b) : (lo, hi)
+    return a < b ? (a, b) : (_break_value(lo), _break_value(hi))
 end
 
 # How many times the scale of the narrowest delay beside it a window on one
@@ -155,7 +176,7 @@ _all_kinks(reaches::Tuple) = _flatten_edges(map(_kinks, reaches)...)
 # Whether one rule over the window would miss something.
 _needs_panels(o, reaches::Tuple) = false
 @noinline function _needs_panels(o::_Window, reaches::Tuple)
-    lo, hi = o.lo, o.hi
+    lo, hi = _break_value(o.lo), _break_value(o.hi)
     _cut_window(lo, hi, reaches) == (lo, hi) || return true
     any(k -> lo < _break_value(k) < hi, _all_kinks(reaches)) && return true
     any(r -> r.steep, reaches) && return true
@@ -214,13 +235,15 @@ _with_panels(o, reaches::Tuple) = o
 function _with_panels(o::_Window, reaches::Tuple)
     kinks = _all_kinks(reaches)
     a, b = _cut_window(o.lo, o.hi, reaches)
+    moving = (o.lo, o.hi, kinks...)
     # Open at an end that no other event closes: only the window's mass is used.
-    isfinite(a) && isfinite(b) || return _Window(o.lo, o.hi, _no_nodes(kinks))
+    isfinite(a) && isfinite(b) ||
+        return _Window(o.lo, o.hi, _no_nodes(moving))
     edges = _panel_edges(
         a, b, kinks, _narrowest(reaches), any(r -> r.steep, reaches)
     )
-    us, ws = _panel_nodes(edges, kinks)
-    return _Window(o.lo, o.hi, (us, ws, _follow_edge(first(edges), kinks)))
+    us, ws = _panel_nodes(edges, moving)
+    return _Window(o.lo, o.hi, (us, ws, _follow_edge(first(edges), moving)))
 end
 
 # The likelihood `f(obs)` of a chain's events, with panels where a window needs
@@ -228,7 +251,7 @@ end
 # window.
 function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
     any(o -> o isa _Window, obs) || return f(obs)
-    T = _reach_type(steps)
+    T = _reach_type(steps, obs, D)
     before = _reach_forward(T, obs, steps, _no_reach(T))
     after = _reach_back(T, obs, steps, D)
     from_before(r, law) = _with_jumps(r, law, 1)

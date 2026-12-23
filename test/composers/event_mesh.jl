@@ -133,6 +133,18 @@ end
         exact atol = 1.0e-4
 end
 
+@testitem "an open window before a step that can be negative" setup = [
+    DirectSum,
+] begin
+    first_step, second = Gamma(2.0, 1.0), Normal(1.0, 1.0)
+    tree = sequential(:onset_admit => first_step, :admit_test => second)
+    record = (onset = 0.0, admit_lower = 2.0, admit_upper = Inf, test = 5.0)
+    exact = logdirect(u -> pdf(first_step, u) * pdf(second, 5.0 - u), 2.0, 30.0)
+    @test logpdf(tree, record) ≈ exact atol = 1.0e-7
+    closed = merge(record, (admit_upper = 40.0,))
+    @test logpdf(tree, closed) ≈ exact atol = 1.0e-7
+end
+
 @testitem "a window with no upper end" begin
     using ComposedDistributions, Distributions, Test
 
