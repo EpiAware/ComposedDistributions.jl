@@ -10,7 +10,8 @@ checked first and is an error otherwise.
 module ComposedDistributionsEnzymeCoreExt
 
 using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
-    _hazard_marginal_bound,
+    _hazard_marginal_bound, _law_scale, _is_steep, _needs_panels,
+    _cut_window, _panel_edges, _deep_quantile, _far_quantile,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _settle, _fitted, _case_covariates, _contact_covariates,
     _course_record, _case_horizon, _contact_count, _tree_index,
@@ -27,6 +28,16 @@ EnzymeRules.inactive(::typeof(_hazard_marginal_bound), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_panel_breaks), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_starts), args...) = nothing
 EnzymeRules.inactive(::typeof(_has_edge), args...) = nothing
+
+# So are the panels of a windowed or hidden event, whose edges take a delay's
+# derivative back in `_panel_nodes`.
+EnzymeRules.inactive(::typeof(_law_scale), args...) = nothing
+EnzymeRules.inactive(::typeof(_is_steep), args...) = nothing
+EnzymeRules.inactive(::typeof(_needs_panels), args...) = nothing
+EnzymeRules.inactive(::typeof(_cut_window), args...) = nothing
+EnzymeRules.inactive(::typeof(_panel_edges), args...) = nothing
+EnzymeRules.inactive(::typeof(_deep_quantile), args...) = nothing
+EnzymeRules.inactive(::typeof(_far_quantile), args...) = nothing
 
 # Which outcome a record saw is an index.
 EnzymeRules.inactive(::typeof(_recorded_outcome), args...) = nothing
