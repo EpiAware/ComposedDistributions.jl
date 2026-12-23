@@ -1752,3 +1752,15 @@ end
     @test Base.infer_return_type(sequential, args) <: Sequential{<:Any, delays}
     @test Base.infer_return_type(parallel, args) <: Parallel{<:Any, delays}
 end
+
+@testitem "a bug in a delay is not hidden" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: _try_or
+
+    # What a delay cannot give has a stand-in; a mistake in its code does not.
+    @test _try_or(() -> std(:not_a_delay), 1.0) == 1.0
+    @test _try_or(() -> error("gave up"), 1.0) == 1.0
+    @test _try_or(() -> throw(DomainError(1)), 1.0) == 1.0
+    @test_throws UndefVarError _try_or(() -> not_defined_anywhere, 1.0)
+    @test_throws BoundsError _try_or(() -> [1.0][2], 1.0)
+end
