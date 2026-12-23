@@ -560,3 +560,79 @@ end
     @test_throws ArgumentError lower(chain, Expectation; width = 0)
     @test_throws ArgumentError lower(chain, Expectation; max_delay = -1)
 end
+
+@testitem "Expectation lowering: a branching process" setup = [
+    RecurrenceTrees,
+] begin
+    race = compete(:transmit => Exponential(4.0), :isolate => Exponential(8.0))
+    b = branching(Poisson(2.0), Gamma(2.0, 2.0), race)
+    ops = expectation(b)
+    @test keys(ops) == (:infection, :case)
+
+    # The kernel's sum is R: the mean contacts times the chance a contact
+    # transmits before it is blocked.
+    k = 2.0 .* expectation(race).transmit.kernel
+    @test sum(k) ≈ 2.0 * (1 / 4) / (1 / 4 + 1 / 8) rtol = 1.0e-6
+
+    # Growth satisfies Euler-Lotka with the kernel, the relation
+    # ReproductionNumber uses between R, the GT and the growth rate.
+    y = ops.infection(ones(120); history = [0.0], add = [1.0; zeros(119)])
+    ρ = log(y[end] / y[end - 1])
+    @test sum(k .* exp.(-ρ .* (0:(length(k) - 1)))) ≈ 1 rtol = 1.0e-6
+
+    # The case course is applied to the infections.
+    @test ops.case.kernel ≈ masses(Gamma(2.0, 2.0), length(ops.case.kernel))
+
+    # A plain contact always transmits.
+    plain = expectation(branching(Poisson(1.3), Gamma(2.0, 1.5)))
+    @test keys(plain) == (:infection,)
+end
+
+@testitem "Expectation lowering: branching matches simulated trees" setup = [
+    RecurrenceTrees,
+] begin
+    using Random, Statistics
+
+    b = branching(
+        Poisson(2.0),
+        compete(:transmit => Exponential(4.0), :isolate => Exponential(8.0))
+    )
+    # The default index case is at exactly time 0, which a grid of width w
+    # spreads over its first lag; a quarter-day grid keeps that error small.
+    w = 0.25
+    T = 12
+    ops = lower(b, Expectation; width = w)
+    steps = round(Int, T / w)
+    index = [1.0; zeros(steps - 1)]
+    y = ops.infection(ones(steps); history = [0.0], add = index)
+    rng = MersenneTwister(11)
+    n = 4000
+    totals = map(1:n) do _
+        tree = rand(rng, b; max_time = T)
+        count(c -> c.infection_time < T, tree.cases)
+    end
+    se = std(totals) / sqrt(n)
+    @test abs(sum(y) - mean(totals)) < 4 * se
+end
+
+@testitem "Expectation lowering: branching processes it refuses" setup = [
+    RecurrenceTrees,
+] begin
+    race = compete(:transmit => Exponential(4.0), :isolate => Exponential(8.0))
+    seeded = branching(Poisson(2.0), race; seeds = [0.0, 2.0])
+    @test_throws "`add` input" lower(seeded, Expectation)
+
+    # A contact that reads its infector's course is an average over it.
+    blocker = varying(t -> Exponential(t + 1.0); covariate = :parent_onset)
+    reads = branching(
+        Poisson(2.0), sequential(:onset => Gamma(2.0, 1.0)),
+        compete(:transmit => Exponential(4.0), :isolate => blocker)
+    )
+    @test_throws "infector's course" lower(reads, Expectation)
+
+    nameless = branching(
+        Poisson(2.0),
+        compete(:infect => Exponential(4.0), :isolate => Exponential(8.0))
+    )
+    @test_throws "`:transmit` outcome" lower(nameless, Expectation)
+end

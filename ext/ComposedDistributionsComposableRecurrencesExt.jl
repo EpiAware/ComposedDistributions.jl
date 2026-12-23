@@ -309,6 +309,13 @@ _kernels!(out, d::Choose, prefix) = _no_masses(d, _CHOOSE_WHY)
 function ComposedDistributions._branching_expectation(
         b::Branching; max_delay = nothing, cutoff = 1.0e-3, width = 1
     )
+    b.seeds === nothing || throw(
+        ArgumentError(
+            "lower gives the operators only, so it cannot use `seeds`; " *
+                "build the branching without them and pass the expected " *
+                "index cases on each lag to the recurrence's `add` input"
+        )
+    )
     _check_no_parent(b.contact, "contact")
     _check_no_parent(b.case, "case course")
     masses = _transmit_masses(b.contact; max_delay, cutoff, width)

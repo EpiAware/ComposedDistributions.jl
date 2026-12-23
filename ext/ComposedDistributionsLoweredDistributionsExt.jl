@@ -137,7 +137,17 @@ The result is a `NamedTuple`: `infection`, a ComposableRecurrences
 course, as `lower(case, Expectation)` gives.
 
 The recurrence's input multiplies transmission, so `ones(T)` runs the process
-as built; index cases enter through its `add` input.
+as built.
+Index cases enter through its `add` input, as the expected number arriving on
+each lag; `lower` gives the operators only, so a `Branching` built with
+`seeds` is refused rather than lowered without them.
+
+Each lag is a window of `width`, and a case on a lag is taken as spread evenly
+over it, as for every delay `lower(tree, Expectation)` censors.
+That holds for the cases the recurrence makes, but an index case at an exact
+time, such as the one at time 0 that `branching` puts there by default, is not
+spread: on a grid of whole days the first days then run a few per cent low.
+For such a case use a smaller `width`; the difference shrinks in proportion.
 A contact or case course that reads its infector's course, through
 `parent_<event>` covariates, is refused: its kernel is an average over that
 course, which is not done yet.
@@ -151,8 +161,8 @@ using LoweredDistributions: lower, Expectation
 b = branching(Poisson(2.0), Gamma(2.0, 2.0),
     compete(:transmit => Exponential(4.0), :isolate => Exponential(8.0)))
 ops = lower(b, Expectation)
-seeds = [1.0; zeros(29)]
-infections = ops.infection(ones(30); history = [0.0], add = seeds)
+index = [1.0; zeros(29)]
+infections = ops.infection(ones(30); history = [0.0], add = index)
 ```
 """
 function LoweredDistributions.lower(
