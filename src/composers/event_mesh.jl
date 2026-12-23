@@ -183,6 +183,8 @@ const _STEEP_STEPS = (1 / 256, 1 / 16, 1 / 4)
 # The panel edges on `[a, b]`: the kinks inside it and even panels between them,
 # with short panels beside each when a density is infinite there.
 @noinline function _panel_edges(a, b, kinks, scale, steep)
+    steep || _splits(a, b, kinks, scale) ||
+        return [_break_value(a), _break_value(b)]
     inside = Float64[_break_value(k) for k in kinks if a < _break_value(k) < b]
     points = sort!(unique!([_break_value(a); inside; _break_value(b)]))
     edges = [first(points)]
@@ -284,8 +286,6 @@ end
 function _mesh_integral(
         f::F, a, b, kinks::Tuple, scale, steep
     ) where {F}
-    steep || _splits(a, b, kinks, scale) ||
-        return _weighted_sum(f, _on_rule(a, b, _PANEL_RULE))
     edges = _panel_edges(a, b, kinks, scale, steep)
     return _weighted_sum(f, _panel_nodes(edges, (a, b, kinks...)))
 end

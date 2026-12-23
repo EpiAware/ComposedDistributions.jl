@@ -464,6 +464,9 @@ function _panel_value(L, u, shortest, vs, ws, values, first)
     start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
     -2 < _break_value(start) / _break_value(half) < 0.2 &&
         return _near_panel(L, shortest, start, half, values, first)
+    return _far_panel(L, u, vs, ws, values, first)
+end
+function _far_panel(L, u, vs, ws, values, first)
     total = ws[first] * pdf_ad_safe(L, vs[first] - u) * values[first]
     for n in (first + 1):(first + length(_PANEL_RULE.nodes) - 1)
         total += ws[n] * pdf_ad_safe(L, vs[n] - u) * values[n]
