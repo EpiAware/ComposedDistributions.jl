@@ -926,7 +926,30 @@ See also: [`as_mixture`](@ref), [`occurrence_probability`](@ref)
 """
 function mean(c::Resolve)
     _is_nonterminal(c) && _nonterminal_marginal_error("mean")
-    _has_no_event(c) || return mean(as_mixture(c))
+    return _split_mean(c, mean)
+end
+
+# Like `mean`, a defective node reports the conditional-on-occurrence variance:
+# the mixture variance of its occurring branches, renormalised by
+# `occurrence_probability`.
+function var(c::Resolve)
+    _is_nonterminal(c) && _nonterminal_marginal_error("var")
+    return _split_var(c, mean, var)
+end
+
+# The mean and variance of a split, from functions for those of one outcome.
+function _split_mean(c::Resolve, outcome_mean::F) where {F}
+    return _split_average(c, outcome_mean)
+end
+function _split_var(c::Resolve, outcome_mean::F, outcome_var::G) where {F, G}
+    second = _split_average(c, d -> outcome_var(d) + outcome_mean(d)^2)
+    return second - _split_mean(c, outcome_mean)^2
+end
+function _split_average(c::Resolve, f::F) where {F}
+    terms = map(c.branch_probs, c.delays) do p, d
+        _is_no_event(d) ? zero(p) : p * f(d)
+    end
+    _has_no_event(c) || return sum(terms)
     occ = occurrence_probability(c)
     iszero(occ) && throw(
         ArgumentError(
@@ -935,28 +958,7 @@ function mean(c::Resolve)
                 "there is no occurring branch to average over"
         )
     )
-    total = zero(float(eltype(c.branch_probs)))
-    @inbounds for i in 1:_n_branches(c)
-        _is_no_event(c.delays[i]) && continue
-        total += c.branch_probs[i] * mean(c.delays[i])
-    end
-    return total / occ
-end
-
-# Like `mean`, a defective node reports the conditional-on-occurrence variance:
-# the mixture variance of its occurring branches, renormalised by
-# `occurrence_probability`.
-function var(c::Resolve)
-    _is_nonterminal(c) && _nonterminal_marginal_error("var")
-    _has_no_event(c) || return var(as_mixture(c))
-    m = mean(c)
-    second = zero(float(eltype(c.branch_probs)))
-    @inbounds for i in 1:_n_branches(c)
-        d = c.delays[i]
-        _is_no_event(d) && continue
-        second += c.branch_probs[i] * (var(d) + mean(d)^2)
-    end
-    return second / occurrence_probability(c) - m^2
+    return sum(terms) / occ
 end
 
 @doc """

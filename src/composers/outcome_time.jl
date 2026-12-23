@@ -150,7 +150,8 @@ end
 
 # The quantile by bisection on the cdf: the upper bracket doubles until it holds
 # the level.
-function quantile(d::_OutcomeTime, p::Real)
+quantile(d::_OutcomeTime, p::Real) = _searched_quantile(_outcome_quantile, d, p)
+function _outcome_quantile(d::_OutcomeTime, p::Real)
     0 <= p <= 1 || throw(DomainError(p, "a quantile level is in [0, 1]"))
     lo = float(minimum(d))
     isfinite(lo) || (lo = -1.0)

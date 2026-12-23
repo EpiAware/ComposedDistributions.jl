@@ -17,8 +17,7 @@
 # `cdf_bracket_quantile`: it grows a bracket from the support by doubling (no
 # `mean`-based start, which for a `Compete` is itself a quadrature calling
 # `quantile`, and is `NaN`/`Inf` for a heavy-tailed cause), then bisects
-# the monotone cdf. Its window is a plain `Float64`: a quantile carries no
-# gradient here. The halving count resolves any finite bracket below the gap
+# the monotone cdf. The halving count resolves any finite bracket below the gap
 # between adjacent floats.
 const _QUANTILE_BISECT_STEPS = 100
 
@@ -82,4 +81,20 @@ round(quantile(node, 0.9); digits = 4)
 
 See also: [`Resolve`](@ref), [`Compete`](@ref), [`cdf`](@ref)
 """
-quantile(d::AbstractOneOf, p::Real) = _one_of_quantile(d, p)
+quantile(d::AbstractOneOf, p::Real) = _searched_quantile(_one_of_quantile, d, p)
+
+# A quantile found by a search, which carries no derivative of its own. One
+# Newton step from it leaves the value as it is, to rounding, and gives it the
+# derivative of the inverse of the cdf. A quantile at an atom or where the law
+# has no density, such as an end of its support, is left as the search gave it.
+function _searched_quantile(search::S, d, p::Real) where {S}
+    T = promote_type(_score_type(typeof(d)), typeof(float(p)))
+    law = EpiAwareADTools.primal_distribution(d)
+    level = EpiAwareADTools.primal(p)
+    find() = float(search(law, level))
+    q = EpiAwareADTools.nondifferentiable(find)()
+    slope() = isfinite(q) ? pdf(law, q) : 0.0
+    density = EpiAwareADTools.nondifferentiable(slope)()
+    0 < density < Inf || return convert(T, q)
+    return convert(T, q - (cdf(d, q) - p) / density)
+end
