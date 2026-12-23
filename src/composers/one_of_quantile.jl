@@ -17,8 +17,7 @@
 # `cdf_bracket_quantile`: it grows a bracket from the support by doubling (no
 # `mean`-based start, which for a `Compete` is itself a quadrature calling
 # `quantile`, and is `NaN`/`Inf` for a heavy-tailed cause), then bisects
-# the monotone cdf. Its window is a plain `Float64`: a quantile carries no
-# gradient here. The halving count resolves any finite bracket below the gap
+# the monotone cdf. The halving count resolves any finite bracket below the gap
 # between adjacent floats.
 const _QUANTILE_BISECT_STEPS = 100
 
@@ -82,4 +81,56 @@ round(quantile(node, 0.9); digits = 4)
 
 See also: [`Resolve`](@ref), [`Compete`](@ref), [`cdf`](@ref)
 """
-quantile(d::AbstractOneOf, p::Real) = _one_of_quantile(d, p)
+quantile(d::AbstractOneOf, p::Real) = _searched_quantile(_one_of_quantile, d, p)
+
+# A quantile found by a search, which carries no derivative of its own. The
+# value is the search's, and is never moved. Where the cdf rises smoothly
+# through `p`, the derivative is that of the inverse of the cdf. Where it jumps
+# over `p`, the quantile sits on a point mass and moves only with it.
+function _searched_quantile(search::S, d, p::Real) where {S}
+    T = promote_type(_score_type(typeof(d)), typeof(float(p)))
+    level = EpiAwareADTools.primal(p)
+    find() = Float64(search(_plain_law(d), level))::Float64
+    q = EpiAwareADTools.nondifferentiable(find)()
+    isfinite(q) || return convert(T, q)
+    slope() = _smooth_slope(_plain_law(d), q, level)::Float64
+    density = EpiAwareADTools.nondifferentiable(slope)()
+    isnan(density) && return convert(T, _follow_mass(q, _mass_points(d)))
+    0 < density < Inf || return convert(T, q)
+    step = (cdf(d, q) - p) / density
+    value() = _break_value(step)
+    return convert(T, q - (step - EpiAwareADTools.nondifferentiable(value)()))
+end
+
+# The density at the quantile `q` of level `p`, or `NaN` when the cdf jumps
+# over `p` there.
+function _smooth_slope(law, q, p)
+    abs(cdf(law, q) - p) > _JUMP && return NaN
+    return _plain_density(law, q)
+end
+const _JUMP = 1.0e-7
+
+# Where a point mass of the law can sit: the ends of a delay, as for a `Dirac`
+# or a censored one.
+_mass_points(d) = ()
+_mass_points(c::AbstractOneOf) = _density_edges(c)
+# The point mass the search ended at, to its rounding.
+_follow_mass(q, ::Tuple{}) = q
+function _follow_mass(q, points::Tuple)
+    T = promote_type(typeof(q), map(typeof, points)...)
+    at = first(points)
+    near = abs(_break_value(at) - q) <= 1.0e-8 * max(1.0, abs(q))
+    return near ? T(at) : T(_follow_mass(q, Base.tail(points)))
+end
+
+# The law with plain parameters, or itself when a delay in it has none to read.
+function _plain_law(d)
+    return _try_or(() -> EpiAwareADTools.primal_distribution(d), d)
+end
+# Its density, or the slope of its cdf when a delay in it gives only that.
+function _plain_density(law, q)
+    density = _try_or(() -> pdf(law, q), nothing)
+    density === nothing || return Float64(density)
+    h = cbrt(eps()) * max(1.0, abs(q))
+    return Float64((cdf(law, q + h) - cdf(law, q - h)) / 2h)
+end

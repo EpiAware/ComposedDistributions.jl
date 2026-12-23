@@ -87,7 +87,7 @@ end
 # The log-probability of the selection: event `on` in `[lo, D]`, from the
 # record's origin, where `lo` is `D - obs_window`, or the origin's start.
 function _selection_logprob(
-        d, ::Val{E}, ::Val{on}, row::NamedTuple, D::Float64
+        d, ::Val{E}, ::Val{on}, row::NamedTuple, D::Real
     ) where {E, on}
     record_obs = _event_observations(Val(E), row)::Tuple
     origin = first(record_obs)
@@ -125,14 +125,14 @@ end
     )
 end
 
-function _selection_lower(row::NamedTuple{K}, origin, D::Float64) where {K}
+function _selection_lower(row::NamedTuple{K}, origin, D::Real) where {K}
     :obs_window in K || return _start(origin)
     δ = row.obs_window
     δ === missing && return _start(origin)
     δ > 0 || throw(
         ArgumentError("the record's obs_window must be positive; got $δ")
     )
-    return max(D - Float64(δ), _start(origin))
+    return max(D - _as_time(δ), _start(origin))
 end
 
 # The synthetic observations of the selection: the record's origin, the

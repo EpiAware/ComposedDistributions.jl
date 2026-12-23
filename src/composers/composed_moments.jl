@@ -294,23 +294,14 @@ _overall_moment(leaf, f::F) where {F} = float(f(leaf))
 # independent observed endpoints. A `Sequential`/`Resolve`/leaf branch collapses
 # to its single overall scalar via `_overall_moment`.
 function _endpoint_moment_vector(d::Parallel, f::F) where {F}
-    out = Float64[]
-    for branch in d.components
-        _append_endpoint_moments!(out, branch, f)
-    end
-    return out
+    return collect(promote(_endpoint_moments(d, f)...))
 end
-
-function _append_endpoint_moments!(out, branch::Parallel, f::F) where {F}
-    (
-        for b in branch.components
-            _append_endpoint_moments!(out, b, f)
-        end; out
-    )
+_endpoint_moments(branch, f::F) where {F} = (_overall_moment(branch, f),)
+function _endpoint_moments(d::Parallel, f::F) where {F}
+    return _join(map(b -> _endpoint_moments(b, f), d.components)...)
 end
-function _append_endpoint_moments!(out, branch, f::F) where {F}
-    return push!(out, _overall_moment(branch, f))
-end
+_join() = ()
+_join(x::Tuple, rest::Tuple...) = (x..., _join(rest...)...)
 
 # --- scalar marginal moment of an outcome / value child ---------------------
 
@@ -331,19 +322,14 @@ end
 _outcome_scalar_moment(c::Compete, ::typeof(leaf_mean)) = mean(c)
 _outcome_scalar_moment(c::Compete, ::typeof(leaf_var)) = var(c)
 
-# A `Resolve`'s branch-prob-weighted mixture mean / variance, built from the
-# free per-outcome moments so it sees through censored leaves (not the censored
-# `mean(Resolve)`/`var(Resolve)`, which lower through `as_mixture` and have
-# no analytic moment for a censored leaf).
+# A `Resolve`'s mean and variance from the free moments of its outcomes, so they
+# see through censored leaves, which have no analytic moment of their own.
 function _one_of_mix_mean(c::Resolve)
-    scalar_means = map(d -> _outcome_scalar_moment(d, leaf_mean), c.delays)
-    return sum(c.branch_probs .* scalar_means)
+    return _split_mean(c, d -> _outcome_scalar_moment(d, leaf_mean))
 end
-
 function _one_of_mix_var(c::Resolve)
-    scalar_means = map(d -> _outcome_scalar_moment(d, leaf_mean), c.delays)
-    scalar_vars = map(d -> _outcome_scalar_moment(d, leaf_var), c.delays)
-    mix_mean = sum(c.branch_probs .* scalar_means)
-    second = sum(c.branch_probs .* (scalar_vars .+ scalar_means .^ 2))
-    return second - mix_mean^2
+    return _split_var(
+        c, d -> _outcome_scalar_moment(d, leaf_mean),
+        d -> _outcome_scalar_moment(d, leaf_var)
+    )
 end

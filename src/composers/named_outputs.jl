@@ -129,7 +129,7 @@ function _endpoint_names(d::Parallel)
 end
 
 # A nested `Parallel` branch flattens its own endpoint names in (under the
-# nested branch names), mirroring `_append_endpoint_moments!`.
+# nested branch names), mirroring `_endpoint_moments`.
 function _append_endpoint_names!(out, ::Symbol, branch::Parallel)
     bnames = component_names(branch)
     for i in eachindex(branch.components)
