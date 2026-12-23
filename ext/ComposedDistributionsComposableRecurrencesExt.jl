@@ -21,12 +21,14 @@ part by giving its own type a method.
 """
 module ComposedDistributionsComposableRecurrencesExt
 
-using ComposedDistributions: ComposedDistributions, AbstractOneOf, Choose,
+using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
+    Choose,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
     Varying, _HazardCauseDelay, _flat_event_names, component_names,
     has_uncertain, has_varying, observed_distribution
-using ComposableRecurrences: ComposableRecurrences, Convolution, delay_lags
-using Distributions: ContinuousUnivariateDistribution,
+using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
+    delay_lags
+using Distributions: ContinuousUnivariateDistribution, mean,
     DiscreteUnivariateDistribution
 
 # --- guards ------------------------------------------------------------------
@@ -248,6 +250,14 @@ function ComposedDistributions._event_convolutions(
     return NamedTuple{Tuple(names[keep])}(Tuple(ops))
 end
 
+# A delay's own length, cut to `max_delay` when that is shorter; the cut is
+# refused when it leaves out more than `cutoff` of the delay.
+function _capped_lags(l; max_delay, cutoff, width)
+    own = delay_lags(l; cutoff, width)
+    (max_delay === nothing || isinf(max_delay)) && return own
+    return min(own, delay_lags(l; max_delay, cutoff, width))
+end
+
 function _outcome_convolutions(d::Resolve; kwargs...)
     names, ops = Symbol[], Convolution[]
     for (name, delay, p) in zip(component_names(d), d.delays, d.branch_probs)
@@ -305,7 +315,7 @@ function _padded_sum(parts)
     return sum(p -> [get(p, i, zero(eltype(p))) for i in 1:n], parts)
 end
 function _link_vector(l; max_delay, cutoff, width)
-    lags = delay_lags(l; max_delay, cutoff, width)
+    lags = _capped_lags(l; max_delay, cutoff, width)
     return ComposableRecurrences.delay_masses(l, lags; width)
 end
 
@@ -357,5 +367,75 @@ function _kernels!(out, d::Compete, prefix)
 end
 
 _kernels!(out, d::Choose, prefix) = _no_masses(d, _CHOOSE_WHY)
+
+# --- (iii) a branching process ---------------------------------------------
+
+# The renewal equation of the expected births: kernel
+# `E[offspring]` times the `:birth` masses, then each individual's course on
+# the arrivals.
+function ComposedDistributions._branching_expectation(
+        b::Branching; max_delay = nothing, cutoff = 1.0e-3, width = 1
+    )
+    b.seeds === nothing || throw(
+        ArgumentError(
+            "lower gives the operators only, so it cannot use `seeds`; " *
+                "build the branching without them and pass the expected " *
+                "ancestors on each lag to the recurrence's `add` input"
+        )
+    )
+    _check_no_parent(b.child, "child")
+    _check_no_parent(b.course, "course")
+    masses = _birth_masses(b.child; max_delay, cutoff, width)
+    k = mean(b.offspring) .* masses
+    birth = _renewal(k)
+    course = _course_convolutions(b.course; max_delay, cutoff, width)
+    return (; birth, course...)
+end
+
+# A tree that reads its parent's course has varying leaves.
+_check_no_parent(::Nothing, what) = nothing
+function _check_no_parent(d, what)
+    has_varying(d) && throw(
+        ArgumentError(
+            "a $what that reads its parent's course has no expected-value " *
+                "lowering yet: its kernel is an average over that course"
+        )
+    )
+    return nothing
+end
+
+# The masses, lag 0 first, of a birth through one potential child.
+function _birth_masses(c; kwargs...)
+    return _link_vector(c; kwargs...)
+end
+function _birth_masses(c::AbstractOneOf; kwargs...)
+    ops = ComposedDistributions._event_convolutions(c; kwargs...)
+    haskey(ops, :birth) || throw(
+        ArgumentError(
+            "a branching child needs a `:birth` outcome; got " *
+                "$(keys(ops))"
+        )
+    )
+    return ops.birth.kernel
+end
+
+# A recurrence runs from lag 1, with any lag-0 mass as its same-day weight.
+function _renewal(k)
+    length(k) > 1 || throw(
+        ArgumentError("the transmission kernel holds no lag after lag 0")
+    )
+    rest = k[2:end]
+    return iszero(k[1]) ? Recurrence(rest) : Recurrence(rest; same_day = k[1])
+end
+
+_course_convolutions(::Nothing; kwargs...) = (;)
+function _course_convolutions(course; kwargs...)
+    return (; course = Convolution(_link_vector(course; kwargs...)))
+end
+function _course_convolutions(
+        course::Union{Sequential, Parallel, AbstractOneOf}; kwargs...
+    )
+    return ComposedDistributions._event_convolutions(course; kwargs...)
+end
 
 end # module ComposedDistributionsComposableRecurrencesExt
