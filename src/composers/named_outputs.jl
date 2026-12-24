@@ -161,6 +161,7 @@ function logpdf(d::Union{Sequential, Parallel}, x::NamedTuple)
     # multi-record source: sum the per-record scorer over its rows. A single
     # labelled draw (scalar fields) scores below. Mirrors `Choose`'s table path.
     Tables.istable(x) && return _sum_rows(d, x)
+    haskey(x, :count) && return _counted_logpdf(d, x)
     _has_open_field(typeof(x)) && return _settled_logpdf(d, x)
     E = Val(_flat_event_names(d))
     V = Val(_value_names(d))

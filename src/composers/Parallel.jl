@@ -131,7 +131,7 @@ event_names(d)
 
 # output
 
-(:event_1, :event_2, :event_3)
+(:origin, :admit, :notif)
 ```
 
 ```jldoctest
@@ -143,7 +143,7 @@ event_names(d)
 
 # output
 
-(:event_1, :event_2, :event_3)
+(:origin, :admit, :notif)
 ```
 
 # See also

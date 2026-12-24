@@ -48,7 +48,7 @@ end
         f1 = p1 * λ1 * exp(-λ1 * t) * S2(t)
         f2 = λ2 * exp(-λ2 * t) * S1(t)
         @test pdf(node, t) ≈ f1 + f2
-        @test logpdf(node, (event_1 = 0.0, death = t, recover = missing)) ≈
+        @test logpdf(node, (origin = 0.0, death = t, recover = missing)) ≈
             log(f1)
         @test ccdf(node, t) ≈ S1(t) * S2(t)
     end
@@ -138,7 +138,7 @@ end
             :recover => Exponential(3.0)
         )
         return logpdf(node, 1.7) +
-            logpdf(node, (event_1 = 0.0, death = 0.9, recover = missing))
+            logpdf(node, (origin = 0.0, death = 0.9, recover = missing))
     end
     θ = [2.0, 0.4]
     g = ForwardDiff.gradient(f, θ)
@@ -250,9 +250,9 @@ end
     seen = count(x -> !ismissing(x.isolate), draws) / length(draws)
     @test seen ≈ p.isolate atol = 0.015
     # A record of the cut-off scores its mass; one before it scores the density.
-    rec = (event_1 = 0.0, transmit = missing, isolate = 3.0)
+    rec = (origin = 0.0, transmit = missing, isolate = 3.0)
     @test logpdf(race, rec) ≈ logccdf(transmit, 3.0)
-    early = (event_1 = 0.0, transmit = 1.5, isolate = missing)
+    early = (origin = 0.0, transmit = 1.5, isolate = missing)
     @test logpdf(race, early) ≈ logpdf(transmit, 1.5)
     # The cut-off's cause-resolved delay is a step at the point.
     cut = ComposedDistributions._HazardCauseDelay(race, 2)
@@ -342,7 +342,7 @@ end
     # One discrete delay scores a record exactly: its mass, and the other cause
     # still waiting. It has no density to integrate.
     race = compete(:a => Geometric(0.3), :b => E)
-    rec = (event_1 = 0.0, a = 2.0, b = missing)
+    rec = (origin = 0.0, a = 2.0, b = missing)
     @test logpdf(race, rec) ≈ logpdf(Geometric(0.3), 2) + logccdf(E, 2.0)
     @test_throws "needs continuous delays" probs(race)
     @test_throws "needs continuous delays" outcome_time(race, :b)
@@ -375,7 +375,7 @@ end
         slope = ForwardDiff.derivative(b -> probs(race(b)).a, 3.0)
         @test slope ≈ k * h / 3 / (1 + h)^2 atol = 1.0e-7
         # A day's window for the first cause, from an exact origin.
-        rec = (event_1 = 0.0, a_lower = 0.0, a_upper = 1.0, b = missing)
+        rec = (origin = 0.0, a_lower = 0.0, a_upper = 1.0, b = missing)
         @test logpdf(node, rec) ≈
             log((1 - exp(-(1 + h))) / (1 + h)) atol = 1.0e-6
     end

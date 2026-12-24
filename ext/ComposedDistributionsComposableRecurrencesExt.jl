@@ -266,9 +266,9 @@ function _type_event_names(::Type{D}) where {D <: Union{Sequential, Parallel}}
     return ComposedDistributions._event_names_of(D)
 end
 function _type_event_names(::Type{D}) where {D <: Union{Resolve, Compete}}
-    return (:event_1, ComposedDistributions._node_names(D)...)
+    return (:origin, ComposedDistributions._node_names(D)...)
 end
-_type_event_names(::Type) = (:event_1,)
+_type_event_names(::Type) = (:origin,)
 
 # The operators keyed by event name, leaving out events with no delay. Which
 # those are is known from the types, so the result's type is too.

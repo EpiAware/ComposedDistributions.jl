@@ -6,6 +6,9 @@ A composed tree can score a record in which some event times are only known to a
 
 A record keyed by a chain's steps (`onset_admit`, `admit_death`) gives each step's duration.
 A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_names`](@ref)) gives each event's time.
+A step named after one event, such as `:admit`, gives its name to both.
+So a record of times must include the first event, as in `(origin = 0.0, admit = 2.0, death = 5.0)`.
+Without it, `(admit = 2.0, death = 5.0)` is read as two durations.
 Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record.
 [`event_record`](@ref) converts a step draw into an event-time record.
 
@@ -55,6 +58,8 @@ Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end i
 ## Many records
 
 `logpdf(tree, records)` adds up the scores of a vector of records or of a column table, whose rows may differ in what is missing.
+A record that several people share can be given once with a `count`, as in `(onset = 0.0, admit = 2.0, count = 3)`.
+Its score is then multiplied by three.
 
 In a model you write yourself, call [`group_records`](@ref ComposedDistributions.group_records) on the data once, outside the model, and score what it returns.
 It sorts the records by what is missing and counts repeats, so each score and gradient takes less time.

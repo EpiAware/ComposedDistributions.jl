@@ -319,8 +319,9 @@ function _validate_branch_prob_prior(prior, k::Int)
     return nothing
 end
 
-# A `Dirichlet` with its weights in a tuple. A tree with no array in it needs no
-# copy when a model holds it, and Enzyme cannot differentiate that copy.
+# A `Dirichlet`, checked already, with its weights in a tuple. A tree with no
+# array in it needs no copy when a model holds it, and Enzyme cannot
+# differentiate that copy.
 struct _Weights{K, T} <: AbstractVector{T}
     values::NTuple{K, T}
 end
@@ -1248,7 +1249,7 @@ _rand_outcome(c::Resolve) = _rand_outcome(default_rng(), c)
 # A standalone one_of node (sampled on its own, not nested in a `compose(...)`
 # tree) draws the full named event record of the outcome that fired: a
 # `NamedTuple` keyed by
-# `_flat_event_names(c) = (:event_1, component_names(c)...)`, a positional
+# `_flat_event_names(c) = (:origin, component_names(c)...)`, an
 # origin slot (anchored at zero) then one slot per outcome, with the fired
 # outcome's time present and the others `missing`. This is the same
 # self-describing record the in-tree path produces, so a standalone draw
@@ -1337,7 +1338,9 @@ end
 # read in one step, because Mooncake cannot read such a record.
 function _one_of_table_logpdf(c::AbstractOneOf, ::Type{R}, table) where {R}
     enames = _flat_event_names(c)
-    (_is_nonterminal(c) || _uses_event_windows(Val(enames), R)) &&
+    by_row = _is_nonterminal(c) || _uses_event_windows(Val(enames), R) ||
+        :count in fieldnames(R)
+    by_row &&
         return _sum_settled(c, Tables.namedtupleiterator(table))
     outcomes = _recorded_outcomes(c, enames, table)
     times = _recorded_times(_score_type(R), Val(enames), table)
@@ -1406,6 +1409,7 @@ See also: `rand`, [`event_names`](@ref),
 """
 function logpdf(c::Resolve, x::NamedTuple)
     Tables.istable(x) && return _one_of_columns_logpdf(c, x)
+    haskey(x, :count) && return _counted_logpdf(c, x)
     _has_open_field(typeof(x)) && return _settled_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     enames = _flat_event_names(c)

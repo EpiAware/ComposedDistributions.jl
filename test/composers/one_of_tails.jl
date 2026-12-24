@@ -9,7 +9,7 @@
     race = compete(:death => Exponential(2.0), :recover => Exponential(2.0))
     stops = resolve(:death => (E, 0.6), :none => no_event())
 
-    rec = (event_1 = 0.0, death = missing, recover = missing, obs_time = 40.0)
+    rec = (origin = 0.0, death = missing, recover = missing, obs_time = 40.0)
     for node in (split, race)
         @test logccdf(node, 40.0) ≈ -40
         @test logcdf(node, 40.0) ≈ -exp(-40)

@@ -396,6 +396,7 @@ See also: `rand`, [`event_names`](@ref),
 """
 function logpdf(c::Compete, x::NamedTuple)
     Tables.istable(x) && return _one_of_columns_logpdf(c, x)
+    haskey(x, :count) && return _counted_logpdf(c, x)
     _has_open_field(typeof(x)) && return _settled_logpdf(c, x)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     enames = _flat_event_names(c)
@@ -574,15 +575,18 @@ function _hazard_bounds(c::Compete)
     return lo, hi
 end
 
-# Evaluate `f()`, returning `default` instead of propagating an exception. Used
-# to make the shared quadrature window construction robust to a cause whose
-# `minimum`/`maximum`/`quantile` is unavailable (e.g. a composite/convolved
-# cause with no such method, or a defective node) rather than letting one
-# awkward cause raise a `MethodError` for the whole node.
+# `f()`, or `default` when a delay cannot give what `f` asks of it: it has no
+# such method, has no such value at its parameters, or its numerical search gave
+# up (an `ErrorException`). One such delay then does not stop a whole node from
+# being integrated. Any other error is a bug.
+const _Unavailable = Union{
+    MethodError, DomainError, ArgumentError, ErrorException,
+}
 function _try_or(f, default)
     try
         return f()
-    catch
+    catch err
+        err isa _Unavailable || rethrow()
         return default
     end
 end

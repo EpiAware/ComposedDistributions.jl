@@ -196,4 +196,4 @@ public open_individuals, BranchingTree, TruncatedBranching
 public since_first_event
 # Records sorted so that a fit scores them one type at a time, for a fitting
 # package or a hand-written model to call once.
-public group_records
+public group_records, RecordGroups

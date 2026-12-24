@@ -39,6 +39,7 @@ end
 @testitem "branch_probs: a prior given to resolve" begin
     using ComposedDistributions: event, update
     using Distributions
+    using Random: Xoshiro
 
     death, disch, stay = Gamma(1.5, 1.0), Gamma(2.0, 1.5), Gamma(1.0, 1.0)
     fixed = resolve(:death => (death, 0.3), :disch => disch)
@@ -81,6 +82,10 @@ end
     # No array is held, so a model need not copy the tree.
     @test isbits(node)
     @test isbits(attached)
+    held = node.branch_prob_prior
+    @test mean(held) == mean(prior)
+    @test logpdf(held, [0.2, 0.8]) == logpdf(prior, [0.2, 0.8])
+    @test rand(Xoshiro(1), held) == rand(Xoshiro(1), prior)
     @test_throws "must have one weight per outcome" resolve(
         :death => death, :disch => disch; branch_probs = Dirichlet(ones(3))
     )

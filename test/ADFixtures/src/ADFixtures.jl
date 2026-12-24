@@ -1019,12 +1019,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # each one's type so the objective infers a concrete return.
     aged_records = (
         (
-            (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
+            (origin = 0.0, death = 5.0, recover = missing, interval = 1.0),
             72.0,
         ),
         (
             (
-                event_1 = 2.0, death = missing, recover = missing,
+                origin = 2.0, death = missing, recover = missing,
                 interval = 1.0, obs_time = 9.0,
             ),
             35.0,
@@ -1071,7 +1071,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Drawn one_of records (`missing` in every slot but the fired one), scored
     # in one call so they are read as data before any derivative is taken.
     DrawnRecord = NamedTuple{
-        (:event_1, :death, :recover), NTuple{3, Union{Missing, Float64}},
+        (:origin, :death, :recover), NTuple{3, Union{Missing, Float64}},
     }
     drawn_records = DrawnRecord[
         DrawnRecord((0.0, 4.0, missing)),
@@ -1302,14 +1302,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # and nested, the outcome's time, the origin and the follow-up time.
     race = compete(:die => Exponential(5.0), :leave => Gamma(2.0, 1.5))
     split = resolve(:die => (Exponential(5.0), 0.3), :leave => Gamma(2.0, 1.5))
-    seen(o, t) = (event_1 = o, die = t, leave = missing)
+    seen(o, t) = (origin = o, die = t, leave = missing)
     for (name, node) in (("Compete", race), ("Resolve", split))
         _push!(
             "$name record with fitted times",
             θ -> logpdf(node, seen(θ[2], θ[1])) +
                 logpdf(
                 node, (
-                    event_1 = θ[2], die = missing, leave = missing,
+                    origin = θ[2], die = missing, leave = missing,
                     obs_time = θ[1],
                 )
             ),
@@ -1331,7 +1331,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # row and then sorted once.
     line_list = [
         (onset = 0.0, admit = 4.0, death = 9.0, leave = missing),
-        (onset = 0.0, admit = 2.0, death = missing, leave = 7.0),
+        (onset = 0.0, admit = 2.0, death = missing, leave = 7.0, count = 2),
         (onset = 0.0, admit = missing, death = 6.0, leave = missing),
         (onset = 1.0, admit = 5.0, death = 10.0, leave = missing),
     ]
@@ -1359,7 +1359,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Compete rows of two outcomes with a fitted time",
         θ -> logpdf(
             compete(:die => Exponential(θ[2]), :leave => Gamma(2.0, 1.5)), [
-                seen(0.0, θ[1]), (event_1 = 0.5, die = missing, leave = 2.0),
+                seen(0.0, θ[1]), (origin = 0.5, die = missing, leave = 2.0),
             ]
         ),
         [3.0, 5.0], ()
@@ -1370,9 +1370,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # A tuple, not a vector: the records differ in type, and a tuple keeps
     # each one's type so the objective infers a concrete return.
     cfr_records = (
-        (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
+        (origin = 0.0, death = 5.0, recover = missing, interval = 1.0),
         (
-            event_1 = 2.0, death = missing, recover = missing, interval = 1.0,
+            origin = 2.0, death = missing, recover = missing, interval = 1.0,
             obs_time = 9.0,
         ),
     )

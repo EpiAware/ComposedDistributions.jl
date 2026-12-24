@@ -147,7 +147,7 @@ event_names(event(tree2, :resolution))
 
 # output
 
-(:event_1, :death, :disch)
+(:origin, :death, :disch)
 ```
 
 # See also

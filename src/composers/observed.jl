@@ -253,7 +253,8 @@ function _log_happens_after(d, x::Real)
 end
 
 # A draw inverts the survival (or the cdf, below the median) between the
-# bounds by bisection, so it works however far out the bounds are.
+# bounds by bisection, so it works however far out the bounds are. It bisects
+# logs, which `cdf_bracket_quantile` does not: a cdf is all one far out.
 function Base.rand(rng::AbstractRNG, d::Truncated{<:_OneOfTime})
     v = log(rand(rng))
     law = d.untruncated
