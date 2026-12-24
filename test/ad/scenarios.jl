@@ -568,13 +568,14 @@ end
     leaf = findfirst(
         c -> c.parent isa Int && c.n_children === 0, drawn.individuals
     )
-    plain(x::NamedTuple) = NamedTuple{keys(x)}(map(plain, Tuple(values(x))))
-    plain(x) = x
+    plain_row(x::NamedTuple) =
+        NamedTuple{keys(x)}(map(plain_row, Tuple(values(x))))
+    plain_row(x) = x
     # Held as tuples, whose types are known, and made into vectors inside.
     # The leaf's onset is fitted; every row is rebuilt, so that none is the
     # stored constant.
-    plain_individuals = Tuple(plain(c) for c in drawn.individuals)
-    plain_children = Tuple(plain(r) for r in drawn.children)
+    plain_individuals = Tuple(plain_row(c) for c in drawn.individuals)
+    plain_children = Tuple(plain_row(r) for r in drawn.children)
     fitted_drawn = let rows = plain_individuals, kids = [plain_children...]
         obs_time, k = drawn.obs_time, leaf
         function (θ)
