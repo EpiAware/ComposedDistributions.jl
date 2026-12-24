@@ -73,11 +73,11 @@ function _window_mass(Y::_HazardCauseDelay, a, b)
     return _cause_mass(Y, _cause_panels(Y), a, b)
 end
 function _cause_mass(Y, at, a, b)
-    none = zero(_mass_type(Y, a, b))
+    none = _mass_none(Y, at, a, b)
     return _cause_integral(y -> _cause_density(Y, at, y), Y, at, a, b, none)
 end
 function _split_mass(Y, at, a, b)
-    none = zero(_mass_type(Y, a, b))
+    none = _mass_none(Y, at, a, b)
     return _cause_integral(Y, at, a, b, _Split(none, none)) do y
         mass, share = _cause_density(Y, at, y), (y - a) / (b - a)
         return _Split(mass * (1 - share), mass * share)
@@ -85,8 +85,8 @@ function _split_mass(Y, at, a, b)
 end
 _cause_density(Y::_HazardCauseDelay, at, y) =
     exp(_hazard_cause_logpdf(Y.node, Y.cause, y))
-_mass_type(Y, a, b) = float(
-    promote_type(_score_type(typeof(Y)), typeof(a), typeof(b))
+_mass_none(Y, at, a, b) = zero(
+    float(promote_type(_score_type(typeof(Y)), typeof(a), typeof(b)))
 )
 
 # The chance that every other cause still waits at the fixed time of this one.
