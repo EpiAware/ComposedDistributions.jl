@@ -10,14 +10,14 @@ Makes composed trees work inside ComposableRecurrences (CR) operators.
     width)`, which the LoweredDistributions extension exposes; each delay's
     kernel gets its own length, or every kernel the lags to `max_delay`.
 
-Both compile the tree to CR tuple chains: each event's kernel is the tuple of
-delays from the root origin to it, so CR censors each link on the lag grid and
-convolves the links. A `Resolve` outcome adds a one-element link `[p]`, which
-scales the chain by the outcome probability. No convolution code lives here.
+Both censor each delay of the tree on the lag grid with CR's `delay_masses` and
+convolve the delays on the way to an event. `lower` walks down the tree, so a
+delay that many events share is censored once. A `Resolve` outcome scales the
+kernels past it by the outcome probability. No convolution code lives here.
 
-Leaves stay in the tuples, so CR dispatches to each leaf's own `delay_masses`:
-a wrapper leaf from another package (e.g. ModifiedDistributions' `thin`) takes
-part by giving its own type a method.
+CR dispatches to each leaf's own `delay_masses`: a wrapper leaf from another
+package (e.g. ModifiedDistributions' `thin`) takes part by giving its own type
+a method.
 """
 module ComposedDistributionsComposableRecurrencesExt
 
@@ -68,7 +68,19 @@ end
 # types, and so the result, are inferred.
 function ComposableRecurrences.delay_masses(d::Sequential, lags; width = 1)
     _check_fixed(d)
-    return ComposableRecurrences.delay_masses(_links(d), lags; width)
+    links = map(l -> _with_fixed_time(l, lags, width), _links(d))
+    return ComposableRecurrences.delay_masses(links, lags; width)
+end
+
+# A fixed time after a start spread over its lag ends in two lags, unless it is
+# a whole number of them. ComposableRecurrences puts it all in the first.
+function _with_fixed_time(l, lags, width)
+    ComposedDistributions._point_mass(l) === nothing && return l
+    w = float(width)
+    return [
+        ComposedDistributions._uniform_window_mass(l, w, (k + 1) * w, k * w)
+            for k in 0:(lags - 1)
+    ]
 end
 
 _links(d::Sequential) = _chain_links(d, d.components...)
@@ -84,8 +96,8 @@ function _chain_links(d::Sequential, c, cs...)
 end
 
 const _AFTER_PARALLEL =
-    "a step follows a Parallel step, which has several endpoints, so the " *
-    "step has no single start"
+    "a step follows a Parallel, which has several endpoints, so the step " *
+    "has no single start"
 
 _step_links(c) = (c,)
 _step_links(c::Sequential) = _links(c)
@@ -255,22 +267,45 @@ end
 
 function _convolutions(d, rule)
     _check_fixed(d)
-    chains = first(_chains(d, ()))
+    events, _ = _checked_walk(d, _ORIGIN, rule)
     # The non-origin events, in the order the walk visits them. They come from
     # the tree's type, so the names of the result are known when it compiles.
-    names = _event_names_val(d)
-    # A root one_of names its outcomes, not the events of an outcome tree:
-    # each outcome is then keyed by its terminal event, as `delay_masses` of
-    # the node sums them.
-    length(chains) == length(_names(names)) ||
-        return _outcome_convolutions(d, rule)
-    return _named_ops(names, map(c -> _op(c, rule), chains))
+    return _named_ops(_event_names_val(d), map(_op, events))
 end
-_names(::Val{N}) where {N} = N
+
+# A root split names its outcomes, not the events of an outcome tree: each is
+# keyed by its last event, as `delay_masses` of the node sums them. An outcome
+# with several endpoints has no last event, so it gives its own events.
+function _convolutions(d::Resolve, rule)
+    _check_fixed(d)
+    outs = map(_outcome_names(d), d.delays, d.branch_probs) do name, delay, p
+        delay isa NoEvent && return (;)
+        events, ends = _checked_walk(delay, _thinned(_ORIGIN, p), rule)
+        ends === nothing &&
+            return _named_ops(_event_names_val(delay), map(_op, events))
+        return _named_ops(name, (_op(_single(ends, delay, _ORIGIN)),))
+    end
+    ops = merge(outs...)
+    length(ops) == sum(length, outs) || _throw_same_name(outs)
+    return ops
+end
+@generated function _outcome_names(d::Resolve)
+    names = ComposedDistributions._node_names(d)
+    return :(($((:(Val(($(QuoteNode(n)),))) for n in names)...),))
+end
+@noinline function _throw_same_name(outs)
+    names = [k for out in outs for k in keys(out)]
+    twice = unique(filter(n -> count(==(n), names) > 1, names))
+    throw(
+        ArgumentError(
+            "the outcomes of this split give more than one event named " *
+                "$(join(repr.(twice), ", ")); rename them"
+        )
+    )
+end
 
 # An event's operator, or `nothing` for an event with no delay.
-_op(::Nothing, rule) = nothing
-_op(chain::Tuple, rule) = Convolution(_chain_kernel(chain, rule))
+_op(::Nothing) = nothing
 
 # The non-origin event names, read from the tree's type when it compiles.
 @generated function _event_names_val(d)
@@ -329,87 +364,102 @@ function _fixed_lags(max_delay::Real, width)
     return 1 + Int(lags)
 end
 
-function _outcome_convolutions(d::Resolve, rule)
-    ops = map(d.delays, d.branch_probs) do delay, p
-        delay isa NoEvent && return nothing
-        return Convolution(p .* _chain_vector(delay, rule))
-    end
-    return _named_ops(Val(component_names(d)), ops)
-end
-
-# A link's masses. One that is already masses (a one_of outcome's `[p]`) is
-# kept as it is.
-_link_vector(l::AbstractVector, rule) = l
-
-# A one_of node as a link is the sum of its outcome kernels: a split's
-# outcomes scaled by their probabilities, a race's cause-resolved delays.
-function _link_vector(l::Resolve, rule)
-    parts = map(l.delays, l.branch_probs) do delay, p
-        delay isa NoEvent && return [zero(p)]
-        return p .* _chain_vector(delay, rule)
-    end
-    return _padded_sum(parts)
-end
-function _link_vector(l::Compete, rule)
-    race = _leaf_race(l)
-    parts = map(eachindex(race.delays)) do k
-        _link_vector(_HazardCauseDelay(race, k), rule)
-    end
-    return _padded_sum(parts)
-end
+# The masses of one delay on its lags.
 function _link_vector(l, rule)
-    lags = rule.fixed === nothing ?
-        delay_lags(l; cutoff = rule.cutoff, width = rule.width) : rule.fixed
+    lags = rule.fixed === nothing ? _own_lags(l, rule) : rule.fixed
+    masses = _with_fixed_time(l, lags, rule.width)
+    masses isa AbstractVector && return masses
     return ComposableRecurrences.delay_masses(l, lags; width = rule.width)
 end
-
-# The kernel of an outcome: of its terminal event when it is a tree.
-_chain_vector(d, rule) = _chain_kernel((d,), rule)
-function _chain_vector(d::Union{Sequential, Parallel, AbstractOneOf}, rule)
-    chain = last(_chains(d, ()))
-    chain === nothing && _no_masses(
-        d,
-        "it is a split outcome with several endpoints, so it has no single " *
-            "event; make the split a chain step, where each branch keys " *
-            "its own events"
-    )
-    return _chain_kernel(chain, rule)
+function _own_lags(l, rule)
+    at = ComposedDistributions._point_mass(l)
+    at === nothing &&
+        return delay_lags(l; cutoff = rule.cutoff, width = rule.width)
+    return 1 + ceil(Int, ComposedDistributions._break_value(at) / rule.width)
 end
 
-# The kernel of a chain of links: each on its own lags, then convolved, to
-# the fixed number of lags when there is one.
-function _chain_kernel(chain, rule)
-    links = map(l -> _link_vector(l, rule), chain)
-    n = rule.fixed === nothing ? sum(length, links) - length(links) + 1 :
-        rule.fixed
-    kernel = ComposableRecurrences.delay_masses(links, n)
-    _check_left_out(chain, kernel, rule)
-    return kernel
+# --- the walk ---------------------------------------------------------------
+
+# Where a walk down the tree has got to: the delays passed since the origin
+# and the kernel through them. Each delay is censored once, however many
+# events lie past it.
+struct _Reached{L <: Tuple, K}
+    links::L
+    kernel::K
+end
+const _ORIGIN = _Reached((), nothing)
+
+_op(at::_Reached) = Convolution(at.kernel)
+
+# The place one delay further on.
+function _after(at::_Reached, l, rule)
+    kernel = _convolved(at.kernel, _link_vector(l, rule), rule.fixed)
+    return _Reached((at.links..., l), kernel)
 end
 
-# The share of a chain's mass past the fixed lags, against the chain on its
-# own lags, each holding all but a tenth of `cutoff`. It decides only whether
-# to throw, so it carries no derivative.
-_check_left_out(chain, kernel, ::_LagRule{Nothing}) = nothing
-_check_left_out(chain, kernel, ::_LagRule{Int, Nothing}) = nothing
-function _check_left_out(chain, kernel, rule)
-    share() = _left_out(chain, kernel, rule)::Float64
-    lost = EpiAwareADTools.nondifferentiable(share)()
-    lost > rule.cutoff && _throw_left_out(chain, lost, rule)
+# An outcome of probability `p`, whose kernels are all scaled by it.
+function _thinned(at::_Reached, p)
+    return _Reached((at.links..., nothing), _scaled(at.kernel, p))
+end
+_scaled(::Nothing, p) = p
+_scaled(kernel, p) = p .* kernel
+
+# The kernel of a delay after another, on the fixed number of lags when there
+# is one. The first is `nothing` at the origin, and a number when only an
+# outcome's probability has been met.
+_convolved(::Nothing, masses, fixed) = masses
+_convolved(p::Real, masses, fixed) = p .* masses
+function _convolved(kernel, masses, fixed)
+    lags = something(fixed, length(kernel) + length(masses) - 1)
+    return ComposableRecurrences.delay_masses((kernel, masses), lags)
+end
+
+# --- the mass past the fixed lags -------------------------------------------
+
+# Walk `d` to its events and ends, and throw when an event leaves out more
+# than `cutoff` of its mass past the fixed lags.
+function _checked_walk(d, at, rule)
+    events, ends = _walk(d, at, rule)
+    _check_left_out(d, at, events, rule)
+    return events, ends
+end
+
+# The whole mass of each event comes from a second walk, whose kernels are
+# single numbers: each delay's mass on lags of its own, holding all but a tenth
+# of `cutoff`. It decides only whether to throw, so it carries no derivative.
+struct _MassRule{R}
+    own::R
+end
+function _after(at::_Reached, l, rule::_MassRule)
+    mass = _plain_sum(_link_vector(l, rule.own))
+    return _Reached((), something(at.kernel, 1.0) * mass)
+end
+
+_check_left_out(d, at, events, ::_LagRule{Nothing}) = nothing
+_check_left_out(d, at, events, ::_LagRule{Int, Nothing}) = nothing
+function _check_left_out(d, at, events, rule)
+    own = _LagRule(nothing, rule.cutoff / 10, rule.width)
+    function check()
+        wholes, _ = _walk(d, at, _MassRule(own))
+        return sum(map((e, whole) -> _left_out(e, whole, rule), events, wholes))
+    end
+    EpiAwareADTools.nondifferentiable(check)()
     return nothing
 end
-function _left_out(chain, kernel, rule)
-    own = _LagRule(nothing, rule.cutoff / 10, rule.width)
-    total = prod(l -> _plain_sum(_link_vector(l, own)), chain)
+_left_out(::Nothing, ::Nothing, rule) = 0.0
+function _left_out(event, whole, rule)
+    total = Float64(ComposedDistributions._break_value(whole.kernel))
     total > 0 || return 0.0
-    return max(0.0, 1 - _plain_sum(kernel) / total)
+    lost = max(0.0, 1 - _plain_sum(event.kernel) / total)
+    lost > rule.cutoff && _throw_left_out(event.links, lost, rule)
+    return lost
 end
 _plain_sum(masses) = sum(ComposedDistributions._break_value, masses)
 
-@noinline function _throw_left_out(chain, lost, rule)
+@noinline function _throw_left_out(links, lost, rule)
     throw(
         ArgumentError(
-            "the kernel through $(_describe_chain(chain)) leaves out " *
+            "the kernel through $(_describe_links(links)) leaves out " *
                 "$(round(lost; sigdigits = 3)) of its mass past lag " *
                 "$(rule.fixed - 1), more than cutoff = $(rule.cutoff); give " *
                 "a larger max_delay, or cutoff = nothing to leave out what " *
@@ -417,86 +467,150 @@ _plain_sum(masses) = sum(ComposedDistributions._break_value, masses)
         )
     )
 end
-_describe_chain(chain) = join(map(_describe_link, chain), " then ")
-_describe_link(l::AbstractVector) = "an outcome"
+_describe_links(links) = join(map(_describe_link, links), " then ")
+_describe_link(::Nothing) = "an outcome"
 _describe_link(l) = sprint(show, l)
 
+_padded_sum(parts::Tuple{Vararg{Real}}) = sum(parts)
 function _padded_sum(parts)
     n = maximum(length, parts)
     return sum(p -> [get(p, i, zero(eltype(p))) for i in 1:n], parts)
 end
 
-# The chain of links to each event, as a tuple in `_flat_event_names` order,
+# The place of each event below `d`, as a tuple in `_flat_event_names` order,
 # with `nothing` for an event with no delay (a `NoEvent` outcome), and the
-# chain to the node's terminal event, or `nothing` when it has none. Tuples,
-# so the walk is known from the tree's type.
-
-_chains(d, prefix) = (c = (prefix..., d); ((c,), c))
-
-_chains(d::Sequential, prefix) = _step_chains(d, d.components, prefix, 1)
-_step_chains(d, ::Tuple{}, chain, i) = ((), chain)
-function _step_chains(d, steps::Tuple, chain, i)
-    chain === nothing && _no_masses(d, "step $i: " * _AFTER_PARALLEL)
-    out, next = _chains(first(steps), chain)
-    rest, terminal = _step_chains(d, Base.tail(steps), next, i + 1)
-    return ((out..., rest...), terminal)
+# places a following step can start from: one per outcome of a one_of node, or
+# `nothing` when there are several at once. Tuples, so the walk is known from
+# the tree's type.
+function _walk(d, at, rule)
+    here = _after(at, d, rule)
+    return (here,), (here,)
 end
 
-function _chains(d::Parallel, prefix)
-    outs = map(c -> first(_chains(c, prefix)), d.components)
-    return (_concat(outs...), nothing)
+function _walk(d::Sequential, at, rule)
+    return _walk_steps(d, d.components, at, rule, 1)
+end
+function _walk_steps(d, steps::Tuple, at, rule, i)
+    out, ends = _walk(first(steps), at, rule)
+    length(steps) == 1 && return out, ends
+    ends === nothing && _no_masses(d, "step $(i + 1): " * _AFTER_PARALLEL)
+    next = _single(ends, first(steps), at)
+    rest, last_ends = _walk_steps(d, Base.tail(steps), next, rule, i + 1)
+    return (out..., rest...), last_ends
+end
+
+function _walk(d::Parallel, at, rule)
+    outs = map(c -> first(_walk(c, at, rule)), d.components)
+    return _concat(outs...), nothing
 end
 _concat() = ()
-_concat(a, rest...) = (a..., _concat(rest...)...)
+_concat(a, rest...) = _joined(a, _concat(rest...))
+_joined(a::Tuple, b::Tuple) = (a..., b...)
+_joined(a, b) = nothing
 
 # A leaf outcome is one event and a tree outcome adds its own events anchored
 # at the outcome's resolution (no extra slot). A `NoEvent` outcome is an event
 # with no delay; it is handled here, not as a leaf, so a bare `NoEvent` chain
 # step still errors.
-# A one_of node is one link for a following step, which starts from whichever
-# outcome happened: its masses are the sum of the outcome kernels, and a
-# no-event outcome adds none.
-function _chains(d::Resolve, prefix)
-    outs = map(d.delays, d.branch_probs) do delay, p
-        delay isa NoEvent && return (nothing,)
-        return first(_chains(delay, (prefix..., [p])))
+function _walk(d::Resolve, at, rule)
+    parts = map(d.delays, d.branch_probs) do delay, p
+        delay isa NoEvent && return (nothing,), ()
+        return _walk(delay, _thinned(at, p), rule)
     end
-    return (_concat(outs...), (prefix..., d))
+    return _concat(map(first, parts)...), _concat(map(last, parts)...)
 end
 
-function _chains(d::Compete, prefix)
+function _walk(d::Compete, at, rule)
     race = _leaf_race(d)
-    outs = ntuple(
-        k -> (prefix..., _HazardCauseDelay(race, k)), Val(length(race.delays))
-    )
-    return (outs, (prefix..., race))
+    outs = ntuple(Val(length(race.delays))) do k
+        _after(at, _HazardCauseDelay(race, k), rule)
+    end
+    return outs, outs
 end
 
-_chains(d::Choose, prefix) = _no_masses(d, _CHOOSE_WHY)
+_walk(d::Choose, at, rule) = _no_masses(d, _CHOOSE_WHY)
+
+# The start of the step after `d`: whichever outcome of a one_of node
+# happened, so its kernel is the sum of theirs.
+_single(ends::Tuple{_Reached}, d, at) = first(ends)
+_single(::Tuple{}, d, at) = _Reached((at.links..., d), 0.0)
+function _single(ends::Tuple, d, at)
+    kernel = _padded_sum(map(e -> e.kernel, ends))
+    return _Reached((at.links..., d), kernel)
+end
+
+# The kernel to the last event of a delay or tree.
+function _kernel(d, rule)
+    _, ends = _checked_walk(d, _ORIGIN, rule)
+    ends === nothing &&
+        _no_masses(d, "it has several endpoints, and one is needed here")
+    return _single(ends, d, _ORIGIN).kernel
+end
 
 # --- (iii) a branching process ---------------------------------------------
 
 # The renewal equation of the expected births: kernel
-# `E[offspring]` times the `:birth` masses, then each individual's course on
-# the arrivals.
+# `E[offspring]` times the `:birth` masses, then the ancestors, then each
+# individual's course on the arrivals.
 function ComposedDistributions._branching_expectation(
         b::Branching; max_delay = nothing, cutoff = 1.0e-3, width = 1
-    )
-    b.seeds === nothing || throw(
-        ArgumentError(
-            "lower gives the operators only, so it cannot use `seeds`; " *
-                "build the branching without them and pass the expected " *
-                "ancestors on each lag to the recurrence's `add` input"
-        )
     )
     _check_no_parent(b.child, "child")
     _check_no_parent(b.course, "course")
     rule = _lag_rule(max_delay, cutoff, width)
     masses = _birth_masses(b.child, rule)
     k = mean(b.offspring) .* masses
-    birth = _renewal(k)
+    ours = (; birth = _renewal(k), seeds = _Ancestors(_seeds(b.seeds), width))
     course = _course_convolutions(b.course, rule)
-    return (; birth, course...)
+    ops = merge(ours, course)
+    length(ops) == length(ours) + length(course) || throw(
+        ArgumentError(
+            "`birth` and `seeds` name the births and the ancestors, so no " *
+                "event of the course can have either name; got " *
+                "$(keys(course))"
+        )
+    )
+    return ops
+end
+
+# The expected number of ancestors on each of the first `n` lags.
+struct _Ancestors{S, W}
+    seeds::S
+    width::W
+end
+_seeds(::Nothing) = [0.0]
+_seeds(times::AbstractVector) = times
+function _seeds(gap)
+    has_varying(gap) && throw(
+        ArgumentError(
+            "a gap between ancestors that changes over time has no fixed " *
+                "kernel; build the branching without `seeds` and pass the " *
+                "expected ancestors on each lag to the recurrence's `add`"
+        )
+    )
+    _check_fixed(gap)
+    return gap
+end
+
+function (a::_Ancestors{<:AbstractVector})(n::Integer)
+    lag(t) = floor(Int, ComposedDistributions._break_value(t) / a.width) + 1
+    counts = zeros(n)
+    for t in a.seeds
+        t >= 0 || throw(ArgumentError("an ancestor arrives at $t, before 0"))
+        lag(t) <= n && (counts[lag(t)] += 1)
+    end
+    return counts
+end
+# The first gap starts at exactly time 0, and each later one on the lag of the
+# arrival before it.
+function (a::_Ancestors)(n::Integer)
+    w = float(a.width)
+    first_gap = [
+        ComposedDistributions._mass_in(a.seeds, i * w, (i + 1) * w)
+            for i in 0:(n - 1)
+    ]
+    masses = _link_vector(a.seeds, _LagRule(max(n, 2), nothing, a.width))
+    return _renewal(masses)(ones(n); history = [0.0], add = first_gap)
 end
 
 # A tree that reads its parent's course has varying leaves.
@@ -505,14 +619,17 @@ function _check_no_parent(d, what)
     has_varying(d) && throw(
         ArgumentError(
             "a $what that reads its parent's course has no expected-value " *
-                "lowering yet: its kernel is an average over that course"
+                "lowering. For a child blocked at an event of its parent, " *
+                "lower the race with that event's delay instead, such as " *
+                "`compete(:birth => delay, :blocked => isolation_delay)`, " *
+                "which has the same expected births"
         )
     )
     return nothing
 end
 
 # The masses, lag 0 first, of a birth through one potential child.
-_birth_masses(c, rule) = _chain_kernel((c,), rule)
+_birth_masses(c, rule) = _kernel(c, rule)
 function _birth_masses(c::AbstractOneOf, rule)
     ops = _convolutions(c, rule)
     haskey(ops, :birth) || throw(
@@ -536,7 +653,7 @@ end
 
 _course_convolutions(::Nothing, rule) = (;)
 function _course_convolutions(course, rule)
-    return (; course = Convolution(_chain_kernel((course,), rule)))
+    return (; course = Convolution(_kernel(course, rule)))
 end
 function _course_convolutions(
         course::Union{Sequential, Parallel, AbstractOneOf}, rule

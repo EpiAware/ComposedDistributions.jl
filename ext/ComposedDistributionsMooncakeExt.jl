@@ -98,7 +98,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_tree_index), Any, Any,
 }
 # Which events a tree's covariates are the times of is read from their names.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_parent_events), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_parent_events), Any, Any,
+}
 Mooncake.tangent_type(::Type{_ParentEvents}) = Mooncake.NoTangent
 # A tree's index holds only where its rows are, which carries no derivative.
 Mooncake.tangent_type(::Type{_TreeIndex}) = Mooncake.NoTangent

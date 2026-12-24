@@ -57,21 +57,40 @@ end
     @test probs(at80).death ≈ cfr(80.0)
     @test probs(at80).recover ≈ 1 - cfr(80.0)
 
-    # Until instantiated the probabilities are unknown, but draws work.
+    # Until instantiated the probabilities are unknown.
     @test_throws ArgumentError probs(node)
     @test_throws ArgumentError mean(node)
     @test_throws ArgumentError logpdf(node, 3.0)
     @test_throws ArgumentError outcome_time(node, :death)
-    @test haskey(rand(Xoshiro(1), node), :death)
+    @test_throws "instantiate it first" rand(Xoshiro(1), node)
+    @test_throws "instantiate it first" rand(
+        Xoshiro(1), sequential(:onset_admit => Gamma(2.0, 1.0), :out => node)
+    )
+    @test haskey(rand(Xoshiro(1), at80), :death)
 
     # Probabilities that do not sum to one are renormalised.
     split = resolve(
         :a => (death, x -> 2.0), :b => (recover, x -> 6.0); covariate = :x
     )
     @test collect(probs(instantiate(split; x = 1.0))) ≈ [0.25, 0.75]
-    @test_throws ArgumentError resolve(
-        :a => (death, x -> 1.5), :b => recover; covariate = :x
+    over = resolve(:a => (death, x -> 1.5), :b => recover; covariate = :x)
+    @test_throws "cannot be renormalised" instantiate(over; x = 1.0)
+    @test_throws "only one outcome" resolve(
+        :a => (death, x -> 0.5), :b => recover, :c => recover; covariate = :x
     )
+end
+
+@testitem "covariate outcomes: a covariate can be a label" begin
+    using ComposedDistributions, Distributions
+
+    risk = Dict(:young => 0.01, :old => 0.2)
+    node = resolve(
+        :death => (Gamma(2.0, 3.0), age -> risk[age]),
+        :recover => Gamma(4.0, 2.0); covariate = :age
+    )
+    tree = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => node)
+    @test probs(instantiate(tree; age = :old).components[2]).death == 0.2
+    @test probs(instantiate(node; age = :young)).death == 0.01
 end
 
 @testitem "covariate outcomes: a saturated probability differentiates" begin

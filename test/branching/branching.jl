@@ -697,3 +697,40 @@ end
     trees = [rand(MersenneTwister(s), plain; max_time = 10.0) for s in 1:60]
     @test isconcretetype(eltype(trees))
 end
+
+@testitem "branching reads only its parent's events" begin
+    using ComposedDistributions, Distributions
+
+    G = Gamma(2.0, 1.0)
+    reads(name) = varying(
+        t -> Dirac(t); covariate = name, reference = Dirac(Inf)
+    )
+    child(name) = compete(:birth => G, :blocked => reads(name))
+    course = sequential(
+        :onset => G, :end => resolve(:death => (G, 0.2), :recovery => G)
+    )
+    # A course's events, by the kind of course.
+    for (law, name) in (
+            course => :parent_end, parallel(:a => G, :b => course) => :parent_a,
+            parallel(:a => G, :b => course) => :parent_b_onset,
+            compete(:x => G, :y => G) => :parent_y, G => :parent_course,
+            reads(:parent_course) => :parent_course,
+        )
+        @test branching(Poisson(2.0), law, child(name)) isa Branching
+    end
+    # A misspelt event, a calendar time, and an event with no course.
+    @test_throws r":parent_onst.*:parent_onset, :parent_end" branching(
+        Poisson(2.0), course, child(:parent_onst)
+    )
+    @test_throws "cannot read the covariate :time" branching(
+        Poisson(2.0), varying(t -> Exponential(1 + t))
+    )
+    @test_throws "there is no course" branching(
+        Poisson(2.0), child(:parent_onset)
+    )
+
+    # A tree of individuals is not a step.
+    @test_throws "distribution-like leaf" sequential(
+        :a_b => G, :b_c => branching(Poisson(2.0), G)
+    )
+end

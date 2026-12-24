@@ -178,6 +178,41 @@ plt = data(infections) *
     histogram(; bins = 0:2:30)
 draw(plt; axis = (ylabel = "Infections",))
 
+# ## Expected infections
+#
+# `lower` gives the expected infections with no simulation, as a recurrence.
+# It cannot take a contact that reads its infector's course.
+# On average, though, a contact blocked by isolation is a race between
+# infection and the case's own time to isolation, so lower that race instead.
+# This holds for expected numbers only: contacts of one case share its isolation
+# time, so draw and score trees with `b`.
+
+using ComposableRecurrences, CensoredDistributions
+using LoweredDistributions: lower, Expectation
+
+race = compete(:birth => Exponential(5.0), :isolate => case)
+ops = lower(branching(offspring, case, race), Expectation; width = 0.25)
+steps = 4 * 12
+new = ops.birth(ones(steps); add = ops.seeds(steps))
+
+days = 1:12
+outbreaks = [rand(Xoshiro(k), b; max_time = 12.0) for k in 1:2000]
+infected(tree, t) = count(c -> c.birth_time <= t, tree.individuals)
+curves = (
+    day = repeat(days, 2),
+    cases = [
+        cumsum(new)[4 .* days];
+        [mean(infected(o, t) for o in outbreaks) for t in days]
+    ],
+    source = repeat(["Recurrence", "Mean of 2000 outbreaks"]; inner = 12),
+)
+draw(
+    data(curves) * mapping(
+        :day => "Day", :cases => "Cases so far",
+        color = :source => "", linestyle = :source => ""
+    ) * visual(Lines)
+)
+
 # ## When only infections are seen
 #
 # Contact tracing is rarely complete.
