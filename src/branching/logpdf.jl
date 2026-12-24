@@ -51,32 +51,197 @@ function logpdf(b::Branching, record::NamedTuple)
     return _score_term(T, score)
 end
 
-function _tree_logpdf(
-        ::Type{T}, b::Branching, table, index, births::Val
-    ) where {T}
-    total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
-    for i in eachindex(table.birth)
-        course = _instantiate_at(b.course, table.course_covariates[i])
-        horizon = table.horizon[i]
-        total += _course_logpdf(T, course, table.courses[i], horizon)
-        index.followed[i] || continue
-        child = _instantiate_at(b.child, table.child_covariates[i])
-        total += _children_logpdf(
-            T, b.offspring, child, table.times, index, i, horizon, births
+# A tree read and checked once, as `group_records` keeps it.
+function _read_tree(b::Branching, tree::NamedTuple)
+    (; individuals, children, obs_time) = tree
+    iszero(_fitted(individuals, children, obs_time)) || _throw_read_fitted()
+    tree = merge(
+        tree, (
+            individuals = _DataTable(individuals),
+            children = _DataTable(children),
         )
+    )
+    index = _tree_index(b, tree)
+    table = _data_table(b, tree, index)
+    return (; table, index, births = Val(_observed(tree) === :births))
+end
+@noinline function _throw_read_fitted()
+    throw(
+        ArgumentError(
+            "`group_records` reads the times of a tree as data, so a fitted " *
+                "time is scored with `logpdf(b, tree)` instead"
+        )
+    )
+end
+
+@doc """
+
+    group_records(b::Branching, trees)
+
+The trees read and checked once, for `logpdf(b, groups)`.
+
+`logpdf(b, group_records(b, trees))` is the sum of `logpdf(b, tree)` over
+`trees`, up to rounding.
+Reading each tree once, before a model is fitted, leaves each score and
+gradient only the arithmetic of the law.
+The times of a tree are data: a tree whose times are fitted is scored with
+`logpdf(b, tree)` instead, and reading one here is an error.
+Mooncake cannot tell data from a fitted time, so it does not follow
+`group_records`: call it outside the differentiated function.
+Trees of different types are kept in one group for each type, so every
+automatic differentiation backend can take them.
+The law's parameters may change between scores, but its structure (its
+events, outcomes and covariates) must be that of `b`.
+
+# Arguments
+- `b`: the branching law whose structure reads the trees.
+- `trees`: a vector of trees, each as `rand(b)` returns.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+b = branching(Poisson(0.8), Exponential(5.0))
+trees = [rand(Xoshiro(s), b; max_individuals = 20) for s in 1:5]
+groups = ComposedDistributions.group_records(b, trees)
+logpdf(b, groups) ≈ sum(t -> logpdf(b, t), trees)
+
+# output
+
+true
+```
+
+# See also
+- [`branching`](@ref), [`RecordGroups`](@ref)
+"""
+function group_records(b::Branching, trees::AbstractVector)
+    read = [_read_tree(b, tree) for tree in _trees_as_data(trees)]
+    types = unique(map(typeof, read))
+    groups = map(types) do R
+        rows = R[r for r in read if r isa R]
+        births = first(rows).births
+        tally = _count_tally([r.index for r in rows], births)
+        return (; rows, counts = ones(Int, length(rows)), tally)
+    end
+    return RecordGroups(Tuple(groups))
+end
+function group_records(b::Branching, trees::AbstractVector{<:NamedTuple})
+    return invoke(group_records, Tuple{Branching, AbstractVector}, b, trees)
+end
+# The trees, which a backend that cannot tell data from a fitted time refuses
+# to follow (see the Mooncake extension).
+_trees_as_data(trees) = trees
+
+function logpdf(b::Branching, records::RecordGroups)
+    isempty(records.groups) && return 0.0
+    return _sum_tree_groups(b, records.groups)
+end
+_sum_tree_groups(b, groups::Tuple{Any}) = _sum_tree_group(b, only(groups))
+function _sum_tree_groups(b, groups::Tuple)
+    return _sum_tree_group(b, first(groups)) +
+        _sum_tree_groups(b, Base.tail(groups))
+end
+function _sum_tree_group(b::Branching, group)
+    T = _score_type(typeof(b))
+    rows, counts = group.rows, group.counts
+    total = _offspring_logpdf(T, b.offspring, group.tally)
+    for k in eachindex(rows)
+        r = rows[k]
+        total += counts[k] *
+            _tree_logpdf(T, b, r.table, r.index, r.births, false)
     end
     return total
 end
 
-# An individual's potential children: the offspring count and each child.
-function _children_logpdf(
-        ::Type{T}, offspring, child, times, index, i::Int, horizon,
+# How many followed individuals had each number of potential children, so
+# that the offspring law is scored once for each number. When only births are
+# seen, the count term of each individual depends on its follow-up, so it is
+# scored with its children instead.
+struct _CountTally
+    counts::Vector{Int}
+    times::Vector{Int}
+end
+_count_tally(indexes, ::Val{true}) = _CountTally(Int[], Int[])
+function _count_tally(indexes, ::Val{false})
+    ns = Int[]
+    for index in indexes, i in eachindex(index.followed)
+        index.followed[i] && push!(ns, _n_child_rows(index, i))
+    end
+    sort!(ns)
+    counts, times = Int[], Int[]
+    for n in ns
+        if !isempty(counts) && last(counts) == n
+            times[end] += 1
+        else
+            push!(counts, n)
+            push!(times, 1)
+        end
+    end
+    return _CountTally(counts, times)
+end
+_tally_size(t::_CountTally) = length(t.counts)
+_tally_count(t::_CountTally, k::Int) = t.counts[k]
+_tally_times(t::_CountTally, k::Int) = t.times[k]
+
+function _offspring_logpdf(::Type{T}, offspring, tally) where {T}
+    total = zero(T)
+    for k in 1:_tally_size(tally)
+        m = _tally_times(tally, k)
+        m == 0 && continue
+        term = logpdf(offspring, _tally_count(tally, k))
+        total += m * _score_term(T, term)
+    end
+    return total
+end
+
+# With `each_count`, each followed individual's number of potential children
+# is scored with it; a group scores them from its tally instead.
+function _tree_logpdf(
+        ::Type{T}, b::Branching, table, index, births::Val,
+        each_count::Bool = true
+    ) where {T}
+    total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
+    total = _courses_logpdf(T, b.course, table, Val(1), total)
+    for i in 1:_tree_size(table)
+        horizon = _horizon(table, i)
+        _is_followed(index, i) || continue
+        child = _instantiate_at(b.child, _child_covariates(table, i))
+        total = _children_logpdf(
+            T, total, b.offspring, child, table, index, i, horizon, births
+        )
+        if each_count && births isa Val{false}
+            n = _n_child_rows(index, i)
+            total += _score_term(T, logpdf(b.offspring, n))
+        end
+    end
+    return total
+end
+
+# Each individual's course, a group of records of one type at a time, so that
+# no record's type is only known at run time.
+function _courses_logpdf(::Type{T}, law, table, ::Val{g}, total) where {T, g}
+    g > _n_course_groups(table) && return total
+    for k in 1:_course_group_size(table, Val(g))
+        i = _course_group_index(table, Val(g), k)
+        course = _instantiate_at(law, _course_covariates(table, i))
+        record = _course_group_record(table, Val(g), k)
+        total += _course_logpdf(T, course, record, _horizon(table, i))
+    end
+    return _courses_logpdf(T, law, table, Val(g + 1), total)
+end
+
+# An individual's potential children, each scored by its outcome. Their
+# number is scored with the tree's tally of counts.
+# Each adds to the running `total`, so that no sum starts from zero.
+@inline function _children_logpdf(
+        ::Type{T}, total, offspring, child, table, index, i::Int, horizon,
         ::Val{false}
     ) where {T}
-    rows = index.children[i]
-    total = _score_term(T, logpdf(offspring, length(rows)))
-    for j in rows
-        term = _child_logpdf(child, index.outcomes[j], times[j], horizon)
+    for k in 1:_n_child_rows(index, i)
+        j = _child_row(index, i, k)
+        term = _child_logpdf(
+            child, _outcome(index, j), _child_time(table, j), horizon
+        )
         total += _score_term(T, term)
     end
     return total
@@ -87,19 +252,18 @@ end
 # `n` potential children, each born by then with probability `p`, `m` labelled
 # births have weight `n! / (n - m)!` and the rest none by then, so the count
 # term is `Σ_n P(n) n! / (n - m)! (1 - p)^(n - m)`.
-function _children_logpdf(
-        ::Type{T}, offspring, child, times, index, i::Int, horizon,
+@inline function _children_logpdf(
+        ::Type{T}, total, offspring, child, table, index, i::Int, horizon,
         ::Val{true}
     ) where {T}
-    rows = index.children[i]
+    n = _n_child_rows(index, i)
     law = _birth_law(child)
-    total = _score_term(
-        T, _thinned_count_logweight(
-            offspring, length(rows), _born_by(law, horizon)
-        )
+    total += _score_term(
+        T, _thinned_count_logweight(offspring, n, _born_by(law, horizon))
     )
-    for j in rows
-        total += _score_term(T, logpdf(law, times[j]))
+    for k in 1:n
+        j = _child_row(index, i, k)
+        total += _score_term(T, logpdf(law, _child_time(table, j)))
     end
     return total
 end
@@ -109,7 +273,7 @@ _born_by(law, h) = isinf(h) ? occurrence_probability(law) :
 
 # An individual's course, or its survival to `obs_time` when none of it was
 # seen.
-function _course_logpdf(::Type{T}, law, course, horizon) where {T}
+@inline function _course_logpdf(::Type{T}, law, course, horizon) where {T}
     law === nothing && return zero(T)
     course === missing && return _score_term(T, logccdf_ad_safe(law, horizon))
     return _score_term(T, logpdf(law, course))
@@ -117,11 +281,11 @@ end
 
 # A potential child that had outcome `k` at `time` or, when `k` is zero, no
 # outcome by `horizon`, each from its parent's birth.
-function _child_logpdf(c::AbstractOneOf, k::Int, time, horizon)
+@inline function _child_logpdf(c::AbstractOneOf, k::Int, time, horizon)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     return _one_of_times_logpdf(c, k, 0.0, time, horizon)
 end
-function _child_logpdf(c, k::Int, time, horizon)
+@inline function _child_logpdf(c, k::Int, time, horizon)
     return k == 0 ? logccdf_ad_safe(c, horizon) : logpdf(c, time)
 end
 
@@ -134,18 +298,46 @@ end
 # the course of its parent and from its own, and the time of each potential
 # child from its parent's birth. It is one pointer, which Enzyme can follow as
 # constant.
-mutable struct _TreeTable{C, P, K}
+# `D` is whether the table was read from rows that are data.
+mutable struct _TreeTable{C, P, K, D}
     const obs_time::Float64
     const birth::Vector{Float64}
     const horizon::Vector{Float64}
-    const courses::Vector{C}
+    const courses::C
     const course_covariates::Vector{P}
     const child_covariates::Vector{K}
     const times::Vector{Float64}
 end
 function _tree_table(b::Branching, tree, index)
     events = b.parent_events
+    tree.individuals isa _DataTable && return _rows_table(
+        b.course, events.course, events.child, tree, index
+    )
+    _has_open_times(typeof(tree)) && return _open_table(
+        b.course, events.course, events.child, tree, index
+    )
     return _tree_table(b.course, events.course, events.child, tree, index)
+end
+# A tree whose rows are data, as from `rand`, and a table a user built whose
+# rows have a time field that may be `missing`, each read by its own call:
+# Mooncake reads the first as data and cannot follow the second (see its
+# extension).
+_rows_table(args...) = _tree_table(args...)
+_open_table(args...) = _tree_table(args...)
+_has_open_times(::Type) = false
+Base.@assume_effects :foldable function _has_open_times(
+        ::Type{<:NamedTuple{K, V}}
+    ) where {K, V}
+    return any(fieldtypes(V)) do F
+        F <: AbstractVector && _open_float_fields(eltype(F))
+    end
+end
+Base.@assume_effects :foldable function _open_float_fields(::Type{R}) where {R}
+    R <: NamedTuple && isconcretetype(R) || return false
+    return any(fieldtypes(R)) do F
+        F isa Union && F !== Missing && nonmissingtype(F) <: AbstractFloat ||
+            F <: NamedTuple && _open_float_fields(F)
+    end
 end
 function _tree_table(
         law, course_events::NamedTuple, child_events::NamedTuple, tree, index
@@ -159,11 +351,17 @@ function _tree_table(
         k == 0 ? _covariates_at(course_events, NamedTuple(), 0.0) :
             _covariates_at(course_events, times[k], birth[i] - birth[k])
     end
-    return _TreeTable(
-        _data_float(obs_time), birth, horizon,
-        [_with_horizon(c.course, h) for (c, h) in zip(individuals, horizon)],
-        course_covariates,
-        [_covariates_at(child_events, t, 0.0) for t in times],
+    courses = _course_groups(
+        _read_courses(law, course_covariates, individuals, horizon)
+    )
+    child_covariates = [_covariates_at(child_events, t, 0.0) for t in times]
+    D = individuals isa _DataTable
+    T = _TreeTable{
+        typeof(courses), eltype(course_covariates), eltype(child_covariates), D,
+    }
+    return T(
+        _data_float(obs_time), birth, horizon, courses, course_covariates,
+        child_covariates,
         Float64[_data_float(_slot_time(c.time)) for c in children]
     )
 end
@@ -173,6 +371,159 @@ _data_table(b::Branching, tree, index) = _tree_table(b, tree, index)
 _with_horizon(course, horizon) = course
 _with_horizon(course::NamedTuple, horizon) =
     merge(course, (obs_time = horizon,))
+
+# A course record of a chain of leaf steps, keyed by step and followed up to
+# `follow_up`, read once: the time of each step, of which the first `seen` were
+# seen. It is scored by the density of each step seen and the survival of the
+# next one to the follow-up, as the record would be, with its checks done.
+struct _SeenSteps{N}
+    times::NTuple{N, Float64}
+    seen::Int
+    follow_up::Float64
+end
+
+# Each individual's course record, read once into seen steps when the course
+# is such a chain and the record is keyed by its steps, and as it is
+# otherwise. Which it is follows from the types of the law and the records;
+# a `varying` step is read as the leaf it gives.
+function _read_courses(law, covariates, individuals, horizon)
+    R = _course_type(eltype(individuals))
+    if !_reads_as_seen_steps(typeof(law), R)
+        # Drawn rows are data, so each record is given the types of its
+        # values once here, not at each score.
+        individuals isa _DataTable && return Any[
+            _settled_record(_with_horizon(c.course, h))
+                for (c, h) in zip(individuals, horizon)
+        ]
+        return [
+            _with_horizon(c.course, h) for (c, h) in zip(individuals, horizon)
+        ]
+    end
+    courses = Vector{_SeenSteps{_n_steps(law)}}(undef, length(individuals))
+    isempty(courses) && return courses
+    # The records are keyed by the steps, as the types show; a `varying` step
+    # must still give a leaf.
+    _has_varying_step(typeof(law)) && any(
+        c -> c isa AbstractComposedDistribution,
+        _instantiate_at(law, first(covariates)).components
+    ) && throw(
+        ArgumentError(
+            "a course whose step is `varying` must give a leaf delay to " *
+                "be scored from a step-keyed record"
+        )
+    )
+    for i in eachindex(courses)
+        courses[i] = _seen_steps(law, individuals[i].course, horizon[i])
+    end
+    return courses
+end
+_course_type(::Type) = Any
+_course_type(::Type{R}) where {R <: NamedTuple} =
+    hasfield(R, :course) ? fieldtype(R, :course) : Any
+_has_varying_step(::Type{<:Sequential{N, C}}) where {N, C} =
+    any(S -> S <: Varying, fieldtypes(C))
+_n_steps(::Sequential{N}) where {N} = length(N)
+# The course records in groups of one type, each with the individuals it holds,
+# as `group_records` sorts records.
+function _course_groups(records::AbstractVector)
+    isconcretetype(eltype(records)) &&
+        return ((; index = collect(eachindex(records)), records),)
+    return Tuple(
+        map(unique(map(typeof, records))) do R
+            index = findall(r -> r isa R, records)
+            return (; index, records = R[records[i] for i in index])
+        end
+    )
+end
+# A record with the type of each of its values, built a field at a time so
+# that every branch is known when it is compiled.
+_settled_record(v) = v
+_settled_record(x::NamedTuple) = _settle_from(x, Val(1), ())
+function _settle_from(x::NamedTuple{K}, ::Val{i}, done) where {K, i}
+    i > length(K) && return NamedTuple{K}(done)
+    return _settle_push(x, Val(i), done, _settled_record(getfield(x, i)))
+end
+function _settle_push(x, ::Val{i}, done, v) where {i}
+    return _settle_from(x, Val(i + 1), (done..., v))
+end
+_reads_as_seen_steps(::Type, ::Type) = false
+Base.@assume_effects :foldable function _reads_as_seen_steps(
+        ::Type{<:Sequential{N, C}}, ::Type{NamedTuple{K, V}}
+    ) where {N, C, K, V}
+    length(K) == length(N) && all(k -> k in N, K) || return false
+    all(F -> F <: Union{Missing, Real}, fieldtypes(V)) || return false
+    return all(fieldtypes(C)) do S
+        S <: UnivariateDistribution && !(S <: AbstractComposedDistribution) &&
+            !(S <: FromEvent)
+    end
+end
+function _seen_steps(::Sequential{N}, course::NamedTuple, follow_up) where {N}
+    times = map(n -> _step_time_or_nan(getfield(course, n)), N)
+    seen, spent, ended = 0, 0.0, false
+    for t in times
+        if isnan(t)
+            ended = true
+        else
+            ended && throw(
+                ArgumentError(
+                    "a course record has a step not seen before one seen; " *
+                        "the steps of a chain are seen in order"
+                )
+            )
+            seen += 1
+            spent += t
+        end
+    end
+    spent <= follow_up || throw(
+        ArgumentError(
+            "a course record's steps end at $spent, after its follow-up " *
+                "$follow_up"
+        )
+    )
+    return _SeenSteps(times, seen, follow_up)
+end
+# A step's time, or `NaN` when it was not seen.
+_step_time_or_nan(::Missing) = NaN
+function _step_time_or_nan(v::Real)
+    t = _data_float(v)
+    isnan(t) && throw(ArgumentError("a course record has a step time NaN"))
+    return t
+end
+
+@inline function _course_logpdf(
+        ::Type{T}, law, course::_SeenSteps, horizon
+    ) where {T}
+    terms = _seen_terms(
+        Tuple(law.components), course.times, course.seen,
+        course.follow_up, 0.0
+    )
+    return _score_term(T, terms)
+end
+_seen_terms(::Tuple{}, ::Tuple{}, seen::Int, D, spent) = false
+@inline function _seen_terms(steps::Tuple, times::Tuple, seen::Int, D, spent)
+    seen == 0 && return logccdf_ad_safe(first(steps), D - spent)
+    t = first(times)
+    return logpdf(first(steps), t) + _seen_terms(
+        Base.tail(steps), Base.tail(times), seen - 1, D, spent + t
+    )
+end
+
+# The scorer reads a tree's table and index one number at a time, so that a
+# backend that follows them never builds a derivative for a whole vector of
+# data.
+_tree_size(table::_TreeTable) = length(table.birth)
+_horizon(table::_TreeTable, i::Int) = table.horizon[i]
+_n_course_groups(::_TreeTable{C}) where {C} = fieldcount(C)
+_course_group_size(t::_TreeTable, ::Val{g}) where {g} =
+    length(t.courses[g].records)
+_course_group_index(t::_TreeTable, ::Val{g}, k::Int) where {g} =
+    t.courses[g].index[k]
+_course_group_record(t::_TreeTable, ::Val{g}, k::Int) where {g} =
+    t.courses[g].records[k]
+_course_covariates(table::_TreeTable, i::Int) = table.course_covariates[i]
+_child_covariates(table::_TreeTable, i::Int) = table.child_covariates[i]
+_child_time(table::_TreeTable, j::Int) = table.times[j]
+_obs_time(table::_TreeTable) = table.obs_time
 
 # Each individual's child rows, as one vector and where each individual's
 # rows start in it, so that a tree's index is a few vectors rather than one
@@ -208,6 +559,16 @@ struct _TreeIndex
     children::_ChildRows
     followed::Vector{Bool}
     outcomes::Vector{Int}
+end
+_is_followed(index::_TreeIndex, i::Int) = index.followed[i]
+_outcome(index::_TreeIndex, j::Int) = index.outcomes[j]
+function _n_child_rows(index::_TreeIndex, i::Int)
+    starts = index.children.starts
+    return starts[i + 1] - starts[i]
+end
+function _child_row(index::_TreeIndex, i::Int, k::Int)
+    c = index.children
+    return c.rows[c.starts[i] + k - 1]
 end
 
 function _tree_index(b::Branching, tree)
@@ -405,18 +766,22 @@ end
 # the density of each gap from time 0 and the chance that no further ancestor
 # had arrived by `obs_time`.
 _seeds_logpdf(::Union{Nothing, AbstractVector}, table, index) = 0.0
-function _seeds_logpdf(seeds::UnivariateDistribution, table, index)
+function _seeds_logpdf(
+        seeds::UnivariateDistribution, table::_TreeTable,
+        index
+    )
     prev = 0.0
     total = 0.0
-    for t in _seed_times(table.birth, index)
+    for t in _seed_times(table, index)
         total += logpdf(_gap_law(seeds, prev), t - prev)
         prev = t
     end
     gap = _gap_law(seeds, prev)
-    return total + logccdf_ad_safe(gap, table.obs_time - prev)
+    return total + logccdf_ad_safe(gap, _obs_time(table) - prev)
 end
 
 # The birth times of the ancestors, in order.
-function _seed_times(birth, index)
+_seed_times(table::_TreeTable, index) = _seed_times(table.birth, index)
+function _seed_times(birth::AbstractVector, index)
     return sort(birth[findall(iszero, index.parents)])
 end

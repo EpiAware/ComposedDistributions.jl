@@ -362,6 +362,62 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 5.0], (Constant(infections_tree),)
     )
 
+    # Drawn outbreaks of several sizes, a case alone among them, read once with
+    # `group_records` so that each score only does the law's arithmetic. A
+    # compiled tape is replayed at other parameters, so the trees, being data,
+    # must not change with them.
+    isolating(θ) = branching(
+        NegativeBinomial(θ[1], 0.4),
+        sequential(
+            :onset => LogNormal(1.5, 0.5), :isolation => Exponential(θ[3])
+        ),
+        compete(
+            :birth => LogNormal(θ[2], 0.5),
+            :isolate => varying(
+                t -> Dirac(t); covariate = :parent_isolation,
+                reference = Dirac(Inf)
+            )
+        )
+    )
+    drawn_law = isolating([1.5, 1.6, 2.0])
+    for observed in (:children, :births)
+        trees = [
+            rand(Xoshiro(s), drawn_law; max_individuals = 12, observed)
+                for s in 1:12
+        ]
+        _push!(
+            "Branching drawn trees read once logpdf, $observed",
+            (θ, groups) -> logpdf(isolating(θ), groups),
+            [1.5, 1.6, 2.0],
+            (Constant(group_records(drawn_law, trees)),)
+        )
+        # The same trees scored one at a time. Their rows have fields that may
+        # be `missing`, as every drawn tree's have.
+        _push!(
+            "Branching drawn trees logpdf, $observed",
+            (θ, trees) -> sum(t -> logpdf(isolating(θ), t), trees),
+            [1.5, 1.6, 2.0], (Constant(trees),)
+        )
+    end
+
+    # An outbreak cut off at day 40, in which a course ends after the cut-off,
+    # so it is not seen. Mooncake once could not score such a tree.
+    cut_law(θ) = branching(
+        NegativeBinomial(0.5, 0.5 / (0.5 + θ[1])), LogNormal(1.5, 0.5),
+        Gamma(2.5, θ[2])
+    )
+    cut_draws = (
+        rand(Xoshiro(s), cut_law([1.2, 2.0]); max_time = 40) for s in 1:200
+    )
+    cut_tree = first(
+        t for t in cut_draws if any(c -> c.course isa Missing, t.individuals)
+    )
+    _push!(
+        "Branching outbreak cut off with an unseen course logpdf",
+        (θ, tree) -> logpdf(cut_law(θ), tree), [1.2, 2.0],
+        (Constant(cut_tree),)
+    )
+
     # A finished outbreak where only infections are seen, and one whose second
     # generation was not followed for contacts, with delays that reach each
     # backend through their AD-safe tails.

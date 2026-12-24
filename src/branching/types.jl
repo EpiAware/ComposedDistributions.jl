@@ -177,3 +177,29 @@ function _check_seeds(seeds)
         )
     )
 end
+
+# The rows of a tree drawn by `rand`, which are data. They read, print and
+# convert as the vector they hold, and cannot be changed in place, so a time
+# put into a drawn tree goes into a new, ordinary table.
+struct _DataTable{R, V <: AbstractVector{R}} <: AbstractVector{R}
+    rows::V
+end
+_DataTable(rows::_DataTable) = rows
+Base.size(t::_DataTable) = size(t.rows)
+Base.IndexStyle(::Type{<:_DataTable}) = IndexLinear()
+Base.@propagate_inbounds Base.getindex(t::_DataTable, i::Int) = t.rows[i]
+Base.showarg(io::IO, t::_DataTable, top::Bool) = Base.showarg(io, t.rows, top)
+Base.setindex!(::_DataTable, v, ::Int) = _throw_data_rows()
+Base.push!(::_DataTable, x) = _throw_data_rows()
+Base.append!(::_DataTable, x) = _throw_data_rows()
+Base.resize!(::_DataTable, ::Integer) = _throw_data_rows()
+Base.deleteat!(::_DataTable, i) = _throw_data_rows()
+Base.empty!(::_DataTable) = _throw_data_rows()
+@noinline function _throw_data_rows()
+    throw(
+        ArgumentError(
+            "the rows of a drawn tree are data and cannot be changed in " *
+                "place; `collect` them first"
+        )
+    )
+end

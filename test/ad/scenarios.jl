@@ -548,12 +548,66 @@ end
     fitted_end(θ) = logpdf(
         law(θ[2]), merge(infections_tree(1.7), (obs_time = 2.3 + θ[1],))
     )
+    # Trees read by `group_records` are data, so reading one with a fitted
+    # time is an error on every backend, never a zero.
+    grouped_infections(θ) = logpdf(
+        law(θ[2]),
+        ComposedDistributions.group_records(
+            law(θ[2]), [infections_tree(θ[1])]
+        )
+    )
+    # A drawn tree's rows are data. To fit a time in one, its rows are first
+    # rebuilt as an ordinary table with plain fields; one whose fields admit
+    # `missing` is scored as data, which Mooncake refuses to follow.
+    using Random: Xoshiro
+    draws = (rand(Xoshiro(s), law(5.0); max_individuals = 6) for s in 1:200)
+    drawn = first(
+        t for t in draws
+            if any(c -> c.parent isa Int && c.n_children === 0, t.individuals)
+    )
+    leaf = findfirst(
+        c -> c.parent isa Int && c.n_children === 0, drawn.individuals
+    )
+    plain_row(x::NamedTuple) =
+        NamedTuple{keys(x)}(map(plain_row, Tuple(values(x))))
+    plain_row(x) = x
+    # Held as tuples, whose types are known, and made into vectors inside.
+    # The leaf's onset is fitted; every row is rebuilt, so that none is the
+    # stored constant.
+    plain_individuals = Tuple(plain_row(c) for c in drawn.individuals)
+    plain_children = Tuple(plain_row(r) for r in drawn.children)
+    fitted_drawn = let rows = plain_individuals, kids = [plain_children...]
+        obs_time, k = drawn.obs_time, leaf
+        function (θ)
+            shift = θ[1] - 1.7
+            individuals = map(rows) do c
+                onset = c.course.onset + (c.id == k ? shift : zero(shift))
+                merge(c, (course = merge(c.course, (; onset)),))
+            end
+            tree = (; individuals = [individuals...], children = kids, obs_time)
+            return logpdf(law(θ[2]), tree)
+        end
+    end
+    open_tree = (;
+        drawn..., individuals = collect(drawn.individuals),
+        children = collect(drawn.children),
+    )
+    open_rows(θ) = logpdf(law(θ[2]), open_tree)
     θ_tree = [1.7, 5.0]
     function slopes(f)
         h = 1.0e-5
         return map(([h, 0.0], [0.0, h])) do e
             (f(θ_tree + e) - f(θ_tree - e)) / 2h
         end
+    end
+    # The right gradient, or an error, but never a wrong one or a zero.
+    function right_or_error(f, backend)
+        g = try
+            gradient(f, backend, θ_tree)
+        catch
+            return true
+        end
+        return isapprox(g, collect(slopes(f)); rtol = 1.0e-6)
     end
     function tree_gradient_matches(f, backend)
         exact = collect(slopes(f))
@@ -625,6 +679,135 @@ end
     active = Enzyme.set_runtime_activity(Enzyme.Forward)
     @test_throws "runtime activity" gradient(
         fitted_infections, AutoEnzyme(mode = active), θ_tree
+    )
+end
+
+@testitem "ForwardDiff: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :forwarddiff] begin
+    using ForwardDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        grouped_infections, AutoForwardDiff(), θ_tree
+    )
+end
+
+@testitem "ReverseDiff: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :reversediff] begin
+    using ReverseDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        grouped_infections, AutoReverseDiff(), θ_tree
+    )
+end
+
+@testitem "ReverseDiff compiled: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :reversediff_compiled] begin
+    using ReverseDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        grouped_infections, AutoReverseDiff(; compile = true), θ_tree
+    )
+end
+
+@testitem "Enzyme reverse: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using Enzyme
+    @test_throws "reads the times of a tree as data" gradient(
+        grouped_infections, AutoEnzyme(mode = Enzyme.Reverse), θ_tree
+    )
+end
+
+@testitem "Enzyme forward: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    using Enzyme
+    @test_throws "reads the times of a tree as data" gradient(
+        grouped_infections, AutoEnzyme(mode = Enzyme.Forward), θ_tree
+    )
+end
+
+@testitem "Mooncake reverse: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using Mooncake
+    @test_throws "Mooncake cannot follow `group_records`" gradient(
+        grouped_infections, AutoMooncake(config = nothing), θ_tree
+    )
+end
+
+@testitem "Mooncake forward: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using Mooncake
+    @test_throws "Mooncake cannot follow `group_records`" gradient(
+        grouped_infections, AutoMooncakeForward(), θ_tree
+    )
+end
+
+@testitem "ForwardDiff: a fitted time put into a drawn tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :forwarddiff] begin
+    using ForwardDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        fitted_drawn, AutoForwardDiff(), θ_tree
+    )
+    @test tree_gradient_matches(open_rows, AutoForwardDiff())
+end
+
+@testitem "ReverseDiff: a fitted time put into a drawn tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :reversediff] begin
+    using ReverseDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        fitted_drawn, AutoReverseDiff(), θ_tree
+    )
+    @test tree_gradient_matches(open_rows, AutoReverseDiff())
+end
+
+@testitem "ReverseDiff compiled: a fitted time put into a drawn tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :reversediff_compiled] begin
+    using ReverseDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        fitted_drawn, AutoReverseDiff(; compile = true), θ_tree
+    )
+    @test tree_gradient_matches(open_rows, AutoReverseDiff(; compile = true))
+end
+
+@testitem "Enzyme reverse: a fitted time put into a drawn tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using Enzyme
+    @test right_or_error(fitted_drawn, AutoEnzyme(mode = Enzyme.Reverse))
+    @test tree_gradient_matches(open_rows, AutoEnzyme(mode = Enzyme.Reverse))
+end
+
+@testitem "Enzyme forward: a fitted time put into a drawn tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    using Enzyme
+    @test right_or_error(fitted_drawn, AutoEnzyme(mode = Enzyme.Forward))
+    @test tree_gradient_matches(open_rows, AutoEnzyme(mode = Enzyme.Forward))
+end
+
+@testitem "Mooncake reverse: a fitted time put into a drawn tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using Mooncake
+    @test tree_gradient_matches(fitted_drawn, AutoMooncake(config = nothing))
+    @test_throws "Mooncake cannot follow a tree whose rows" gradient(
+        open_rows, AutoMooncake(config = nothing), θ_tree
+    )
+end
+
+@testitem "Mooncake forward: a fitted time put into a drawn tree" setup = [
+    FittedTreeAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using Mooncake
+    @test tree_gradient_matches(fitted_drawn, AutoMooncakeForward())
+    @test_throws "Mooncake cannot follow a tree whose rows" gradient(
+        open_rows, AutoMooncakeForward(), θ_tree
     )
 end
 
