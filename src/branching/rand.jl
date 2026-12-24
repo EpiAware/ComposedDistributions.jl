@@ -30,6 +30,9 @@ steps not seen by `obs_time` `missing`).
 `children` has one row per potential child: `parent`, `child` (`missing`
 unless it was born), `outcome` and `time` (from the parent's birth; both
 `missing` when not resolved by `obs_time`).
+Both are tables of data, which read and convert as vectors of named tuples
+but cannot be changed in place: `collect` one to change it, for example to put
+fitted times in, and keep fitted times in fields that are never `missing`.
 
 With `observed = :births` the record keeps only the children that were born,
 as when only born individuals are seen, and `n_children` counts those.
@@ -272,7 +275,7 @@ function _individual_rows(rows::AbstractVector)
             course,
         },
     }
-    return R[R(row) for row in rows]
+    return _DataTable(R[R(row) for row in rows])
 end
 const _ChildRow = NamedTuple{
     (:parent, :child, :outcome, :time),
@@ -281,7 +284,9 @@ const _ChildRow = NamedTuple{
         Union{Missing, Float64},
     },
 }
-_child_rows(rows::AbstractVector) = _ChildRow[_ChildRow(row) for row in rows]
+function _child_rows(rows::AbstractVector)
+    return _DataTable(_ChildRow[_ChildRow(row) for row in rows])
+end
 
 # The type of a field of the rows that admits `missing`: a time when no row
 # has one, and a record of such fields for a course that is a record, which

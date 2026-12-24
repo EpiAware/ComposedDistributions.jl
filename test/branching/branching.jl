@@ -734,3 +734,29 @@ end
         :a_b => G, :b_c => branching(Poisson(2.0), G)
     )
 end
+
+@testitem "branching: a drawn tree's rows read and convert as a vector" setup = [
+    BranchingTrees,
+] begin
+    using DataFrames, Tables
+    b = branching(Poisson(1.5), case, contact)
+    draws = (rand(MersenneTwister(s), b; max_individuals = 8) for s in 1:50)
+    tree = first(t for t in draws if length(t.individuals) > 2)
+    rows = tree.individuals
+    plain = collect(rows)
+    @test plain isa Vector
+    @test isequal(rows, plain)
+    @test sprint(show, MIME("text/plain"), rows) ==
+        sprint(show, MIME("text/plain"), plain)
+    @test sprint(show, rows) == sprint(show, plain)
+    @test_throws "`collect` them first" rows[1] = rows[1]
+    @test_throws "`collect` them first" push!(rows, rows[1])
+    # Through a data frame and back, the tree scores the same.
+    frame = DataFrame(rows)
+    @test nrow(frame) == length(rows)
+    back = (;
+        tree..., individuals = Tables.rowtable(frame),
+        children = Tables.rowtable(DataFrame(tree.children)),
+    )
+    @test logpdf(b, back) ≈ logpdf(b, tree)
+end

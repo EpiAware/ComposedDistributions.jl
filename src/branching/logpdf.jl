@@ -55,8 +55,14 @@ end
 function _read_tree(b::Branching, tree::NamedTuple)
     (; individuals, children, obs_time) = tree
     iszero(_fitted(individuals, children, obs_time)) || _throw_read_fitted()
+    tree = merge(
+        tree, (
+            individuals = _DataTable(individuals),
+            children = _DataTable(children),
+        )
+    )
     index = _tree_index(b, tree)
-    table = _DataTable(_data_table(b, tree, index))
+    table = _data_table(b, tree, index)
     return (; table, index, births = Val(_observed(tree) === :births))
 end
 @noinline function _throw_read_fitted()
@@ -280,7 +286,8 @@ end
 # the course of its parent and from its own, and the time of each potential
 # child from its parent's birth. It is one pointer, which Enzyme can follow as
 # constant.
-mutable struct _TreeTable{C, P, K}
+# `D` is whether the table was read from rows that are data.
+mutable struct _TreeTable{C, P, K, D}
     const obs_time::Float64
     const birth::Vector{Float64}
     const horizon::Vector{Float64}
@@ -291,14 +298,19 @@ mutable struct _TreeTable{C, P, K}
 end
 function _tree_table(b::Branching, tree, index)
     events = b.parent_events
+    tree.individuals isa _DataTable && return _rows_table(
+        b.course, events.course, events.child, tree, index
+    )
     _has_open_times(typeof(tree)) && return _open_table(
         b.course, events.course, events.child, tree, index
     )
     return _tree_table(b.course, events.course, events.child, tree, index)
 end
-# A tree whose rows have a time field that may be `missing`, as every tree
-# from `rand` has, read by its own call: Mooncake cannot follow such rows, so
-# it reads them as data (see its extension).
+# A tree whose rows are data, as from `rand`, and a table a user built whose
+# rows have a time field that may be `missing`, each read by its own call:
+# Mooncake reads the first as data and cannot follow the second (see its
+# extension).
+_rows_table(args...) = _tree_table(args...)
 _open_table(args...) = _tree_table(args...)
 _has_open_times(::Type) = false
 Base.@assume_effects :foldable function _has_open_times(
@@ -328,9 +340,14 @@ function _tree_table(
             _covariates_at(course_events, times[k], birth[i] - birth[k])
     end
     courses = _read_courses(law, course_covariates, individuals, horizon)
-    return _TreeTable(
+    child_covariates = [_covariates_at(child_events, t, 0.0) for t in times]
+    D = individuals isa _DataTable
+    T = _TreeTable{
+        eltype(courses), eltype(course_covariates), eltype(child_covariates), D,
+    }
+    return T(
         _data_float(obs_time), birth, horizon, courses, course_covariates,
-        [_covariates_at(child_events, t, 0.0) for t in times],
+        child_covariates,
         Float64[_data_float(_slot_time(c.time)) for c in children]
     )
 end
@@ -450,20 +467,7 @@ end
 
 # The scorer reads a tree's table and index one number at a time, so that a
 # backend that follows them never builds a derivative for a whole vector of
-# data. A table that `group_records` read is held as data, which no backend
-# follows.
-struct _DataTable{T <: _TreeTable}
-    table::T
-end
-for f in (:_tree_size, :_obs_time)
-    @eval $f(t::_DataTable) = $f(t.table)
-end
-for f in (
-        :_horizon, :_course_record, :_course_covariates, :_child_covariates,
-        :_child_time,
-    )
-    @eval $f(t::_DataTable, i::Int) = $f(t.table, i)
-end
+# data.
 _tree_size(table::_TreeTable) = length(table.birth)
 _horizon(table::_TreeTable, i::Int) = table.horizon[i]
 _course_record(table::_TreeTable, i::Int) = table.courses[i]
@@ -714,7 +718,7 @@ end
 # had arrived by `obs_time`.
 _seeds_logpdf(::Union{Nothing, AbstractVector}, table, index) = 0.0
 function _seeds_logpdf(
-        seeds::UnivariateDistribution, table::Union{_TreeTable, _DataTable},
+        seeds::UnivariateDistribution, table::_TreeTable,
         index
     )
     prev = 0.0
@@ -729,7 +733,6 @@ end
 
 # The birth times of the ancestors, in order.
 _seed_times(table::_TreeTable, index) = _seed_times(table.birth, index)
-_seed_times(t::_DataTable, index) = _seed_times(t.table, index)
 function _seed_times(birth::AbstractVector, index)
     return sort(birth[findall(iszero, index.parents)])
 end

@@ -44,6 +44,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _child_covariates, _child_time, _obs_time, _is_followed, _outcome,
     _n_child_rows, _child_row, _seed_times, _SeenSteps, _CountTally,
     _tally_size, _tally_count, _tally_times, _count_tally, _open_table,
+    _rows_table,
     _elapsed_paths,
     AbstractOneOf,
     _throw_unflatten_dimmismatch,
@@ -126,31 +127,49 @@ for f in (_tally_count, _tally_times)
     }
 end
 
-# A table that `group_records` read is data, and the scorer reads it one
-# number at a time through these. A table read inside the differentiated
-# function is followed, so that a fitted time in a tree has its derivative.
+# The rows of a drawn tree, and a table read from them, are data, and the
+# scorer reads such a table one number at a time through these. A table read
+# from rows a user built is followed, so that a fitted time has its derivative.
+const _RowsTable = _TreeTable{<:Any, <:Any, <:Any, true}
 Mooncake.tangent_type(::Type{<:_DataTable}) = Mooncake.NoTangent
+Mooncake.tangent_type(::Type{<:_RowsTable}) = Mooncake.NoTangent
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_rows_table), Any, Any, Any, Any, Any,
+}
 for f in (_tree_size, _obs_time)
-    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(f), _DataTable}
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(f), _RowsTable}
 end
 for f in (_horizon, _course_covariates, _child_covariates, _child_time)
     Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-        typeof(f), _DataTable, Int,
+        typeof(f), _RowsTable, Int,
     }
 end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_course_record), _DataTable{<:_TreeTable{<:_SeenSteps}}, Int,
+    typeof(_course_record), _TreeTable{<:_SeenSteps, <:Any, <:Any, true}, Int,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_seed_times), _DataTable, _TreeIndex,
+    typeof(_seed_times), _RowsTable, _TreeIndex,
 }
 
 # Mooncake cannot follow a vector of rows with a field of type
-# `Union{Missing, Float64}`, so a tree with such rows, as every tree from
-# `rand` has, is read as data.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+# `Union{Missing, Float64}`, so a table a user built with one is an error.
+@noinline function _throw_open_rows()
+    throw(
+        ArgumentError(
+            "Mooncake cannot follow a tree whose rows a user built with a " *
+                "time field that may be `missing`: for a tree that is data, " *
+                "read it with `group_records`; for fitted times, keep them " *
+                "in a field that is never `missing`"
+        )
+    )
+end
+Mooncake.@is_primitive Mooncake.DefaultCtx Tuple{
     typeof(_open_table), Any, Any, Any, Any, Any,
 }
+Mooncake.rrule!!(::Mooncake.CoDual{typeof(_open_table)}, ::Vararg{Any, 5}) =
+    _throw_open_rows()
+Mooncake.frule!!(::Mooncake.Dual{typeof(_open_table)}, ::Vararg{Any, 5}) =
+    _throw_open_rows()
 
 # Mooncake cannot tell trees that are data from trees with a fitted time, so
 # it refuses to follow `group_records`, which reads them as data.
