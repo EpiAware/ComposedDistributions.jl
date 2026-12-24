@@ -99,7 +99,8 @@ function _selected_logprob(
     _observation_of(Val(E), Val(on), record_obs) isa _Unseen &&
         _throw_unselected_record(on)
     lo = _selection_lower(row, origin, D)
-    obs = _selection_observations(Val(E), Val(on), origin, _Window(lo, D))
+    selected = _Window(lo, _until(D, d))
+    obs = _selection_observations(Val(E), Val(on), origin, selected)
     return _loglik_of_observations(d, obs)
 end
 

@@ -1404,6 +1404,26 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
     end
 
+    # Steps with no density: a fixed time that is fitted, and a count of days.
+    whole_days = (
+        onset = 0.0, admit = 2.0, test = 4.0, out = 7.0, interval = 1.0,
+    )
+    _push!(
+        "Daily record of a chain with a fixed and a counted step",
+        (θ, r) -> logpdf(
+            sequential(
+                :onset_admit => Gamma(θ[1], 1.5), :admit_test => Dirac(θ[2]),
+                :test_out => Poisson(θ[3])
+            ), r
+        ) + logpdf(
+            sequential(
+                :onset_admit => Dirac(θ[2]), :admit_test => Poisson(θ[3]),
+                :test_out => Exponential(θ[1])
+            ), r
+        ),
+        [2.0, 1.7, 2.5], (Constant(whole_days),)
+    )
+
     # Records that saw different outcomes, one of them at a fitted time.
     _push!(
         "Compete rows of two outcomes with a fitted time",
