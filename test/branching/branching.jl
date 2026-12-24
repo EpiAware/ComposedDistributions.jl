@@ -652,3 +652,44 @@ end
         :a_b => G, :b_c => branching(Poisson(2.0), G)
     )
 end
+
+@testitem "a parent's event is timed from its birth in any course" begin
+    using ComposedDistributions, Distributions, Random
+
+    C = ComposedDistributions
+    D = Dirac
+    race = compete(:x => D(2.0), :y => D(9.0))
+    chain = sequential(:c => D(1.0), :r => race, :d => D(4.0))
+    fork = parallel(:c => D(1.0), :r => race, :d => D(4.0))
+    # Each course with the time since birth of every event, added up by hand.
+    cases = (
+        parallel(:a => D(3.0), :b => chain) =>
+            (a = 3.0, b_c = 1.0, b_r = 3.0, b_d = 7.0),
+        sequential(:a => D(3.0), :b => fork, :e => D(0.5)) =>
+            (a = 3.0, b_c = 4.0, b_r = 5.0, b_d = 7.0, e = 3.5),
+        sequential(:a => D(3.0), :b => chain, :e => D(0.5)) =>
+            (a = 3.0, b_c = 4.0, b_r = 6.0, b_d = 10.0, e = 10.5),
+        parallel(:a => race, :b => parallel(:c => D(1.0), :d => chain)) =>
+            (a = 2.0, b_c = 1.0, b_d_c = 1.0, b_d_r = 3.0, b_d_d = 7.0),
+        sequential(:a => race, :b => sequential(:c => fork, :d => D(1.0))) =>
+            (a = 2.0, b_c_c = 3.0, b_c_r = 4.0, b_c_d = 6.0, b_d = 3.0),
+    )
+    for (law, times) in cases, name in keys(times)
+        # A child born exactly at the event is born at the event's time.
+        child = varying(
+            t -> D(t); covariate = Symbol(:parent_, name), reference = D(Inf)
+        )
+        b = branching(D(1), law, child)
+        tree = rand(Xoshiro(1), b; max_generations = 1, max_time = 50.0)
+        @test tree.children[1].time == times[name]
+        # Follow-up hides what comes after it, branch by branch.
+        early = rand(Xoshiro(1), b; max_generations = 1, max_time = 3.2)
+        seen = map(!=(Inf), C._course_times(law, early.individuals[1].course))
+        @test seen == map(<=(3.2), times)
+        # A forecast draws the rest from there.
+        full = rand(
+            Xoshiro(2), b; given = early, max_generations = 1, max_time = 50.0
+        )
+        @test C._course_times(law, full.individuals[1].course) == times
+    end
+end

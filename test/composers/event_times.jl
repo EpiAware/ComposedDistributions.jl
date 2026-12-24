@@ -136,6 +136,14 @@ end
     @test times.admit_out.recover == 5.5
     @test isequal(event_increments(tree, times), draw)
 
+    # A chain goes on from the outcome that occurred.
+    longer = sequential(tree.components..., Gamma(1.0, 1.0))
+    draw = (step_1 = 2.0, step_2 = draw.admit_out, step_3 = 1.0)
+    times = event_times(longer, draw)
+    @test times.step_3 == 6.5
+    @test isequal(event_increments(longer, times), draw)
+    @inferred event_times(longer, draw)
+
     side = compose(
         (
             infection_onset = LogNormal(1.5, 0.5),

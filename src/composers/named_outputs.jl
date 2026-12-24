@@ -76,11 +76,8 @@ _output_names(d::Union{Sequential, Parallel}) = _value_names(d)
 # Names from nested levels are joined into a single dotted-underscore path
 # (`:r1_step_1`) so a positional default repeated across nesting levels still
 # yields unique NamedTuple keys (a leaf at the top level keeps its bare name).
-_value_names(d::Union{Sequential, Parallel}) = _value_names_of(typeof(d))
-
-# Read from the tree's type only, so a concrete tree's names fold to a
-# constant (see `_event_names_of`).
-Base.@assume_effects :foldable function _value_names_of(::Type{T}) where {T}
+# Read from the tree's type only (see `_value_names`).
+function _value_names_of(::Type{T}) where {T}
     out = Symbol[]
     for (name, C) in zip(_node_names(T), _child_types(T))
         _append_value_names!(out, (name,), C)
@@ -108,6 +105,12 @@ end
 function _join_value_path(path::Tuple)
     return length(path) == 1 ? path[1] :
         Symbol(join(string.(path), "_"))
+end
+
+# Generated, so that a tree's names are a constant to every compiler: Enzyme's
+# can otherwise lose them, and with them the type of a score.
+@generated function _value_names(::T) where {T <: Union{Sequential, Parallel}}
+    return _value_names_of(T)
 end
 
 # --- per-endpoint names of a Parallel (the multivariate marginal) -----------
