@@ -313,6 +313,8 @@ include("branching/rand.jl")
 include("branching/logpdf.jl")
 include("branching/truncated.jl")
 include("branching/summaries.jl")
+# The births of a child that reads one of its parent's events, averaged over it.
+include("composers/parent_average.jl")
 # `flat_dimension` / `reconstruct` for a plain or truncated distribution and
 # for this package's wrappers standing on their own. After every wrapper type.
 include("composers/fit_codec.jl")

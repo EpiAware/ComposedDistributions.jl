@@ -261,6 +261,9 @@ struct Varying{F, D} <: UnivariateDistribution{Continuous}
     "The distribution used when no context is supplied."
     reference::D
 end
+# A type such as `Dirac` is held as itself, so that what it gives is inferred.
+Varying(f::Type{T}, covariate::Symbol, reference::D) where {T, D} =
+    Varying{Type{T}, D}(f, covariate, reference)
 
 @doc """
 

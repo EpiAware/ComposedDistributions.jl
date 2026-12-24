@@ -1729,6 +1729,30 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ()
     )
 
+    # Contacts blocked when their parent isolates, which is an average over the
+    # time of isolation, in a course that may end otherwise.
+    function blocked_births(θ)
+        b = branching(
+            Poisson(1.5),
+            sequential(
+                :onset => LogNormal(θ[1], 0.5), :isolation => Gamma(2.0, θ[2])
+            ),
+            compete(
+                :birth => Gamma(θ[3], θ[4]),
+                :blocked => varying(
+                    Dirac; covariate = :parent_isolation,
+                    reference = Dirac(Inf)
+                )
+            )
+        )
+        ops = lower(b, Expectation; max_delay = 30, cutoff = nothing)
+        return sum(ops.birth(ones(20); add = ops.seeds(20)))
+    end
+    _push!(
+        "Expected births of a child that reads its parent's event",
+        blocked_births, [1.0, 1.5, 2.0, 2.5], ()
+    )
+
     return out
 end
 
