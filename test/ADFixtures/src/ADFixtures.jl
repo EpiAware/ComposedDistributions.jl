@@ -286,7 +286,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 compete(
                     :birth => Exponential(θ[2]),
                     :isolate => varying(
-                        t -> Dirac(t); covariate = :parent_isolation,
+                        Dirac; covariate = :parent_isolation,
                         reference = Dirac(Inf)
                     )
                 )
@@ -353,7 +353,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 compete(
                     :birth => Exponential(θ[2]),
                     :isolate => varying(
-                        t -> Dirac(t); covariate = :parent_isolation,
+                        Dirac; covariate = :parent_isolation,
                         reference = Dirac(Inf)
                     )
                 )
@@ -374,7 +374,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         compete(
             :birth => LogNormal(θ[2], 0.5),
             :isolate => varying(
-                t -> Dirac(t); covariate = :parent_isolation,
+                Dirac; covariate = :parent_isolation,
                 reference = Dirac(Inf)
             )
         )

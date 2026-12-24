@@ -37,7 +37,7 @@ using AlgebraOfGraphics, CairoMakie
 
 division = Gamma(4.0, 2.5)
 daughter = varying(
-    t -> Dirac(t); covariate = :parent_course, reference = Dirac(Inf)
+    Dirac; covariate = :parent_course, reference = Dirac(Inf)
 )
 cells = branching(Dirac(2), division, daughter)
 
@@ -115,9 +115,16 @@ case = sequential(
     :onset => LogNormal(1.5, 0.5), :isolation => Exponential(2.0)
 )
 isolation_blocker = varying(
-    t -> Dirac(t); covariate = :parent_isolation, reference = Dirac(Inf)
+    Dirac; covariate = :parent_isolation, reference = Dirac(Inf)
 )
 contact = compete(:birth => Exponential(5.0), :isolate => isolation_blocker)
+
+# The blocker is `Dirac` itself, a cut-off at the isolation time.
+# Before `obs_time` it acts the same whether a case isolates after `obs_time`
+# or never, so a tree with an isolation not yet seen is scored exactly.
+# A contact that reads the isolation time any other way, say a generation time
+# that shortens with it, would need its score averaged over when the isolation
+# happens, so `logpdf` gives an error for such a tree.
 offspring = NegativeBinomial(0.5, 0.5 / (0.5 + 3.0))
 
 b = branching(offspring, case, contact)

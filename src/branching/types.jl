@@ -72,10 +72,16 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
     function Branching(
             offspring::O, course::C, child::K, seeds::S
         ) where {O, C, K, S}
+        course_events = _parent_events(course, course)
+        child_events = _parent_events(child, course)
         events = _ParentEvents(
             (
-                course = _parent_events(course, course),
-                child = _parent_events(child, course),
+                course = course_events,
+                child = child_events,
+                open = (
+                    course = _open_parent_reads(course, course_events),
+                    child = _open_parent_reads(child, child_events),
+                ),
             )
         )
         return new{O, C, K, S}(offspring, course, child, seeds, events)
@@ -111,7 +117,12 @@ A child's trees read its parent's course through covariates named
 `parent_<event>`, with [`varying`](@ref) leaves: the parent's event times from
 the parent's birth for `child`, and from the child's birth for `course`.
 A course that is a single delay is the event `course`.
-A parent's event that did not happen, or was not seen, is `Inf`.
+A parent's event that did not happen is `Inf`.
+One not seen by a record's `obs_time` is read as `Inf` only by a cut-off at
+it, `varying(Dirac; covariate = :parent_<event>, reference = Dirac(Inf))`,
+which acts the same before `obs_time` whether the event comes later or never.
+Any other read of such an event is an error when the tree is scored, as its
+score would need to average over when the event happens.
 Any other covariate is an error.
 
 Ancestors (individuals with no parent) arrive by `seeds`: one at time 0 by

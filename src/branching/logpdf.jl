@@ -15,7 +15,9 @@ A potential child resolved by `obs_time` scores its outcome at its time; one
 not resolved scores the probability that no outcome had happened by then.
 A course step not seen by `obs_time` scores its survival, as for any Composed
 record.
-A parent's course event not seen enters its children's trees as `Inf`.
+A parent's course event not seen enters its children's trees as `Inf` when
+they read it only as a cut-off, `varying(Dirac; ...)`, and is an error
+otherwise (see [`branching`](@ref)).
 
 Individual ids can be any distinct values, and the rows can be in any order.
 An individual's `n_children` is the number of its rows in `children`, or
@@ -607,11 +609,60 @@ function _tree_index(b::Branching, tree)
     ancestors = [c for (c, k) in zip(individuals, parents) if k == 0]
     _check_seeds(b.seeds, ancestors, obs_time)
     followed = Bool[!(c.n_children isa Missing) for c in individuals]
+    _check_unseen_reads(b, tree, parents, mine, followed)
     names = _child_outcomes(b.child)
     outcomes = Int[
         something(findfirst(n -> n === c.outcome, names), 0) for c in children
     ]
     return _TreeIndex(parents, mine, followed, outcomes)
+end
+
+# A parent's event not seen by `obs_time` may still happen after it. A child
+# or a course that reads it other than as a cut-off would need its score
+# averaged over when it happens, so such a tree is an error; one that reads
+# no such event is scored as it is.
+function _check_unseen_reads(b::Branching, tree, parents, mine, followed)
+    events = b.parent_events
+    open = events.open
+    isempty(open.course) && isempty(open.child) && return nothing
+    (; individuals, obs_time) = tree
+    births = _observed(tree) === :births
+    unseen = [
+        _unseen_events(
+            b.course, c.course, _break_value(obs_time - c.birth_time)
+        ) for c in individuals
+    ]
+    for (i, c) in enumerate(individuals)
+        if followed[i] && (births || !isempty(mine[i]))
+            _check_open(open.child, events.child, unseen[i], :child, c.id)
+        end
+        k = parents[i]
+        k == 0 ||
+            _check_open(open.course, events.course, unseen[k], :course, c.id)
+    end
+    return nothing
+end
+function _check_open(names, events, unseen, whose, id)
+    for n in names
+        e = events[n]
+        get(unseen, e, false) && _throw_unseen(whose, id, n, e)
+    end
+    return nothing
+end
+@noinline function _throw_unseen(whose, id, name, event)
+    reader = whose === :child ? "the children of individual $id read" :
+        "the course of individual $id reads"
+    throw(
+        ArgumentError(
+            "$reader `$name`, the time of a parent's event " *
+                "$(repr(event)) that was not seen by `obs_time`; the " *
+                "score would need to average over when that event happens " *
+                "after `obs_time`, which `branching` does not do yet. A " *
+                "child or a course that only stops at the event can read " *
+                "it as `varying(Dirac; covariate = $(repr(name)), " *
+                "reference = Dirac(Inf))`, which is exact here"
+        )
+    )
 end
 
 # The row of each individual by its id. Ids that number the rows are their own

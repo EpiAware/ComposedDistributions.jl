@@ -515,7 +515,7 @@ end
         compete(
             :birth => Exponential(m),
             :isolate => varying(
-                t -> Dirac(t); covariate = :parent_isolation,
+                Dirac; covariate = :parent_isolation,
                 reference = Dirac(Inf)
             )
         )
@@ -743,6 +743,123 @@ end
     @test_throws "Mooncake cannot follow `group_records`" gradient(
         grouped_infections, AutoMooncakeForward(), θ_tree
     )
+end
+
+# A tree with a parent's isolation not yet seen: a child that reads it as a
+# cut-off is scored, with its gradient, and one that reads it otherwise is an
+# error on every backend, never a number.
+@testsnippet UnseenEventAD begin
+    using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
+    using ADTypes: AutoMooncakeForward, AutoReverseDiff
+    using ComposedDistributions
+    using DifferentiationInterface: gradient
+    using Distributions: Dirac, Exponential, LogNormal, Poisson, logpdf,
+        truncated
+
+    course = sequential(
+        :onset => LogNormal(1.5, 0.5), :isolation => Exponential(2.0)
+    )
+    cut_law(m) = branching(
+        Poisson(3.0), course,
+        compete(
+            :birth => Exponential(m),
+            :isolate => varying(
+                Dirac; covariate = :parent_isolation, reference = Dirac(Inf)
+            )
+        )
+    )
+    open_law(m) = branching(
+        Poisson(3.0), course,
+        varying(
+            t -> isinf(t) ? Exponential(m) :
+                truncated(Exponential(m); upper = t);
+            covariate = :parent_isolation, reference = Exponential(m)
+        )
+    )
+    case(id, parent, time, onset, n) = (;
+        id, parent, birth_time = time, n_children = n,
+        course = (; onset, isolation = missing),
+    )
+    unseen_tree = (
+        individuals = [
+            case(1, missing, 0.0, 1.0, 1), case(2, 1, 1.5, missing, missing),
+        ],
+        children = [(parent = 1, child = 2, outcome = :birth, time = 1.5)],
+        obs_time = 3.0,
+    )
+    θ_unseen = [2.0]
+    cut_score(θ) = logpdf(cut_law(θ[1]), unseen_tree)
+    open_score(θ) = logpdf(open_law(θ[1]), unseen_tree)
+    function cut_gradient_matches(backend)
+        h = 1.0e-6
+        exact = (cut_score(θ_unseen .+ h) - cut_score(θ_unseen .- h)) / 2h
+        g = gradient(cut_score, backend, θ_unseen)
+        return isapprox(only(g), exact; rtol = 1.0e-6)
+    end
+    function refuses_unseen(backend)
+        try
+            gradient(open_score, backend, θ_unseen)
+        catch e
+            return occursin("varying(Dirac", sprint(showerror, e))
+        end
+        return false
+    end
+end
+
+@testitem "ForwardDiff: a parent's event not seen" setup = [
+    UnseenEventAD,
+] tags = [:ad, :forwarddiff] begin
+    using ForwardDiff
+    @test cut_gradient_matches(AutoForwardDiff())
+    @test refuses_unseen(AutoForwardDiff())
+end
+
+@testitem "ReverseDiff: a parent's event not seen" setup = [
+    UnseenEventAD,
+] tags = [:ad, :reversediff] begin
+    using ReverseDiff
+    @test cut_gradient_matches(AutoReverseDiff())
+    @test refuses_unseen(AutoReverseDiff())
+end
+
+@testitem "ReverseDiff compiled: a parent's event not seen" setup = [
+    UnseenEventAD,
+] tags = [:ad, :reversediff_compiled] begin
+    using ReverseDiff
+    @test cut_gradient_matches(AutoReverseDiff(; compile = true))
+    @test refuses_unseen(AutoReverseDiff(; compile = true))
+end
+
+@testitem "Enzyme reverse: a parent's event not seen" setup = [
+    UnseenEventAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using Enzyme
+    @test cut_gradient_matches(AutoEnzyme(mode = Enzyme.Reverse))
+    @test refuses_unseen(AutoEnzyme(mode = Enzyme.Reverse))
+end
+
+@testitem "Enzyme forward: a parent's event not seen" setup = [
+    UnseenEventAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    using Enzyme
+    @test cut_gradient_matches(AutoEnzyme(mode = Enzyme.Forward))
+    @test refuses_unseen(AutoEnzyme(mode = Enzyme.Forward))
+end
+
+@testitem "Mooncake reverse: a parent's event not seen" setup = [
+    UnseenEventAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using Mooncake
+    @test cut_gradient_matches(AutoMooncake(config = nothing))
+    @test refuses_unseen(AutoMooncake(config = nothing))
+end
+
+@testitem "Mooncake forward: a parent's event not seen" setup = [
+    UnseenEventAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using Mooncake
+    @test cut_gradient_matches(AutoMooncakeForward())
+    @test refuses_unseen(AutoMooncakeForward())
 end
 
 @testitem "ForwardDiff: a fitted time put into a drawn tree" setup = [

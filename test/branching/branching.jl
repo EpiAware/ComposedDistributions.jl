@@ -5,7 +5,7 @@
     gt = Exponential(5.0)
     # Isolation of the parent blocks its children from then on.
     blocker = varying(
-        t -> Dirac(t); covariate = :parent_isolation, reference = Dirac(Inf)
+        Dirac; covariate = :parent_isolation, reference = Dirac(Inf)
     )
     contact = compete(:birth => gt, :isolate => blocker)
     case = sequential(
@@ -560,7 +560,7 @@ end
     # infect within a window.
     blocked = compete(
         :birth => gap, :isolate => varying(
-            t -> Dirac(t); covariate = :parent_isolation,
+            Dirac; covariate = :parent_isolation,
             reference = Dirac(Inf)
         )
     )
@@ -596,6 +596,10 @@ end
         return total
     end
 
+    reads_unseen(tree) = any(tree.individuals) do c
+        c.parent !== missing && !seen(tree.individuals[c.parent].course.onset)
+    end
+
     laws = (
         (chain, by_chain, blocked, by_blocked),
         (linked, by_linked, blocked, by_blocked),
@@ -609,6 +613,12 @@ end
 
         law = branching(offspring, case, contact)
         tree = rand(Xoshiro(seed), law; max_individuals = 60, stop...)
+        # A linked onset read from a parent's onset not yet seen would need
+        # its score averaged over when that onset comes, so it is an error.
+        if case === linked && reads_unseen(tree)
+            @test_throws "varying(Dirac" logpdf(law, tree)
+            continue
+        end
         @test logpdf(law, tree) ≈ by_hand(tree, by_course, by_contact)
         rows = shuffle(Xoshiro(seed), tree.individuals)
         shuffled = merge(tree, (individuals = rows,))
@@ -703,7 +713,7 @@ end
 
     G = Gamma(2.0, 1.0)
     reads(name) = varying(
-        t -> Dirac(t); covariate = name, reference = Dirac(Inf)
+        Dirac; covariate = name, reference = Dirac(Inf)
     )
     child(name) = compete(:birth => G, :blocked => reads(name))
     course = sequential(
@@ -785,7 +795,7 @@ end
     for (law, times) in cases, name in keys(times)
         # A child born exactly at the event is born at the event's time.
         child = varying(
-            t -> D(t); covariate = Symbol(:parent_, name), reference = D(Inf)
+            D; covariate = Symbol(:parent_, name), reference = D(Inf)
         )
         b = branching(D(1), law, child)
         tree = rand(Xoshiro(1), b; max_generations = 1, max_time = 50.0)
@@ -800,4 +810,130 @@ end
         )
         @test C._course_times(law, full.individuals[1].course) == times
     end
+end
+
+@testitem "a parent's event not seen is read only as a cut-off" begin
+    using ComposedDistributions, Distributions
+
+    G = LogNormal(1.6, 0.5)
+    INC = LogNormal(1.5, 0.5)
+    # One case born at 0 and its one child, born at 2, seen to day 3.
+    tree(course, child_course = course) = (;
+        individuals = [
+            (
+                id = 1, parent = missing, birth_time = 0.0, course,
+                n_children = 1,
+            ),
+            (
+                id = 2, parent = 1, birth_time = 2.0,
+                course = child_course, n_children = missing,
+            ),
+        ],
+        children = [(parent = 1, child = 2, outcome = :birth, time = 2.0)],
+        obs_time = 3.0,
+    )
+    unseen(f) = (@test_throws "varying(Dirac" f())
+    cut(name) = varying(Dirac; covariate = name, reference = Dirac(Inf))
+
+    # Infection timed from the infector's onset, which can come first. With
+    # the onset not seen the score averages over when it comes; by hand it is
+    # -4.56977, which `branching` does not give yet, so it is an error.
+    from_onset = varying(
+        o -> isinf(o) ? Dirac(Inf) :
+            truncated(Gamma(4.0, 1.0) + (o - 3.0); lower = 0.0);
+        covariate = :parent_course, reference = Dirac(Inf)
+    )
+    b = branching(Poisson(1.0), INC, from_onset)
+    unseen(() -> logpdf(b, tree(missing)))
+    unseen(() -> ComposedDistributions.group_records(b, [tree(missing)]))
+    @test isfinite(logpdf(b, tree(2.5, missing)))
+    # A case whose children are not followed reads nothing.
+    alone = (;
+        individuals = [
+            (
+                id = 1, parent = missing, birth_time = 0.0, course = missing,
+                n_children = missing,
+            ),
+        ],
+        children = NamedTuple[], obs_time = 3.0,
+    )
+    @test logpdf(b, alone) ≈ logccdf(INC, 3.0)
+
+    # A cut-off is exact, as one at an event after day 3 acts as one never.
+    stopped = branching(
+        Poisson(1.0), INC, compete(:birth => G, :stop => cut(:parent_course))
+    )
+    never = branching(
+        Poisson(1.0), INC, compete(:birth => G, :stop => Dirac(Inf))
+    )
+    @test logpdf(stopped, tree(missing)) ≈ logpdf(never, tree(missing))
+    # It is known by its type: the same cut-off as a function is an error.
+    as_function = varying(
+        t -> Dirac(t); covariate = :parent_course, reference = Dirac(Inf)
+    )
+    b = branching(
+        Poisson(1.0), INC, compete(:birth => G, :stop => as_function)
+    )
+    unseen(() -> logpdf(b, tree(missing)))
+    # So is a cut-off that is truncated.
+    b = branching(
+        Poisson(1.0), INC,
+        compete(:birth => G, :stop => truncated(cut(:parent_course); upper = 9))
+    )
+    unseen(() -> logpdf(b, tree(missing)))
+
+    # A race course: an outcome that lost is no event to wait for.
+    race = compete(:recover => Exponential(2.0), :isolate => Exponential(3.0))
+    shorter = varying(
+        t -> isinf(t) ? G : truncated(G; upper = t + 1.0);
+        covariate = :parent_isolate, reference = G
+    )
+    b = branching(Poisson(1.0), race, shorter)
+    recovered = (origin = 0.0, recover = 1.0, isolate = missing)
+    open = (origin = 0.0, recover = missing, isolate = missing)
+    @test isfinite(logpdf(b, tree(recovered)))
+    unseen(() -> logpdf(b, tree(open)))
+
+    # A chain: a step not seen and every step after it.
+    chain = sequential(:onset => Exponential(2.0), :iso => Exponential(1.0))
+    reads(name) = varying(
+        t -> isinf(t) ? G : truncated(G; upper = t + 1.0);
+        covariate = name, reference = G
+    )
+    onset_only = (onset = 1.0, iso = missing)
+    @test isfinite(
+        logpdf(
+            branching(Poisson(1.0), chain, reads(:parent_onset)),
+            tree(onset_only)
+        )
+    )
+    unseen(
+        () -> logpdf(
+            branching(Poisson(1.0), chain, reads(:parent_iso)), tree(onset_only)
+        )
+    )
+    unseen(
+        () -> logpdf(
+            branching(Poisson(1.0), chain, reads(:parent_onset)),
+            tree((onset = missing, iso = missing))
+        )
+    )
+    @test isfinite(
+        logpdf(
+            branching(
+                Poisson(1.0), chain,
+                compete(:birth => G, :stop => cut(:parent_iso))
+            ),
+            tree((onset = missing, iso = missing))
+        )
+    )
+
+    # A child's course that reads its parent's course.
+    later = varying(
+        t -> isinf(t) ? INC : truncated(INC; upper = t + 5.0);
+        covariate = :parent_course, reference = INC
+    )
+    b = branching(Poisson(1.0), later, G)
+    @test_throws "the course of individual 2" logpdf(b, tree(missing))
+    @test isfinite(logpdf(b, tree(2.5, missing)))
 end
