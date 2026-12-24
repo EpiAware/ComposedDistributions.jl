@@ -58,6 +58,7 @@ pages = [
             "ComposableRecurrences" => "extensions/composable-recurrences.md",
             "ComposableRecurrences + LoweredDistributions" => "extensions/lowered-distributions.md",
             "EnzymeCore" => "extensions/enzyme-core.md",
+            "ForwardDiff" => "extensions/forward-diff.md",
             "Mooncake" => "extensions/mooncake.md",
             "ReverseDiff" => "extensions/reverse-diff.md",
         ],
