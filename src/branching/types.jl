@@ -72,16 +72,10 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
     function Branching(
             offspring::O, course::C, child::K, seeds::S
         ) where {O, C, K, S}
-        course_events = _parent_events(course, course)
-        child_events = _parent_events(child, course)
         events = _ParentEvents(
             (
-                course = course_events,
-                child = child_events,
-                open = (
-                    course = _open_parent_reads(course, course_events),
-                    child = _open_parent_reads(child, child_events),
-                ),
+                course = _parent_events(course, course),
+                child = _parent_events(child, course),
             )
         )
         return new{O, C, K, S}(offspring, course, child, seeds, events)

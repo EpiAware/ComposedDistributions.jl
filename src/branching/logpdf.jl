@@ -623,7 +623,10 @@ end
 # no such event is scored as it is.
 function _check_unseen_reads(b::Branching, tree, parents, mine, followed)
     events = b.parent_events
-    open = events.open
+    open = (
+        course = _open_parent_reads(b.course, events.course),
+        child = _open_parent_reads(b.child, events.child),
+    )
     isempty(open.course) && isempty(open.child) && return nothing
     (; individuals, obs_time) = tree
     births = _observed(tree) === :births
