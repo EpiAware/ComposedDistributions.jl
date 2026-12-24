@@ -39,6 +39,11 @@ Daily data has `interval = 1`, so `admit = 2.0` means the admission happened on 
 
 Double interval censoring needs nothing extra: the origin event's window and the later event's window are both windows on event times.
 A chain censors its observed event times, not its steps.
+A step built with `primary_censored` or `double_interval_censored` has had its start censored already, so a record that gives that start as a window is an error.
+
+A step can also take whole days only, as a `Poisson` does, or one fixed time, as a `Dirac` does.
+The likelihood then sums over the values that end in the window.
+A value on day 3 is in `[3, 4)` and not in `[2, 3)`.
 
 ## How a record is scored
 

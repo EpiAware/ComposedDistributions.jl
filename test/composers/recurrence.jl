@@ -754,3 +754,26 @@ end
     # So the derivative in `a` is S(a) - f(a) times the weighted days.
     @test ForwardDiff.derivative(weighted, a) ≈ ccdf(g, a) - pdf(g, a) * days
 end
+
+@testitem "Expectation lowering: a fixed step off the whole lags" setup = [
+    RecurrenceTrees,
+] begin
+    using ComposedDistributions, ComposableRecurrences, CensoredDistributions
+    using Distributions, ForwardDiff
+    using LoweredDistributions: lower, Expectation
+
+    tree(at) = sequential(:a_b => Dirac(at), :b_c => LogNormal(0.8, 0.5))
+    # A start spread over its day ends on two days.
+    split = [0.0, 0.5, 0.5]
+    @test lower(tree(1.5), Expectation).b.kernel ≈ split
+    @test masses(tree(1.5), 9) ≈ masses((split, LogNormal(0.8, 0.5)), 9)
+    @test lower(tree(2.0), Expectation; max_delay = 4, cutoff = nothing).b.kernel ≈
+        [0, 0, 1, 0, 0]
+    half = lower(
+        tree(1.25), Expectation; max_delay = 2, width = 0.5, cutoff = nothing
+    )
+    @test half.b.kernel ≈ [0, 0, 0.5, 0.5, 0]
+    third(at) = masses(tree(at), 9)[4]
+    slope = (third(1.3 + 1.0e-6) - third(1.3)) / 1.0e-6
+    @test ForwardDiff.derivative(third, 1.3) ≈ slope rtol = 1.0e-4
+end

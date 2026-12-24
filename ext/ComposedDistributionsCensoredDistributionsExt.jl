@@ -102,6 +102,18 @@ function CensoredDistributions.interval_censored(
     )
 end
 
+# --- records -----------------------------------------------------------------
+
+ComposedDistributions._spreads_start(::PrimaryCensored) = true
+ComposedDistributions._spreads_start(::PrimaryConditional) = true
+ComposedDistributions._spreads_start(d::IntervalCensored) =
+    ComposedDistributions._spreads_start(get_dist(d))
+
+function ComposedDistributions._grid(d::IntervalCensored)
+    is_regular_intervals(d) && return interval_width(d)
+    return invoke(ComposedDistributions._grid, Tuple{Any}, d)
+end
+
 # --- leaf protocol -----------------------------------------------------------
 
 # A primary-censored leaf peels only with a static primary event.

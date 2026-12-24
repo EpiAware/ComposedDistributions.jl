@@ -68,7 +68,19 @@ end
 # types, and so the result, are inferred.
 function ComposableRecurrences.delay_masses(d::Sequential, lags; width = 1)
     _check_fixed(d)
-    return ComposableRecurrences.delay_masses(_links(d), lags; width)
+    links = map(l -> _with_fixed_time(l, lags, width), _links(d))
+    return ComposableRecurrences.delay_masses(links, lags; width)
+end
+
+# A fixed time after a start spread over its lag ends in two lags, unless it is
+# a whole number of them. ComposableRecurrences puts it all in the first.
+function _with_fixed_time(l, lags, width)
+    ComposedDistributions._point_mass(l) === nothing && return l
+    w = float(width)
+    return [
+        ComposedDistributions._uniform_window_mass(l, w, (k + 1) * w, k * w)
+            for k in 0:(lags - 1)
+    ]
 end
 
 _links(d::Sequential) = _chain_links(d, d.components...)
@@ -358,9 +370,16 @@ function _link_vector(l::Compete, rule)
     return _padded_sum(parts)
 end
 function _link_vector(l, rule)
-    lags = rule.fixed === nothing ?
-        delay_lags(l; cutoff = rule.cutoff, width = rule.width) : rule.fixed
+    lags = rule.fixed === nothing ? _own_lags(l, rule) : rule.fixed
+    masses = _with_fixed_time(l, lags, rule.width)
+    masses isa AbstractVector && return masses
     return ComposableRecurrences.delay_masses(l, lags; width = rule.width)
+end
+function _own_lags(l, rule)
+    at = ComposedDistributions._point_mass(l)
+    at === nothing &&
+        return delay_lags(l; cutoff = rule.cutoff, width = rule.width)
+    return 1 + ceil(Int, ComposedDistributions._break_value(at) / rule.width)
 end
 
 # The kernel of an outcome: of its terminal event when it is a tree.

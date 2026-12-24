@@ -26,7 +26,8 @@ function _only_step(d::Union{Sequential, Parallel})
     length(d.components) == 1 || return nothing
     step = d.components[1]
     alone = _is_leaf_step(step) && !(step isa FromEvent)
-    return alone && _has_density(step) ? step : nothing
+    alone && !_spreads_start(step) || return nothing
+    return _has_density(step) ? step : nothing
 end
 
 # The windows that `rows` share, or `nothing` when they are not all one step

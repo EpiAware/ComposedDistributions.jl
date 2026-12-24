@@ -309,7 +309,14 @@ end
 function _uniform_window_mass(
         L::_HazardCauseDelay, w::Real, hi::Real, lo::Real
     )
-    return _chosen_again(_quadrature_window_mass, L, w, hi, lo)
+    return _chosen_again(_cause_window_mass, L, w, hi, lo)
+end
+function _cause_window_mass(L::_HazardCauseDelay, w, hi, lo)
+    point = _point_mass(L.node.delays[L.cause])
+    point === nothing && return _quadrature_window_mass(L, w, hi, lo)
+    # A fixed time wins with the chance that every other cause still waits.
+    waits = exp(_others_logsurvival(L.node, L.cause, point))
+    return waits * _overlap(point, w, hi, lo) / w
 end
 # The same mass by Gauss-Legendre over the uniform start.
 function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
@@ -434,6 +441,7 @@ const _NARROW_RULE = _legendre(8)
 # `P(lo <= U + X < hi)` for `U ~ Uniform(0, w)` independent of `X ~ L`: the
 # mass of a step between a windowed start and a windowed end.
 function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
+    _takes_points(L) && return _point_window_mass(L, w, hi, lo)
     G = convolved(Uniform(0.0, w), L)
     return _window_difference(
         L, w, hi, lo, cdf_ad_safe(G, hi), cdf_ad_safe(G, lo)
@@ -480,6 +488,8 @@ function _anchor_message(L, o::_Exact, nxt::_Window, m)
     return log(_value_at(L, o.t, nxt, _with_series(m))) + _log_scale(m)
 end
 function _anchor_message(L, o::_Window, nxt, m)
+    _check_start(L)
+    nxt isa _Exact && _takes_points(L) && _throw_exact_after_points()
     us, _ = o.mesh
     later = _with_series(m)
     return _Nodes(map(u -> _value_at(L, u, nxt, later), us), _log_scale(m))
@@ -488,9 +498,10 @@ end
 # The message at a time `u`, without the scale of `m`.
 _value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
 function _value_at(L, u::Real, nxt::_Window, ::_One)
-    return _window_mass(L, nxt.lo - u, nxt.hi - u)
+    return _mass_in(L, nxt.lo - u, nxt.hi - u)
 end
 function _value_at(L, u::Real, nxt::_Window, m::_Series)
+    _takes_points(L) && return _point_value(L, u, nxt, m)
     vs, ws = nxt.mesh
     shortest = _shortest(L)
     N = length(_PANEL_RULE.nodes)
@@ -603,15 +614,18 @@ end
 # later depends on the windowed times.
 _first_segment(L, o::_Exact, nxt, m) = _log_scale(_anchor_message(L, o, nxt, m))
 function _first_segment(L, o::_Window, nxt::_Exact, m)
+    _check_start(L)
     mass = _window_mass(L, nxt.t - o.hi, nxt.t - o.lo)
     return log(mass / (o.hi - o.lo)) + _log_scale(m)
 end
 function _first_segment(L, o::_Window, nxt::_Window, ::_One)
+    _check_start(L)
     return log(
         _uniform_window_mass(L, o.hi - o.lo, nxt.hi - o.lo, nxt.lo - o.lo)
     )
 end
 function _first_segment(L, o::_Window, nxt::_Window, m::_Nodes)
+    _check_start(L)
     # The start is uniform on its window, so it integrates out exactly and only
     # the next event's time is left to the nodes.
     vs, ws = nxt.mesh
@@ -629,7 +643,7 @@ end
 # none).
 function _anchored_loglik(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
-    return _on_mesh(steps, _close_windows(obs, D), D) do placed
+    return _on_mesh(steps, _close_windows(obs, _until(D, steps)), D) do placed
         _from_tail(placed, steps, D, nothing, _Total())
     end
 end
@@ -644,7 +658,7 @@ struct _AtFirst end
 function _message_to_first(steps::Tuple, obs::Tuple, D)
     _check_follow_up(obs, D)
     # The first event is shared with other branches, so its nodes are kept.
-    return _on_mesh(steps, _close_windows(obs, D), D) do placed
+    return _on_mesh(steps, _close_windows(obs, _until(D, steps)), D) do placed
         shared = (first(obs), Base.tail(placed)...)
         _from_tail(shared, steps, D, nothing, _AtFirst())
     end
