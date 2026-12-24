@@ -308,6 +308,7 @@ include("branching/courses.jl")
 include("branching/rand.jl")
 include("branching/logpdf.jl")
 include("branching/truncated.jl")
+include("branching/summaries.jl")
 # `flat_dimension` / `reconstruct` for a plain or truncated distribution and
 # for this package's wrappers standing on their own. After every wrapper type.
 include("composers/fit_codec.jl")

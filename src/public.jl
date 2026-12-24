@@ -185,6 +185,10 @@ public AbstractContext, NoPrior
 # tree variate, and the law of a tree observed to a horizon.
 public open_individuals, BranchingTree, TruncatedBranching
 
+# Summaries of observed branching trees: children per individual, the size and
+# fate of a tree, and the share of clusters above a size.
+public offspring_counts, chain_summary, cluster_share
+
 # A record with its times measured from its first event, so that records of the
 # same delays on different dates are equal.
 public since_first_event
