@@ -883,7 +883,8 @@ end
             race, Expectation; max_delay = 5 * width, cutoff = nothing, width
         )
         for j in eachindex(causes), l in 0:5
-            @test ops[j].kernel[l + 1] ≈ direct(causes, j, l, width) atol = 1.0e-6
+            mass = direct(causes, j, l, width)
+            @test ops[j].kernel[l + 1] ≈ mass atol = 1.0e-6
         end
     end
 end
