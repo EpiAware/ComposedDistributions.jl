@@ -43,7 +43,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _tree_size, _horizon, _course_group_size, _course_group_index,
     _course_group_record, _course_covariates,
     _child_covariates, _child_time, _obs_time, _is_followed, _outcome,
-    _n_child_rows, _child_row, _seed_times, _CountTally,
+    _n_child_rows, _child_row, _seed_times, _CountTally, _family,
+    _has_families, _folded_children, _birth_time, _event_breaks_after,
     _tally_size, _tally_count, _tally_times, _count_tally, _open_table,
     _rows_table,
     _elapsed_paths,
@@ -108,13 +109,20 @@ Mooncake.tangent_type(::Type{_ParentEvents}) = Mooncake.NoTangent
 Mooncake.tangent_type(::Type{_TreeIndex}) = Mooncake.NoTangent
 Mooncake.tangent_type(::Type{_ChildRows}) = Mooncake.NoTangent
 Mooncake.tangent_type(::Type{_CountTally}) = Mooncake.NoTangent
-for f in (_is_followed, _outcome, _n_child_rows)
+for f in (_is_followed, _outcome, _n_child_rows, _family, _folded_children)
     Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
         typeof(f), _TreeIndex, Int,
     }
 end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_child_row), _TreeIndex, Int, Int,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_has_families), _TreeIndex,
+}
+# Where the panels past a time go only chooses where to look.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_event_breaks_after), Any, Float64,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_count_tally), Any, Any,
@@ -140,7 +148,10 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 for f in (_tree_size, _obs_time)
     Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(f), _RowsTable}
 end
-for f in (_horizon, _course_covariates, _child_covariates, _child_time)
+for f in (
+        _horizon, _birth_time, _course_covariates, _child_covariates,
+        _child_time,
+    )
     Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
         typeof(f), _RowsTable, Int,
     }

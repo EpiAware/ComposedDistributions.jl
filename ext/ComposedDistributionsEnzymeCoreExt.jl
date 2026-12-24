@@ -15,6 +15,7 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _peak,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _settle, _fitted, _tree_index, _parent_events, _data_table,
+    _event_breaks_after,
     _count_cutoff, _score_type, _DataTable, _TreeIndex, _CountTally,
     _TreeTable
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
@@ -106,6 +107,8 @@ end
 EnzymeRules.inactive(::typeof(_tree_index), args...) = nothing
 EnzymeRules.inactive(::typeof(_data_table), args...) = nothing
 EnzymeRules.inactive(::typeof(_parent_events), args...) = nothing
+# Where the panels past a time go only chooses where to look.
+EnzymeRules.inactive(::typeof(_event_breaks_after), args...) = nothing
 # The rows of a drawn tree, a table read from them, its index and its tally
 # of counts are data.
 EnzymeRules.inactive_type(::Type{<:_DataTable}) = true

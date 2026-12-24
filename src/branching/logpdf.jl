@@ -203,33 +203,43 @@ function _tree_logpdf(
         each_count::Bool = true
     ) where {T}
     total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
-    total = _courses_logpdf(T, b.course, table, Val(1), total)
+    total = _courses_logpdf(T, b.course, table, index, Val(1), total)
     for i in 1:_tree_size(table)
         horizon = _horizon(table, i)
         _is_followed(index, i) || continue
-        child = _instantiate_at(b.child, _child_covariates(table, i))
-        total = _children_logpdf(
-            T, total, b.offspring, child, table, index, i, horizon, births
-        )
+        # The children of an individual whose event is averaged over are
+        # scored in its average; a child in its parent's average has only its
+        # course there.
+        if _family(index, i) <= 0
+            child = _instantiate_at(b.child, _child_covariates(table, i))
+            total = _children_logpdf(
+                T, total, b.offspring, child, table, index, i, horizon, births
+            )
+        end
         if each_count && births isa Val{false}
             n = _n_child_rows(index, i)
             total += _score_term(T, logpdf(b.offspring, n))
         end
     end
-    return total
+    _has_families(index) || return total
+    return _families_logpdf(T, b, table, index, births, total)
 end
 
 # Each individual's course, a group of records of one type at a time, so that
 # no record's type is only known at run time.
-function _courses_logpdf(::Type{T}, law, table, ::Val{g}, total) where {T, g}
+function _courses_logpdf(
+        ::Type{T}, law, table, index, ::Val{g}, total
+    ) where {T, g}
     g > _n_course_groups(table) && return total
     for k in 1:_course_group_size(table, Val(g))
         i = _course_group_index(table, Val(g), k)
+        # A course in an average is scored there.
+        _family(index, i) == 0 || continue
         course = _instantiate_at(law, _course_covariates(table, i))
         record = _course_group_record(table, Val(g), k)
         total += _course_logpdf(T, course, record, _horizon(table, i))
     end
-    return _courses_logpdf(T, law, table, Val(g + 1), total)
+    return _courses_logpdf(T, law, table, index, Val(g + 1), total)
 end
 
 # An individual's potential children, each scored by its outcome. Their
@@ -515,6 +525,7 @@ end
 # data.
 _tree_size(table::_TreeTable) = length(table.birth)
 _horizon(table::_TreeTable, i::Int) = table.horizon[i]
+_birth_time(table::_TreeTable, i::Int) = table.birth[i]
 _n_course_groups(::_TreeTable{C}) where {C} = fieldcount(C)
 _course_group_size(t::_TreeTable, ::Val{g}) where {g} =
     length(t.courses[g].records)
@@ -561,8 +572,12 @@ struct _TreeIndex
     children::_ChildRows
     followed::Vector{Bool}
     outcomes::Vector{Int}
+    family::Vector{Int}
 end
 _is_followed(index::_TreeIndex, i::Int) = index.followed[i]
+_family(index::_TreeIndex, i::Int) =
+    isempty(index.family) ? 0 : index.family[i]
+_has_families(index::_TreeIndex) = !isempty(index.family)
 _outcome(index::_TreeIndex, j::Int) = index.outcomes[j]
 function _n_child_rows(index::_TreeIndex, i::Int)
     starts = index.children.starts
@@ -609,25 +624,28 @@ function _tree_index(b::Branching, tree)
     ancestors = [c for (c, k) in zip(individuals, parents) if k == 0]
     _check_seeds(b.seeds, ancestors, obs_time)
     followed = Bool[!(c.n_children isa Missing) for c in individuals]
-    _check_unseen_reads(b, tree, parents, mine, followed)
+    family = _families(b, tree, parents, mine, followed)
     names = _child_outcomes(b.child)
     outcomes = Int[
         something(findfirst(n -> n === c.outcome, names), 0) for c in children
     ]
-    return _TreeIndex(parents, mine, followed, outcomes)
+    return _TreeIndex(parents, mine, followed, outcomes, family)
 end
 
-# A parent's event not seen by `obs_time` may still happen after it. A child
-# or a course that reads it other than as a cut-off would need its score
-# averaged over when it happens, so such a tree is an error; one that reads
-# no such event is scored as it is.
-function _check_unseen_reads(b::Branching, tree, parents, mine, followed)
+# A parent's event not seen by `obs_time` may still happen after it. When
+# something reads it other than as a cut-off, the individual's score averages
+# over when it happens, jointly with every term that reads it: its children,
+# and the courses of its children that read it. `family[k]` is the step of
+# `k`'s course to average over, `-1` for a child whose course is in its
+# parent's average, and `0` otherwise. A law with no open read gives an empty
+# vector, read as all zeros.
+function _families(b::Branching, tree, parents, mine, followed)
     events = b.parent_events
     open = (
         course = _open_parent_reads(b.course, events.course),
         child = _open_parent_reads(b.child, events.child),
     )
-    isempty(open.course) && isempty(open.child) && return nothing
+    isempty(open.course) && isempty(open.child) && return Int[]
     (; individuals, obs_time) = tree
     births = _observed(tree) === :births
     unseen = [
@@ -635,35 +653,84 @@ function _check_unseen_reads(b::Branching, tree, parents, mine, followed)
             b.course, c.course, _break_value(obs_time - c.birth_time)
         ) for c in individuals
     ]
-    for (i, c) in enumerate(individuals)
-        if followed[i] && (births || !isempty(mine[i]))
-            _check_open(open.child, events.child, unseen[i], :child, c.id)
+    family = zeros(Int, length(individuals))
+    folded = falses(length(individuals))
+    for (k, c) in enumerate(individuals)
+        read = Symbol[]
+        if followed[k] && (births || !isempty(mine[k]))
+            _push_unseen!(read, open.child, events.child, unseen[k])
         end
-        k = parents[i]
-        k == 0 ||
-            _check_open(open.course, events.course, unseen[k], :course, c.id)
+        for i in eachindex(individuals)
+            parents[i] == k &&
+                _push_unseen!(read, open.course, events.course, unseen[k])
+        end
+        unique!(read)
+        isempty(read) && continue
+        length(read) > 1 && _throw_two_unseen(c.id, read)
+        e = only(read)
+        family[k] = _average_step(b.course, c.course, e, c.id)
+        e in values(events.course) || continue
+        for i in eachindex(individuals)
+            parents[i] == k && (folded[i] = true)
+        end
     end
-    return nothing
+    for (i, c) in enumerate(individuals)
+        folded[i] || continue
+        family[i] > 0 && _throw_nested(c.id)
+        family[i] = -1
+    end
+    return family
 end
-function _check_open(names, events, unseen, whose, id)
+function _push_unseen!(read, names, events, unseen)
     for n in names
         e = events[n]
-        get(unseen, e, false) && _throw_unseen(whose, id, n, e)
+        get(unseen, e, false) && push!(read, e)
     end
-    return nothing
+    return read
 end
-@noinline function _throw_unseen(whose, id, name, event)
-    reader = whose === :child ? "the children of individual $id read" :
-        "the course of individual $id reads"
+# The step of the course whose time is the event `e`, which has to be the first
+# step not seen, so that the average is over that one step.
+function _average_step(law, course, e::Symbol, id)
+    events = _course_events(law)
+    e in events || _throw_average_shape(id, e)
+    law isa Sequential || law isa Union{Parallel, AbstractOneOf} &&
+        _throw_average_shape(id, e)
+    law isa Sequential || return 1
+    position = findfirst(==(e), events)
+    for n in events[1:(position - 1)]
+        getfield(course, n) isa Missing && _throw_average_shape(id, e)
+    end
+    return position
+end
+@noinline function _throw_two_unseen(id, read)
     throw(
         ArgumentError(
-            "$reader `$name`, the time of a parent's event " *
-                "$(repr(event)) that was not seen by `obs_time`; the " *
-                "score would need to average over when that event happens " *
-                "after `obs_time`, which `branching` does not do yet. A " *
-                "child or a course that only stops at the event can read " *
-                "it as `varying(Dirac; covariate = $(repr(name)), " *
-                "reference = Dirac(Inf))`, which is exact here"
+            "individual $id has events $(join(repr.(read), " and ")) not " *
+                "seen by `obs_time` that its children or their courses read; " *
+                "`branching` averages over one such event of a course, not " *
+                "more. A child or a course that only stops at an event can " *
+                "read it as `varying(Dirac; ...)`, which needs no average"
+        )
+    )
+end
+@noinline function _throw_average_shape(id, e)
+    throw(
+        ArgumentError(
+            "individual $id has the event $(repr(e)) not seen by `obs_time`, " *
+                "which its children or their courses read; `branching` " *
+                "averages over it only when the course is a single delay or " *
+                "a chain whose earlier steps were all seen. A child or a " *
+                "course that only stops at the event can read it as " *
+                "`varying(Dirac; ...)`, which needs no average"
+        )
+    )
+end
+@noinline function _throw_nested(id)
+    throw(
+        ArgumentError(
+            "individual $id's course reads an event of its parent's that " *
+                "was not seen by `obs_time`, and its own children read one " *
+                "of its own; `branching` does not average over both"
         )
     )
 end
@@ -838,4 +905,150 @@ end
 _seed_times(table::_TreeTable, index) = _seed_times(table.birth, index)
 function _seed_times(birth::AbstractVector, index)
     return sort(birth[findall(iszero, index.parents)])
+end
+
+# --- an average over an event not seen ---------------------------------------
+
+# Each individual whose event not seen by `obs_time` is read: its course, with
+# the step that ends in the event averaged over its time past the follow-up,
+# jointly with its children and the courses of theirs that read it.
+function _families_logpdf(::Type{T}, b, table, index, births, total) where {T}
+    for k in 1:_tree_size(table)
+        step = _family(index, k)
+        step > 0 || continue
+        total += _family_logpdf(T, b, table, index, births, k, step)
+    end
+    return total
+end
+function _family_logpdf(::Type{T}, b, table, index, births, k, step) where {T}
+    law = _instantiate_at(b.course, _course_covariates(table, k))
+    horizon = _horizon(table, k)
+    return _with_course_record(table, Val(1), k) do record
+        seen, spent, wait = _seen_before(T, law, record, horizon, step)
+        e = _course_events(b.course)[step]
+        after = _event_times_after(wait, horizon - spent)
+        kids = _folded_children(index, k)
+        reads(s) = _family_terms(
+            T, b, table, index, births, k, e, spent + s, kids
+        )
+        cuts = _family_cuts(b, table, index, births, k, e, spent, after)
+        return seen + _score_term(T, _log_average(reads, after, cuts))
+    end
+end
+# The terms of a course before the step to average over, the time they take,
+# and that step's law.
+_seen_before(::Type{T}, law, ::Missing, horizon, step) where {T} =
+    (zero(T), 0.0, law)
+function _seen_before(
+        ::Type{T}, law, course::_SeenSteps, horizon, step
+    ) where {T}
+    steps = Tuple(law.components)
+    seen, spent = zero(T), 0.0
+    for j in 1:(step - 1)
+        t = course.times[j]
+        seen += _score_term(T, logpdf(steps[j], t))
+        spent += t
+    end
+    return seen, spent, steps[step]
+end
+# A record keyed by the steps of a chain, as a user built it.
+function _seen_before(
+        ::Type{T}, law::Sequential{N}, course::NamedTuple, horizon, step
+    ) where {T, N}
+    steps = Tuple(law.components)
+    seen, spent = zero(T), zero(T)
+    for j in 1:(step - 1)
+        t = getfield(course, N[j])
+        seen += _score_term(T, logpdf(steps[j], t))
+        spent += t
+    end
+    return seen, spent, steps[step]
+end
+function _seen_before(::Type{T}, law, course, horizon, step) where {T}
+    throw(
+        ArgumentError(
+            "a course whose event is averaged over needs a record of a " *
+                "single delay, or of a chain keyed by its steps"
+        )
+    )
+end
+
+# What reads the event when it is at `t` from the parent's birth.
+function _family_terms(
+        ::Type{T}, b, table, index, births, k, e, t, kids
+    ) where {T}
+    total = zero(T) + zero(t)
+    if _is_followed(index, k)
+        covs = _at_event(
+            _child_covariates(table, k), b.parent_events.child, e, t
+        )
+        child = _instantiate_at(b.child, covs)
+        total = _children_logpdf(
+            T, total, b.offspring, child, table, index, k,
+            _horizon(table, k), births
+        )
+    end
+    for i in kids
+        shift = _birth_time(table, i) - _birth_time(table, k)
+        covs = _at_event(
+            _course_covariates(table, i), b.parent_events.course, e, t - shift
+        )
+        law = _instantiate_at(b.course, covs)
+        horizon = _horizon(table, i)
+        total += _with_course_record(table, Val(1), i) do record
+            _course_logpdf(T, law, record, horizon)
+        end
+    end
+    return total
+end
+# The covariates with those that are the time of event `e` at `t`.
+_at_event(covs::NamedTuple, events::NamedTuple, e, t) =
+    map((v, ev) -> ev === e ? t : oftype(t, v), covs, events)
+
+# The children of `k` whose courses are in its average.
+function _folded_children(index, k)
+    return [
+        i for i in eachindex(index.parents)
+            if index.parents[i] == k && _family(index, i) == -1
+    ]
+end
+
+# Where a child's law changes as the event moves: an edge of its birth law that
+# moves one for one with the event, at the time of each child row.
+function _family_cuts(b, table, index, births, k, e, spent, after)
+    cuts = Float64[]
+    _is_followed(index, k) || return cuts
+    covs = _child_covariates(table, k)
+    events = b.parent_events.child
+    c = _break_value(spent) + _break_value(after.start) + 1.0
+    d = c + max(1.0, abs(c))
+    low = _birth_law(_instantiate_at(b.child, _at_event(covs, events, e, c)))
+    high = _birth_law(_instantiate_at(b.child, _at_event(covs, events, e, d)))
+    offsets = (
+        _offset(_shortest, low, high, c, d), _offset(_longest, low, high, c, d),
+    )
+    horizon = _break_value(_horizon(table, k))
+    for o in map(_break_value, offsets)
+        isfinite(o) || continue
+        push!(cuts, horizon - o - _break_value(spent))
+        for r in 1:_n_child_rows(index, k)
+            j = _child_row(index, k, r)
+            births isa Val{false} && _outcome(index, j) == 0 && continue
+            y = _break_value(_child_time(table, j))
+            push!(cuts, y - o - _break_value(spent))
+        end
+    end
+    return cuts
+end
+
+# Apply `f` to the course record of individual `i`, in whichever group holds
+# it, so that its type is known.
+function _with_course_record(f::F, table, ::Val{g}, i) where {F, g}
+    g > _n_course_groups(table) &&
+        throw(ArgumentError("no course record for individual $i"))
+    for k in 1:_course_group_size(table, Val(g))
+        _course_group_index(table, Val(g), k) == i &&
+            return f(_course_group_record(table, Val(g), k))
+    end
+    return _with_course_record(f, table, Val(g + 1), i)
 end

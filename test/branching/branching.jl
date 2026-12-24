@@ -596,6 +596,58 @@ end
         return total
     end
 
+    # A linked onset reads its parent's onset. Where that was not seen, the
+    # parent's score is averaged over when it comes, with its children's
+    # courses at each time: here a sum on a fine grid past the follow-up.
+    function by_hand_averaged(tree, by_contact)
+        cases = tree.individuals
+        parent_of(c) = c.parent === missing ? nothing : cases[c.parent]
+        kids(k) = [c for c in cases if c.parent === k.id]
+        open = [k for k in cases if !seen(k.course.onset) && !isempty(kids(k))]
+        open_ids = Set(k.id for k in open)
+        any(k -> k.parent in open_ids, open) && return nothing
+        folded = Set(c.id for k in open for c in kids(k))
+        total = 0.0
+        for c in cases
+            seen(c.n_children) && (total += logpdf(offspring, c.n_children))
+            (c.id in open_ids || c.id in folded) && continue
+            h = tree.obs_time - c.birth_time
+            p = parent_of(c)
+            total += p === nothing ? by_linked(c.course, h, nothing, 0.0) :
+                by_linked(c.course, h, p.course, c.birth_time - p.birth_time)
+        end
+        for c in tree.children
+            h = tree.obs_time - cases[c.parent].birth_time
+            total += by_contact(c, h)
+        end
+        for k in open
+            h = tree.obs_time - k.birth_time
+            p = parent_of(k)
+            from = p === nothing ? Inf : p.course.onset -
+                (k.birth_time - p.birth_time)
+            law = later(from)
+            function reads(o)
+                return exp(
+                    sum(kids(k)) do i
+                        by_linked(
+                            i.course, tree.obs_time - i.birth_time,
+                            (onset = o,), i.birth_time - k.birth_time
+                        )
+                    end
+                )
+            end
+            width = 1.0e-3
+            ts = (h + width / 2):width:quantile(law, 1 - 1.0e-12)
+            total += log(width * sum(t -> pdf(law, t) * reads(t), ts))
+        end
+        return total
+    end
+    nested(tree) = any(tree.individuals) do k
+        k.parent === missing && return false
+        p = tree.individuals[k.parent]
+        !seen(k.course.onset) && !seen(p.course.onset) &&
+            any(c -> c.parent === k.id, tree.individuals)
+    end
     reads_unseen(tree) = any(tree.individuals) do c
         c.parent !== missing && !seen(tree.individuals[c.parent].course.onset)
     end
@@ -613,10 +665,13 @@ end
 
         law = branching(offspring, case, contact)
         tree = rand(Xoshiro(seed), law; max_individuals = 60, stop...)
-        # A linked onset read from a parent's onset not yet seen would need
-        # its score averaged over when that onset comes, so it is an error.
         if case === linked && reads_unseen(tree)
-            @test_throws "varying(Dirac" logpdf(law, tree)
+            if nested(tree)
+                @test_throws "does not average over both" logpdf(law, tree)
+            else
+                hand = by_hand_averaged(tree, by_contact)
+                @test logpdf(law, tree) ≈ hand rtol = 1.0e-6
+            end
             continue
         end
         @test logpdf(law, tree) ≈ by_hand(tree, by_course, by_contact)
@@ -812,7 +867,7 @@ end
     end
 end
 
-@testitem "a parent's event not seen is read only as a cut-off" begin
+@testitem "a parent's event not seen is averaged over" begin
     using ComposedDistributions, Distributions
 
     G = LogNormal(1.6, 0.5)
@@ -832,34 +887,40 @@ end
         children = [(parent = 1, child = 2, outcome = :birth, time = 2.0)],
         obs_time = 3.0,
     )
-    unseen(f) = (@test_throws "varying(Dirac" f())
     cut(name) = varying(Dirac; covariate = name, reference = Dirac(Inf))
+    # An average by hand: a sum on a fine grid past `h`, with the chance of
+    # never at `f(Inf)`.
+    function by_grid(f, law, h; never = 0.0, width = 2.0e-4)
+        top = quantile(law, 1 - 1.0e-12)
+        ts = (h + width / 2):width:top
+        return never * f(Inf) + width * sum(t -> pdf(law, t) * f(t), ts)
+    end
 
     # Infection timed from the infector's onset, which can come first. With
-    # the onset not seen the score averages over when it comes; by hand it is
-    # -4.56977, which `branching` does not give yet, so it is an error.
+    # the onset not seen it is averaged over when it comes: -4.56977 by hand.
     from_onset = varying(
         o -> isinf(o) ? Dirac(Inf) :
             truncated(Gamma(4.0, 1.0) + (o - 3.0); lower = 0.0);
         covariate = :parent_course, reference = Dirac(Inf)
     )
     b = branching(Poisson(1.0), INC, from_onset)
-    unseen(() -> logpdf(b, tree(missing)))
-    unseen(() -> ComposedDistributions.group_records(b, [tree(missing)]))
+    @test logpdf(b, tree(missing)) ≈ -4.569773903987274 rtol = 1.0e-9
+    grouped = ComposedDistributions.group_records(b, [tree(missing)])
+    @test logpdf(b, grouped) ≈ logpdf(b, tree(missing))
     @test isfinite(logpdf(b, tree(2.5, missing)))
-    # A case whose children are not followed reads nothing.
-    alone = (;
-        individuals = [
-            (
-                id = 1, parent = missing, birth_time = 0.0, course = missing,
-                n_children = missing,
-            ),
-        ],
-        children = NamedTuple[], obs_time = 3.0,
-    )
-    @test logpdf(b, alone) ≈ logccdf(INC, 3.0)
 
-    # A cut-off is exact, as one at an event after day 3 acts as one never.
+    # An onset that 30% never have, who infect half as many: -3.91809.
+    onset = sequential(:onset => ComposedDistributions._OutcomeLaw(INC, 0.7))
+    half = varying(
+        o -> ComposedDistributions._OutcomeLaw(G, isinf(o) ? 0.5 : 1.0);
+        covariate = :parent_onset, reference = G
+    )
+    b = branching(Poisson(1.0), onset, half)
+    @test logpdf(b, tree((onset = missing,))) ≈ -3.918094701829163 rtol =
+        1.0e-8
+
+    # A cut-off needs no average, and one written as a function gets the same
+    # number from the average.
     stopped = branching(
         Poisson(1.0), INC, compete(:birth => G, :stop => cut(:parent_course))
     )
@@ -867,73 +928,63 @@ end
         Poisson(1.0), INC, compete(:birth => G, :stop => Dirac(Inf))
     )
     @test logpdf(stopped, tree(missing)) ≈ logpdf(never, tree(missing))
-    # It is known by its type: the same cut-off as a function is an error.
     as_function = varying(
         t -> Dirac(t); covariate = :parent_course, reference = Dirac(Inf)
     )
     b = branching(
         Poisson(1.0), INC, compete(:birth => G, :stop => as_function)
     )
-    unseen(() -> logpdf(b, tree(missing)))
-    # So is a cut-off that is truncated.
-    b = branching(
-        Poisson(1.0), INC,
-        compete(:birth => G, :stop => truncated(cut(:parent_course); upper = 9))
-    )
-    unseen(() -> logpdf(b, tree(missing)))
+    @test logpdf(b, tree(missing)) ≈ logpdf(never, tree(missing)) rtol =
+        1.0e-8
 
-    # A race course: an outcome that lost is no event to wait for.
-    race = compete(:recover => Exponential(2.0), :isolate => Exponential(3.0))
-    shorter = varying(
-        t -> isinf(t) ? G : truncated(G; upper = t + 1.0);
-        covariate = :parent_isolate, reference = G
-    )
-    b = branching(Poisson(1.0), race, shorter)
-    recovered = (origin = 0.0, recover = 1.0, isolate = missing)
-    open = (origin = 0.0, recover = missing, isolate = missing)
-    @test isfinite(logpdf(b, tree(recovered)))
-    unseen(() -> logpdf(b, tree(open)))
-
-    # A chain: a step not seen and every step after it.
+    # A chain: the step that ends in the event read is averaged over, after
+    # the steps seen before it.
     chain = sequential(:onset => Exponential(2.0), :iso => Exponential(1.0))
-    reads(name) = varying(
-        t -> isinf(t) ? G : truncated(G; upper = t + 1.0);
-        covariate = name, reference = G
+    shorter(t) = isinf(t) ? G : truncated(G; upper = t + 1.0)
+    reads(name) = varying(shorter; covariate = name, reference = G)
+    b = branching(Poisson(1.0), chain, reads(:parent_iso))
+    seen_onset = tree(
+        (onset = 1.0, iso = missing), (onset = missing, iso = missing)
     )
-    onset_only = (onset = 1.0, iso = missing)
+    rest = logpdf(Poisson(1.0), 1) + logpdf(Exponential(2.0), 1.0) +
+        logccdf(Exponential(2.0), 1.0)
+    born(s) = pdf(shorter(1.0 + s), 2.0)
+    @test logpdf(b, seen_onset) ≈
+        rest + log(by_grid(born, Exponential(1.0), 2.0)) rtol = 1.0e-6
+    # The onset when it is the event read and not seen.
+    b = branching(Poisson(1.0), chain, reads(:parent_onset))
+    both = (onset = missing, iso = missing)
+    rest = logpdf(Poisson(1.0), 1) + logccdf(Exponential(2.0), 1.0)
+    hand = by_grid(o -> pdf(shorter(o), 2.0), Exponential(2.0), 3.0)
+    @test logpdf(b, tree(both)) ≈ rest + log(hand) rtol = 1.0e-6
+    # An event after a step not seen is not averaged over yet.
+    b = branching(Poisson(1.0), chain, reads(:parent_iso))
+    @test_throws "earlier steps were all seen" logpdf(b, tree(both))
+    # Nor are two events of one course.
+    two = varying(
+        t -> shorter(t); covariate = :parent_iso, reference = G
+    )
+    b = branching(
+        Poisson(1.0), chain,
+        compete(:birth => reads(:parent_onset), :stop => two)
+    )
+    @test_throws "averages over one" logpdf(b, tree(both))
+    # Nor a race course.
+    race = compete(:recover => Exponential(2.0), :isolate => Exponential(3.0))
+    b = branching(Poisson(1.0), race, reads(:parent_isolate))
+    open = (origin = 0.0, recover = missing, isolate = missing)
+    @test_throws "single delay or a chain" logpdf(b, tree(open))
     @test isfinite(
-        logpdf(
-            branching(Poisson(1.0), chain, reads(:parent_onset)),
-            tree(onset_only)
-        )
-    )
-    unseen(
-        () -> logpdf(
-            branching(Poisson(1.0), chain, reads(:parent_iso)), tree(onset_only)
-        )
-    )
-    unseen(
-        () -> logpdf(
-            branching(Poisson(1.0), chain, reads(:parent_onset)),
-            tree((onset = missing, iso = missing))
-        )
-    )
-    @test isfinite(
-        logpdf(
-            branching(
-                Poisson(1.0), chain,
-                compete(:birth => G, :stop => cut(:parent_iso))
-            ),
-            tree((onset = missing, iso = missing))
-        )
+        logpdf(b, tree((origin = 0.0, recover = 1.0, isolate = missing)))
     )
 
     # A child's course that reads its parent's course.
-    later = varying(
-        t -> isinf(t) ? INC : truncated(INC; upper = t + 5.0);
-        covariate = :parent_course, reference = INC
-    )
-    b = branching(Poisson(1.0), later, G)
-    @test_throws "the course of individual 2" logpdf(b, tree(missing))
+    later(t) = isinf(t) ? INC : truncated(INC; upper = t + 5.0)
+    reads_course = varying(later; covariate = :parent_course, reference = INC)
+    b = branching(Poisson(1.0), reads_course, G)
+    rest = logpdf(Poisson(1.0), 1) + logpdf(G, 2.0)
+    own(o) = ccdf(later(o - 2.0), 1.0)
+    @test logpdf(b, tree(missing)) ≈ rest + log(by_grid(own, INC, 3.0)) rtol =
+        1.0e-6
     @test isfinite(logpdf(b, tree(2.5, missing)))
 end
