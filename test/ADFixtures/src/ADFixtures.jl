@@ -391,6 +391,13 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             [1.5, 1.6, 2.0],
             (Constant(group_records(drawn_law, trees)),)
         )
+        # The same trees scored one at a time. Their rows have fields that may
+        # be `missing`, as every drawn tree's have.
+        _push!(
+            "Branching drawn trees logpdf, $observed",
+            (θ, trees) -> sum(t -> logpdf(isolating(θ), t), trees),
+            [1.5, 1.6, 2.0], (Constant(trees),)
+        )
     end
 
     # A finished outbreak where only infections are seen, and one whose second

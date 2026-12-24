@@ -43,7 +43,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _tree_size, _horizon, _course_record, _course_covariates,
     _child_covariates, _child_time, _obs_time, _is_followed, _outcome,
     _n_child_rows, _child_row, _seed_times, _SeenSteps, _CountTally,
-    _tally_size, _tally_count, _tally_times, _count_tally,
+    _tally_size, _tally_count, _tally_times, _count_tally, _open_table,
     _elapsed_paths,
     AbstractOneOf,
     _throw_unflatten_dimmismatch,
@@ -141,6 +141,13 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_seed_times), _DataTable, _TreeIndex,
+}
+
+# Mooncake cannot follow a vector of rows with a field of type
+# `Union{Missing, Float64}`, so a tree with such rows, as every tree from
+# `rand` has, is read as data.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_open_table), Any, Any, Any, Any, Any,
 }
 
 # Mooncake cannot tell trees that are data from trees with a fitted time, so

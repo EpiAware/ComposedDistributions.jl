@@ -289,7 +289,29 @@ mutable struct _TreeTable{C, P, K}
 end
 function _tree_table(b::Branching, tree, index)
     events = b.parent_events
+    _has_open_times(typeof(tree)) && return _open_table(
+        b.course, events.course, events.child, tree, index
+    )
     return _tree_table(b.course, events.course, events.child, tree, index)
+end
+# A tree whose rows have a time field that may be `missing`, as every tree
+# from `rand` has, read by its own call: Mooncake cannot follow such rows, so
+# it reads them as data (see its extension).
+_open_table(args...) = _tree_table(args...)
+_has_open_times(::Type) = false
+Base.@assume_effects :foldable function _has_open_times(
+        ::Type{<:NamedTuple{K, V}}
+    ) where {K, V}
+    return any(fieldtypes(V)) do F
+        F <: AbstractVector && _open_float_fields(eltype(F))
+    end
+end
+Base.@assume_effects :foldable function _open_float_fields(::Type{R}) where {R}
+    R <: NamedTuple && isconcretetype(R) || return false
+    return any(fieldtypes(R)) do F
+        F isa Union && F !== Missing && nonmissingtype(F) <: AbstractFloat ||
+            F <: NamedTuple && _open_float_fields(F)
+    end
 end
 function _tree_table(
         law, course_events::NamedTuple, child_events::NamedTuple, tree, index
