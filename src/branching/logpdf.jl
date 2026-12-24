@@ -201,14 +201,13 @@ function _tree_logpdf(
         each_count::Bool = true
     ) where {T}
     total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
+    total = _courses_logpdf(T, b.course, table, Val(1), total)
     for i in 1:_tree_size(table)
-        course = _instantiate_at(b.course, _course_covariates(table, i))
         horizon = _horizon(table, i)
-        total += _course_logpdf(T, course, _course_record(table, i), horizon)
         _is_followed(index, i) || continue
         child = _instantiate_at(b.child, _child_covariates(table, i))
-        total += _children_logpdf(
-            T, b.offspring, child, table, index, i, horizon, births
+        total = _children_logpdf(
+            T, total, b.offspring, child, table, index, i, horizon, births
         )
         if each_count && births isa Val{false}
             n = _n_child_rows(index, i)
@@ -218,13 +217,26 @@ function _tree_logpdf(
     return total
 end
 
+# Each individual's course, a group of records of one type at a time, so that
+# no record's type is only known at run time.
+function _courses_logpdf(::Type{T}, law, table, ::Val{g}, total) where {T, g}
+    g > _n_course_groups(table) && return total
+    for k in 1:_course_group_size(table, Val(g))
+        i = _course_group_index(table, Val(g), k)
+        course = _instantiate_at(law, _course_covariates(table, i))
+        record = _course_group_record(table, Val(g), k)
+        total += _course_logpdf(T, course, record, _horizon(table, i))
+    end
+    return _courses_logpdf(T, law, table, Val(g + 1), total)
+end
+
 # An individual's potential children, each scored by its outcome. Their
 # number is scored with the tree's tally of counts.
+# Each adds to the running `total`, so that no sum starts from zero.
 @inline function _children_logpdf(
-        ::Type{T}, offspring, child, table, index, i::Int, horizon,
+        ::Type{T}, total, offspring, child, table, index, i::Int, horizon,
         ::Val{false}
     ) where {T}
-    total = zero(T)
     for k in 1:_n_child_rows(index, i)
         j = _child_row(index, i, k)
         term = _child_logpdf(
@@ -241,12 +253,12 @@ end
 # births have weight `n! / (n - m)!` and the rest none by then, so the count
 # term is `Σ_n P(n) n! / (n - m)! (1 - p)^(n - m)`.
 @inline function _children_logpdf(
-        ::Type{T}, offspring, child, table, index, i::Int, horizon,
+        ::Type{T}, total, offspring, child, table, index, i::Int, horizon,
         ::Val{true}
     ) where {T}
     n = _n_child_rows(index, i)
     law = _birth_law(child)
-    total = _score_term(
+    total += _score_term(
         T, _thinned_count_logweight(offspring, n, _born_by(law, horizon))
     )
     for k in 1:n
@@ -291,7 +303,7 @@ mutable struct _TreeTable{C, P, K, D}
     const obs_time::Float64
     const birth::Vector{Float64}
     const horizon::Vector{Float64}
-    const courses::Vector{C}
+    const courses::C
     const course_covariates::Vector{P}
     const child_covariates::Vector{K}
     const times::Vector{Float64}
@@ -339,11 +351,13 @@ function _tree_table(
         k == 0 ? _covariates_at(course_events, NamedTuple(), 0.0) :
             _covariates_at(course_events, times[k], birth[i] - birth[k])
     end
-    courses = _read_courses(law, course_covariates, individuals, horizon)
+    courses = _course_groups(
+        _read_courses(law, course_covariates, individuals, horizon)
+    )
     child_covariates = [_covariates_at(child_events, t, 0.0) for t in times]
     D = individuals isa _DataTable
     T = _TreeTable{
-        eltype(courses), eltype(course_covariates), eltype(child_covariates), D,
+        typeof(courses), eltype(course_covariates), eltype(child_covariates), D,
     }
     return T(
         _data_float(obs_time), birth, horizon, courses, course_covariates,
@@ -375,6 +389,12 @@ end
 function _read_courses(law, covariates, individuals, horizon)
     R = _course_type(eltype(individuals))
     if !_reads_as_seen_steps(typeof(law), R)
+        # Drawn rows are data, so each record is given the types of its
+        # values once here, not at each score.
+        individuals isa _DataTable && return Any[
+            _settled_record(_with_horizon(c.course, h))
+                for (c, h) in zip(individuals, horizon)
+        ]
         return [
             _with_horizon(c.course, h) for (c, h) in zip(individuals, horizon)
         ]
@@ -403,6 +423,29 @@ _course_type(::Type{R}) where {R <: NamedTuple} =
 _has_varying_step(::Type{<:Sequential{N, C}}) where {N, C} =
     any(S -> S <: Varying, fieldtypes(C))
 _n_steps(::Sequential{N}) where {N} = length(N)
+# The course records in groups of one type, each with the individuals it holds,
+# as `group_records` sorts records.
+function _course_groups(records::AbstractVector)
+    isconcretetype(eltype(records)) &&
+        return ((; index = collect(eachindex(records)), records),)
+    return Tuple(
+        map(unique(map(typeof, records))) do R
+            index = findall(r -> r isa R, records)
+            return (; index, records = R[records[i] for i in index])
+        end
+    )
+end
+# A record with the type of each of its values, built a field at a time so
+# that every branch is known when it is compiled.
+_settled_record(v) = v
+_settled_record(x::NamedTuple) = _settle_from(x, Val(1), ())
+function _settle_from(x::NamedTuple{K}, ::Val{i}, done) where {K, i}
+    i > length(K) && return NamedTuple{K}(done)
+    return _settle_push(x, Val(i), done, _settled_record(getfield(x, i)))
+end
+function _settle_push(x, ::Val{i}, done, v) where {i}
+    return _settle_from(x, Val(i + 1), (done..., v))
+end
 _reads_as_seen_steps(::Type, ::Type) = false
 Base.@assume_effects :foldable function _reads_as_seen_steps(
         ::Type{<:Sequential{N, C}}, ::Type{NamedTuple{K, V}}
@@ -470,7 +513,13 @@ end
 # data.
 _tree_size(table::_TreeTable) = length(table.birth)
 _horizon(table::_TreeTable, i::Int) = table.horizon[i]
-_course_record(table::_TreeTable, i::Int) = table.courses[i]
+_n_course_groups(::_TreeTable{C}) where {C} = fieldcount(C)
+_course_group_size(t::_TreeTable, ::Val{g}) where {g} =
+    length(t.courses[g].records)
+_course_group_index(t::_TreeTable, ::Val{g}, k::Int) where {g} =
+    t.courses[g].index[k]
+_course_group_record(t::_TreeTable, ::Val{g}, k::Int) where {g} =
+    t.courses[g].records[k]
 _course_covariates(table::_TreeTable, i::Int) = table.course_covariates[i]
 _child_covariates(table::_TreeTable, i::Int) = table.child_covariates[i]
 _child_time(table::_TreeTable, j::Int) = table.times[j]

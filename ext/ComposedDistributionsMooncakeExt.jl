@@ -40,9 +40,10 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
     _TreeTable, _TreeIndex, _ChildRows, _DataTable, _trees_as_data,
-    _tree_size, _horizon, _course_record, _course_covariates,
+    _tree_size, _horizon, _course_group_size, _course_group_index,
+    _course_group_record, _course_covariates,
     _child_covariates, _child_time, _obs_time, _is_followed, _outcome,
-    _n_child_rows, _child_row, _seed_times, _SeenSteps, _CountTally,
+    _n_child_rows, _child_row, _seed_times, _CountTally,
     _tally_size, _tally_count, _tally_times, _count_tally, _open_table,
     _rows_table,
     _elapsed_paths,
@@ -145,8 +146,13 @@ for f in (_horizon, _course_covariates, _child_covariates, _child_time)
     }
 end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_course_record), _TreeTable{<:_SeenSteps, <:Any, <:Any, true}, Int,
+    typeof(_course_group_size), _RowsTable, Val,
 }
+for f in (_course_group_index, _course_group_record)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+        typeof(f), _RowsTable, Val, Int,
+    }
+end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_seed_times), _RowsTable, _TreeIndex,
 }
