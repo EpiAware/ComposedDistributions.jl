@@ -34,16 +34,17 @@ struct _ReadChance{C}
     outcome::Int
 end
 
+# The place of the birth, `i`, is in a type because it sets the types of these.
 _birth_factors(d, i) = (_Wins(_time_or_read(d)),)
-function _birth_factors(c::Compete, i)
+function _birth_factors(c::Compete, ::Val{i}) where {i}
     return ntuple(Val(length(c.delays))) do k
         d = _time_or_read(c.delays[k])
         k == i ? _Wins(d) : _Waits(d)
     end
 end
-_birth_factors(c::Resolve, i) =
+_birth_factors(c::Resolve, ::Val{i}) where {i} =
     (_Chance(c.branch_probs[i]), _Wins(_time_or_read(c.delays[i])))
-_birth_factors(c::_CovariateResolve, i) =
+_birth_factors(c::_CovariateResolve, ::Val{i}) where {i} =
     (_Chance(_ReadChance(c, i)), _Wins(_time_or_read(c.delays[i])))
 # A cause that is a tree stands for its total time, once nothing in it varies.
 _time_or_read(d) = has_varying(d) ? d : _one_time(d)
@@ -60,20 +61,27 @@ map_params(::G, d::_Read) where {G} = d
 _reads(f::Union{_Wins, _Waits}) = has_varying(f.law)
 _reads(f::_Chance) = f.p isa _ReadChance
 
-# Each factor at the time `c` of the event `name`.
-_factor_at(f::_Wins, name, c) = _Wins(_law_at(f.law, name, c))
-_factor_at(f::_Waits, name, c) = _Waits(_law_at(f.law, name, c))
-_factor_at(f::_Chance, name, c) = _Chance(_chance_at(f.p, name, c))
-function _law_at(d, name, c)
-    law = instantiate(d, Context(NamedTuple{(name,)}((c,))))
+# The time of the one event a child reads, whatever name it reads it by. The
+# name is known only at run time, so a `Context` would hide the types.
+struct _EventTime{C <: Real} <: AbstractContext
+    time::C
+end
+_covariate(ctx::_EventTime, ::Symbol) = ctx.time
+
+# Each factor at the time `c` of the event.
+_factor_at(f::_Wins, c) = _Wins(_law_at(f.law, c))
+_factor_at(f::_Waits, c) = _Waits(_law_at(f.law, c))
+_factor_at(f::_Chance, c) = _Chance(_chance_at(f.p, c))
+function _law_at(d, c)
+    law = instantiate(d, _EventTime(c))
     return law isa AbstractComposedDistribution ? observed_distribution(law) :
         law
 end
-_law_at(d::_Read, name, c) = _one_time(d.f(c))
+_law_at(d::_Read, c) = _one_time(d.f(c))
 _one_time(d) = d
 _one_time(d::AbstractComposedDistribution) = observed_distribution(d)
-_chance_at(p, name, c) = p
-_chance_at(p::_ReadChance, name, c) =
+_chance_at(p, c) = p
+_chance_at(p::_ReadChance, c) =
     _resolve_at(p.split, c).branch_probs[p.outcome]
 
 # The factors that read the event, and those that do not.
@@ -88,9 +96,13 @@ end
 
 # The steps from birth to each event of a course, in the order of its event
 # names, and the steps to where a chain goes on from.
-_event_steps(course::AbstractOneOf) = ntuple(
-    i -> (_outcome_sublaw(course, Val(i)),), Val(length(course.delays))
-)
+@generated function _event_steps(course::AbstractOneOf)
+    laws = [
+        :((_outcome_sublaw(course, Val($i)),))
+            for i in eachindex(_node_names(course))
+    ]
+    return :(($(laws...),))
+end
 _event_steps(course) = first(_steps_to(course, ()))
 _steps_to(d, before) = (steps = (before..., d); ((steps,), steps))
 _steps_to(d::Sequential, before) = _chain_steps_to(d.components, before)
@@ -178,22 +190,18 @@ end
 
 # --- the average -------------------------------------------------------------
 
-# A child's births, averaged over the time of the parent's event `name`, whose
-# law is `event`.
-struct _ParentAverage{name, F <: Tuple, G}
+# A child's births, averaged over the time of a parent's event, whose law is
+# `event`.
+struct _ParentAverage{F <: Tuple, G}
     factors::F
     event::G
 end
-_ParentAverage{name}(factors::F, event::G) where {name, F, G} =
-    _ParentAverage{name, F, G}(factors, event)
-_event_name(::_ParentAverage{name}) where {name} = name
 map_params(g::G, d::_Wins) where {G} = _Wins(map_params(g, d.law))
 map_params(g::G, d::_Waits) where {G} = _Waits(map_params(g, d.law))
 map_params(g::G, d::_Chance) where {G} = _Chance(g(d.p))
 map_params(g::G, d::_Chance{<:_ReadChance}) where {G} =
     _Chance(_ReadChance(map_params(g, d.p.split), d.p.outcome))
-map_params(g::G, d::_ParentAverage{name}) where {G, name} =
-    _ParentAverage{name}(
+map_params(g::G, d::_ParentAverage) where {G} = _ParentAverage(
     map(f -> map_params(g, f), d.factors), map_params(g, d.event)
 )
 
@@ -241,7 +249,7 @@ _without_birth(fs::Tuple) =
     first(fs) isa _Wins ? Base.tail(fs) :
     (first(fs), _without_birth(Base.tail(fs))...)
 
-_given(Y, reading, c) = map(f -> _factor_at(f, _event_name(Y), c), reading)
+_given(reading, c) = map(f -> _factor_at(f, c), reading)
 
 # What places the panels, as for a race: an edge that moves with the event is
 # put where the event can start.
@@ -250,7 +258,7 @@ function _cause_panels(Y::_ParentAverage)
     event = _event_times(Y.event)
     c = _break_value(event.times[(end + 1) ÷ 2])
     d = c + max(1.0, abs(c))
-    low, high = _given(Y, reading, c), _given(Y, reading, d)
+    low, high = _given(reading, c), _given(reading, d)
     births = _birth_law((low..., fixed...))
     later = _birth_law((high..., fixed...))
     offsets = _all_offsets(low, high, c, d)
@@ -283,7 +291,7 @@ _reads_birth(reading) = any(f -> f isa _Wins, reading)
 # Where births can start when the event never happens.
 function _missed_start(Y, reading, fixed, event)
     _reads_birth(reading) && _break_value(event.never) > 0 || return Inf
-    return _shortest(_birth_law(_given(Y, reading, Inf)))
+    return _shortest(_birth_law(_given(reading, Inf)))
 end
 _mass_none(Y::_ParentAverage, at, a, b) = zero(
     promote_type(typeof(at.none), typeof(a), typeof(b))
@@ -293,7 +301,7 @@ function _cause_density(Y::_ParentAverage, at, y)
     others = _product(at.fixed, y)
     if at.exact
         c = y - at.lag
-        rest = _given(Y, _without_birth(at.reading), c)
+        rest = _given(_without_birth(at.reading), c)
         return others * pdf_ad_safe(Y.event, c) * _product(rest, y)
     end
     return others * _averaged(Y, at, y)
@@ -302,7 +310,7 @@ end
 # The factors that read the event, at `y`, averaged over the event's time.
 function _averaged(Y, at, y)
     (; event, reading, none) = at
-    given(c) = _product(_given(Y, reading, c), y)
+    given(c) = _product(_given(reading, c), y)
     total = none
     _break_value(event.never) > 0 && (total += event.never * given(Inf))
     if isempty(event.breaks)
@@ -376,11 +384,11 @@ end
 # --- masses on lags ----------------------------------------------------------
 
 # The masses of a child's births on lags of width `w`, averaged over the event
-# `name` of its parent's course.
-function _parent_masses(child, i, course, name, event, w, lags)
+# `event` of its parent's course.
+function _parent_masses(child, i, course, event, w, lags)
     factors = _birth_factors(child, i)
     return _with_event(_course_events(course), _event_steps(course), event) do g
-        Y = _ParentAverage{name}(factors, g)
+        Y = _ParentAverage(factors, g)
         # One step for a reverse pass, which would otherwise record every point.
         return EpiAwareADTools.forward_differentiated(
             _masses_on_lags, Y, w, lags
@@ -404,7 +412,7 @@ function _masses_on_lags(Y::_ParentAverage, w, lags)
     rest = _without_birth(at.reading)
     for (c, mass) in zip(at.event.times, at.event.masses)
         y = c + at.lag
-        wins = mass * _product(_given(Y, rest, c), y) * _product(at.fixed, y)
+        wins = mass * _product(_given(rest, c), y) * _product(at.fixed, y)
         for l in 0:(lags - 1)
             kernel[l + 1] += _on_lag(y, w, l) * wins
         end

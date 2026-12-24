@@ -637,10 +637,10 @@ function _averaged_births(b, rule)
                 "them together; got $(join(repr.(events), ", "))"
         )
     )
-    name, event = only(keys(read)), only(values(read))
+    event = only(values(read))
     masses(lags) = ComposedDistributions._parent_masses(
-        b.child, _birth_index(b.child), b.course, name, event,
-        float(rule.width), lags
+        b.child, _birth_place(b.child), b.course, event, float(rule.width),
+        lags
     )
     enough() = Float64(_enough_lags(masses, rule))
     rule.fixed === nothing &&
@@ -651,12 +651,13 @@ function _averaged_births(b, rule)
     EpiAwareADTools.nondifferentiable(lost)()
     return kernel
 end
-function _birth_index(c::AbstractOneOf)
-    i = findfirst(==(:birth), component_names(c))
-    i === nothing && _throw_no_birth(component_names(c))
-    return i
+# The birth's place among the outcomes, read from the type.
+@generated function _birth_place(c::AbstractOneOf)
+    i = findfirst(==(:birth), ComposedDistributions._node_names(c))
+    i === nothing && return :(_throw_no_birth(component_names(c)))
+    return :(Val($i))
 end
-_birth_index(c) = 1
+_birth_place(c) = Val(1)
 
 # The lags that hold all but `cutoff` of the births, from twice as many each
 # time until the second half adds a tenth of that.

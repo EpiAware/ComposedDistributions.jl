@@ -913,7 +913,10 @@ end
     function births(course, child)
         b = branching(Dirac(1), course, child)
         # Two lags are enough for the births of one individual to add up.
-        op = lower(b, Expectation; max_delay = n - 1, cutoff = nothing).birth
+        ops = @inferred lower(
+            b, Expectation; max_delay = n - 1, cutoff = nothing
+        )
+        op = ops.birth
         k = op.kernel.kernel
         # With one ancestor on lag 0, lag 0 holds 1 / (1 - k0) births.
         k0 = 1 - 1 / first(op(ones(1); add = [1.0]))
