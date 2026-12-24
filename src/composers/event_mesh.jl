@@ -11,29 +11,29 @@
 # scale of those delays, whether a density is infinite where one of them starts,
 # and where between its ends the density of the last one jumps. `NaN` when no
 # event on that side is observed.
-struct _Reach{T, N}
+struct _Reach{T, J <: Tuple}
     lo::T
     hi::T
     lo_far::T
     hi_far::T
     scale::Float64
     steep::Bool
-    jumps::NTuple{N, T}
+    jumps::J
 end
 function _no_reach(::Type{T}) where {T}
-    return _Reach{T, 2}(NaN, NaN, NaN, NaN, NaN, false, (NaN, NaN))
+    return _Reach{T, NTuple{2, T}}(NaN, NaN, NaN, NaN, NaN, false, (NaN, NaN))
 end
 _reach_at(::Type{T}, o::_Exact) where {T} = _reach_from(T, o.t, o.t)
 _reach_at(::Type{T}, o::_Window) where {T} = _reach_from(T, o.lo, o.hi)
 function _reach_from(::Type{T}, lo, hi) where {T}
-    return _Reach{T, 2}(lo, hi, lo, hi, 0.0, false, (lo, hi))
+    return _Reach{T, NTuple{2, T}}(lo, hi, lo, hi, 0.0, false, (lo, hi))
 end
 
 # The reach of an event one step after (`sign = 1`) or before (`sign = -1`) it.
 # `jumps` holds where the step starts until `_with_jumps` moves it.
 function _step_reach(r::_Reach{T}, law, sign) where {T}
     near, far = _near_end(law), _longest(law)
-    return _Reach{T, 2}(
+    return _Reach{T, NTuple{2, T}}(
         r.lo + sign * near, r.hi + sign * near,
         r.lo_far + sign * far, r.hi_far + sign * far,
         hypot(r.scale, _law_scale(law)), r.steep || _is_steep(law),
@@ -47,12 +47,16 @@ end
 function _with_jumps(r::_Reach{T}, law, sign) where {T}
     from, to = r.jumps
     jumps = _flatten_edges(
-        map(e -> (from + sign * e, to + sign * e), _inner_edges(law))...
+        map(_inner_edges(law)) do e
+            (_as_edge(T, from .+ sign .* e), _as_edge(T, to .+ sign .* e))
+        end...
     )
-    return _Reach{T, length(jumps)}(
+    return _Reach{T, typeof(jumps)}(
         r.lo, r.hi, r.lo_far, r.hi_far, r.scale, r.steep, jumps
     )
 end
+_as_edge(::Type{T}, e::Real) where {T} = T(e)
+_as_edge(::Type{T}, e::AbstractVector) where {T} = convert(Vector{T}, e)
 _shortest(d) = _has_edge(minimum, d) ? float(minimum(d)) : -Inf
 _longest(d) = _has_edge(maximum, d) ? float(maximum(d)) : Inf
 # The shortest a delay can be or, for one with no start, a time before which
@@ -75,7 +79,7 @@ _longest(d::_OutcomeLaw) = _longest(d.dist)
 
 # Where a law's density can jump other than at its ends: where any delay of a
 # race or a split starts or stops. `NaN` for one with no such end.
-_inner_edges(d) = ()
+_inner_edges(d) = _live_breaks(d)
 _inner_edges(d::_OutcomeLaw) = _inner_edges(d.dist)
 _inner_edges(d::_HazardCauseDelay) = _inner_edges(d.node)
 _inner_edges(c::AbstractOneOf) = _density_edges(c)
@@ -144,8 +148,6 @@ _reach_type(steps::Tuple, obs::Tuple, D) = promote_type(
     map(d -> typeof(_longest(d)), steps)...,
     map(d -> _edge_type(_inner_edges(d)), steps)...
 )
-# `eltype` of ends of different types is abstract.
-_edge_type(edges) = promote_type(map(typeof, edges)...)
 
 _time_type(_) = Float64
 _time_type(::T) where {T <: Real} = T
@@ -187,7 +189,9 @@ const _STEEP_STEPS = (1 / 256, 1 / 16, 1 / 4)
 @noinline function _panel_edges(a, b, kinks, scale, steep)
     steep || _splits(a, b, kinks, scale) ||
         return [_break_value(a), _break_value(b)]
-    inside = Float64[_break_value(k) for k in kinks if a < _break_value(k) < b]
+    inside = Float64[
+        _break_value(k) for ks in kinks for k in ks if a < _break_value(k) < b
+    ]
     points = sort!(unique!([_break_value(a); inside; _break_value(b)]))
     edges = [first(points)]
     for (p, q) in zip(points, Iterators.drop(points, 1))
@@ -333,7 +337,7 @@ _has_density(d::_HazardCauseDelay) = _has_density(d.node.delays[d.cause])
 function _splits(a, b, kinks::Tuple, scale)
     lo, hi = _break_value(a), _break_value(b)
     return hi - lo > _PANEL_SCALES * scale ||
-        any(k -> lo < _break_value(k) < hi, kinks)
+        any(ks -> any(k -> lo < _break_value(k) < hi, ks), kinks)
 end
 
 # The integral of `f` over `[a, b]`, with `kinks` where it is not smooth and

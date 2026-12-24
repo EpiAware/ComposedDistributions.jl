@@ -161,12 +161,6 @@ public named_value_vector
 # or mixture's model quantities stay a proper density.
 public branch_logdensity
 
-# The Compete quadrature discontinuity hook: a cause distribution whose density
-# or hazard jumps at interior points (for example a gated or piecewise-effect
-# law) returns those breakpoints so `_cause_panel_breaks` places panel edges
-# there rather than integrating across the discontinuity.
-public panel_breaks
-
 # The record-truncation wrapper `truncated(tree; on = event)` returns.
 public TruncatedTree
 

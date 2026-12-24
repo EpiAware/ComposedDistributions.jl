@@ -311,3 +311,42 @@ end
         logpdf(chain, (a = 0.0, b_lower = -5.0, b_upper = 5.0, c = 1.0))
     )
 end
+
+@testitem "a delay whose density jumps is scored across the jumps" begin
+    using ComposedDistributions, Distributions, ModifiedDistributions
+    using ModifiedDistributions: LogLink
+    using QuadGK, Test
+
+    isolate, recover = gate(Exponential(2.0), 0.5, 3.0), Gamma(3.0, 2.0)
+    # A hazard that changes every day, for more jumps than a type could hold.
+    daily = modify(
+        Exponential(4.0), piecewise_effect(;
+            breaks = collect(1.0:20.0), multipliers = 1 .+ 0.5 .* (0:20) .% 2
+        ); link = LogLink
+    )
+    for (delay, jumps) in ((isolate, [0.5, 3.0]), (daily, 1.0:20.0))
+        race = compete(:isolate => delay, :recover => recover)
+        wins(t) = t < 0 ? 0.0 : pdf(delay, t) * ccdf(recover, t)
+        for day in 0:4
+            # A day's start and a day's end, a triangle of width two.
+            inside = filter(j -> day - 1 < j < day + 1, jumps)
+            points = sort(unique([day - 1.0; day; day + 1.0; inside]))
+            mass = quadgk(t -> wins(t) * (1 - abs(t - day)), points...)[1]
+            record = (
+                origin = 0.0, isolate = Float64(day), recover = missing,
+                interval = 1.0,
+            )
+            @test @inferred(logpdf(race, record)) ≈ log(mass) atol = 1.0e-6
+        end
+
+        # A missing date before it.
+        chain = sequential(:onset_admit => recover, :admit_out => delay)
+        inside = filter(u -> 0 < u < 4, 4.0 .- jumps)
+        points = sort([0.0; inside; 4.0])
+        total = quadgk(
+            u -> pdf(recover, u) * pdf(delay, 4.0 - u), points...
+        )[1]
+        @test logpdf(chain, (onset = 0.0, admit = missing, out = 4.0)) ≈
+            log(total) atol = 1.0e-6
+    end
+end

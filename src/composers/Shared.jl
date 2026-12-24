@@ -128,7 +128,6 @@ end
 # One layer of the shared `get_dist` unwrap protocol (ConvolvedDistributions).
 get_dist(d::Shared) = d.dist
 occurrence_probability(d::Shared) = occurrence_probability(d.dist)
-panel_breaks(d::Shared) = panel_breaks(d.dist)
 density_breaks(d::Shared) = density_breaks(d.dist)
 function rewrap_leaf(d::Shared{tag}, inner) where {tag}
     return Shared{tag}(rewrap_leaf(d.dist, inner))

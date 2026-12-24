@@ -88,7 +88,8 @@ const _JUMP = 1.0e-7
 # Where a point mass of the law can sit: the ends of a delay, as for a `Dirac`
 # or a censored one.
 _mass_points(d) = ()
-_mass_points(c::AbstractOneOf) = _density_edges(c)
+_mass_points(c::AbstractOneOf) =
+    _flatten_edges(map(_cause_ends, c.delays)...)
 # The point mass the search ended at, to its rounding.
 _follow_mass(q, ::Tuple{}) = q
 function _follow_mass(q, points::Tuple)
