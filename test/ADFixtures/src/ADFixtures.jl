@@ -114,18 +114,6 @@ end
 "Scenario names broken on every backend."
 broken_scenario_names() = String[]
 
-# The partial-pooling reconstruction differentiates `logpdf(Gamma(shape), x)`
-# w.r.t. a shape that is `exp(mu + tau*z)` with `mu`, `tau` SHARED across the
-# strata. At this fixture's eval point the second stratum's shape lands
-# exactly on `1.0`, which routes a nonzero cotangent into
-# `LogExpFunctions.xlogy`'s `iszero(x)` branch inside
-# `Distributions.gammalogpdf`. Mooncake has no native rule for the
-# two-argument `xlogy`/`xlog1py` (deriving one from the primal branch gives `0`
-# instead of `log(y)` at `x == 0`), so
-# `EpiAwareADToolsLogExpFunctionsMooncakeExt` imports the ChainRulesCore rules
-# for `xlogy`/`xlog1py` (shipped by `LogExpFunctionsChainRulesCoreExt`) as
-# Mooncake primitives, and this scenario runs on Mooncake.
-
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
 function backend_broken_scenarios()
     return Dict{String, Set{String}}()
@@ -662,6 +650,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Parameters that reach a tree through `reconstruct`: outcome probabilities
     # with a `Dirichlet` prior, and shapes pooled across two places, one group
     # fitted by its offsets and one by its values, with the prior of the second.
+    # One shape comes out at exactly one, where a `Gamma` density takes `0 log x`.
     splitting = resolve(
         :death => uncertain(Gamma(1.5, 1.0); alpha = LogNormal(0.5, 0.2)),
         :recover => uncertain(Gamma(2.0, 1.5); alpha = LogNormal(0.5, 0.2));
