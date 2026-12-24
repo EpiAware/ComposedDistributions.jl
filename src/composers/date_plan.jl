@@ -463,15 +463,12 @@ end
 
 # The log of a law's mass on `(a, b]`, from whichever tail is the smaller.
 function _log_mass(law, a, b)
-    b <= 0 && return oftype(logcdf_ad_safe(law, one(b)), -Inf)
-    a <= 0 && return logcdf_ad_safe(law, b)
-    if _break_value(cdf_ad_safe(law, a)) > 0.5
-        upper = logccdf_ad_safe(law, a)
-        _break_value(upper) == -Inf && return upper
-        return upper + log(-expm1(logccdf_ad_safe(law, b) - upper))
-    end
-    upper = logcdf_ad_safe(law, b)
-    return upper + log(-expm1(logcdf_ad_safe(law, a) - upper))
+    late = a > 0 && _break_value(cdf_ad_safe(law, a)) > 0.5
+    # The larger and the smaller of the two tails that differ by the mass.
+    large = late ? logccdf_ad_safe(law, a) : logcdf_ad_safe(law, max(b, 0))
+    (a <= 0 || _break_value(large) == -Inf) && return large
+    small = late ? logccdf_ad_safe(law, b) : logcdf_ad_safe(law, a)
+    return large + log(-expm1(small - large))
 end
 
 # --- the score ---------------------------------------------------------------
@@ -681,7 +678,7 @@ _DayRecords{later}(plan, groups::G) where {later, G} =
     _DayRecords{later, G}(plan, groups)
 
 # From this many distinct records on, a plan is faster on every backend.
-const _PLANNED_RECORDS = 5
+const _PLANNED_RECORDS = 20
 
 # Which of `rows` a plan holds, as a `Bool` for each, with the plan; or
 # `nothing` when there is no plan.
@@ -708,12 +705,17 @@ _step_laws(d::Shared) = _step_laws(d.dist)
 _joined_laws() = ()
 _joined_laws(d, rest...) = (_step_laws(d)..., _joined_laws(rest...)...)
 
-# Whether a plan is right for a law: it starts from zero, and its density changes
-# smoothly within a day, so jumps only after a whole number of them.
+# Whether a plan holds a law's step at all: it has a density, and cannot end
+# before it starts.
+function _has_plan(law)
+    law isa Union{Uncertain, Varying} && return false
+    return _has_density(law) && _break_value(_shortest(law)) >= 0
+end
+# Whether it is as right for it as the route that scores one record at a time.
+# It is when the density changes smoothly within a day, so jumps only after a
+# whole number of them.
 function _is_planned(law, width)
-    _has_density(law) && !has_uncertain(law) && !(law isa Varying) ||
-        return false
-    _break_value(_shortest(law)) == 0 || return false
+    _has_plan(law) || return false
     return _over_jumps(true, law) do whole, edge
         n = _break_value(edge) / width
         whole && isapprox(n, round(n); atol = 1.0e-9)
@@ -722,17 +724,21 @@ end
 
 function _sum_days(tree, days::_DayRecords{later}) where {later}
     laws = _step_laws(tree)
-    all(map(law -> _is_planned(law, days.plan.width), laws)) && return _score_plan(laws, days.plan)
-    later && _throw_unplanned_law()
+    if later
+        all(map(_has_plan, laws)) || _throw_no_plan()
+        return _score_plan(laws, days.plan)
+    end
+    planned = all(map(law -> _is_planned(law, days.plan.width), laws))
+    planned && return _score_plan(laws, days.plan)
     return _sum_groups(tree, days.groups)
 end
-@noinline function _throw_unplanned_law()
+@noinline function _throw_no_plan()
     throw(
         ArgumentError(
             "records of dates for a tree that splits after a later event are " *
-                "scored for delays that start from zero and have a density; a " *
-                "step here is shifted, takes whole values, has an uncertain " *
-                "parameter, or has a density that jumps within a day"
+                "scored for delays that have a density and are never " *
+                "negative; a step here takes whole values, can be negative, " *
+                "or has a parameter or covariate still to be set"
         )
     )
 end
