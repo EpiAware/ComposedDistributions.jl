@@ -483,11 +483,9 @@ end
     )
     ops = expectation(node)
     @test keys(ops) == (:d, :r)
-    # The gate's density jumps at its window edges, which the cause-resolved
-    # quadrature does not place breaks at, so the split matches the race's
-    # kernel to about 1e-4 there rather than to rounding.
+    # The gate's density jumps at its window edges.
     @test isapprox(
-        kernel(ops.d) .+ kernel(ops.r), masses(node, lags); atol = 5.0e-4
+        kernel(ops.d) .+ kernel(ops.r), masses(node, lags); atol = 1.0e-7
     )
     @test sum(kernel(ops.d)) < occurrence_probability(node.delays[1])
 end

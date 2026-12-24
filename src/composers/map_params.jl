@@ -35,3 +35,10 @@ map_params(g::G, d::_OutcomeTime) where {G} =
 map_params(g::G, d::_OneOfTime) where {G} = _OneOfTime(map_params(g, d.node))
 map_params(g::G, d::_DefectiveTime) where {G} =
     _DefectiveTime(map_params(g, d.law))
+
+# Their densities jump where those of the tree do.
+density_breaks(d::_HazardCauseDelay) = density_breaks(d.node)
+density_breaks(d::_OutcomeLaw) = density_breaks(d.dist)
+density_breaks(d::_OutcomeTime) = density_breaks(d.node)
+density_breaks(d::_OneOfTime) = density_breaks(d.node)
+density_breaks(d::_DefectiveTime) = density_breaks(d.law)
