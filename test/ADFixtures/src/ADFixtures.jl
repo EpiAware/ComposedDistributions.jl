@@ -400,6 +400,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
     end
 
+    # An outbreak cut off at day 40, in which a course ends after the cut-off,
+    # so it is not seen. Mooncake once could not score such a tree.
+    cut_law(θ) = branching(
+        NegativeBinomial(0.5, 0.5 / (0.5 + θ[1])), LogNormal(1.5, 0.5),
+        Gamma(2.5, θ[2])
+    )
+    cut_tree = first(
+        t for t in (
+                rand(Xoshiro(s), cut_law([1.2, 2.0]); max_time = 40) for s in 1:200
+            ) if any(c -> c.course isa Missing, t.individuals)
+    )
+    _push!(
+        "Branching outbreak cut off with an unseen course logpdf",
+        (θ, tree) -> logpdf(cut_law(θ), tree), [1.2, 2.0], (Constant(cut_tree),)
+    )
+
     # A finished outbreak where only infections are seen, and one whose second
     # generation was not followed for contacts, with delays that reach each
     # backend through their AD-safe tails.
