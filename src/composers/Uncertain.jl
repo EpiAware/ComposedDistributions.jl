@@ -467,7 +467,7 @@ end
 # occurrence probability is the template's (its parameters only move delays).
 get_dist(d::Uncertain) = d.template
 occurrence_probability(d::Uncertain) = occurrence_probability(d.template)
-panel_breaks(d::Uncertain) = panel_breaks(d.template)
+density_breaks(d::Uncertain) = density_breaks(d.template)
 rewrap_leaf(d::Uncertain, inner) = rewrap_leaf(d.template, inner)
 
 # `Uncertain` is a wrapper layer of its own in `composed_to_table`, peeling to

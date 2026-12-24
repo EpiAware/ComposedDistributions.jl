@@ -1,10 +1,5 @@
-# The quantile of a race or a split, which has no closed form. The cdf is
-# inverted by ConvolvedDistributions' `cdf_bracket_quantile`: it grows a bracket
-# from the support by doubling, not from the `mean`, which for a race is an
-# integral that itself asks for a quantile. Bisection then ends in a fixed
-# number of steps, enough to resolve any finite bracket to adjacent floats.
-const _QUANTILE_BISECT_STEPS = 100
-
+# The quantile of a race or a split, which has no closed form, by
+# ConvolvedDistributions' search on the cdf.
 function _one_of_quantile(d, p::Real)
     if isnan(p) || p < 0 || p > 1
         throw(ArgumentError("p must be in [0, 1], got $p"))
@@ -15,9 +10,7 @@ function _one_of_quantile(d, p::Real)
     # `p` above the mass the node holds leaves the quantile at the support
     # ceiling: a defective node's cdf never reaches it.
     p > occurrence_probability(d) && return maximum(d)
-    return ConvolvedDistributions.cdf_bracket_quantile(
-        d, p; niter = _QUANTILE_BISECT_STEPS
-    )
+    return ConvolvedDistributions.cdf_bracket_quantile(d, p)
 end
 
 @doc """
@@ -27,9 +20,7 @@ fixed-probability mixture of a [`Resolve`](@ref), or the racing-hazard
 any-event time of a [`Compete`](@ref), the minimum over its causes.
 
 Neither marginal has a closed-form inverse in general, so [`cdf`](@ref) is
-inverted numerically by bisection over a bracket grown from the node's
-support. A cdf is monotone, so this is a root find with a step count bounded
-by construction, and it resolves the quantile to floating-point precision.
+inverted numerically, by a search over a bracket grown from the node's support.
 
 `p = 0` and `p = 1` return the support ends exactly. A racing node whose
 causes need not all fire has a cdf that tops out below one, so any `p` above
@@ -97,7 +88,8 @@ const _JUMP = 1.0e-7
 # Where a point mass of the law can sit: the ends of a delay, as for a `Dirac`
 # or a censored one.
 _mass_points(d) = ()
-_mass_points(c::AbstractOneOf) = _density_edges(c)
+_mass_points(c::AbstractOneOf) =
+    _flatten_edges(map(_cause_ends, c.delays)...)
 # The point mass the search ended at, to its rounding.
 _follow_mass(q, ::Tuple{}) = q
 function _follow_mass(q, points::Tuple)

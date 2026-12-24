@@ -28,9 +28,9 @@ such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause
 is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes.
 A race takes at most one other discrete delay, because two can tie, and then
 scores records but has no [`probs`](@ref) or [`outcome_time`](@ref).
-A custom cause type also defines `EpiAwareADTools.primal_distribution` when its
-`params` do not match its constructor, because censoring the race on a grid
-rebuilds each cause from AD-stripped parameters (see the extending guide).
+A custom cause type also defines `EpiAwareADTools.map_params` when its `params`
+do not match its constructor, because censoring the race on a grid rebuilds each
+cause from plain parameters (see the extending guide).
 
 Three views must agree: `rand` draws a latent time per cause (a
 `missing` draw is a cause that does not fire) and returns the winning cause's
@@ -681,36 +681,6 @@ _break_value(x) = Float64(primal(x))
 # or break at probability level `q` is taken at `q` of the mass it holds.
 _mass_level(d, q) = q * Float64(primal(occurrence_probability(d)))
 
-@doc """
-    panel_breaks(d)
-
-Interior points where cause `d`'s density or hazard is discontinuous, so
-[`Compete`](@ref) quadrature places panel edges at them instead of integrating
-across a jump.
-
-Defaults to `()`; wrapper types such as `Shared`, `Uncertain` and `Truncated`
-forward to their underlying distribution.
-
-# Arguments
-- `d`: a cause distribution in a [`Compete`](@ref) node.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-ComposedDistributions.panel_breaks(Gamma(2.0, 1.0))
-
-# output
-
-()
-```
-
-# See also
-- [`Compete`](@ref), [`outcome_time`](@ref)
-"""
-panel_breaks(::Any) = ()
-panel_breaks(d::Truncated) = panel_breaks(d.untruncated)
-
 function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     breaks = Float64[]
     for bound in (
@@ -719,7 +689,7 @@ function _cause_panel_breaks(d, lo::Float64, hi::Float64)
         )
         isfinite(bound) && lo < bound < hi && push!(breaks, bound)
     end
-    for b in panel_breaks(d)
+    for b in density_breaks(d)
         v = _try_or(() -> _break_value(b), NaN)
         isfinite(v) && lo < v < hi && push!(breaks, v)
     end
@@ -742,33 +712,59 @@ function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     return breaks
 end
 
-# Where a cause's density can jump: the ends of its support and its own
-# `panel_breaks`, with their derivatives, and `NaN` for an end that is infinite
-# or that the cause does not define.
+# The density of a race or a split jumps where that of one of its delays does,
+# or where one of them starts or ends inside the support of the whole.
+function density_breaks(c::AbstractOneOf)
+    lo, hi = _break_value(minimum(c)), _break_value(maximum(c))
+    points = map(c.delays) do d
+        _is_no_event(d) && return Float64[]
+        return collect(promote(minimum(d), maximum(d), density_breaks(d)...))
+    end
+    return filter(x -> lo < _break_value(x) < hi, reduce(vcat, points))
+end
+
+# Where a cause's density can jump, with derivatives: the ends of its support,
+# `NaN` for one that is infinite or that the cause does not define, and its own
+# `density_breaks`. A list of edges is a tuple whose members are numbers or, for
+# a law whose number of breaks its type does not say, vectors of them.
 function _density_edges(c::AbstractOneOf)
     return _flatten_edges(map(_cause_edges, c.delays)...)
 end
-function _cause_edges(d)
+_cause_edges(d) = (_cause_ends(d)..., _live_breaks(d)...)
+function _cause_ends(d)
     return (
         _has_edge(minimum, d) ? float(minimum(d)) : NaN,
         _has_edge(maximum, d) ? float(maximum(d)) : NaN,
-        panel_breaks(d)...,
     )
+end
+# Some laws return a vector or an empty tuple depending on their parameters, so
+# which it is comes from the type.
+_live_breaks(d) = _break_list(Base.promote_op(density_breaks, typeof(d)), d)
+_break_list(::Type{<:Tuple}, d) = density_breaks(d)
+function _break_list(::Type, d)
+    T = _score_type(typeof(d))
+    return (collect(T, density_breaks(d)),)
 end
 _has_edge(edge::F, d) where {F} = _try_or(() -> isfinite(edge(d)), false)
 _flatten_edges() = ()
 _flatten_edges(edges::Tuple, rest...) = (edges..., _flatten_edges(rest...)...)
 
+# The number type of a point that may sit on one of the edges.
+_edge_type(edges::Tuple) = promote_type(map(eltype, edges)...)
+
 # The point `x`, as the edge it sits on when there is one.
 _follow_edge(x, ::Tuple{}) = x
 function _follow_edge(x, edges::Tuple)
-    T = promote_type(typeof(x), map(typeof, edges)...)
-    return _break_value(first(edges)) == _break_value(x) ? T(first(edges)) :
-        T(_follow_edge(x, Base.tail(edges)))
+    T = promote_type(typeof(x), _edge_type(edges))
+    # A number is a list of itself.
+    for edge in first(edges)
+        _break_value(edge) == _break_value(x) && return T(edge)
+    end
+    return T(_follow_edge(x, Base.tail(edges)))
 end
 # A loop when the edges are of one type: there can be too many for the types of
 # the recursion above to be inferred.
-function _follow_edge(x, edges::Tuple{E, Vararg{E}}) where {E}
+function _follow_edge(x, edges::Tuple{E, Vararg{E}}) where {E <: Real}
     T = promote_type(typeof(x), E)
     for edge in edges
         _break_value(edge) == _break_value(x) && return T(edge)
@@ -806,7 +802,9 @@ end
 function _hazard_integrate_over_breaks(
         f::F, lo, hi, breaks, starts, edges, from = -Inf
     ) where {F}
-    _break_value(hi) <= from && return zero(promote(lo, hi, edges...)[1])
+    _break_value(hi) <= from && return zero(
+        promote_type(typeof(lo), typeof(hi), _edge_type(edges))
+    )
     isempty(breaks) && return integrate(_PRIMARY, f, lo, hi)
     at(i) = _follow_edge(breaks[i], edges)
     n, k = length(breaks), count(<=(from), breaks)
@@ -920,17 +918,6 @@ end
 struct _HazardCauseDelay{H <: Compete} <: UnivariateDistribution{Continuous}
     node::H
     cause::Int
-end
-
-# Quadrature elsewhere (ConvolvedDistributions' window, used by
-# CensoredDistributions' primary censoring) evaluates its window on a copy with
-# AD-stripped parameters. The cause-resolved delay does not round-trip through
-# `params`, so it is rebuilt around its node's own primal copy
-# (`primal_copies.jl`).
-function EpiAwareADTools.primal_distribution(d::_HazardCauseDelay)
-    return _HazardCauseDelay(
-        EpiAwareADTools.primal_distribution(d.node), d.cause
-    )
 end
 
 # The cause-resolved delay is defective: its mass is the cause's winning

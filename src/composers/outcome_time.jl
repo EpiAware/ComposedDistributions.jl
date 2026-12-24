@@ -151,7 +151,7 @@ end
 # The quantile by bisection on the cdf: the upper bracket doubles until it holds
 # the level, and so does the lower one for a law with no earliest time.
 quantile(d::_OutcomeTime, p::Real) = _searched_quantile(_outcome_quantile, d, p)
-_mass_points(d::_OutcomeTime) = _density_edges(d.node)
+_mass_points(d::_OutcomeTime) = _mass_points(d.node)
 function _outcome_quantile(d::_OutcomeTime, p::Real)
     0 <= p <= 1 || throw(DomainError(p, "a quantile level is in [0, 1]"))
     lo = float(minimum(d))
@@ -194,10 +194,6 @@ function Base.rand(rng::AbstractRNG, d::_OutcomeTime{<:Resolve})
         t === missing || return t
     end
     return
-end
-
-function EpiAwareADTools.primal_distribution(d::_OutcomeTime)
-    return _outcome_time(EpiAwareADTools.primal_distribution(d.node), d.cause)
 end
 
 function Base.show(io::IO, d::_OutcomeTime)

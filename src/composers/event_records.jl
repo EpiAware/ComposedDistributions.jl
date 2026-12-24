@@ -317,7 +317,7 @@ function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     inner = _inner_edges(L)
     kinks = (
         lo - near, hi - near, lo - far, hi - far,
-        map(e -> lo - e, inner)..., map(e -> hi - e, inner)...,
+        map(e -> lo .- e, inner)..., map(e -> hi .- e, inner)...,
     )
     mass = u -> _window_mass(L, lo - u, hi - u)
     return _mesh_integral(
