@@ -47,6 +47,15 @@ _birth_factors(c::_CovariateResolve, i) =
     (_Chance(_ReadChance(c, i)), _Wins(_time_or_read(c.delays[i])))
 # A cause that is a tree stands for its total time, once nothing in it varies.
 _time_or_read(d) = has_varying(d) ? d : _one_time(d)
+_time_or_read(d::Varying) = _Read(d.f)
+
+# A cause that is a function of the event's time. It holds the function alone,
+# so that a child is plain numbers where its laws are.
+struct _Read{F}
+    f::F
+end
+has_varying(::_Read) = true
+map_params(::G, d::_Read) where {G} = d
 
 _reads(f::Union{_Wins, _Waits}) = has_varying(f.law)
 _reads(f::_Chance) = f.p isa _ReadChance
@@ -60,7 +69,7 @@ function _law_at(d, name, c)
     return law isa AbstractComposedDistribution ? observed_distribution(law) :
         law
 end
-_law_at(d::Varying, name, c) = _one_time(d.f(c))
+_law_at(d::_Read, name, c) = _one_time(d.f(c))
 _one_time(d) = d
 _one_time(d::AbstractComposedDistribution) = observed_distribution(d)
 _chance_at(p, name, c) = p
@@ -168,18 +177,21 @@ end
 
 # A child's births, averaged over the time of the parent's event `name`, whose
 # law is `event`.
-struct _ParentAverage{F <: Tuple, G}
+struct _ParentAverage{name, F <: Tuple, G}
     factors::F
-    name::Symbol
     event::G
 end
+_ParentAverage{name}(factors::F, event::G) where {name, F, G} =
+    _ParentAverage{name, F, G}(factors, event)
+_event_name(::_ParentAverage{name}) where {name} = name
 map_params(g::G, d::_Wins) where {G} = _Wins(map_params(g, d.law))
 map_params(g::G, d::_Waits) where {G} = _Waits(map_params(g, d.law))
 map_params(g::G, d::_Chance) where {G} = _Chance(g(d.p))
 map_params(g::G, d::_Chance{<:_ReadChance}) where {G} =
     _Chance(_ReadChance(map_params(g, d.p.split), d.p.outcome))
-map_params(g::G, d::_ParentAverage) where {G} = _ParentAverage(
-    map(f -> map_params(g, f), d.factors), d.name, map_params(g, d.event)
+map_params(g::G, d::_ParentAverage{name}) where {G, name} =
+    _ParentAverage{name}(
+    map(f -> map_params(g, f), d.factors), map_params(g, d.event)
 )
 
 occurrence_probability(d::_OutcomeLaw) = d.p * occurrence_probability(d.dist)
@@ -210,7 +222,9 @@ function _all_offsets(low::Tuple, high::Tuple, c, d)
 end
 
 _factor_scale(f::_Chance) = Inf
-_factor_scale(f) = (s = _law_scale(f.law); s > 0 ? s : Inf)
+# From plain numbers: a moment on a ReverseDiff tape can have an infinite
+# derivative, which makes every gradient `NaN` even though none is used.
+_factor_scale(f) = (s = _law_scale(_plain(f.law)); s > 0 ? s : Inf)
 _factor_edges(f::_Chance) = ()
 _factor_edges(f) = _cause_edges(f.law)
 _waiting_laws(f::_Waits) = (f.law,)
@@ -224,7 +238,7 @@ _without_birth(fs::Tuple) =
     first(fs) isa _Wins ? Base.tail(fs) :
     (first(fs), _without_birth(Base.tail(fs))...)
 
-_given(Y, reading, c) = map(f -> _factor_at(f, Y.name, c), reading)
+_given(Y, reading, c) = map(f -> _factor_at(f, _event_name(Y), c), reading)
 
 # What places the panels, as for a race: an edge that moves with the event is
 # put where the event can start.
@@ -255,7 +269,7 @@ function _cause_panels(Y::_ParentAverage)
         longest = _reads_birth(reading) ? Inf : _longest(births),
         steep = _is_steep(exact ? Y.event : births), none = zero(T),
         scale = min(
-            _law_scale(Y.event),
+            _law_scale(_plain(Y.event)),
             minimum(map(_factor_scale, (low..., fixed...)))
         ),
         jumping = _flatten_edges(map(_waiting_laws, fixed)...),
@@ -319,22 +333,23 @@ end
 
 # A panel cut where the child changes. A birth's density can start there, so
 # the points crowd towards each cut from below.
-function _split_panel(given::F, at, y, p, none) where {F}
+@noinline function _split_panel(given::F, at, y, p, none) where {F}
     lo, hi = at.event.breaks[p], at.event.breaks[p + 1]
     total, from = none, lo + zero(none)
     while _break_value(from) < hi
         to = oftype(from, _next_split(at.offsets, y, _break_value(from), hi))
-        gaps, ws = _root_nodes(
-            zero(from), to - from, Val(6), _NARROW_NEAR_RULE
-        )
-        for (gap, w) in zip(gaps, ws)
-            c = to - gap
-            total += w * _event_density(at.event, p, c) * given(c)
+        width = to - from
+        for (gap, w) in zip(_CUT_GAPS...)
+            c = to - width * gap
+            total += width * w * _event_density(at.event, p, c) * given(c)
         end
         from = to
     end
     return total
 end
+
+# How far below a cut each point is, on an interval of length one.
+const _CUT_GAPS = _root_nodes(0.0, 1.0, Val(6), _NARROW_NEAR_RULE)
 
 # The event's density between the points of panel `p`, by interpolation, since
 # it can be an integral of its own.
@@ -361,8 +376,11 @@ end
 function _parent_masses(child, i, course, name, event, w, lags)
     factors = _birth_factors(child, i)
     return _with_event(_course_events(course), _event_steps(course), event) do g
-        Y = _ParentAverage(factors, name, g)
-        return _chosen_again(_masses_on_lags, Y, w, lags)
+        Y = _ParentAverage{name}(factors, g)
+        # One step for a reverse pass, which would otherwise record every point.
+        return EpiAwareADTools.forward_differentiated(
+            _masses_on_lags, Y, w, lags
+        )
     end
 end
 function _masses_on_lags(Y::_ParentAverage, w, lags)
