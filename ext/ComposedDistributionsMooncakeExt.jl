@@ -39,6 +39,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _peak,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
+    _open_parent_reads,
     _TreeTable, _TreeIndex, _ChildRows, _DataTable, _trees_as_data,
     _tree_size, _horizon, _course_group_size, _course_group_index,
     _course_group_record, _course_covariates,
@@ -102,6 +103,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # Which events a tree's covariates are the times of is read from their names.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_parent_events), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_open_parent_reads), Any, Any,
 }
 Mooncake.tangent_type(::Type{_ParentEvents}) = Mooncake.NoTangent
 # A tree's index holds only where its rows are, which carries no derivative.

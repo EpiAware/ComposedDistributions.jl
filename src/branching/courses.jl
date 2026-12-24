@@ -114,6 +114,7 @@ _open_reads!(acc, ::Any, wrapped) = nothing
 # The covariates among `events` that `tree` reads openly.
 _open_parent_reads(::Nothing, ::NamedTuple) = ()
 function _open_parent_reads(tree, events::NamedTuple)
+    isempty(events) && return ()
     return Tuple(n for n in _open_reads(tree) if haskey(events, n))
 end
 
