@@ -264,8 +264,9 @@ end
     @test probs(leaky).transmit ≈ 0
 end
 
-@testitem "Compete: panel_breaks splits quadrature at cause discontinuities" begin
-    using ComposedDistributions, Distributions, QuadGK, Test
+@testitem "Compete: density_breaks splits quadrature at cause discontinuities" begin
+    using ComposedDistributions, ConvolvedDistributions, Distributions
+    using QuadGK, Test
 
     # A gated exponential hazard active only on [a, b], so its density jumps
     # from zero at `a` and back to zero at `b`.
@@ -297,19 +298,19 @@ end
     function Distributions.ccdf(d::GatedExp, x::Real)
         return 1 - cdf(d, x)
     end
-    ComposedDistributions.panel_breaks(d::GatedExp) = (d.a, d.b)
+    ConvolvedDistributions.density_breaks(d::GatedExp) = (d.a, d.b)
 
     g = GatedExp(2.0, 0.5, 3.0)
     other = Gamma(3.0, 2.0)
     node = compete(:gated => g, :other => other)
 
     # Panel breaks forward through wrappers.
-    @test ComposedDistributions.panel_breaks(Gamma(2.0, 1.0)) == ()
-    @test ComposedDistributions.panel_breaks(shared(:s, g)) == (0.5, 3.0)
-    @test ComposedDistributions.panel_breaks(
+    @test ConvolvedDistributions.density_breaks(Gamma(2.0, 1.0)) == ()
+    @test ConvolvedDistributions.density_breaks(shared(:s, g)) == (0.5, 3.0)
+    @test ConvolvedDistributions.density_breaks(
         uncertain(g; scale = LogNormal(0.0, 0.2))
     ) == (0.5, 3.0)
-    @test ComposedDistributions.panel_breaks(truncated(g, 0.2, 4.0)) ==
+    @test ConvolvedDistributions.density_breaks(truncated(g, 0.2, 4.0)) ==
         (0.5, 3.0)
 
     # With panel breaks at 0.5 and 3.0, race probs match exact split QuadGK

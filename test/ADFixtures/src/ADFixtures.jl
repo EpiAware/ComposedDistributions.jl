@@ -40,6 +40,7 @@ using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
     Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
+using ModifiedDistributions: gate
 using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -909,6 +910,48 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.0, 2.0, 1.5, 0.3], (Constant(reported_records),)
     )
 
+    # A hazard that is switched on and off, at fitted times, so the density
+    # jumps where the parameters say.
+    function gated(θ)
+        opens = exp(θ[2])
+        return gate(Exponential(exp(θ[1])), opens, opens + 2 * exp(θ[3]))
+    end
+    _push!(
+        "Daily record of a race with a gated cause",
+        (θ, data) -> logpdf(
+            compete(:isolate => gated(θ), :recover => Gamma(3.0, 2.0)), data
+        ),
+        [0.7, -0.7, 0.3],
+        (
+            Constant(
+                (
+                    origin = 0.0, isolate = 3.0, recover = missing,
+                    interval = 1.0,
+                )
+            ),
+        )
+    )
+    _push!(
+        "Record missing the date before a gated step",
+        (θ, data) -> logpdf(
+            sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => gated(θ)),
+            data
+        ),
+        [0.7, -0.7, 0.3],
+        (Constant((onset = 0.0, admit = missing, out = 4.0, interval = 1.0)),)
+    )
+    _push!(
+        "Daily record of a chain with a tied step",
+        (θ, data) -> logpdf(
+            sequential(
+                :onset_admit => shared(:stay, Gamma(θ[1], θ[2])),
+                :admit_death => LogNormal(θ[3], 0.5)
+            ), data
+        ),
+        [2.0, 1.0, 0.5],
+        (Constant((onset = 0.0, admit = 2.0, death = 6.0, interval = 1.0)),)
+    )
+
     # Two events on one day with a later one observed, first in a chain, then
     # after an earlier event, then under an origin another branch shares.
     same_day_records = (
@@ -1232,7 +1275,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Moments of truncated and censored steps",
         θ -> begin
             cut_step = truncated(LogNormal(θ[1], θ[2]); upper = 2.0)
-            held_step = censored(Weibull(θ[3], 2.0); upper = 4.0)
+            held_step = censored(Gamma(θ[3], 2.0); upper = 4.0)
             bounded_chain = sequential(:x => cut_step, :y => held_step)
             mean(bounded_chain) + var(bounded_chain)
         end,
@@ -1464,21 +1507,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # The kernels of `lower(tree, Expectation)`, weighted by lag so that a
     # gradient sees where the mass sits as well as how much there is. A
     # `max_delay` fixes every kernel's length, so a compiled tape can be
-    # replayed at other parameters. Each lag is a censored integral, and a
-    # race's an integral within one, so the kernels are kept short to keep a
-    # compiled tape's memory small, leaving out what lies past them with
-    # `cutoff = nothing`; the race checks the share left out with `cutoff`.
+    # replayed at other parameters.
     weighted(ops) = sum(op -> sum(op.kernel .* (1:length(op.kernel))), ops)
-    function expected(tree, max_delay, cutoff)
-        return weighted(lower(tree, Expectation; max_delay, cutoff))
-    end
+    expected(tree) = weighted(lower(tree, Expectation; max_delay = 20))
     _push!(
         "Expectation kernels of a chain",
         θ -> expected(
             sequential(
                 :onset_admit => Gamma(θ[1], θ[2]),
                 :admit_death => LogNormal(θ[3], 0.4)
-            ), 10, nothing
+            )
         ),
         [2.0, 1.1, 0.5], ()
     )
@@ -1488,15 +1526,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             resolve(
                 :death => (Gamma(θ[1], θ[2]), θ[3]),
                 :discharge => (LogNormal(1.0, 0.5), 1 - θ[3])
-            ), 10, nothing
+            )
         ),
         [2.0, 1.1, 0.3], ()
     )
     _push!(
         "Expectation kernels of a race",
         θ -> expected(
-            compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4)),
-            6, 1.0e-3
+            compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4))
         ),
         [2.0, 1.1, 0.5], ()
     )
@@ -1508,22 +1545,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                     :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4)
                 ),
                 :death => Exponential(2.0)
-            ), 6, nothing
+            )
         ),
         [2.0, 1.1, 0.5], ()
     )
 
-    # The expected births of a branching process over 15 days from one
+    # The expected births of a branching process over 30 days from one
     # ancestor, through the offspring mean and the birth and blocker rates.
     function births(θ)
         b = branching(
             Poisson(θ[1]),
             compete(:birth => Exponential(θ[2]), :blocked => Exponential(θ[3]))
         )
-        ops = lower(b, Expectation; max_delay = 8, cutoff = nothing)
+        ops = lower(b, Expectation; max_delay = 20)
         y = ops.birth(
-            ones(eltype(θ), 15); history = [zero(eltype(θ))],
-            add = [one(eltype(θ)); zeros(eltype(θ), 14)]
+            ones(eltype(θ), 30); history = [zero(eltype(θ))],
+            add = [one(eltype(θ)); zeros(eltype(θ), 29)]
         )
         return sum(y)
     end

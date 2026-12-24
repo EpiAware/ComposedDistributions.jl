@@ -32,14 +32,21 @@ function _slot_time(x::NamedTuple)
     return Inf
 end
 
-# The covariates `tree` requires, read from the course of its parent:
+# The covariates for the parent `events` a tree reads, from its parent's course:
 # `parent_<event>` is the time of that event from the origin of `tree`, `shift`
 # after the parent's birth. One the course does not supply (an ancestor has no
 # parent) is `Inf`: that event never happened.
-_covariates_at(tree, times::NamedTuple, shift) =
-    _covariates_at(_parent_events(tree), times, shift)
 function _covariates_at(events::NamedTuple, times::NamedTuple, shift)
-    return map(e -> _data_float(get(times, e, Inf) - shift), events)
+    ks, vs = keys(times), values(times)
+    return map(e -> _data_float(_time_of(ks, vs, e) - shift), events)
+end
+
+# The time of event `e`, or `Inf` when it is not among them, by recursion: a
+# run-time name looked up in the NamedTuple itself boxes it.
+_time_of(::Tuple{}, ::Tuple{}, e) = Inf
+function _time_of(ks::Tuple, vs::Tuple, e)
+    first(ks) === e && return first(vs)
+    return _time_of(Base.tail(ks), Base.tail(vs), e)
 end
 
 # The event of its parent that each covariate of a tree is the time of.
@@ -56,8 +63,16 @@ end
 function _instantiate_at(tree, covs::NamedTuple)
     return isempty(covs) ? tree : instantiate(tree; covs...)
 end
-function _instantiate_with_parent(tree, times::NamedTuple, shift)
-    return _instantiate_at(tree, _covariates_at(tree, times, shift))
+# An individual's course and one potential child of it, from the course of
+# the parent, with the parent events the law found when it was built.
+function _course_at(b, times::NamedTuple, shift)
+    covs = _covariates_at(b.parent_events.course, times, shift)
+    return _instantiate_at(b.course, covs)
+end
+function _child_at(b, times::NamedTuple, shift)
+    return _instantiate_at(
+        b.child, _covariates_at(b.parent_events.child, times, shift)
+    )
 end
 
 # --- one potential child ------------------------------------------------------

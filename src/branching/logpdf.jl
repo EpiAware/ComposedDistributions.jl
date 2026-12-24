@@ -144,10 +144,8 @@ mutable struct _TreeTable{C, P, K}
     const times::Vector{Float64}
 end
 function _tree_table(b::Branching, tree, index)
-    return _tree_table(
-        b.course, _parent_events(b.course), _parent_events(b.child), tree,
-        index
-    )
+    events = b.parent_events
+    return _tree_table(b.course, events.course, events.child, tree, index)
 end
 function _tree_table(
         law, course_events::NamedTuple, child_events::NamedTuple, tree, index
@@ -176,16 +174,42 @@ _with_horizon(course, horizon) = course
 _with_horizon(course::NamedTuple, horizon) =
     merge(course, (obs_time = horizon,))
 
+# Each individual's child rows, as one vector and where each individual's
+# rows start in it, so that a tree's index is a few vectors rather than one
+# per individual. `rows[i]` is a view of individual `i`'s rows, in order.
+struct _ChildRows
+    rows::Vector{Int}
+    starts::Vector{Int}
+end
+Base.getindex(c::_ChildRows, i::Int) =
+    view(c.rows, c.starts[i]:(c.starts[i + 1] - 1))
+function _child_rows(parent_rows::Vector{Int}, n::Int)
+    starts = zeros(Int, n + 1)
+    starts[1] = 1
+    for i in parent_rows
+        starts[i + 1] += 1
+    end
+    cumsum!(starts, starts)
+    next = starts[1:n]
+    rows = Vector{Int}(undef, length(parent_rows))
+    for (j, i) in enumerate(parent_rows)
+        rows[next[i]] = j
+        next[i] += 1
+    end
+    return _ChildRows(rows, starts)
+end
+
 # Where each individual's parent is among the rows (`0` for an ancestor) and
 # which rows of `children` are its own, whether its children were followed,
 # and which outcome each potential child had (`0` for none seen). It is found
 # once for the whole tree, which is checked on the way.
 struct _TreeIndex
     parents::Vector{Int}
-    children::Vector{Vector{Int}}
+    children::_ChildRows
     followed::Vector{Bool}
     outcomes::Vector{Int}
 end
+
 function _tree_index(b::Branching, tree)
     (; individuals, children, obs_time) = tree
     row_of = _rows_by_id([c.id for c in individuals])
@@ -194,11 +218,11 @@ function _tree_index(b::Branching, tree)
             _row(row_of, c.parent, "the parent of individual ", c.id)
             for c in individuals
     ]
-    mine = [Int[] for _ in individuals]
+    parent_rows = Vector{Int}(undef, length(children))
     born_of = zeros(Int, length(individuals))
     for (j, c) in enumerate(children)
         i = _row(row_of, c.parent, "the parent of child row ", j)
-        push!(mine[i], j)
+        parent_rows[j] = i
         _check_child(b.child, c, individuals[i], obs_time)
         c.child isa Missing && continue
         child = _row(row_of, c.child, "the child of child row ", j)
@@ -207,6 +231,7 @@ function _tree_index(b::Branching, tree)
         born_of[child] = j
         _check_birth(individuals[child], parents[child], c, individuals[i], i)
     end
+    mine = _child_rows(parent_rows, length(individuals))
     for (i, c) in enumerate(individuals)
         n, rows = c.n_children, length(mine[i])
         rows == (n isa Missing ? 0 : n) || _throw_tree(
