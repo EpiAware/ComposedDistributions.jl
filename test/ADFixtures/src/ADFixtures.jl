@@ -512,6 +512,57 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.8, 5.0, 2.0], (Constant(seeded_tree),)
     )
 
+    # Fixed numbers held beside fitted ones: ancestor times, the chances of a
+    # split and one step of the course.
+    fixed_tree = (
+        individuals = [
+            (
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 1, open = false,
+                course = (onset = 1.2, close = (stay = 2.0, leave = missing)),
+            ),
+            (
+                id = 2, parent = missing, generation = 0, birth_time = 1.5,
+                n_children = missing, open = true,
+                course = (
+                    onset = 2.1, close = (stay = missing, leave = missing),
+                ),
+            ),
+            (
+                id = 3, parent = 1, generation = 1, birth_time = 3.0,
+                n_children = missing, open = true,
+                course = (onset = missing, close = missing),
+            ),
+        ],
+        children = [
+            (parent = 1, child = 3, outcome = :birth, time = 3.0),
+        ],
+        obs_time = 6.0,
+    )
+    function beside(θ, tree)
+        b = branching(
+            Poisson(θ[1]),
+            sequential(
+                :onset => Gamma(2.0, θ[2]),
+                :close => resolve(
+                    :stay => (Exponential(2.0), 0.7),
+                    :leave => (Exponential(3.0), 0.3)
+                )
+            ),
+            resolve(
+                :birth => (Gamma(2.0, θ[3]), 0.6),
+                :none => (Exponential(4.0), 0.4)
+            );
+            seeds = [0.0, 1.5]
+        )
+        return logpdf(b, tree) +
+            logpdf(truncated(b; on = :birth, upper = 6.0), tree)
+    end
+    _push!(
+        "Branching with fixed numbers beside fitted ones logpdf",
+        beside, [1.2, 1.5, 2.0], (Constant(fixed_tree),)
+    )
+
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
     # its shape/scale.
@@ -1601,6 +1652,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4))
         ),
         [2.0, 1.1, 0.5], ()
+    )
+    _push!(
+        "Expectation kernels of a race with a cause on whole days",
+        θ -> expected(
+            compete(
+                :a => Poisson(θ[1]), :b => Gamma(θ[2], θ[3]),
+                :c => LogNormal(1.5, 0.4), :d => Weibull(2.0, 6.0),
+                :e => Exponential(9.0)
+            )
+        ),
+        [3.0, 2.0, 1.5], ()
     )
     _push!(
         "Expectation kernels of a step after a race",

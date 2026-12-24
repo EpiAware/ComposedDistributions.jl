@@ -74,8 +74,8 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
         ) where {O, C, K, S}
         events = _ParentEvents(
             (
-                course = _parent_events(course, _course_events(course)),
-                child = _parent_events(child, _course_events(course)),
+                course = _parent_events(course, course),
+                child = _parent_events(child, course),
             )
         )
         return new{O, C, K, S}(offspring, course, child, seeds, events)

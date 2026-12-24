@@ -71,6 +71,7 @@ function _grid(d)
 end
 _grid(d::Shared) = _grid(d.dist)
 _grid(d::Truncated) = _grid(d.untruncated)
+_grid(d::_HazardCauseDelay) = _grid(d.node.delays[d.cause])
 
 # `P(lo <= U + X < hi)` for `U` uniform on `[0, w)`: the overlap of `[x, x + w)`
 # with the window, summed over the values `x`.
