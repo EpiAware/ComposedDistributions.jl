@@ -29,7 +29,7 @@ let
         compete(
             :birth => gap,
             :isolate => varying(
-                t -> Dirac(t); covariate = :parent_isolation,
+                Dirac; covariate = :parent_isolation,
                 reference = Dirac(Inf)
             )
         )
