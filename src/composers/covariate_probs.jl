@@ -6,8 +6,8 @@
 # whose branch probabilities are kept as given, callables beside numbers.
 # `instantiate` evaluates them at the context's covariate and renormalises them
 # to the simplex, giving a plain `Resolve`. Before that the probabilities are
-# unknown, so `probs`, `mean` and `logpdf` throw; `rand` draws at covariate
-# `0.0`.
+# unknown, so `probs`, `mean`, `logpdf` and `rand` throw. A callable is never
+# tried at a value of our own: it may take only the values of a label.
 
 struct _CovariateResolve{names, D <: Tuple, P <: Tuple, covariate} <:
     AbstractOneOf
@@ -38,9 +38,15 @@ function _covariate_resolve(outcomes::Tuple, covariate::Symbol)
     names = map(first, outcomes)
     delays = map(o -> _payload_delay(o.second), outcomes)
     probs = map(o -> _payload_prob(o.second), outcomes)
-    node = _covariate_node(names, covariate, delays, probs)
-    _resolve_at(node, 0.0)
-    return node
+    count(isnothing, probs) <= 1 || throw(
+        ArgumentError(
+            "only one outcome can leave its probability out, taking what " *
+                "the others leave; got $(count(isnothing, probs))"
+        )
+    )
+    # A plain node checks the names and the delays.
+    Resolve(names, delays, map(_ -> 1 / length(names), names))
+    return _covariate_node(names, covariate, delays, probs)
 end
 
 # The plain node at covariate value `x`.
@@ -96,17 +102,16 @@ function _walk_covariates!(acc, c::_CovariateResolve, path)
     return nothing
 end
 
-# Until it is instantiated the node has no probabilities to report or score;
-# a draw takes the probabilities at covariate `0.0`.
+# Until it is instantiated the node has no probabilities to report, score or
+# draw with.
 probs(c::_CovariateResolve) = _throw_unresolved_probs(c)
 mean(c::_CovariateResolve) = _throw_unresolved_probs(c)
 var(c::_CovariateResolve) = _throw_unresolved_probs(c)
 std(c::_CovariateResolve) = _throw_unresolved_probs(c)
 logpdf(c::_CovariateResolve, ::Real) = _throw_unresolved_probs(c)
 logpdf(c::_CovariateResolve, ::NamedTuple) = _throw_unresolved_probs(c)
-function Base.rand(rng::AbstractRNG, c::_CovariateResolve; kwargs...)
-    return rand(rng, _resolve_at(c, 0.0); kwargs...)
-end
+Base.rand(::AbstractRNG, c::_CovariateResolve; kwargs...) =
+    _throw_unresolved_probs(c)
 _check_resolved_node(c::_CovariateResolve) = _throw_unresolved_probs(c)
 _outcome_time(c::_CovariateResolve, ::Int) = _throw_unresolved_probs(c)
 
