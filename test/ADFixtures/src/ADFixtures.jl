@@ -1740,7 +1740,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             compete(
                 :birth => Gamma(θ[3], θ[4]),
                 :blocked => varying(
-                    t -> Dirac(t); covariate = :parent_isolation,
+                    Dirac; covariate = :parent_isolation,
                     reference = Dirac(Inf)
                 )
             )

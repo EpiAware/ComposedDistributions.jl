@@ -926,7 +926,7 @@ end
         compete(causes...), Expectation; max_delay = n - 1, cutoff = nothing
     ).birth.kernel
     agree(a, b) = maximum(abs, a .- b) < 1.0e-6
-    at(name) = varying(t -> Dirac(t); covariate = name, reference = Dirac(Inf))
+    at(name) = varying(Dirac; covariate = name, reference = Dirac(Inf))
 
     # Blocked at the event, a child is a race with the event's own delay.
     G, H = Gamma(2.0, 2.0), Gamma(3.0, 1.5)
