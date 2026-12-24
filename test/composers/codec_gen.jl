@@ -469,10 +469,9 @@ end
         push!(cases, (tree, x, expected))
     end
 
-    # Allocation ceilings: 0 B on every non-pooled tree. Case 4
-    # (`centred_pop`, the pooled tree) gets a small allowance; see the note on
-    # the ceiling below.
-    alloc_ceilings = [0, 0, 0, 512, 0, 0]
+    # The most bytes each may allocate. Case 4, with a centred pool, takes 64
+    # on Julia 1.12 and 1.13, and the others none.
+    alloc_ceilings = [0, 0, 0, 64, 0, 0]
     @assert length(alloc_ceilings) == length(cases)
 
     for (i, (tree, x, expected)) in enumerate(cases)
@@ -485,12 +484,6 @@ end
         @test @inferred(flatten(tree, nt)) == x
 
         unflatten(tree, x) # warm up before measuring
-        # A CEILING, not an equality. The figure is environment-dependent:
-        # case 4 (the pooled tree) measures 0 B on CI but 384 B on some
-        # developer machines with the same resolved EpiAwareADTools, so an
-        # equality assert would be red locally and green in CI. The point of
-        # the check is that `unflatten` does not START allocating per call, so a
-        # ceiling states that and is stable across environments.
         @test (@allocated unflatten(tree, x)) <= alloc_ceilings[i]
     end
 end
