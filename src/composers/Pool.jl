@@ -545,22 +545,18 @@ end
 # fixed population contributes no names and consumes nothing.
 _pool_hyper_entry(pop, slots::Tuple) = NamedTuple(), slots
 function _pool_hyper_entry(pop::Uncertain, slots::Tuple)
-    specs = uncertain_specs(pop)
-    pnames = leaf_param_names(_population_template(pop))
-    ks, vs, rest = _hyper_walk(pnames, specs, slots)
-    return NamedTuple{ks}(vs), rest
+    names = leaf_param_names(_population_template(pop))
+    return _take_hypers(Val(names), uncertain_specs(pop), slots)
 end
-
-@inline _hyper_walk(::Tuple{}, specs, slots::Tuple) = (), (), slots
-@inline function _hyper_walk(pnames::Tuple, specs, slots::Tuple)
-    pname = pnames[1]
-    if haskey(specs, pname)
-        rest_k, rest_v, rest_slots = _hyper_walk(
-            Base.tail(pnames), specs, Base.tail(slots)
-        )
-        return (pname, rest_k...), (slots[1], rest_v...), rest_slots
-    end
-    return _hyper_walk(Base.tail(pnames), specs, slots)
+# The names are in a `Val`, so that which are taken is known when this compiles.
+@generated function _take_hypers(
+        ::Val{names}, ::NamedTuple{specs}, slots::Tuple
+    ) where {names, specs}
+    taken = Tuple(filter(in(specs), collect(names)))
+    n = length(taken)
+    values = [:(slots[$i]) for i in 1:n]
+    rest = [:(slots[$i]) for i in (n + 1):fieldcount(slots)]
+    return :((NamedTuple{$taken}(($(values...),)), ($(rest...),)))
 end
 
 # flatten direction: the dual of `_leaf_entry_grouped`. Reads `entry` (this

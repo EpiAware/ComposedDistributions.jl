@@ -1756,4 +1756,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     return out
 end
 
+@doc raw"""
+    replay_points()
+
+Where to replay a compiled ReverseDiff tape of a scenario, by its name, when the
+points the harness makes up are ones a model cannot reach, such as a shape or a
+spread of exactly zero.
+"""
+function replay_points()
+    return Dict(
+        "Reconstructed branch probabilities logpdf" => [
+            [0.6, 3.0, 0.1], [3.0, 0.7, 0.9], [8.0, 1.0, 0.5],
+        ],
+        "Moments of truncated and censored steps" => [
+            [-1.0, 0.1, 0.5], [1.5, 1.2, 4.0], [0.0, 0.8, 1.0],
+        ]
+    )
+end
+
 end # module ADFixtures
