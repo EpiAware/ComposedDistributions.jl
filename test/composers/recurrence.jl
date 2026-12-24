@@ -853,3 +853,38 @@ end
     links = (Gamma(2.0, 1.0), Gamma(1.0, 1.0))
     @test ops.x.kernel ≈ 0.3 .* masses(links, 31)
 end
+
+@testitem "Expectation lowering: race kernels match a direct sum" setup = [
+    RecurrenceTrees,
+] begin
+    G, L, E = Gamma(2.0, 2.0), LogNormal(1.2, 0.5), Exponential(8.0)
+    # Each time counts for the two lags it can end on. The points crowd
+    # towards the start, where a density can be infinite.
+    function direct(causes, j, l, width)
+        n, total = 20_000, 0.0
+        for side in (0, 1), i in 1:n
+            l + side < 1 && continue
+            v = (i - 0.5) / n
+            y = (l - 1 + side + v^6) * width
+            share = side == 0 ? v^6 : 1 - v^6
+            waits = prod(ccdf(d, y) for (k, d) in pairs(causes) if k != j)
+            total += share * pdf(causes[j], y) * waits * 6 * v^5 * width / n
+        end
+        return total
+    end
+    for (causes, width) in (
+            ((G, L), 1.0), ((G, L, E), 1.0), ((G, L), 7.0), ((G, L), 0.125),
+            ((Gamma(0.4, 2.0), L), 1.0),
+            ((Gamma(400.0, 0.01), Gamma(120.0, 0.3)), 1.0),
+        )
+        names = (:a, :b, :c)[1:length(causes)]
+        race = compete(map(=>, names, causes)...)
+        ops = lower(
+            race, Expectation; max_delay = 5 * width, cutoff = nothing, width
+        )
+        for j in eachindex(causes), l in 0:5
+            mass = direct(causes, j, l, width)
+            @test ops[j].kernel[l + 1] ≈ mass atol = 1.0e-6
+        end
+    end
+end

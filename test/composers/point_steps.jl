@@ -94,3 +94,30 @@ end
     @test logpdf(sequential(:a_b => law), window) ≈
         log(pdf(law, 2.0) + pdf(law, 3.0))
 end
+
+@testitem "a race with a cause on whole days sums over its days" begin
+    using ComposedDistributions, Distributions, Test
+    using CensoredDistributions, ComposableRecurrences, LoweredDistributions
+    using LoweredDistributions: lower, Expectation
+
+    P, G = Poisson(3.0), Gamma(2.0, 2.0)
+    race = compete(:a => P, :b => G)
+    wins = [pdf(P, k) * ccdf(G, k) for k in 0:30]
+    score(; fields...) =
+        exp(logpdf(race, (; origin = 0.0, a = missing, b = missing, fields...)))
+    @test score(a_lower = 2.0, a_upper = 4.0) ≈ sum(wins[3:4])
+    @test score(a_lower = 2.0, a_upper = Inf) ≈ sum(wins[3:end])
+    @test score(a = 3.0, interval = 1.0) ≈ wins[4]
+
+    # The other cause waits for the days before its own time, so its density
+    # drops at each whole day. The reference is a midpoint sum.
+    n = 200_000
+    from(lo, hi) = map(i -> lo + (hi - lo) * (i - 0.5) / n, 1:n)
+    direct = sum(t -> pdf(G, t) * ccdf(P, t), from(1.3, 2.6)) * 1.3 / n
+    @test score(b_lower = 1.3, b_upper = 2.6) ≈ direct rtol = 1.0e-5
+
+    ops = lower(race, Expectation; max_delay = 30, cutoff = nothing)
+    @test ops.a.kernel ≈ wins
+    @test sum(ops.b.kernel) ≈ 1 - sum(wins) rtol = 1.0e-6
+    @test score(b = 3.0, interval = 1.0) ≈ ops.b.kernel[4]
+end
