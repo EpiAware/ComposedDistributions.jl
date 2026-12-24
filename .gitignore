@@ -24,13 +24,13 @@ docs/src/lib/internals.md
 docs/src/release-notes.md
 # The bibliography page, written by docs/make.jl when docs/src/refs.bib exists.
 docs/src/reference/references.md
+docs/src/tutorials/branching-trees.md
 docs/src/tutorials/competing-outcomes.md
 docs/src/tutorials/composing-distributions.md
 docs/src/tutorials/event-skeletons.md
 docs/src/tutorials/linear-chain.md
 docs/src/tutorials/real-time-cfr.md
 docs/src/tutorials/strata-uncertainty.md
-docs/src/tutorials/transmission-trees.md
 docs/src/benchmarks/over-time.md
 docs/src/benchmarks/ad-comparison.md
 # The performance-history page's Plots.jl chart is regenerated on
