@@ -58,7 +58,7 @@ function logpdf(t::TruncatedTree{on}, row::NamedTuple) where {on}
     D === nothing && _throw_truncation_needs_obs_time(on)
     E = Val(_flat_event_names(t.tree))
     return _record_loglik(t.tree, E, row) -
-        _selection_logprob(t.tree, E, Val(on), row, D)
+        _selection_logprob(t.tree, E, Val(on), row)
 end
 function logpdf(t::TruncatedTree, rows::AbstractVector{<:NamedTuple})
     return _sum_records(t, rows)
@@ -87,9 +87,12 @@ end
 
 # The log-probability of the selection: event `on` in `[lo, D]`, from the
 # record's origin, where `lo` is `D - obs_window`, or the origin's start.
-function _selection_logprob(
-        d, ::Val{E}, ::Val{on}, row::NamedTuple, D::Real
+_selection_logprob(d, E::Val, on::Val, row::NamedTuple) =
+    _chosen_again_on(_selected_logprob, d, (E, on), row)
+function _selected_logprob(
+        d, ::Tuple{Val{E}, Val{on}}, row::NamedTuple
     ) where {E, on}
+    D = _follow_up(row)
     record_obs = _event_observations(Val(E), row)::Tuple
     origin = first(record_obs)
     origin isa _Unseen && _throw_truncation_needs_origin(on)

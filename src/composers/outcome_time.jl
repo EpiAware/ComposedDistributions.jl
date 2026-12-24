@@ -89,7 +89,9 @@ function logccdf(d::_OutcomeTime{<:Resolve}, x::Real)
 end
 # The cause's sub-density over the times after `x`, on a window as wide as the
 # race's own.
-function logccdf(d::_OutcomeTime{<:Compete}, x::Real)
+logccdf(d::_OutcomeTime{<:Compete}, x::Real) =
+    _chosen_again(_outcome_logccdf, d, x)
+function _outcome_logccdf(d::_OutcomeTime{<:Compete}, x::Real)
     c, k = d.node, d.cause
     cdf(d, x) < 0.5 && return log1p(-cdf(d, x))
     _point_mass(c.delays[k]) === nothing || return oftype(log(d.mass), -Inf)
@@ -110,7 +112,8 @@ insupport(d::_OutcomeTime, x::Real) = minimum(d) <= x <= maximum(d)
 # The mean time to the outcome, given that it happens. A race integrates the
 # cause's sub-density over the race's quadrature window; a point-mass cause
 # wins only at its point.
-function mean(d::_OutcomeTime{<:Compete})
+mean(d::_OutcomeTime{<:Compete}) = _chosen_again(_outcome_mean, d)
+function _outcome_mean(d::_OutcomeTime{<:Compete})
     c, k = d.node, d.cause
     point = _point_mass(c.delays[k])
     point === nothing || return float(point)
@@ -124,7 +127,7 @@ end
 # A Resolve outcome's delay that always happens keeps its own mean.
 function mean(d::_OutcomeTime{<:Resolve})
     occurrence_probability(d.law) == 1 && return mean(d.law)
-    return _survival_mean(d)
+    return _chosen_again(_survival_mean, d)
 end
 
 # The mean of a law on `[lo, ∞)` from its survival: `lo + ∫ S(t) dt`, over
@@ -150,7 +153,8 @@ end
 
 # The quantile by bisection on the cdf: the upper bracket doubles until it holds
 # the level, and so does the lower one for a law with no earliest time.
-quantile(d::_OutcomeTime, p::Real) = _searched_quantile(_outcome_quantile, d, p)
+quantile(d::_OutcomeTime, p::Real) =
+    _chosen_again(_searched_quantile, d, _outcome_quantile, p)
 _mass_points(d::_OutcomeTime) = _mass_points(d.node)
 function _outcome_quantile(d::_OutcomeTime, p::Real)
     0 <= p <= 1 || throw(DomainError(p, "a quantile level is in [0, 1]"))

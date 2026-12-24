@@ -663,49 +663,80 @@ end
     @test slope(cut, 3.0) ≈ -exp(-3 / 5) / (5 * (1 - exp(-3 / 5))) rtol = 1.0e-6
 end
 
-# A tape recorded at one point must be right at a distant one, where another
-# branch of a cdf or of the choice of nodes would have been taken.
-@testitem "ReverseDiff compiled: a tape is right far from where it was recorded" tags = [
+# A tape recorded at one point must be right at a distant one, where the panels,
+# searches and tails chosen from the parameters are different. The tapes are
+# compiled here, as DifferentiationInterface does not compile one for a scenario
+# with contexts.
+@testitem "ReverseDiff compiled: replays far from the recording" tags = [
     :ad, :reversediff_compiled,
 ] begin
-    using ComposedDistributions, ConvolvedDistributions, Distributions
-    using ForwardDiff, ReverseDiff
+    using ADFixtures, ForwardDiff, ReverseDiff
 
-    later(θ) = LogNormal(θ[3], 0.5)
-    chain(θ) = sequential(
-        :onset_admit => Gamma(θ[1], θ[2]), :admit_death => later(θ)
-    )
-    tied(θ) = shared(:stay, Gamma(θ[1], θ[2]))
-    race(θ) = sequential(
-        :onset_admit => Gamma(θ[1], θ[2]),
-        :admit_end => compete(
-            :death => Gamma(2.0, θ[3] + 1), :leave => LogNormal(1.0, 0.5)
-        )
-    )
-    seen = (onset = 0.0, admit = 2.0, death = 6.0, interval = 1.0)
-    hidden = merge(seen, (admit = missing,))
-    for score in (
-            θ -> logpdf(chain(θ), seen),
-            θ -> logpdf(chain(θ), hidden),
-            θ -> logpdf(race(θ), merge(seen, (leave = missing,))),
-            θ -> logpdf(race(θ), merge(hidden, (leave = missing,))),
-            θ -> logpdf(observed_distribution(chain(θ)), 6.0),
-            θ -> logpdf(convolved(tied(θ), later(θ)), 6.0),
-            θ -> logpdf(
-                sequential(:onset_admit => tied(θ), :admit_death => later(θ)),
-                hidden
-            ),
-        )
-        recorded = ReverseDiff.GradientTape(score, [2.0, 1.0, 0.5])
-        tape = ReverseDiff.compile(recorded)
-        # The nodes of a hidden event stay where the tape was recorded. Below a
-        # shape of one the density starts at infinity and they are coarse.
-        for (θ, rtol) in (
-                [2.2, 1.1, 0.6] => 1.0e-6, [4.0, 2.0, 1.2] => 1.0e-6,
-                [0.7, 3.0, 1.0] => 1.0e-3,
-            )
-            replayed = ReverseDiff.gradient!(zeros(3), tape, θ)
-            @test replayed ≈ ForwardDiff.gradient(score, θ) rtol = rtol
+    function is_scored(f, x)
+        try
+            return isfinite(f(x))
+        catch e
+            e isa ArgumentError || rethrow()
+            return false
         end
     end
+    @testset "$(scenario.name)" for scenario in ADFixtures.scenarios()
+        data = map(c -> c.data, scenario.contexts)
+        f = θ -> scenario.f(θ, data...)
+        x = scenario.x
+        points = filter(
+            p -> is_scored(f, p), [
+                x, 1.7 .* x, [isodd(i) ? 2.5v : 0.4v for (i, v) in pairs(x)],
+                [isodd(i) ? 0.4v : 2.5v for (i, v) in pairs(x)],
+            ]
+        )
+        @test length(points) > 1
+        # A score with a value has a gradient, and one that is zero at every
+        # point tests nothing.
+        gradients = [ForwardDiff.gradient(f, p) for p in points]
+        @test all(g -> all(isfinite, g), gradients)
+        @test any(g -> maximum(abs, g) > 1.0e-12, gradients)
+        for recorded in points
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+            for (p, gradient) in zip(points, gradients)
+                replayed = ReverseDiff.gradient!(zero(p), tape, p)
+                @test replayed ≈ gradient rtol = 1.0e-7
+            end
+        end
+    end
+end
+
+@testitem "ReverseDiff: covariate functions and second derivatives" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, Distributions, ForwardDiff, ReverseDiff
+    using ComposedDistributions: instantiate, varying
+
+    hidden = (onset = 0.0, admit = missing, death = 6.0, interval = 1.0)
+    # The function of age holds a fitted value.
+    function by_age(θ)
+        level = θ[1]
+        tree = sequential(
+            :onset_admit => varying(
+                age -> Gamma(exp(level + θ[2] * age), 1.0); covariate = :age
+            ),
+            :admit_death => LogNormal(0.5, 0.5)
+        )
+        return logpdf(instantiate(tree; age = 2.0), hidden)
+    end
+    at, far = [0.3, 0.1], [0.8, -0.2]
+    @test ReverseDiff.gradient(by_age, at) ≈ ForwardDiff.gradient(by_age, at)
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(by_age, at))
+    @test ReverseDiff.gradient!(zeros(2), tape, far) ≈
+        ForwardDiff.gradient(by_age, far)
+
+    dated(θ) = logpdf(
+        sequential(
+            :onset_admit => Gamma(θ[1], θ[2]),
+            :admit_death => LogNormal(θ[3], 0.5)
+        ), hidden
+    )
+    x = [2.0, 1.0, 0.5]
+    @test ForwardDiff.jacobian(y -> ReverseDiff.gradient(dated, y), x) ≈
+        ForwardDiff.hessian(dated, x)
 end

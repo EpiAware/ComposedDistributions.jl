@@ -46,6 +46,11 @@ using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
 using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
+# The lowering of a tree to ComposableRecurrences operators, with the default
+# double interval censoring of each link.
+using ComposableRecurrences: ComposableRecurrences
+using LoweredDistributions: lower, Expectation
+import CensoredDistributions
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
@@ -1515,6 +1520,70 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             x
         ),
         [2.0], (Constant(1.5),)
+    )
+
+    # The kernels of `lower(tree, Expectation)`, weighted by lag so that a
+    # gradient sees where the mass sits as well as how much there is. A
+    # `max_delay` fixes every kernel's length, so a compiled tape can be
+    # replayed at other parameters.
+    weighted(ops) = sum(op -> sum(op.kernel .* (1:length(op.kernel))), ops)
+    expected(tree) = weighted(lower(tree, Expectation; max_delay = 20))
+    _push!(
+        "Expectation kernels of a chain",
+        θ -> expected(
+            sequential(
+                :onset_admit => Gamma(θ[1], θ[2]),
+                :admit_death => LogNormal(θ[3], 0.4)
+            )
+        ),
+        [2.0, 1.1, 0.5], ()
+    )
+    _push!(
+        "Expectation kernels of a split",
+        θ -> expected(
+            resolve(
+                :death => (Gamma(θ[1], θ[2]), θ[3]),
+                :discharge => (LogNormal(1.0, 0.5), 1 - θ[3])
+            )
+        ),
+        [2.0, 1.1, 0.3], ()
+    )
+    _push!(
+        "Expectation kernels of a race",
+        θ -> expected(
+            compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4))
+        ),
+        [2.0, 1.1, 0.5], ()
+    )
+    _push!(
+        "Expectation kernels of a step after a race",
+        θ -> expected(
+            sequential(
+                :admit => compete(
+                    :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4)
+                ),
+                :death => Exponential(2.0)
+            )
+        ),
+        [2.0, 1.1, 0.5], ()
+    )
+
+    # The expected births of a branching process over 30 days from one
+    # ancestor, through the offspring mean and the birth and blocker rates.
+    function births(θ)
+        b = branching(
+            Poisson(θ[1]),
+            compete(:birth => Exponential(θ[2]), :blocked => Exponential(θ[3]))
+        )
+        ops = lower(b, Expectation; max_delay = 20)
+        y = ops.birth(
+            ones(eltype(θ), 30); history = [zero(eltype(θ))],
+            add = [one(eltype(θ)); zeros(eltype(θ), 29)]
+        )
+        return sum(y)
+    end
+    _push!(
+        "Expected births of a lowered branching", births, [1.5, 4.0, 8.0], ()
     )
 
     return out

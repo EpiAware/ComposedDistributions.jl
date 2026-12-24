@@ -23,6 +23,7 @@ ComposableRecurrences = "4e7e49c6-d082-4112-9a58-49588f39a74b"
 EnzymeCore = "f151be2c-9106-41f4-ab19-57ee4f262869"
 LoweredDistributions = "8539b7eb-0b85-40d0-a8a6-65093c3d0137"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
+ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
 [extensions]
 ComposedDistributionsCensoredDistributionsExt = "CensoredDistributions"
@@ -30,6 +31,7 @@ ComposedDistributionsComposableRecurrencesExt = "ComposableRecurrences"
 ComposedDistributionsEnzymeCoreExt = "EnzymeCore"
 ComposedDistributionsLoweredDistributionsExt = ["ComposableRecurrences", "LoweredDistributions"]
 ComposedDistributionsMooncakeExt = "Mooncake"
+ComposedDistributionsReverseDiffExt = "ReverseDiff"
 
 [compat]
 CensoredDistributions = "0.3"
@@ -45,6 +47,7 @@ LoweredDistributions = "0.2"
 Mooncake = "0.5"
 PrecompileTools = "1"
 Random = "1"
+ReverseDiff = "1"
 Statistics = "1"
 Tables = "1"
 Test = "1"

@@ -194,6 +194,7 @@ include("composers/no_prior.jl")
 # The number type a record's score is kept in, shared by the one_of nodes, the
 # named outputs and `branching`.
 include("composers/score_type.jl")
+include("composers/chosen_again.jl")
 include("composers/Sequential.jl")
 include("composers/Parallel.jl")
 # The branch-density hook both one_of nodes form their model quantities from.
@@ -309,6 +310,7 @@ include("branching/courses.jl")
 include("branching/rand.jl")
 include("branching/logpdf.jl")
 include("branching/truncated.jl")
+include("branching/summaries.jl")
 # `flat_dimension` / `reconstruct` for a plain or truncated distribution and
 # for this package's wrappers standing on their own. After every wrapper type.
 include("composers/fit_codec.jl")
