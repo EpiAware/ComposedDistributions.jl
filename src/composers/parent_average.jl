@@ -270,7 +270,9 @@ function _average_logs(log_factor::F, after, cuts) where {F}
     (; start, law, times) = after
     breaks = times.breaks
     if isempty(breaks)
-        return [log(m) + log_factor(c) for (c, m) in zip(times.times, times.masses)]
+        return [
+            log(m) + log_factor(c) for (c, m) in zip(times.times, times.masses)
+        ]
     end
     logs = typeof(log(times.masses[1]) + log_factor(times.times[1]))[]
     for p in 1:(length(breaks) - 1)
