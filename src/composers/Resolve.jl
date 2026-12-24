@@ -467,8 +467,8 @@ A branch probability may be a function of a covariate, such as
 The node then depends on the `covariate` keyword's value: [`instantiate`](@ref)
 evaluates the probabilities there and renormalises them to sum to one (a
 residual outcome takes `1 - sum(others)`), with an error if they cannot be.
-Until it is instantiated, `probs`, `mean` and `logpdf` throw an error, and
-`rand` draws at covariate `0.0`.
+The covariate can be a label, such as an age group, as well as a number.
+Until it is instantiated, `probs`, `mean`, `logpdf` and `rand` throw an error.
 
 # Arguments
 - `outcomes`: two or more `name => (delay, branch_prob)` pairs, each giving the
