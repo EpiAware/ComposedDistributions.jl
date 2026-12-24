@@ -378,6 +378,7 @@ Such a type provides these methods on top of the univariate interface:
 | `occurrence_probability` (from ConvolvedDistributions) | the mass `cdf` reaches; `1.0` by default |
 | `rand` returning `missing` | a draw where a defective cause does not fire |
 | `quantile` up to `p` | the race's quadrature windows ask for `quantile(d, q * p)` |
+| `density_breaks` (from ConvolvedDistributions) | the times at which the density jumps, other than its first and last; none by default |
 | `EpiAwareADTools.map_params(g, d)` | the same delay with `g` applied to each of its parameters |
 
 `map_params` is needed because censoring a race on a grid, for example with CensoredDistributions, rebuilds each cause from plain parameters.
