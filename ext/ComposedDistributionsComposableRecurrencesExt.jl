@@ -157,7 +157,9 @@ _race_cause(c) = _is_tree(c) ? observed_distribution(c) : c
 
 function _check_leaf_causes(d::Compete)
     for (k, delay) in enumerate(d.delays)
-        _loses_own_masses(delay) && _no_masses(
+        # Reflection on method tables, which the AD backends cannot follow.
+        loses() = _loses_own_masses(delay)::Bool
+        EpiAwareADTools.nondifferentiable(loses)() && _no_masses(
             d,
             "cause $k is a $(nameof(typeof(delay))), whose own " *
                 "`delay_masses` differ from censoring its cdf; the race " *
@@ -218,6 +220,20 @@ end
 
 # These are continuous distributions, so without a method CR would censor a
 # template, a reference leaf or a no-event marker as if it were the delay.
+# A cause of a race on each lag, its start uniform on its own lag as for any
+# censored delay, from the same window masses that score a race's dated
+# records. Censoring the cause's cdf instead integrates once more for every
+# point of that cdf, itself an integral over the race.
+function ComposableRecurrences.delay_masses(
+        d::_HazardCauseDelay, lags; width = 1
+    )
+    w = float(width)
+    return [
+        ComposedDistributions._uniform_window_mass(d, w, (l + 1) * w, l * w)
+            for l in 0:(lags - 1)
+    ]
+end
+
 function ComposableRecurrences.delay_masses(d::Uncertain, lags; width = 1)
     return _no_masses(d, "pin its parameters with `update` or a draw first")
 end

@@ -282,12 +282,13 @@ function _hazard_marginal_window(c::Compete)
 end
 # Where the integral of a race's survival starts: zero, or the race's earliest
 # time when that is negative. The survival is one before it either way.
-_hazard_marginal_floor(c::Compete) =
-    min(0.0, _break_value(first(_hazard_bounds(c))))
+_hazard_marginal_floor(c::Compete) = min(0.0, first(_hazard_bounds(c)))
+# From the plain copy, as for `_hazard_bounds`.
 function _hazard_marginal_bound(c::Compete)
-    hi = _hazard_support_ceiling(c)
+    plain = _plain_law(c)
+    hi = _break_value(_hazard_support_ceiling(plain))
     isfinite(hi) && return hi
-    return _hazard_quad_window(c)
+    return _break_value(_hazard_quad_window(plain))
 end
 
 # The shared 64-node Gauss-Legendre solver for the racing-hazard moment /
@@ -561,10 +562,16 @@ function _hazard_window(c::Compete)
     lo, hi = _hazard_bounds(c)
     return _follow_edge(lo, edges), _follow_edge(hi, edges)
 end
+# The window is chosen from the race's plain copy, so that every backend
+# integrates on the same grid: a quantile or moment that a backend's numbers
+# cannot reach would otherwise send it to a fallback window. An end on a
+# density edge takes the edge's derivative back in `_follow_edge`.
 function _hazard_bounds(c::Compete)
-    lo = _hazard_support_floor(c)
-    hi_raw = _hazard_support_ceiling(c)
-    hi = isfinite(hi_raw) ? hi_raw : max(lo, zero(lo)) + _hazard_quad_window(c)
+    plain = _plain_law(c)
+    lo = _break_value(_hazard_support_floor(plain))
+    hi_raw = _break_value(_hazard_support_ceiling(plain))
+    hi = isfinite(hi_raw) ? hi_raw :
+        max(lo, 0.0) + _break_value(_hazard_quad_window(plain))
     return lo, hi
 end
 
@@ -776,7 +783,9 @@ end
 # causes agree on is one panel edge, not two).
 function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64)
     breaks = Float64[]
-    for d in c.delays
+    # From the plain copy, for the same grid on every backend (see
+    # `_hazard_bounds`).
+    for d in _plain_law(c).delays
         append!(breaks, _cause_panel_breaks(d, lo, hi))
     end
     sort!(unique!(breaks))

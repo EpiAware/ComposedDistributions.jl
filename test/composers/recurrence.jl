@@ -733,3 +733,24 @@ end
     )
     @test_throws "several endpoints" expectation(fork)
 end
+
+@testitem "Expectation lowering: a race cause that is a point mass" setup = [
+    RecurrenceTrees,
+] begin
+    using ForwardDiff
+
+    # A point-mass cause at `a`, between days 3 and 4, wins when the Gamma
+    # cause has not happened by then. Its start is uniform on day 0, so it
+    # lands on day 3 with chance 4 - a and on day 4 with chance a - 3.
+    function weighted(a)
+        node = compete(:g => Gamma(2.0, 1.1), :p => Dirac(a))
+        k = lower(node, Expectation; max_delay = 20).p.kernel
+        return sum(k .* (1:length(k)))
+    end
+    a = 3.2
+    g = Gamma(2.0, 1.1)
+    days = 4 * (4 - a) + 5 * (a - 3)
+    @test weighted(a) ≈ ccdf(g, a) * days
+    # So the derivative in `a` is S(a) - f(a) times the weighted days.
+    @test ForwardDiff.derivative(weighted, a) ≈ ccdf(g, a) - pdf(g, a) * days
+end
