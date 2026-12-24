@@ -767,8 +767,8 @@ end
     split = [0.0, 0.5, 0.5]
     @test lower(tree(1.5), Expectation).b.kernel ≈ split
     @test masses(tree(1.5), 9) ≈ masses((split, LogNormal(0.8, 0.5)), 9)
-    @test lower(tree(2.0), Expectation; max_delay = 4, cutoff = nothing).b.kernel ≈
-        [0, 0, 1, 0, 0]
+    whole = lower(tree(2.0), Expectation; max_delay = 4, cutoff = nothing)
+    @test whole.b.kernel ≈ [0, 0, 1, 0, 0]
     half = lower(
         tree(1.25), Expectation; max_delay = 2, width = 0.5, cutoff = nothing
     )
