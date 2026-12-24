@@ -182,8 +182,8 @@ map_params(g::G, d::_ParentAverage) where {G} = _ParentAverage(
     map(f -> map_params(g, f), d.factors), d.name, map_params(g, d.event)
 )
 
-_occurs(d) = occurrence_probability(d)
-_occurs(d::_OutcomeLaw) = d.p * _occurs(d.dist)
+occurrence_probability(d::_OutcomeLaw) = d.p * occurrence_probability(d.dist)
+quantile(d::_OutcomeLaw, p::Real) = quantile(d.dist, p / d.p)
 
 # How far a law's `edge` is from the time `c` it was read at, when it moves one
 # for one with that time, as a cause at the event does. Otherwise `NaN`: an edge
