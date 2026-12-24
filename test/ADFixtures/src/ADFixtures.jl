@@ -1464,16 +1464,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # The kernels of `lower(tree, Expectation)`, weighted by lag so that a
     # gradient sees where the mass sits as well as how much there is. A
     # `max_delay` fixes every kernel's length, so a compiled tape can be
-    # replayed at other parameters.
+    # replayed at other parameters. Each lag is a censored integral, and a
+    # race's an integral within one, so the kernels are kept short to keep a
+    # compiled tape's memory small, leaving out what lies past them with
+    # `cutoff = nothing`; the race checks the share left out with `cutoff`.
     weighted(ops) = sum(op -> sum(op.kernel .* (1:length(op.kernel))), ops)
-    expected(tree) = weighted(lower(tree, Expectation; max_delay = 20))
+    function expected(tree, max_delay, cutoff)
+        return weighted(lower(tree, Expectation; max_delay, cutoff))
+    end
     _push!(
         "Expectation kernels of a chain",
         θ -> expected(
             sequential(
                 :onset_admit => Gamma(θ[1], θ[2]),
                 :admit_death => LogNormal(θ[3], 0.4)
-            )
+            ), 10, nothing
         ),
         [2.0, 1.1, 0.5], ()
     )
@@ -1483,14 +1488,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             resolve(
                 :death => (Gamma(θ[1], θ[2]), θ[3]),
                 :discharge => (LogNormal(1.0, 0.5), 1 - θ[3])
-            )
+            ), 10, nothing
         ),
         [2.0, 1.1, 0.3], ()
     )
     _push!(
         "Expectation kernels of a race",
         θ -> expected(
-            compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4))
+            compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4)),
+            6, 1.0e-3
         ),
         [2.0, 1.1, 0.5], ()
     )
@@ -1502,22 +1508,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                     :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4)
                 ),
                 :death => Exponential(2.0)
-            )
+            ), 6, nothing
         ),
         [2.0, 1.1, 0.5], ()
     )
 
-    # The expected births of a branching process over 30 days from one
+    # The expected births of a branching process over 15 days from one
     # ancestor, through the offspring mean and the birth and blocker rates.
     function births(θ)
         b = branching(
             Poisson(θ[1]),
             compete(:birth => Exponential(θ[2]), :blocked => Exponential(θ[3]))
         )
-        ops = lower(b, Expectation; max_delay = 20)
+        ops = lower(b, Expectation; max_delay = 8, cutoff = nothing)
         y = ops.birth(
-            ones(eltype(θ), 30); history = [zero(eltype(θ))],
-            add = [one(eltype(θ)); zeros(eltype(θ), 29)]
+            ones(eltype(θ), 15); history = [zero(eltype(θ))],
+            add = [one(eltype(θ)); zeros(eltype(θ), 14)]
         )
         return sum(y)
     end
