@@ -13,12 +13,16 @@ of its own.
 - `groups`: a tuple with a member for each concrete type of record. Its `rows`
   are the distinct records and `counts` how often each occurs. `windows` and
   `selected` hold what the records share, or `nothing`.
+- `days`: the records of dates known to a day that are scored together, or
+  `nothing`. They are not in `groups`.
 
 See also: [`group_records`](@ref)
 """
-struct RecordGroups{G <: Tuple}
+struct RecordGroups{G <: Tuple, D}
     groups::G
+    days::D
 end
+RecordGroups(groups) = RecordGroups(groups, nothing)
 
 @doc raw"""
     group_records(tree, records)
@@ -29,8 +33,10 @@ The result is only meant to be passed to `logpdf`.
 `logpdf(tree, group_records(tree, records))` is the score of `records`, up to
 rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
-Records of one step known to the day share most of their work, so those gain
-most.
+Records known to the day share most of their work, so those gain most.
+A tree that splits after an event other than its first, such as an admission
+that leads to a test and to a death, scores records of dates only when they are
+grouped.
 It also lets every automatic differentiation backend take records that differ in
 what is missing.
 A record's `count` is how many people have it.
@@ -74,27 +80,41 @@ function group_records(tree, records::AbstractVector{<:NamedTuple})
         haskey(counts, row) || push!(distinct, row)
         counts[row] = get(counts, row, 0) + n
     end
-    types = unique(map(typeof, distinct))
-    groups = map(types) do T
-        rows = T[row for row in distinct if row isa T]
-        times = [counts[row] for row in rows]
+    times = [counts[row] for row in distinct]
+    planned = _planned_rows(tree, distinct, times)
+    planned === nothing &&
+        return RecordGroups(_typed_groups(tree, distinct, times))
+    held, plan = planned
+    days = _DayRecords{_splits_later(typeof(tree))}(
+        plan, _typed_groups(tree, distinct[held], times[held])
+    )
+    return RecordGroups(
+        _typed_groups(tree, distinct[.!held], times[.!held]), days
+    )
+end
+# A member for each type of record, as `RecordGroups` describes.
+function _typed_groups(tree, distinct, counts)
+    groups = map(unique(map(typeof, distinct))) do T
+        members = findall(row -> row isa T, distinct)
+        rows, times = T[distinct[i] for i in members], counts[members]
         windows = _shared_windows(tree, rows, times)
         selected = windows === nothing ?
             _shared_selections(tree, rows, times) : nothing
         return (; rows, counts = times, windows, selected)
     end
-    return RecordGroups(Tuple(groups))
+    return Tuple(groups)
 end
 function group_records(tree, table::NamedTuple)
     return group_records(tree, collect(Tables.namedtupleiterator(table)))
 end
 
 function Base.show(io::IO, g::RecordGroups)
-    total = sum(group -> sum(group.counts), g.groups; init = 0)
-    distinct = sum(group -> length(group.rows), g.groups; init = 0)
+    groups = g.days === nothing ? g.groups : (g.groups..., g.days.groups...)
+    total = sum(group -> sum(group.counts), groups; init = 0)
+    distinct = sum(group -> length(group.rows), groups; init = 0)
     return print(
         io, "RecordGroups(", total, " records, ", distinct, " distinct, ",
-        length(g.groups), " patterns of missing dates)"
+        length(groups), " patterns of missing dates)"
     )
 end
 
@@ -102,8 +122,11 @@ const _RecordScored = Union{
     Sequential, Parallel, AbstractOneOf, Choose, TruncatedTree,
 }
 function logpdf(tree::_RecordScored, records::RecordGroups)
-    isempty(records.groups) && return 0.0
-    return _sum_groups(tree, records.groups)
+    (; groups, days) = records
+    days === nothing || return isempty(groups) ? _sum_days(tree, days) :
+        _sum_days(tree, days) + _sum_groups(tree, groups)
+    isempty(groups) && return 0.0
+    return _sum_groups(tree, groups)
 end
 # Nothing here starts from a zero: Enzyme's forward mode gives an error, or a
 # wrong gradient without one, when a constant is added to the score.

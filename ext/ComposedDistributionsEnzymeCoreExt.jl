@@ -15,7 +15,7 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _peak,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _settle, _fitted, _tree_index, _parent_events, _data_table,
-    _count_cutoff, _score_type
+    _count_cutoff, _score_type, _is_planned, _run_plan, _plan_gradient
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
@@ -108,5 +108,33 @@ EnzymeRules.inactive(::typeof(_parent_events), args...) = nothing
 
 # Where a count sum stops is chosen from the parameters, like a node count.
 EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
+
+# Whether a law is scored from a plan is read from its support.
+EnzymeRules.inactive(::typeof(_is_planned), args...) = nothing
+
+# The score of a plan, whose gradient is worked out by `_plan_gradient`.
+function EnzymeRules.augmented_primal(
+        config::EnzymeRules.RevConfig, ::Const{typeof(_run_plan)},
+        ::Type{<:Annotation}, values::Annotation{<:Tuple}, plan::Annotation
+    )
+    total, slopes = _plan_gradient(values.val, plan.val)
+    primal = EnzymeRules.needs_primal(config) ? total : nothing
+    return EnzymeRules.AugmentedReturn(primal, nothing, slopes)
+end
+function EnzymeRules.reverse(
+        config::EnzymeRules.RevConfig, ::Const{typeof(_run_plan)}, dret,
+        slopes, values::Annotation{<:Tuple}, plan::Annotation
+    )
+    values isa Const || dret isa Const || dret isa Type ||
+        _add_slopes!(values.dval, dret.val, slopes)
+    return (nothing, nothing)
+end
+function _add_slopes!(back::Tuple{Vararg{AbstractVector}}, dy::Real, slopes)
+    foreach((b, slope) -> b .+= dy .* slope, back, slopes)
+    return nothing
+end
+# One of these for each of a batch of derivatives.
+_add_slopes!(backs::Tuple{Vararg{Tuple}}, dys::Tuple, slopes) =
+    foreach((back, dy) -> _add_slopes!(back, dy, slopes), backs, dys)
 
 end

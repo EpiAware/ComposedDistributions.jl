@@ -747,9 +747,10 @@ end
 @noinline function _throw_nested_step(kind)
     throw(
         ArgumentError(
-            "an event-time record is scored for a chain of leaf " *
+            "an event-time record is scored on its own for a chain of leaf " *
                 "delays; this chain has a nested $kind step. Score it with a " *
-                "record of step values instead."
+                "record of step values, or, for dates known to the day, " *
+                "with `group_records`."
         )
     )
 end
@@ -932,7 +933,8 @@ _is_ending(c::AbstractOneOf) = !_is_nonterminal(c)
             "an event-time record is scored for a Parallel tree whose " *
                 "branches are leaf delays, one_of nodes, or chains of leaf " *
                 "delays that may end in a one_of node; branch " *
-                "$(repr(name)) is another tree"
+                "$(repr(name)) is another tree. Dates known to the day can " *
+                "be scored with `group_records`"
         )
     )
 end

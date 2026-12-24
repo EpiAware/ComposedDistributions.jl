@@ -1,9 +1,10 @@
 # Scoring records of dates that are known to a day (or any one width) from a
 # plan, which is made once from the records.
 #
-# A date is a day with `N` fixed points in it, and a step from one day to another
-# is an `N` by `N` matrix that depends only on the step's law and on how many
-# days apart they are. So each distinct distance is worked out once in a score,
+# A date is a day with `_DAY_POINTS` fixed points in it, and a step from one day
+# to another is a matrix from the points of one to those of the other. It depends
+# only on the step's law and on how many days apart they are, so each distinct
+# distance is worked out once in a score,
 # however many records have it. The tree is scored from its ends to its start:
 # each event holds, for each distinct way the record can go on from it, the
 # likelihood of that at the `N` points. Steps that leave one event are
@@ -11,6 +12,10 @@
 # could be, and an event not seen by the follow-up time is the step's survival.
 #
 # The plan holds only what the records say, so nothing in it is differentiated.
+
+# The points in a day. With 24 a score is right to about 1e-7, also when all of
+# a record's dates are on one day; 12 take half the time, and are not.
+const _DAY_POINTS = 24
 
 # --- the plan ----------------------------------------------------------------
 
@@ -38,8 +43,8 @@ const _WAITS = -1
 _n_states(s::_EventStates) = length(s.factor_from) - 1
 
 # `steps[s]` is the step that leads to event `s + 1`, and `counts[k]` how many
-# people are in state `k` of the first event. `N` is the points in a day.
-struct _DatePlan{N}
+# people are in state `k` of the first event.
+struct _DatePlan
     width::Float64
     steps::Vector{_StepDays}
     events::Vector{_EventStates}
@@ -124,7 +129,7 @@ function _whole_days(o::_Window{Float64}, start, width)
 end
 
 # The plan of `records`, `counts[i]` people having record `i`.
-function _date_plan(before, records, counts, width, ::Val{N}) where {N}
+function _date_plan(before, records, counts, width)
     n = length(before)
     follow = [findall(==(e), before) for e in 1:n]
     below = [_events_below(follow, e) for e in 1:n]
@@ -187,7 +192,7 @@ function _date_plan(before, records, counts, width, ::Val{N}) where {N}
         append!(people, zeros(Int, max(0, k - length(people))))
         people[k] += m
     end
-    return _DatePlan{N}(width, steps, events, people)
+    return _DatePlan(width, steps, events, people)
 end
 function _events_below(follow, e)
     return reduce(
@@ -202,26 +207,27 @@ end
 # can change like a root near either end of its day, so the points are those of
 # a Gauss rule in `t`, for a time `sin(pi * t / 2)^2`, which crowd to the ends.
 # Between the points a value is the polynomial in `t` through them.
-struct _DayRule{N}
+struct _DayRule
     points::Vector{Float64}
     weights::Vector{Float64}
-    # For a step that ends on the same day (first) or the next (second), whose
-    # density is not smooth between the points: the times since its start to
-    # take the density at, from each point, and what each adds to the matrix.
-    # `near` is for a density that is finite at zero and `steep` for the others.
-    near::NTuple{2, Tuple{Matrix{Float64}, Array{Float64, 3}}}
+    # For a step that ends on the day it starts, whose density begins between
+    # the points: the times since its start to take the density at, from each
+    # point, and what each adds to the matrix. `steep` is for a density that is
+    # infinite at zero, for a step to the same day and to the next.
+    near::Tuple{Matrix{Float64}, Array{Float64, 3}}
     steep::NTuple{2, Tuple{Matrix{Float64}, Array{Float64, 3}}}
 end
 _day_part(t) = sin(pi * t / 2)^2
 _day_place(v) = 2 / pi * asin(sqrt(clamp(v, 0.0, 1.0)))
 
-function _day_rule(N)
-    x, w = gausslegendre(N)
+function _day_rule()
+    x, w = gausslegendre(_DAY_POINTS)
     ts = (x .+ 1) ./ 2
     points = _day_part.(ts)
     weights = w ./ 2 .* (pi / 2) .* sin.(pi .* ts)
-    rules(steep) = ntuple(h -> _near_matrix(ts, points, h - 1, steep), 2)
-    return _DayRule{N}(points, weights, rules(false), rules(true))
+    near = _near_matrix(ts, points, 0, false)
+    steep = ntuple(h -> _near_matrix(ts, points, h - 1, true), 2)
+    return _DayRule(points, weights, near, steep)
 end
 function _near_matrix(ts, points, days, steep)
     N = length(ts)
@@ -247,28 +253,25 @@ function _near_times(from, steep)
     return [xs..., (stop .- gaps)...], [ws..., parts...]
 end
 
-const _FEW_POINTS = _day_rule(12)
-const _MANY_POINTS = _day_rule(24)
-_rule(::Val{12}) = _FEW_POINTS
-_rule(::Val{24}) = _MANY_POINTS
+const _DAY_RULE = _day_rule()
 
 # --- a step's matrices -------------------------------------------------------
 
 # Every number a step gives to a score, in one vector: a matrix for each of its
 # `days`, a column for each of its `last_days` and `waits`, and then the log of
 # the scale of each of those. The scales keep far tails from underflowing.
-function _step_values(law, width, step::_StepDays, n::Val{N}) where {N}
-    rule = _rule(n)
+function _step_values(law, width, step::_StepDays)
+    rule, N = _DAY_RULE, _DAY_POINTS
     (; days, last_days, waits) = step
     log_density(x) = logpdf_ad_safe(law, width * x) + log(width)
-    out = zeros(typeof(log_density(1.0)), _value_count(step, N))
+    out = zeros(typeof(log_density(1.0)), _value_count(step))
     scales = N * N * length(days) + N * (length(last_days) + length(waits))
-    near = _is_steep(_plain(law)) ? rule.steep : rule.near
+    near = _near_rules(_plain(law), width)
     for (s, day) in enumerate(days)
         cells = (N * N * (s - 1) + 1):(N * N * s)
-        out[scales + s] = 0 <= day <= 1 ?
+        out[scales + s] = 0 <= day < length(near) ?
             _near_cells!(view(out, cells), log_density, near[day + 1]...) :
-            _far_cells!(view(out, cells), log_density, day, rule)
+            _far_cells!(view(out, cells), log_density, day)
     end
     from = N * N * length(days)
     for (s, day) in enumerate(last_days)
@@ -288,7 +291,17 @@ function _step_values(law, width, step::_StepDays, n::Val{N}) where {N}
     end
     return out
 end
-function _value_count(step::_StepDays, N)
+# The rules a law needs for a step to the same day, and to the next. A density
+# next to nothing at zero needs none. The sums at the points are then all of
+# positive terms, which keeps an unlikely record's score from being lost.
+function _near_rules(law, width)
+    _is_steep(law) && return _DAY_RULE.steep
+    early = cdf(law, width / 2) < _EARLY_SHARE * cdf(law, width)
+    return early ? () : (_DAY_RULE.near,)
+end
+const _EARLY_SHARE = 0.01
+function _value_count(step::_StepDays)
+    N = _DAY_POINTS
     vectors = length(step.last_days) + length(step.waits)
     return (N * N + 1) * length(step.days) + (N + 1) * vectors
 end
@@ -306,10 +319,12 @@ function _scaled!(f::F, out) where {F}
     end
     return peak
 end
-function _far_cells!(out, log_density::F, day, rule::_DayRule{N}) where {F, N}
+function _far_cells!(out, log_density::F, day) where {F}
+    rule, N = _DAY_RULE, _DAY_POINTS
     peak = _scaled!(out) do c
         j, i = divrem(c - 1, N) .+ 1
-        log_density(day + rule.points[j] - rule.points[i])
+        x = day + rule.points[j] - rule.points[i]
+        x > 0 ? log_density(x) : oftype(log_density(1.0), -Inf)
     end
     for j in 1:N, i in 1:N
         out[i + N * (j - 1)] *= rule.weights[j]
@@ -345,14 +360,16 @@ end
 # --- the score ---------------------------------------------------------------
 
 # Where a step's matrices, columns and scales are in its vector of values.
-function _places(step::_StepDays, N)
+function _places(step::_StepDays)
+    N = _DAY_POINTS
     n, m, k = length(step.days), length(step.last_days), length(step.waits)
     columns = N * N * n
     scales = columns + N * (m + k)
     return (; columns, waits = columns + N * m, scales, m, n)
 end
 # The first of a term's cells, less one, and its scale.
-function _cells(at, N, distance, next)
+function _cells(at, distance, next)
+    N = _DAY_POINTS
     next > 0 && return N * N * (distance - 1), at.scales + distance
     next == _ENDS && return at.columns + N * (distance - 1),
         at.scales + at.n + distance
@@ -361,9 +378,10 @@ end
 
 # The value of each state at the points, a column a state, over a scale; and of
 # each factor, which the gradient needs again.
-function _state_values(plan::_DatePlan{N}, values) where {N}
+function _state_values(plan::_DatePlan, values)
+    N = _DAY_POINTS
     T = eltype(first(values))
-    places = map(step -> _places(step, N), plan.steps)
+    places = map(_places, plan.steps)
     states = Vector{Matrix{T}}(undef, length(plan.events))
     factors = similar(states)
     scales = Vector{Vector{Float64}}(undef, length(plan.events))
@@ -378,7 +396,7 @@ function _state_values(plan::_DatePlan{N}, values) where {N}
             s = event.step[f]
             tops[e][f] = _factor!(
                 view(factors[e], :, f), values[s], places[s], event, f,
-                states[s + 1], scales[s + 1], Val(N)
+                states[s + 1], scales[s + 1]
             )
         end
         for k in 1:_n_states(event)
@@ -401,18 +419,19 @@ function _state_values(plan::_DatePlan{N}, values) where {N}
     end
     return states, scales, factors, tops
 end
-function _factor!(out, values, at, event, f, later, scales, ::Val{N}) where {N}
+function _factor!(out, values, at, event, f, later, scales)
+    N = _DAY_POINTS
     terms = event.term_from[f]:(event.term_from[f + 1] - 1)
     top = -Inf
     for t in terms
-        top = max(top, _term_scale(values, at, event, t, scales, N))
+        top = max(top, _term_scale(values, at, event, t, scales))
     end
     top == -Inf && return top
     for t in terms
         next = event.next[t]
-        part = exp(_term_scale(values, at, event, t, scales, N) - top)
+        part = exp(_term_scale(values, at, event, t, scales) - top)
         part > 0 || continue
-        from, _ = _cells(at, N, event.distance[t], next)
+        from, _ = _cells(at, event.distance[t], next)
         if next > 0
             for j in 1:N
                 x = part * later[j, next]
@@ -428,9 +447,9 @@ function _factor!(out, values, at, event, f, later, scales, ::Val{N}) where {N}
     end
     return top
 end
-function _term_scale(values, at, event, t, scales, N)
+function _term_scale(values, at, event, t, scales)
     next = event.next[t]
-    _, place = _cells(at, N, event.distance[t], next)
+    _, place = _cells(at, event.distance[t], next)
     scale = _break_value(values[place])
     return next > 0 ? scale + scales[next] : scale
 end
@@ -439,26 +458,26 @@ end
 # numbers are taken forward to its values, and the reverse backends come back
 # through the plan by `_plan_gradient`, so a gradient costs a few scores however
 # many numbers are fitted.
-function _score_plan(laws::Tuple, plan::_DatePlan{N}) where {N}
+function _score_plan(laws::Tuple, plan::_DatePlan)
     values = ntuple(Val(length(laws))) do s
         forward_differentiated(
-            _step_values, laws[s], Constant(plan.width),
-            Constant(plan.steps[s]), Constant(Val(N))
+            _step_values, laws[s], Constant(plan.width), Constant(plan.steps[s])
         )
     end
-    return _plan_loglik(values, plan)
-end
-function _plan_loglik(values::Tuple, plan)
     T = promote_type(map(eltype, values)...)
-    return first(_plan_score(map(v -> convert(Vector{T}, v), values), plan))
+    return _run_plan_as(T, values, plan)
 end
-function _plan_score(values, plan::_DatePlan{N}) where {N}
+# ReverseDiff has a method of this, and Mooncake and Enzyme rules for the next.
+_run_plan_as(::Type{T}, values, plan) where {T} =
+    _run_plan(map(v -> convert(Vector{T}, v), values), plan)
+_run_plan(values::Tuple, plan::_DatePlan) = first(_plan_score(values, plan))
+function _plan_score(values, plan::_DatePlan)
     states, scales, factors, tops = _state_values(plan, values)
-    weights = _rule(Val(N)).weights
+    weights = _DAY_RULE.weights
     means = zeros(eltype(first(values)), length(plan.counts))
     total = zero(eltype(means))
     for k in eachindex(plan.counts)
-        for i in 1:N
+        for i in eachindex(weights)
             means[k] += weights[i] * states[1][i, k]
         end
         total += plan.counts[k] * (log(max(means[k], 0)) + scales[1][k])
@@ -468,16 +487,18 @@ end
 
 # The score and its derivative in each step's values, by going back over the
 # plan. A scale has none: it cancels.
-function _plan_gradient(values, plan::_DatePlan{N}) where {N}
+function _plan_gradient(values, plan::_DatePlan)
+    N = _DAY_POINTS
     total, (; states, scales, factors, tops, means) = _plan_score(values, plan)
     slopes = map(v -> zeros(eltype(v), length(v)), values)
     isfinite(total) || return total, slopes
-    places = map(step -> _places(step, N), plan.steps)
-    weights = _rule(Val(N)).weights
+    places = map(_places, plan.steps)
+    weights = _DAY_RULE.weights
     back = map(m -> zeros(eltype(m), size(m)), states)
     for k in eachindex(plan.counts), i in 1:N
         back[1][i, k] = plan.counts[k] * weights[i] / means[k]
     end
+    slope = zeros(eltype(means), N)
     for e in eachindex(plan.events)
         event = plan.events[e]
         for k in 1:_n_states(event)
@@ -486,12 +507,11 @@ function _plan_gradient(values, plan::_DatePlan{N}) where {N}
             top > -Inf || continue
             over = exp(top - scales[e][k])
             for f in fs
-                slope = ntuple(Val(N)) do i
-                    x = over * back[e][i, k]
+                for i in 1:N
+                    slope[i] = over * back[e][i, k]
                     for g in fs
-                        g == f || (x *= factors[e][i, g])
+                        g == f || (slope[i] *= factors[e][i, g])
                     end
-                    x
                 end
                 s = event.step[f]
                 _factor_back!(
@@ -504,13 +524,14 @@ function _plan_gradient(values, plan::_DatePlan{N}) where {N}
     return total, slopes
 end
 function _factor_back!(
-        slopes, back, slope::NTuple{N}, values, at, event, f, top, later, scales
-    ) where {N}
+        slopes, back, slope, values, at, event, f, top, later, scales
+    )
+    N = _DAY_POINTS
     for t in event.term_from[f]:(event.term_from[f + 1] - 1)
         next = event.next[t]
-        part = exp(_term_scale(values, at, event, t, scales, N) - top)
+        part = exp(_term_scale(values, at, event, t, scales) - top)
         part > 0 || continue
-        from, _ = _cells(at, N, event.distance[t], next)
+        from, _ = _cells(at, event.distance[t], next)
         if next > 0
             for j in 1:N
                 x = part * later[j, next]
@@ -533,6 +554,36 @@ end
 
 # --- planned records of a tree -----------------------------------------------
 
+# The records of a tree that a plan holds. `groups` are the same records in the
+# form that scores one at a time, for a law the plan is not right for.
+struct _DayRecords{later, G <: Tuple}
+    plan::_DatePlan
+    groups::G
+end
+_DayRecords{later}(plan, groups::G) where {later, G} =
+    _DayRecords{later, G}(plan, groups)
+
+# From this many distinct records on, a plan is faster on every backend.
+const _PLANNED_RECORDS = 5
+
+# Which of `rows` a plan holds, as a `Bool` for each, with the plan; or
+# `nothing` when there is no plan.
+function _planned_rows(tree, rows, counts)
+    before = _events_before(typeof(tree))
+    before === nothing && return nothing
+    # One step alone shares more, by its windows.
+    length(before) > 2 || return nothing
+    found = map(row -> _day_record(tree, row), rows)
+    first_found = findfirst(!isnothing, found)
+    first_found === nothing && return nothing
+    width = first(found[first_found])
+    held = map(d -> d !== nothing && first(d) ≈ width, found)
+    count(held) < _PLANNED_RECORDS && !_splits_later(typeof(tree)) &&
+        return nothing
+    records = _DayRecord[last(d) for d in found[held]]
+    return held, _date_plan(before, records, counts[held], width)
+end
+
 # The laws of a tree's steps, in the order of the events they lead to.
 _step_laws(d::Union{Sequential, Parallel}) = _joined_laws(d.components...)
 _step_laws(d) = (d,)
@@ -546,4 +597,21 @@ function _is_planned(law)
     _has_density(law) && !has_uncertain(law) || return false
     _shortest(law) == 0 && _longest(law) == Inf || return false
     return isempty(_inner_edges(law))
+end
+
+function _sum_days(tree, days::_DayRecords{later}) where {later}
+    laws = _step_laws(tree)
+    all(map(_is_planned, laws)) && return _score_plan(laws, days.plan)
+    later && _throw_unplanned_law()
+    return _sum_groups(tree, days.groups)
+end
+@noinline function _throw_unplanned_law()
+    throw(
+        ArgumentError(
+            "records of dates for a tree that splits after a later event are " *
+                "scored for delays with a density on all times after zero; a " *
+                "step here is truncated, shifted, a mixture, in whole days, " *
+                "or has an uncertain parameter"
+        )
+    )
 end

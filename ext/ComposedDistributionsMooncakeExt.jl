@@ -43,7 +43,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     AbstractOneOf,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
-    _throw_logpdf_dimmismatch, _count_cutoff
+    _throw_logpdf_dimmismatch, _count_cutoff,
+    _is_planned, _run_plan, _plan_gradient, _DatePlan
 using Distributions: DiscreteUnivariateDistribution
 using Mooncake: Mooncake
 
@@ -144,5 +145,31 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_throw_logpdf_dimmismatch), Any, Any, Any,
 }
+
+# Whether a law is scored from a plan is read from its support.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_is_planned), Any}
+
+# The score of a plan, whose gradient is worked out by `_plan_gradient`.
+const _StepValues = Tuple{Vararg{Vector{Float64}}}
+Mooncake.@is_primitive(
+    Mooncake.DefaultCtx, Mooncake.ReverseMode,
+    Tuple{typeof(_run_plan), _StepValues, _DatePlan}
+)
+function Mooncake.rrule!!(
+        ::Mooncake.CoDual{typeof(_run_plan)},
+        values::Mooncake.CoDual{<:_StepValues},
+        plan::Mooncake.CoDual{_DatePlan}
+    )
+    total, slopes = _plan_gradient(
+        Mooncake.primal(values), Mooncake.primal(plan)
+    )
+    back = Mooncake.tangent(values)
+    function run_plan_pullback(dy::Float64)
+        foreach((b, slope) -> b .+= dy .* slope, back, slopes)
+        return Mooncake.NoRData(), Mooncake.NoRData(),
+            Mooncake.zero_rdata(Mooncake.primal(plan))
+    end
+    return Mooncake.zero_fcodual(total), run_plan_pullback
+end
 
 end # module
