@@ -163,7 +163,7 @@ function _grow_tree(
             push!(generation, 0)
             push!(
                 courses, _draw_course(
-                    rng, _instantiate_with_parent(b.course, (;), 0.0)
+                    rng, _course_at(b, (;), 0.0)
                 )
             )
             b.seeds isa UnivariateDistribution &&
@@ -171,8 +171,8 @@ function _grow_tree(
         else
             push!(parent, from)
             push!(generation, generation[from] + 1)
-            course = _instantiate_with_parent(
-                b.course, _course_times(b.course, courses[from]),
+            course = _course_at(
+                b, _course_times(b.course, courses[from]),
                 t - birth[from]
             )
             push!(courses, _draw_course(rng, course))
@@ -203,8 +203,8 @@ function _draw_children!(
     generation[id] >= max_generations && return nothing
     n = rand(rng, b.offspring)
     n_children[id] = n
-    child = _instantiate_with_parent(
-        b.child, _course_times(b.course, courses[id]), 0.0
+    child = _child_at(
+        b, _course_times(b.course, courses[id]), 0.0
     )
     for _ in 1:n
         outcome, time = _draw_child(rng, child)
@@ -298,9 +298,9 @@ function _forecast_tree(
     courses = Any[]
     for (i, c) in enumerate(individuals)
         k = index.parents[i]
-        course = k == 0 ? _instantiate_with_parent(b.course, (;), 0.0) :
-            _instantiate_with_parent(
-                b.course, _course_times(b.course, individuals[k].course),
+        course = k == 0 ? _course_at(b, (;), 0.0) :
+            _course_at(
+                b, _course_times(b.course, individuals[k].course),
                 birth[i] - birth[k]
             )
         push!(
@@ -314,8 +314,8 @@ function _forecast_tree(
     for row in given.children
         i = row.parent
         if row.time isa Missing
-            child = _instantiate_with_parent(
-                b.child, _course_times(b.course, courses[i]), 0.0
+            child = _child_at(
+                b, _course_times(b.course, courses[i]), 0.0
             )
             outcome, time = _draw_child_beyond(rng, child, seen - birth[i])
             row = merge(row, (outcome = outcome, time = time))

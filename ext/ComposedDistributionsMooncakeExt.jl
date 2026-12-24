@@ -38,7 +38,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _cut_window, _panel_edges, _deep_quantile, _deep_start,
     _peak,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
-    _settle, _data_term, _tree_index, _parent_events, _elapsed_paths,
+    _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
+    _elapsed_paths,
     AbstractOneOf,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
@@ -93,6 +94,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 # Which events a tree's covariates are the times of is read from their names.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_parent_events), Any}
+Mooncake.tangent_type(::Type{_ParentEvents}) = Mooncake.NoTangent
 
 # A tree's event and value names are built from its edge names with string
 # work; they carry no derivative, and the record scorer reads them before it
