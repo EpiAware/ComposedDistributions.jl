@@ -607,7 +607,7 @@ end
     race = compete(:birth => Exponential(4.0), :blocked => Exponential(8.0))
     b = branching(Poisson(2.0), Gamma(2.0, 2.0), race)
     ops = expectation(b)
-    @test keys(ops) == (:birth, :course)
+    @test keys(ops) == (:birth, :seeds, :course)
 
     # The kernel's sum is R: the mean potential children times the chance
     # each is born before it is blocked.
@@ -616,7 +616,7 @@ end
 
     # Growth satisfies Euler-Lotka with the kernel, the relation
     # ReproductionNumber uses between R, the GT and the growth rate.
-    y = ops.birth(ones(120); history = [0.0], add = [1.0; zeros(119)])
+    y = ops.birth(ones(120); history = [0.0], add = ops.seeds(120))
     ρ = log(y[end] / y[end - 1])
     @test sum(k .* exp.(-ρ .* (0:(length(k) - 1)))) ≈ 1 rtol = 1.0e-6
 
@@ -626,7 +626,7 @@ end
 
     # A plain child is always born.
     plain = expectation(branching(Poisson(1.3), Gamma(2.0, 1.5)))
-    @test keys(plain) == (:birth,)
+    @test keys(plain) == (:birth, :seeds)
 
     # With `max_delay` the birth kernel and the course have its length.
     fixed = lower(b, Expectation; max_delay = 20)
@@ -656,8 +656,7 @@ end
     T = 12
     ops = lower(b, Expectation; width = w)
     steps = round(Int, T / w)
-    ancestor = [1.0; zeros(steps - 1)]
-    y = ops.birth(ones(steps); history = [0.0], add = ancestor)
+    y = ops.birth(ones(steps); history = [0.0], add = ops.seeds(steps))
     rng = MersenneTwister(11)
     n = 4000
     totals = map(1:n) do _
@@ -668,12 +667,53 @@ end
     @test abs(sum(y) - mean(totals)) < 4 * se
 end
 
+@testitem "Expectation lowering: ancestors of a branching process" setup = [
+    RecurrenceTrees,
+] begin
+    using Random, Statistics
+
+    seeds(s; kwargs...) = lower(
+        branching(Poisson(0.5), Exponential(4.0); seeds = s), Expectation;
+        kwargs...
+    ).seeds
+    @test seeds(nothing)(3) == [1, 0, 0]
+    @test seeds([0.0, 2.0, 2.9, 5.0])(4) == [1, 0, 2, 0]
+    @test seeds([0.0, 2.0, 2.9]; width = 2)(3) == [1, 2, 0]
+    @test_throws "before 0" seeds([-1.0, 2.0])(4)
+    # Exponential gaps arrive at a constant rate.
+    @test seeds(Exponential(4.0))(20) ≈ fill(1 / 4, 20)
+    @test seeds(Exponential(4.0))(1) ≈ [1 / 4]
+    @test seeds(Dirac(3.0))(8) ≈ [0, 0, 0, 1, 0, 0, 1, 0]
+
+    gap = Gamma(3.0, 1.0)
+    rng = MersenneTwister(4)
+    n, days = 20_000, 12
+    arrivals = zeros(days, n)
+    for i in 1:n
+        t = rand(rng, gap)
+        while t < days
+            arrivals[floor(Int, t) + 1, i] += 1
+            t += rand(rng, gap)
+        end
+    end
+    seen = vec(mean(arrivals; dims = 2))
+    se = vec(std(arrivals; dims = 2)) ./ sqrt(n)
+    fine = reshape(seeds(gap; width = 1 / 8)(8 * days), 8, days)
+    @test all(abs.(vec(sum(fine; dims = 1)) .- seen) .< 4 .* se)
+end
+
 @testitem "Expectation lowering: branching processes it refuses" setup = [
     RecurrenceTrees,
 ] begin
     race = compete(:birth => Exponential(4.0), :blocked => Exponential(8.0))
-    seeded = branching(Poisson(2.0), race; seeds = [0.0, 2.0])
-    @test_throws "`add` input" lower(seeded, Expectation)
+    rate = varying(t -> Exponential(t + 1.0); covariate = :time)
+    @test_throws "recurrence's `add`" lower(
+        branching(Poisson(2.0), race; seeds = rate), Expectation
+    )
+    @test_throws "can have either name" lower(
+        branching(Poisson(2.0), sequential(:birth => Gamma(2.0, 1.0)), race),
+        Expectation
+    )
 
     # A child that reads its parent's course is an average over it.
     blocker = varying(t -> Exponential(t + 1.0); covariate = :parent_onset)
@@ -726,12 +766,21 @@ end
     @test kernel(ops.recover) ≈ 0.8 .* masses(Gamma(3.0, 1.0), lags)
     @test kernel(ops.death) .+ kernel(ops.recover) ≈ masses(root, lags)
 
-    # A parallel outcome has several endpoints, so it has no single event.
+    # A parallel outcome has no single event, so it gives its own.
+    A, B, C = Gamma(1.0, 1.0), Gamma(2.0, 1.0), Gamma(3.0, 1.0)
+    branches = parallel(:a => A, :b => B)
     fork = resolve(
-        :hosp => (parallel(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0)), 0.3),
-        :home => (Gamma(3.0, 1.0), 0.7)
+        :hosp => (sequential(:x => C, :y => branches), 0.3), :home => C
     )
-    @test_throws "several endpoints" expectation(fork)
+    ops = lower(fork, Expectation; max_delay = lags - 1, cutoff = nothing)
+    @test keys(ops) == (:x, :a, :b, :home)
+    @test kernel(ops.a) ≈ 0.3 .* masses((C, A), lags)
+    @test kernel(ops.b) ≈ 0.3 .* masses((C, B), lags)
+    @test kernel(ops.home) ≈ 0.7 .* masses(C, lags)
+    @inferred lower(fork, Expectation; max_delay = 9, cutoff = nothing)
+    @test_throws "more than one event named :a" expectation(
+        resolve(:hosp => (branches, 0.3), :a => C)
+    )
 end
 
 @testitem "Expectation lowering: a race cause that is a point mass" setup = [
