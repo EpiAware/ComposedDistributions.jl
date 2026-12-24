@@ -1756,8 +1756,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Dates known to the day, scored from a plan, with every number fitted. The
     # tree splits after admission, whose date may be missing.
     dated = [
-        (3, 4, 9, 40), (5, 6, 12, 40), (missing, 7, 9, 40), (4, missing, 12, 40),
-        (0, 0, 1, 40), (6, 7, missing, 20), (missing, missing, missing, 6), (7, 8, 8, 40),
+        (3, 4, 9, 40), (5, 6, 12, 40), (missing, 7, 9, 40),
+        (4, missing, 12, 40), (0, 0, 1, 40), (6, 7, missing, 20),
+        (missing, missing, missing, 6), (7, 8, 8, 40),
     ]
     dated_rows = map(dated) do (admit, tested, death, obs_time)
         (; onset = 0.0, admit, test = tested, death, interval = 1.0, obs_time)

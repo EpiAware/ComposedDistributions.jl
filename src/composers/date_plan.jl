@@ -2,14 +2,14 @@
 # plan, which is made once from the records.
 #
 # A date is a day with `_DAY_POINTS` fixed points in it, and a step from one day
-# to another is a matrix from the points of one to those of the other. It depends
-# only on the step's law and on how many days apart they are, so each distinct
-# distance is worked out once in a score,
-# however many records have it. The tree is scored from its ends to its start:
-# each event holds, for each distinct way the record can go on from it, the
-# likelihood of that at the `N` points. Steps that leave one event are
-# multiplied. A missing date with one seen after it is a sum over the days it
-# could be, and an event not seen by the follow-up time is the step's survival.
+# to another is a matrix from the points of one to those of the other. It
+# depends only on the step's law and on how many days apart they are, so each
+# distinct distance is worked out once in a score, however many records have it.
+# The tree is scored from its ends to its start: each event holds, for each
+# distinct way the record can go on from it, the likelihood of that at the
+# points of its day. Steps that leave one event are multiplied. A missing date
+# with one seen after it is a sum over the days it could be, and an event not
+# seen by the follow-up time is the step's survival.
 #
 # The plan holds only what the records say, so nothing in it is differentiated.
 
@@ -115,7 +115,9 @@ end
 
 # `record` in whole days, and the width of a day, or `nothing` when its dates
 # are not all known to the same width, a whole number of them apart.
-function _day_record(tree, @nospecialize(record))
+function _day_record(
+        tree::Union{Sequential, Parallel}, @nospecialize(record)
+    )
     names = _flat_event_names(tree)
     row = _loose(record)
     _is_event_record(Val(names), Val(_value_names(tree)), typeof(row)) ||
@@ -162,62 +164,67 @@ function _date_plan(before, records, counts, width)
     steps = [_StepDays(Int[], Int[], Float64[]) for _ in 2:n]
     places = [(Dict(), Dict(), Dict()) for _ in 2:n]
     events = [_EventStates([1], Int[], [1], Int[], Int[]) for _ in 1:n]
-    place!(list, known, x) = get!(known, x) do
-        push!(list, x)
-        length(list)
-    end
-    # The state of event `e` on `day` in record `r`, or `_ENDS` when the record
-    # says nothing of what follows.
-    function state!(e, day, r)
-        relative = [d == _NO_DAY ? d : d - day for d in r.days[below[e]]]
-        key = (relative, r.follow_up - day)
-        haskey(known[e], key) && return known[e][key]
-        factors = Pair{Int, Vector{NTuple{2, Int}}}[]
-        for next in follow[e]
-            terms = terms!(next, day, r)
-            isempty(terms) || push!(factors, next - 1 => terms)
-        end
-        isempty(factors) && return known[e][key] = _ENDS
-        states = events[e]
-        for (step, terms) in factors
-            push!(states.step, step)
-            for (distance, next) in terms
-                push!(states.distance, distance)
-                push!(states.next, next)
-            end
-            push!(states.term_from, length(states.next) + 1)
-        end
-        push!(states.factor_from, length(states.step) + 1)
-        return known[e][key] = _n_states(states)
-    end
-    function terms!(e, day, r)
-        list, place = steps[e - 1], places[e - 1]
-        after = filter(!=(_NO_DAY), r.days[below[e]])
-        on = r.days[e]
-        if on == _NO_DAY && isempty(after)
-            isnan(r.follow_up) && return NTuple{2, Int}[]
-            wait = place!(list.waits, place[3], r.follow_up - day)
-            return [(wait, _WAITS)]
-        end
-        # A date before that of the event it follows has no days, and `day - 1`
-        # stands for them, as it cannot happen either.
-        days = on != _NO_DAY ? (on:on) : (day:minimum(after))
-        isempty(days) && (days = (day - 1):(day - 1))
-        return map(days) do d
-            next = state!(e, d, r)
-            next == _ENDS &&
-                return place!(list.last_days, place[2], d - day), next
-            return place!(list.days, place[1], d - day), next
-        end
-    end
+    parts = (; follow, below, known, steps, places, events)
     people = Int[]
     for (r, m) in zip(records, counts)
-        k = state!(1, first(r.days), r)
+        k = _state!(parts, 1, first(r.days), r)
         k == _ENDS && continue
         append!(people, zeros(Int, max(0, k - length(people))))
         people[k] += m
     end
     return _DatePlan(width, steps, events, people)
+end
+# The state of event `e` on `day` in record `r`, or `_ENDS` when the record says
+# nothing of what follows.
+function _state!(parts, e, day, r)
+    (; follow, below, known, events) = parts
+    relative = [d == _NO_DAY ? d : d - day for d in r.days[below[e]]]
+    key = (relative, r.follow_up - day)
+    haskey(known[e], key) && return known[e][key]
+    factors = Pair{Int, Vector{NTuple{2, Int}}}[]
+    for next in follow[e]
+        terms = _terms!(parts, next, day, r)
+        isempty(terms) || push!(factors, next - 1 => terms)
+    end
+    isempty(factors) && return known[e][key] = _ENDS
+    states = events[e]
+    for (step, terms) in factors
+        push!(states.step, step)
+        for (distance, next) in terms
+            push!(states.distance, distance)
+            push!(states.next, next)
+        end
+        push!(states.term_from, length(states.next) + 1)
+    end
+    push!(states.factor_from, length(states.step) + 1)
+    return known[e][key] = _n_states(states)
+end
+# The distances from `day` that event `e` can have in record `r`, each with the
+# state it leads to.
+function _terms!(parts, e, day, r)
+    list, place = parts.steps[e - 1], parts.places[e - 1]
+    after = filter(!=(_NO_DAY), r.days[parts.below[e]])
+    on = r.days[e]
+    if on == _NO_DAY && isempty(after)
+        isnan(r.follow_up) && return NTuple{2, Int}[]
+        return [(_place!(list.waits, place[3], r.follow_up - day), _WAITS)]
+    end
+    # A date before that of the event it follows has no days, and `day - 1`
+    # stands for them, as it cannot happen either.
+    days = on != _NO_DAY ? (on:on) : (day:minimum(after))
+    isempty(days) && (days = (day - 1):(day - 1))
+    return map(days) do d
+        next = _state!(parts, e, d, r)
+        next == _ENDS &&
+            return _place!(list.last_days, place[2], d - day), next
+        return _place!(list.days, place[1], d - day), next
+    end
+end
+function _place!(list, known, x)
+    return get!(known, x) do
+        push!(list, x)
+        length(list)
+    end
 end
 function _events_below(follow, e)
     return reduce(
@@ -228,10 +235,11 @@ end
 
 # --- the points in a day -----------------------------------------------------
 
-# The `points` of a day, as parts of it, and their weights. What follows an event
-# can change like a root near either end of its day, so the points are those of
-# a Gauss rule in `t`, for a time `sin(pi * t / 2)^2`, which crowd to the ends. `places` are their `t`.
-# Between the points a value is the polynomial in `t` through them.
+# The `points` of a day, as parts of it, and their weights. What follows an
+# event can change like a root near either end of its day, so the points are
+# those of a Gauss rule in `t`, for a time `sin(pi * t / 2)^2`, which crowd to
+# the ends. `places` are their `t`. Between the points a value is the polynomial
+# in `t` through them.
 struct _DayRule
     places::NTuple{_DAY_POINTS, Float64}
     points::NTuple{_DAY_POINTS, Float64}
@@ -316,7 +324,9 @@ end
 function _log_share_sum(logs, shares)
     top = maximum(map(_break_value, logs))
     top == -Inf && return oftype(first(shares) * first(logs), -Inf)
-    return top + log(sum(map((l, p) -> p * exp(l - top), logs, shares)))
+    # A part that cannot be is left out, as its log has no derivative.
+    part(l, p) = _break_value(l) == -Inf ? zero(p * l) : p * exp(l - top)
+    return top + log(sum(map(part, logs, shares)))
 end
 _is_steep(d::_Mixed) = any(map(_is_steep, d.parts))
 
@@ -446,13 +456,15 @@ end
 # A day in which the density jumps, cut at each jump.
 function _cut_cells!(out, law, width, log_density::F, day) where {F}
     N = _DAY_POINTS
-    peak = -Inf
-    over_day(i, x, w) = peak = max(peak, _break_value(log_density(x)))
-    _over_cuts(over_day, eltype(out), law, width, day)
-    peak == -Inf && return peak
-    top = peak
+    largest = Ref(-Inf)
     _over_cuts(eltype(out), law, width, day) do i, x, w
-        density = w * exp(log_density(x) - top)
+        largest[] = max(largest[], _break_value(log_density(x)))
+        return nothing
+    end
+    peak = largest[]
+    peak == -Inf && return peak
+    _over_cuts(eltype(out), law, width, day) do i, x, w
+        density = w * exp(log_density(x) - peak)
         t = _day_place(x + _DAY_RULE.points[i] - day)
         for j in 1:N
             out[i + N * (j - 1)] += density * _through_points(j, t)
@@ -710,7 +722,10 @@ const _PLANNED_RECORDS = 20
 
 # Which of `records` a plan holds, as a `Bool` for each, and those records as a
 # function of their typed groups; or `nothing` when there is no plan.
-function _planned_records(tree, records, counts)
+_planned_records(tree, records, counts) = nothing
+function _planned_records(
+        tree::Union{Sequential, Parallel}, records, counts
+    )
     before = _events_before(typeof(tree))
     # One step alone shares more, by its windows.
     (before === nothing || length(before) <= 2) && return nothing
