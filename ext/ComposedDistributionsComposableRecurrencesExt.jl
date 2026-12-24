@@ -168,20 +168,23 @@ _is_tree(c) = c isa ComposedDistributions.AbstractComposedDistribution
 _race_cause(c) = _is_tree(c) ? observed_distribution(c) : c
 
 function _check_leaf_causes(d::Compete)
-    for (k, delay) in enumerate(d.delays)
-        # Reflection on method tables, which the AD backends cannot follow.
-        loses() = _loses_own_masses(delay)::Bool
-        EpiAwareADTools.nondifferentiable(loses)() && _no_masses(
-            d,
-            "cause $k is a $(nameof(typeof(delay))), whose own " *
-                "`delay_masses` differ from censoring its cdf; the race " *
-                "reads only its cdf, so they would be lost. A defective " *
-                "cause scales its cdf by its occurrence probability " *
-                "instead; a scaling whose cdf still reaches one belongs " *
-                "on the chain, not in the race"
-        )
-    end
+    _check_causes(d, 1, d.delays...)
     return d
+end
+_check_causes(d, k) = nothing
+function _check_causes(d, k, delay, rest...)
+    # Reflection on method tables, which the AD backends cannot follow.
+    loses() = _loses_own_masses(delay)::Bool
+    EpiAwareADTools.nondifferentiable(loses)() && _no_masses(
+        d,
+        "cause $k is a $(nameof(typeof(delay))), whose own " *
+            "`delay_masses` differ from censoring its cdf; the race " *
+            "reads only its cdf, so they would be lost. A defective " *
+            "cause scales its cdf by its occurrence probability " *
+            "instead; a scaling whose cdf still reaches one belongs " *
+            "on the chain, not in the race"
+    )
+    return _check_causes(d, k + 1, rest...)
 end
 
 # Whether a leaf's masses come from a method of its own rather than from
@@ -233,17 +236,12 @@ end
 # These are continuous distributions, so without a method CR would censor a
 # template, a reference leaf or a no-event marker as if it were the delay.
 # A cause of a race on each lag, its start uniform on its own lag as for any
-# censored delay, from the same window masses that score a race's dated
-# records. Censoring the cause's cdf instead integrates once more for every
-# point of that cdf, itself an integral over the race.
+# censored delay. Its cdf is an integral over the race, so censoring that would
+# integrate twice for every lag.
 function ComposableRecurrences.delay_masses(
         d::_HazardCauseDelay, lags; width = 1
     )
-    w = float(width)
-    return [
-        ComposedDistributions._uniform_window_mass(d, w, (l + 1) * w, l * w)
-            for l in 0:(lags - 1)
-    ]
+    return ComposedDistributions._cause_masses(d, float(width), lags)
 end
 
 function ComposableRecurrences.delay_masses(d::Uncertain, lags; width = 1)

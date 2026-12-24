@@ -306,19 +306,8 @@ _check_convolves(d::_HazardCauseDelay) = _throw_hidden_step("race")
     )
 end
 
-function _uniform_window_mass(
-        L::_HazardCauseDelay, w::Real, hi::Real, lo::Real
-    )
-    return _chosen_again(_cause_window_mass, L, w, hi, lo)
-end
-function _cause_window_mass(L::_HazardCauseDelay, w, hi, lo)
-    point = _point_mass(L.node.delays[L.cause])
-    point === nothing && return _quadrature_window_mass(L, w, hi, lo)
-    # A fixed time wins with the chance that every other cause still waits.
-    waits = exp(_others_logsurvival(L.node, L.cause, point))
-    return waits * _overlap(point, w, hi, lo) / w
-end
-# The same mass by Gauss-Legendre over the uniform start.
+# The mass of a step from a start uniform on `[0, w)` to a window, by
+# Gauss-Legendre over the start.
 function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
     near, far = _shortest(L), _longest(L)
     inner = _inner_edges(L)
@@ -344,36 +333,6 @@ function _window_mass(L, a, b)
     return -exp(after) * expm1(logccdf_ad_safe(L, b) - after)
 end
 _window_mass(L::_OutcomeLaw, a, b) = L.p * _window_mass(L.dist, a, b)
-
-# A race outcome's cdf is itself an integral of its density, so that is
-# integrated once, over the window.
-function _window_mass(Y::_HazardCauseDelay, a, b)
-    c, j = Y.node, Y.cause
-    point = _point_mass(c.delays[j])
-    if point !== nothing
-        mass = exp(_others_logsurvival(c, j, point))
-        return a < point <= b ? mass : zero(mass)
-    end
-    edges = _density_edges(c)
-    left, right = max(a, _shortest(Y)), min(b, _longest(Y))
-    isfinite(_break_value(left)) || (left = oftype(left, _deep_start(Y)))
-    isfinite(_break_value(right)) ||
-        (right = oftype(right, last(_hazard_window(c))))
-    right > left || return zero(float(right))
-    density = y -> exp(_hazard_cause_logpdf(c, j, y))
-    steep = _is_steep(Y)
-    scale = _law_scale(Y)
-    panel(a, b) = _step_panel(density, _shortest(Y), scale, steep, a, b)
-    _splits(left, right, edges, scale) || return panel(left, right)
-    ends = (left, right, edges...)
-    panels = _panel_edges(left, right, edges, scale, false)
-    at(i) = _follow_edge(panels[i], ends)
-    total = panel(at(1), at(2))
-    for i in 2:(length(panels) - 1)
-        total += panel(at(i), at(i + 1))
-    end
-    return total
-end
 
 # The integral over a panel `[a, b]` of a step's density, which starts at its
 # `shortest` time and changes over about `scale`. A narrow panel needs half the
