@@ -220,6 +220,20 @@ end
 
 # These are continuous distributions, so without a method CR would censor a
 # template, a reference leaf or a no-event marker as if it were the delay.
+# A cause of a race on each lag, its start uniform on its own lag as for any
+# censored delay, from the same window masses that score a race's dated
+# records. Censoring the cause's cdf instead integrates once more for every
+# point of that cdf, itself an integral over the race.
+function ComposableRecurrences.delay_masses(
+        d::_HazardCauseDelay, lags; width = 1
+    )
+    w = float(width)
+    return [
+        ComposedDistributions._uniform_window_mass(d, w, (l + 1) * w, l * w)
+            for l in 0:(lags - 1)
+    ]
+end
+
 function ComposableRecurrences.delay_masses(d::Uncertain, lags; width = 1)
     return _no_masses(d, "pin its parameters with `update` or a draw first")
 end
