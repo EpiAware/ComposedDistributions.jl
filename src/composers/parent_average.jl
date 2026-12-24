@@ -192,6 +192,125 @@ end
     return sort!(unique!(Float64[start, near..., inside..., stop]))
 end
 
+# --- an event not seen by a time ---------------------------------------------
+
+# The points for an event's time `t > from`, and the chance that it never
+# happens, for an event not seen by `from`. Their masses are the event's
+# density, not divided by the chance it had not happened by then, so an average
+# over them is the joint chance of what was seen and what follows. The breaks
+# are plain numbers; the first panel starts at `from`, which can carry a
+# derivative, as the points in it then do.
+struct _EventsAfter{S <: Real, L, E <: _EventTimes}
+    start::S
+    law::L
+    times::E
+end
+function _event_times_after(g, from::Real)
+    never = 1 - occurrence_probability(g)
+    at = _point_mass(g)
+    if at !== nothing || _takes_points(g)
+        points = at === nothing ? _event_days(g) : [at]
+        kept = filter(c -> _break_value(c) > _break_value(from), points)
+        masses = at === nothing ? map(c -> pdf_ad_safe(g, c), kept) :
+            fill(1 - never, length(kept))
+        return _EventsAfter(from, g, _on_points(kept, masses, never))
+    end
+    breaks = _event_breaks_after(g, _break_value(from))
+    xs = _PANEL_POINTS.nodes
+    lows = [
+        p == 1 ? from + zero(breaks[1]) : oftype(from + 0.0, breaks[p])
+            for p in 1:(length(breaks) - 1)
+    ]
+    times = [
+        lows[p] + (breaks[p + 1] - lows[p]) * (xs[i] + 1) / 2
+            for i in eachindex(xs), p in 1:(length(breaks) - 1)
+    ]
+    masses = map(c -> pdf_ad_safe(g, c), times)
+    T = promote_type(eltype(masses), typeof(never))
+    return _EventsAfter(
+        from, g, _EventTimes(breaks, times, T.(masses), T(never))
+    )
+end
+# The breaks past `from`, by the quantiles of what is left of the law there.
+@noinline function _event_breaks_after(g, from::Float64)
+    plain = _plain(g)
+    from <= _shortest(plain) && return _event_breaks(g)
+    # What is left of the law past `from`, without the chance it never
+    # happens; the tail is found from the top when it always happens, which
+    # keeps its far end.
+    occurs = occurrence_probability(plain)
+    left = occurs - cdf(plain, from)
+    left > 0 || return [from]
+    level(q) = Float64(
+        occurs == 1 ? Distributions.cquantile(plain, left * q) :
+            quantile(plain, occurs - left * q)
+    )
+    inside = map(p -> level(1 - p), _EVENT_LEVELS)
+    stop = level(1.0e-9)
+    later = sort!(unique!(filter!(b -> b > from, Float64[inside..., stop])))
+    return vcat(from, later)
+end
+
+# The log of the average of `exp(log_factor(t))` over the times of an event
+# not seen by `after.start`, with the chance that it never happens at
+# `log_factor(Inf)`. A panel is cut at each of `cuts` inside it, where what
+# reads the event can start or stop, and its points crowd towards the cut
+# from below. The largest term is taken out as a plain number before the sum.
+function _log_average(log_factor::F, after::_EventsAfter, cuts) where {F}
+    logs = _average_logs(log_factor, after, cuts)
+    never = after.times.never
+    missed = _break_value(never) > 0 ? log(never) + log_factor(Inf) :
+        oftype(log(never), -Inf)
+    top = max(_break_value(missed), maximum(_break_value, logs; init = -Inf))
+    isfinite(top) || return missed + (isempty(logs) ? 0 : sum(logs) * 0)
+    total = exp(missed - top) + sum(l -> exp(l - top), logs; init = 0.0)
+    return top + log(total)
+end
+function _average_logs(log_factor::F, after, cuts) where {F}
+    (; start, law, times) = after
+    breaks = times.breaks
+    if isempty(breaks)
+        return [log(m) + log_factor(c) for (c, m) in zip(times.times, times.masses)]
+    end
+    logs = typeof(log(times.masses[1]) + log_factor(times.times[1]))[]
+    for p in 1:(length(breaks) - 1)
+        lo = p == 1 ? start : oftype(start + 0.0, breaks[p])
+        hi = breaks[p + 1]
+        inside = _cuts_in(cuts, _break_value(lo), hi)
+        if isempty(inside)
+            width = hi - lo
+            for i in axes(times.times, 1)
+                c = times.times[i, p]
+                push!(
+                    logs, log(
+                        width / 2 * _PANEL_POINTS.weights[i] *
+                            times.masses[i, p]
+                    ) + log_factor(c)
+                )
+            end
+        else
+            from = lo
+            for to in (inside..., hi)
+                width = to - from
+                for (gap, w) in zip(_CUT_GAPS...)
+                    c = to - width * gap
+                    push!(
+                        logs, log(width * w * pdf_ad_safe(law, c)) +
+                            log_factor(c)
+                    )
+                end
+                from = to
+            end
+        end
+    end
+    return logs
+end
+# The cuts strictly inside `(lo, hi)`, in order.
+function _cuts_in(cuts, lo, hi)
+    inside = [c for c in cuts if lo < _break_value(c) < hi]
+    return sort!(inside, by = _break_value)
+end
+
 # --- the average -------------------------------------------------------------
 
 # A child's births, averaged over the time of a parent's event, whose law is
