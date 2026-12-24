@@ -79,7 +79,9 @@ The trees read and checked once, for `logpdf(b, groups)`.
 Reading each tree once, before a model is fitted, leaves each score and
 gradient only the arithmetic of the law.
 The times of a tree are data: a tree whose times are fitted is scored with
-`logpdf(b, tree)` instead.
+`logpdf(b, tree)` instead, and reading one here is an error.
+Mooncake cannot tell data from a fitted time, so it does not follow
+`group_records`: call it outside the differentiated function.
 Trees of different types are kept in one group for each type, so every
 automatic differentiation backend can take them.
 The law's parameters may change between scores, but its structure (its
