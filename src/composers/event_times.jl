@@ -55,7 +55,9 @@ function _walk_branches(to::F, at::G, branches::Tuple, vals, base) where {F, G}
     others, left = _walk_branches(to, at, Base.tail(branches), rest, base)
     return (kept..., others...), left
 end
-function _walk_times(to::F, at::G, ::AbstractOneOf, vals, base) where {F, G}
+function _walk_times(
+        to::F, at::G, ::AbstractOneOf, vals::Tuple{NamedTuple, Vararg}, base
+    ) where {F, G}
     outcomes = first(vals)
     stop = at(base, _occurred(values(outcomes)))
     return (map(v -> to(base, v), outcomes),), stop, Base.tail(vals)

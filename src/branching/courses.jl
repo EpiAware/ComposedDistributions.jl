@@ -6,7 +6,10 @@
 # occurred, is `Inf`.
 _course_times(::Nothing, ::Nothing) = NamedTuple()
 function _course_times(law::Union{Sequential, Parallel}, draw::NamedTuple)
-    return map(_slot_time, event_times(law, draw))
+    names = _value_names(law)
+    steps = map(n -> _slot_time(getproperty(draw, n)), names)
+    times, _, _ = _walk_times(+, +, law, steps, 0.0)
+    return NamedTuple{names}(times)
 end
 function _course_times(law, draw::NamedTuple)
     return map(_slot_time, draw)
