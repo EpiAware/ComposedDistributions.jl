@@ -619,8 +619,10 @@ function _check_no_parent(d, what)
     has_varying(d) && throw(
         ArgumentError(
             "a $what that reads its parent's course has no expected-value " *
-                "lowering, as its kernel is an average over that course; " *
-                "draw trees with `rand` and average them instead"
+                "lowering. For a child blocked at an event of its parent, " *
+                "lower the race with that event's delay instead, such as " *
+                "`compete(:birth => delay, :blocked => isolation_delay)`, " *
+                "which has the same expected births"
         )
     )
     return nothing

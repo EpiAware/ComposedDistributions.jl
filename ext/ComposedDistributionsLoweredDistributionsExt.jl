@@ -174,7 +174,12 @@ kernels have `1 + ceil(max_delay / width)` lags, and so does the birth kernel,
 whose lag 0 is the recurrence's same-day weight, so the recurrence itself
 holds one lag fewer.
 A child or course that reads its parent's course, through `parent_<event>`
-covariates, is refused: its kernel is an average over that course.
+covariates, is refused.
+A child blocked at an event of its parent has the same expected births as a
+race with the delay to that event, so lower
+`compete(:birth => delay, :blocked => isolation_delay)` in its place.
+That holds for expected numbers only: draw and score trees with the child that
+reads the event, as siblings share it.
 
 # Examples
 ```julia
