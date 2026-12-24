@@ -406,14 +406,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         NegativeBinomial(0.5, 0.5 / (0.5 + θ[1])), LogNormal(1.5, 0.5),
         Gamma(2.5, θ[2])
     )
+    cut_draws = (
+        rand(Xoshiro(s), cut_law([1.2, 2.0]); max_time = 40) for s in 1:200
+    )
     cut_tree = first(
-        t for t in (
-                rand(Xoshiro(s), cut_law([1.2, 2.0]); max_time = 40) for s in 1:200
-            ) if any(c -> c.course isa Missing, t.individuals)
+        t for t in cut_draws if any(c -> c.course isa Missing, t.individuals)
     )
     _push!(
         "Branching outbreak cut off with an unseen course logpdf",
-        (θ, tree) -> logpdf(cut_law(θ), tree), [1.2, 2.0], (Constant(cut_tree),)
+        (θ, tree) -> logpdf(cut_law(θ), tree), [1.2, 2.0],
+        (Constant(cut_tree),)
     )
 
     # A finished outbreak where only infections are seen, and one whose second

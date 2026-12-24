@@ -560,8 +560,9 @@ end
     # rebuilt as an ordinary table with plain fields; one whose fields admit
     # `missing` is scored as data, which Mooncake refuses to follow.
     using Random: Xoshiro
+    draws = (rand(Xoshiro(s), law(5.0); max_individuals = 6) for s in 1:200)
     drawn = first(
-        t for t in (rand(Xoshiro(s), law(5.0); max_individuals = 6) for s in 1:200)
+        t for t in draws
             if any(c -> c.parent isa Int && c.n_children === 0, t.individuals)
     )
     leaf = findfirst(
