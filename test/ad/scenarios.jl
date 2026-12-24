@@ -691,13 +691,16 @@ end
             ]
         )
         @test length(points) > 1
-        # A score with a value has a gradient.
-        @test all(p -> all(isfinite, ForwardDiff.gradient(f, p)), points)
+        # A score with a value has a gradient, and one that is zero at every
+        # point tests nothing.
+        gradients = [ForwardDiff.gradient(f, p) for p in points]
+        @test all(g -> all(isfinite, g), gradients)
+        @test any(g -> maximum(abs, g) > 1.0e-12, gradients)
         for recorded in points
             tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
-            for p in points
+            for (p, gradient) in zip(points, gradients)
                 replayed = ReverseDiff.gradient!(zero(p), tape, p)
-                @test replayed ≈ ForwardDiff.gradient(f, p) rtol = 1.0e-7
+                @test replayed ≈ gradient rtol = 1.0e-7
             end
         end
     end
