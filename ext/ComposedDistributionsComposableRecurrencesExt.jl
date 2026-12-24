@@ -619,7 +619,8 @@ function _check_no_parent(d, what)
     has_varying(d) && throw(
         ArgumentError(
             "a $what that reads its parent's course has no expected-value " *
-                "lowering yet: its kernel is an average over that course"
+                "lowering, as its kernel is an average over that course; " *
+                "draw trees with `rand` and average them instead"
         )
     )
     return nothing
