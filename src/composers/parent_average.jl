@@ -55,6 +55,10 @@ _time_or_read(d::Varying) = _Read(d.f)
 struct _Read{F}
     f::F
 end
+# A type, such as `Dirac`, is not plain bits in a field.
+struct _Makes{T} end
+(::_Makes{T})(c) where {T} = T(c)
+_Read(::Type{T}) where {T} = _Read(_Makes{T}())
 has_varying(::_Read) = true
 map_params(::G, d::_Read) where {G} = d
 
