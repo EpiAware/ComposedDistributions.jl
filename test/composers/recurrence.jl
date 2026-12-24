@@ -721,7 +721,7 @@ end
         Poisson(2.0), sequential(:onset => Gamma(2.0, 1.0)),
         compete(:birth => Exponential(4.0), :blocked => blocker)
     )
-    @test_throws "parent's course" lower(reads, Expectation)
+    @test_throws r"parent's course.*compete\(:birth" lower(reads, Expectation)
 
     nameless = branching(
         Poisson(2.0),
