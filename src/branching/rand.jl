@@ -367,25 +367,44 @@ end
 # individual's birth). In a chain only the first unseen step is conditioned;
 # the steps after it follow it.
 _continue_course(rng, ::Nothing, ::Nothing, horizon) = nothing
-function _continue_course(rng, law::Sequential, course::NamedTuple, horizon)
-    names = component_names(law)
-    vals = Any[]
-    elapsed = 0.0
-    conditioned = false
-    for (n, step) in zip(names, law.components)
-        v = getproperty(course, n)
-        if elapsed == Inf
-            # An earlier step never happens, so this one does not either.
-            v = _hide(_draw_step(rng, step))
-        elseif _slot_time(v) == Inf
-            v = conditioned ? _draw_step(rng, step) :
-                _draw_beyond(rng, step, horizon - elapsed)
-            conditioned = true
-        end
-        elapsed += _slot_time(v)
-        push!(vals, v)
+function _continue_course(
+        rng, law::Union{Sequential, Parallel}, course::NamedTuple, horizon
+    )
+    names = _value_names(law)
+    vals = map(n -> getproperty(course, n), names)
+    kept, _ = _continue_steps(rng, law, vals, (0.0, false), horizon)
+    return NamedTuple{names}(kept)
+end
+# The values kept or drawn, where the walk has got to, and the values left. The
+# place is the time since birth and whether an unseen step has been drawn.
+function _continue_steps(rng, law::Sequential, vals, place, horizon)
+    kept = ()
+    for step in law.components
+        more, place, vals = _continue_steps(rng, step, vals, place, horizon)
+        kept = (kept..., more...)
     end
-    return NamedTuple{names}(Tuple(vals))
+    return kept, place, vals
+end
+# The branches start together, and so does a step after them.
+function _continue_steps(rng, law::Parallel, vals, place, horizon)
+    kept = ()
+    for branch in law.components
+        more, _, vals = _continue_steps(rng, branch, vals, place, horizon)
+        kept = (kept..., more...)
+    end
+    return kept, place, vals
+end
+function _continue_steps(rng, step, vals, (elapsed, conditioned), horizon)
+    v = first(vals)
+    if elapsed == Inf
+        # An earlier step never happens, so this one does not either.
+        v = _hide(_draw_step(rng, step))
+    elseif _slot_time(v) == Inf
+        v = conditioned ? _draw_step(rng, step) :
+            _draw_beyond(rng, step, horizon - elapsed)
+        conditioned = true
+    end
+    return (v,), (elapsed + _slot_time(v), conditioned), Base.tail(vals)
 end
 function _continue_course(
         rng, law::AbstractOneOf, course::NamedTuple, horizon
@@ -393,15 +412,6 @@ function _continue_course(
     outcomes = Base.tail(course)
     _slot_time(outcomes) < Inf && return course
     return merge(course, _draw_beyond(rng, law, horizon))
-end
-function _continue_course(rng, law, course::NamedTuple, horizon)
-    names = keys(course)
-    vals = map(names, values(node_children(law))) do n, branch
-        v = getproperty(course, n)
-        _slot_time(v) < Inf && return v
-        return _draw_beyond(rng, branch, horizon)
-    end
-    return NamedTuple{names}(vals)
 end
 function _continue_course(rng, law, course::Real, horizon)
     return course

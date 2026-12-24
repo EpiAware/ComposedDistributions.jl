@@ -1,27 +1,18 @@
 # --- parent covariates --------------------------------------------------------
 
-# Event times of an individual's course from its birth, keyed by step: a
-# chain's step ends at the sum of the steps so far, every other node's step
-# from the origin. A nested outcome record contributes the time of the outcome
-# that occurred. A course that is a single delay is the event `course`. A step
-# not seen, or not occurred, is `Inf`.
+# Event times of an individual's course from its birth, keyed as its record is.
+# A nested outcome record contributes the time of the outcome that occurred. A
+# course that is a single delay is the event `course`. A step not seen, or not
+# occurred, is `Inf`.
 _course_times(::Nothing, ::Nothing) = NamedTuple()
-function _course_times(law::Sequential, draw::NamedTuple)
-    names = component_names(law)
-    steps = map(n -> _slot_time(getproperty(draw, n)), names)
-    return NamedTuple{names}(_cumulative(0.0, steps))
+function _course_times(law::Union{Sequential, Parallel}, draw::NamedTuple)
+    return map(_slot_time, event_times(law, draw))
 end
 function _course_times(law, draw::NamedTuple)
     return map(_slot_time, draw)
 end
 _course_times(law, draw::Real) = (course = float(draw),)
 _course_times(law, ::Missing) = (course = Inf,)
-
-_cumulative(t, ::Tuple{}) = ()
-function _cumulative(t, steps::Tuple)
-    next = t + first(steps)
-    return (next, _cumulative(next, Base.tail(steps))...)
-end
 
 _slot_time(x::Real) = float(x)
 _slot_time(::Missing) = Inf
@@ -52,8 +43,7 @@ end
 # The events of a course that a child's trees can read, as `_course_times`
 # names them.
 _course_events(::Nothing) = ()
-_course_events(law::Sequential) = component_names(law)
-_course_events(law::Parallel) = _value_names(law)
+_course_events(law::Union{Sequential, Parallel}) = _value_names(law)
 _course_events(law::AbstractOneOf) = component_names(law)
 _course_events(law::Varying) = _course_events(law.reference)
 _course_events(law) = (:course,)
@@ -117,17 +107,13 @@ _draw_course(::AbstractRNG, ::Nothing) = nothing
 _draw_course(rng::AbstractRNG, law) = rand(rng, law)
 
 # Hide the steps of a drawn course not seen by `horizon` (the observation time
-# from the individual's birth): a chain hides every step from the first one
-# that ends after it, any other node each step that ends after it.
+# from the individual's birth).
 _censor_course(::Nothing, ::Nothing, horizon) = nothing
-function _censor_course(law::Sequential, draw::NamedTuple, horizon)
+function _censor_course(
+        law::Union{Sequential, Parallel}, draw::NamedTuple, horizon
+    )
     times = _course_times(law, draw)
-    cut = false
-    vals = map(keys(draw), values(draw)) do n, v
-        cut = cut || getproperty(times, n) > horizon
-        return cut ? _hide(v) : v
-    end
-    return NamedTuple{keys(draw)}(vals)
+    return map((v, t) -> t > horizon ? _hide(v) : v, draw, times)
 end
 function _censor_course(law, draw::NamedTuple, horizon)
     return map(v -> _slot_time(v) > horizon ? _hide(v) : v, draw)
