@@ -269,12 +269,19 @@ function _cause_panels(Y::_ParentAverage)
     lag = _offset(_shortest, births, later, c, d)
     first_event = _shortest(Y.event)
     missed = _missed_start(Y, reading, fixed, event)
+    exact = _point_mass(births) !== nothing
+    earliest, together = _birth_starts(reading, fixed, event, lag, exact)
+    exact && !(together && missed == Inf) && _reads_birth(reading) &&
+        _throw_not_with_event()
+    # Births that start at some other function of the event's time can start
+    # anywhere after zero, or before it, which is refused.
+    start = together ? first_event + lag :
+        _reads_birth(reading) ? oftype(first_event + lag, min(earliest, 0)) :
+        oftype(first_event + lag, earliest)
     edges = (
-        first_event, map(o -> first_event + o, offsets)..., missed,
+        first_event, map(o -> first_event + o, offsets)..., missed, earliest,
         _flatten_edges(map(_factor_edges, fixed)...)...,
     )
-    start = isnan(_break_value(lag)) ? _shortest(births) : first_event + lag
-    exact = _point_mass(births) !== nothing
     T = promote_type(
         eltype(event.masses), Base.promote_op(_product, typeof(low), Float64),
         Base.promote_op(_product, typeof(fixed), Float64)
@@ -292,10 +299,27 @@ function _cause_panels(Y::_ParentAverage)
     )
 end
 _reads_birth(reading) = any(f -> f isa _Wins, reading)
+# The first time a birth can come over all the event's times, and whether it is
+# always `lag` after the event. Two times cannot tell that: births may start
+# with the event only once it is late enough.
+function _birth_starts(reading, fixed, event, lag, exact)
+    earliest, together = Inf, _reads_birth(reading)
+    for c in event.times
+        births = _birth_law((_given(reading, _break_value(c))..., fixed...))
+        start = _break_value(_shortest(births))
+        gap = start - _break_value(c) - _break_value(lag)
+        together &= abs(gap) <= 1.0e-9 * max(1.0, abs(start))
+        together &= (_point_mass(births) !== nothing) == exact
+        earliest = min(earliest, start)
+    end
+    return earliest, together
+end
 # Where births can start when the event never happens.
 function _missed_start(Y, reading, fixed, event)
     _reads_birth(reading) && _break_value(event.never) > 0 || return Inf
-    return _shortest(_birth_law(_given(reading, Inf)))
+    births = _birth_law(_given(reading, Inf))
+    at = _point_mass(births)
+    return at === nothing ? _shortest(births) : at
 end
 _mass_none(Y::_ParentAverage, at, a, b) = zero(
     promote_type(typeof(at.none), typeof(a), typeof(b))
@@ -433,13 +457,6 @@ function _check_births(at)
                 "start at $(_break_value(at.shortest)); truncate it at zero"
         )
     )
-    at.exact && _reads_birth(at.reading) && isnan(_break_value(at.lag)) &&
-        throw(
-        ArgumentError(
-            "a birth at a fixed time that reads its parent's event has to " *
-                "move one for one with it, as `t -> Dirac(t + 1)` does"
-        )
-    )
     _has_no_density(at.births) && throw(
         ArgumentError(
             "a birth on whole days cannot be averaged over its parent's " *
@@ -447,4 +464,12 @@ function _check_births(at)
         )
     )
     return nothing
+end
+@noinline function _throw_not_with_event()
+    throw(
+        ArgumentError(
+            "a birth at a fixed time that reads its parent's event has to " *
+                "move one for one with it, as `t -> Dirac(t + 1)` does"
+        )
+    )
 end

@@ -983,6 +983,35 @@ end
         births(Poisson(3.0), at(:parent_course)),
         masses(Poisson(3.0), n)
     )
+    @test agree(
+        births(thin(H, 0.7), at(:parent_course)), 0.7 .* masses(H, n)
+    )
+
+    # Births that start with the event only once it is late enough, or at some
+    # other function of it, against an integral over the event's time.
+    reads(f) = varying(f; covariate = :parent_course, reference = G)
+    shifted(d, start) = reads(t -> affine(d; shift = start(t)))
+    late(t) = max(t, 3.0)
+    fine = [(k - 0.5) / 200 for k in 1:200]
+    function direct(start)
+        times = [(k - 0.5) / 100 for k in 1:4000]
+        weights = pdf.(H, times) ./ 100
+        by(y) = sum(w * cdf(G, y - start(c)) for (c, w) in zip(times, weights))
+        totals = [sum(by.(l .- fine)) / 200 for l in 1:n]
+        return diff([0.0; totals])
+    end
+    for (start, within) in (late => 1.0e-4, (t -> t / 2) => 2.0e-4)
+        found = births(H, shifted(G, start))
+        @test maximum(abs, found .- direct(start)) < within
+    end
+    # At a fixed time they have to move with it, at each of its times.
+    for f in (t -> Dirac(late(t) + 1), t -> Dirac(t < 3 ? 3.0 : t)),
+            event in (H, Poisson(3.0))
+        @test_throws "move one for one" births(event, reads(f))
+    end
+    @test_throws "move one for one" births(
+        thin(H, 0.7), reads(t -> Dirac(isfinite(t) ? t + 1 : 5.0))
+    )
     # A chance that reads the event.
     chance = resolve(
         :birth => (G, t -> 0.6), :none => no_event(); covariate = :parent_course

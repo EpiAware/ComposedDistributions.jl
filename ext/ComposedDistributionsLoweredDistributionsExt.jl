@@ -176,6 +176,9 @@ holds one lag fewer.
 A child can read the time of one event of its parent's course, through a
 `parent_<event>` covariate, such as contacts blocked when the parent isolates.
 Its birth kernel is then the average over that time.
+It is most accurate when births start, or are blocked, a fixed time after the
+event; when they follow it in another way, such as half as fast or only once it
+is late enough, a lag can be out by up to about 0.007.
 On ReverseDiff this is slow when the function that reads the event holds a
 fitted number, and a compiled tape is an error; other backends are not slow.
 A child that reads two events is refused, and so is a course that reads its
