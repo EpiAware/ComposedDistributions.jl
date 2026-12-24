@@ -435,7 +435,13 @@ const _NARROW_RULE = _legendre(8)
 # mass of a step between a windowed start and a windowed end.
 function _uniform_window_mass(L, w::Real, hi::Real, lo::Real)
     G = convolved(Uniform(0.0, w), L)
-    mass = cdf_ad_safe(G, hi) - cdf_ad_safe(G, lo)
+    return _window_difference(
+        L, w, hi, lo, cdf_ad_safe(G, hi), cdf_ad_safe(G, lo)
+    )
+end
+# The same from the cdf at each end, `above` and `below`.
+function _window_difference(L, w, hi, lo, above, below)
+    mass = above - below
     _break_value(mass) > _FAR_MASS && return mass
     # The difference is mostly rounding this far from the delay. The type is
     # given because it is not inferred when `L` is itself a sum.

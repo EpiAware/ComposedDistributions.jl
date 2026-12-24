@@ -10,8 +10,9 @@ The type is public so that a fitting package can give grouped records a method
 of its own.
 
 # Fields
-- `groups`: a tuple of `(; rows, counts)`, the distinct records of one concrete
-  type and how often each occurs.
+- `groups`: a tuple with a member for each concrete type of record. Its `rows`
+  are the distinct records and `counts` how often each occurs. `windows` and
+  `selected` hold what the records share, or `nothing`.
 
 See also: [`group_records`](@ref)
 """
@@ -28,6 +29,8 @@ The result is only meant to be passed to `logpdf`.
 `logpdf(tree, group_records(tree, records))` is the score of `records`, up to
 rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
+Records of one step known to the day share most of their work, so those gain
+most.
 It also lets every automatic differentiation backend take records that differ in
 what is missing.
 A record's `count` is how many people have it.
@@ -74,7 +77,11 @@ function group_records(tree, records::AbstractVector{<:NamedTuple})
     types = unique(map(typeof, distinct))
     groups = map(types) do T
         rows = T[row for row in distinct if row isa T]
-        return (; rows, counts = [counts[row] for row in rows])
+        times = [counts[row] for row in rows]
+        windows = _shared_windows(tree, rows, times)
+        selected = windows === nothing ?
+            _shared_selections(tree, rows, times) : nothing
+        return (; rows, counts = times, windows, selected)
     end
     return RecordGroups(Tuple(groups))
 end
@@ -105,10 +112,26 @@ function _sum_groups(tree, groups::Tuple)
     return _sum_group(tree, first(groups)) +
         _sum_groups(tree, Base.tail(groups))
 end
-function _sum_group(tree, (; rows, counts))
-    total = counts[1] * logpdf(tree, rows[1])
+function _sum_group(tree, group)
+    group.windows === nothing ||
+        return _score_windows(_only_step(tree), group.windows)
+    group.selected === nothing || return _sum_selected(tree, group)
+    return _sum_counted(row -> logpdf(tree, row), group.rows, group.counts)
+end
+function _sum_selected(t::TruncatedTree{on}, group) where {on}
+    E = Val(_flat_event_names(t.tree))
+    records = _sum_counted(
+        row -> _record_loglik(t.tree, E, row), group.rows, group.counts
+    )
+    selections = _sum_counted(group.selected.rows, group.selected.counts) do row
+        _selection_logprob(t.tree, E, Val(on), row, _follow_up(row))
+    end
+    return records - selections
+end
+function _sum_counted(score::F, rows, counts) where {F}
+    total = counts[1] * score(rows[1])
     for i in 2:length(rows)
-        total += counts[i] * logpdf(tree, rows[i])
+        total += counts[i] * score(rows[i])
     end
     return total
 end
