@@ -208,9 +208,9 @@ end
 # a Gauss rule in `t`, for a time `sin(pi * t / 2)^2`, which crowd to the ends. `places` are their `t`.
 # Between the points a value is the polynomial in `t` through them.
 struct _DayRule
-    places::Vector{Float64}
-    points::Vector{Float64}
-    weights::Vector{Float64}
+    places::NTuple{_DAY_POINTS, Float64}
+    points::NTuple{_DAY_POINTS, Float64}
+    weights::NTuple{_DAY_POINTS, Float64}
     # For a step that ends on the day it starts, whose density begins between
     # the points: the times since its start to take the density at, from each
     # point, and what each adds to the matrix. `steep` is for a density that is
@@ -228,7 +228,7 @@ function _day_rule()
     weights = w ./ 2 .* (pi / 2) .* sin.(pi .* ts)
     near = _near_matrix(ts, points, 0, false)
     steep = ntuple(h -> _near_matrix(ts, points, h - 1, true), 2)
-    return _DayRule(ts, points, weights, near, steep)
+    return _DayRule(Tuple(ts), Tuple(points), Tuple(weights), near, steep)
 end
 function _near_matrix(ts, points, days, steep)
     N = length(ts)
@@ -262,54 +262,89 @@ end
 
 const _DAY_RULE = _day_rule()
 
+# --- a mixture as plain numbers ----------------------------------------------
+
+# `MixtureModel` holds its parts in an array, and `Any` of them when they differ
+# in type. This holds them as numbers, so its values are differentiated forward
+# as those of any other law are.
+struct _Mixed{C <: Tuple, P <: Tuple} <: UnivariateDistribution{Continuous}
+    parts::C
+    shares::P
+end
+_as_numbers(law) = law
+_as_numbers(law::MixtureModel) =
+    _Mixed(Tuple(components(law)), Tuple(probs(law)))
+map_params(g::G, d::_Mixed) where {G} =
+    _Mixed(map(c -> map_params(g, c), d.parts), map(g, d.shares))
+minimum(d::_Mixed) = minimum(map(minimum, d.parts))
+maximum(d::_Mixed) = maximum(map(maximum, d.parts))
+insupport(d::_Mixed, x::Real) = any(c -> insupport(c, x), d.parts)
+_share_sum(f::F, d::_Mixed) where {F} =
+    sum(map((c, p) -> p * f(c), d.parts, d.shares))
+pdf(d::_Mixed, x::Real) = _share_sum(c -> pdf_ad_safe(c, x), d)
+cdf(d::_Mixed, x::Real) = _share_sum(c -> cdf_ad_safe(c, x), d)
+for f in (:logpdf, :logcdf, :logccdf)
+    safe = Symbol(f, :_ad_safe)
+    @eval $f(d::_Mixed, x::Real) =
+        _log_share_sum(map(c -> $safe(c, x), d.parts), d.shares)
+end
+function _log_share_sum(logs, shares)
+    top = maximum(map(_break_value, logs))
+    top == -Inf && return oftype(first(shares) * first(logs), -Inf)
+    return top + log(sum(map((l, p) -> p * exp(l - top), logs, shares)))
+end
+_is_steep(d::_Mixed) = any(map(_is_steep, d.parts))
+
 # --- a step's matrices -------------------------------------------------------
 
 # Every number a step gives to a score, in one vector: a matrix for each of its
 # `days`, a column for each of its `last_days` and `waits`, and then the log of
 # the scale of each of those. The scales keep far tails from underflowing.
 function _step_values(law, width, step::_StepDays)
-    rule, N = _DAY_RULE, _DAY_POINTS
+    N, points = _DAY_POINTS, _DAY_RULE.points
     (; days, last_days, waits) = step
     log_density(x) = logpdf_ad_safe(law, width * x) + log(width)
     out = zeros(typeof(log_density(1.0)), _value_count(step))
     scales = N * N * length(days) + N * (length(last_days) + length(waits))
-    near = _near_rules(_plain(law), width)
+    near, steep = _near_days(_plain(law), width)
     for (s, day) in enumerate(days)
         cells = view(out, (N * N * (s - 1) + 1):(N * N * s))
         from, to = width * (day - 1), width * (day + 1)
         out[scales + s] = if _next_jump(_plain(law), from, to) < to
             _cut_cells!(cells, law, width, log_density, day)
-        elseif 0 <= day < length(near)
-            _near_cells!(cells, log_density, near[day + 1]...)
+        elseif 0 <= day < near
+            _near_cells!(cells, log_density, day, steep)
         else
             _far_cells!(cells, log_density, day)
         end
     end
     from = N * N * length(days)
     for (s, day) in enumerate(last_days)
-        cells = (from + N * (s - 1) + 1):(from + N * s)
-        out[scales + length(days) + s] = _scaled!(view(out, cells)) do i
-            start = day - rule.points[i]
-            _log_mass(law, width * start, width * (start + 1))
+        cells = view(out, (from + N * (s - 1) + 1):(from + N * s))
+        for i in 1:N
+            start = day - points[i]
+            cells[i] = _log_mass(law, width * start, width * (start + 1))
         end
+        out[scales + length(days) + s] = _over_peak!(cells)
     end
     from += N * length(last_days)
     for (s, wait) in enumerate(waits)
-        cells = (from + N * (s - 1) + 1):(from + N * s)
-        place = scales + length(days) + length(last_days) + s
-        out[place] = _scaled!(view(out, cells)) do i
-            logccdf_ad_safe(law, width * (wait - rule.points[i]))
+        cells = view(out, (from + N * (s - 1) + 1):(from + N * s))
+        for i in 1:N
+            cells[i] = logccdf_ad_safe(law, width * (wait - points[i]))
         end
+        out[scales + length(days) + length(last_days) + s] = _over_peak!(cells)
     end
     return out
 end
-# The rules a law needs for a step to the same day, and to the next. A density
-# next to nothing at zero needs none. The sums at the points are then all of
-# positive terms, which keeps an unlikely record's score from being lost.
-function _near_rules(law, width)
-    _is_steep(law) && return _DAY_RULE.steep
+# How many days from its start a step needs `_near_cells!` on, and whether its
+# density is infinite at zero. One next to nothing there needs none. The sums at
+# the points are then all of positive terms, which keeps an unlikely record's
+# score from being lost.
+function _near_days(law, width)
+    _is_steep(law) && return 2, true
     early = cdf(law, width / 2) < _EARLY_SHARE * cdf(law, width)
-    return early ? () : (_DAY_RULE.near,)
+    return early ? 0 : 1, false
 end
 const _EARLY_SHARE = 0.01
 function _value_count(step::_StepDays)
@@ -318,34 +353,38 @@ function _value_count(step::_StepDays)
     return (N * N + 1) * length(step.days) + (N + 1) * vectors
 end
 
-# `exp.(f.(i))` over its largest value, whose log is returned.
-function _scaled!(f::F, out) where {F}
+# Logs turned into numbers over the largest, whose log is returned.
+function _over_peak!(out)
     peak = -Inf
-    for i in eachindex(out)
-        out[i] = f(i)
-        peak = max(peak, _break_value(out[i]))
+    for x in out
+        peak = max(peak, _break_value(x))
     end
-    peak == -Inf && (fill!(out, zero(eltype(out))); return peak)
     for i in eachindex(out)
-        out[i] = exp(out[i] - peak)
+        out[i] = _break_value(out[i]) == -Inf ? zero(out[i]) :
+            exp(out[i] - peak)
     end
     return peak
 end
 function _far_cells!(out, log_density::F, day) where {F}
-    rule, N = _DAY_RULE, _DAY_POINTS
-    peak = _scaled!(out) do c
-        j, i = divrem(c - 1, N) .+ 1
-        x = day + rule.points[j] - rule.points[i]
-        x > 0 ? log_density(x) : oftype(log_density(1.0), -Inf)
-    end
+    N, (; points, weights) = _DAY_POINTS, _DAY_RULE
     for j in 1:N, i in 1:N
-        out[i + N * (j - 1)] *= rule.weights[j]
+        x = day + points[j] - points[i]
+        out[i + N * (j - 1)] = x > 0 ? log_density(x) :
+            oftype(log_density(1.0), -Inf)
+    end
+    peak = _over_peak!(out)
+    for j in 1:N, i in 1:N
+        out[i + N * (j - 1)] *= weights[j]
     end
     return peak
 end
-function _near_cells!(out, log_density::F, times, adds) where {F}
+function _near_cells!(out, log_density::F, day, steep) where {F}
+    times, adds = steep ? _DAY_RULE.steep[day + 1] : _DAY_RULE.near
     densities = similar(out, size(times))
-    peak = _scaled!(q -> log_density(times[q]), densities)
+    for q in eachindex(times)
+        densities[q] = log_density(times[q])
+    end
+    peak = _over_peak!(densities)
     Q, N = size(times)
     for j in 1:N, i in 1:N
         total = zero(eltype(out))
@@ -368,12 +407,9 @@ function _over_jumps(f::F, x, law) where {F}
     end
     return x
 end
-function _over_jumps(f::F, x, law::MixtureModel) where {F}
-    for d in components(law)
-        x = _over_jumps(f, x, d)
-    end
-    return x
-end
+_over_jumps(f::F, x, law::_Mixed) where {F} = _over_jumps(f, x, law.parts...)
+_over_jumps(f::F, x, law, others...) where {F} =
+    _over_jumps(f, _over_jumps(f, x, law), others...)
 # The first jump between `from` and `to`, or `to`. It is the law's own number,
 # so it carries the law's derivative.
 function _next_jump(law, from, to::T) where {T}
@@ -667,8 +703,8 @@ end
 
 # The laws of a tree's steps, in the order of the events they lead to.
 _step_laws(d::Union{Sequential, Parallel}) = _joined_laws(d.components...)
-_step_laws(d) = (d,)
-_step_laws(d::Shared) = (d.dist,)
+_step_laws(d) = (_as_numbers(d),)
+_step_laws(d::Shared) = _step_laws(d.dist)
 _joined_laws() = ()
 _joined_laws(d, rest...) = (_step_laws(d)..., _joined_laws(rest...)...)
 
