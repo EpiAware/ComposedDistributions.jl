@@ -45,6 +45,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _child_covariates, _child_time, _obs_time, _is_followed, _outcome,
     _n_child_rows, _child_row, _seed_times, _CountTally, _family,
     _has_families, _folded_children, _birth_time, _event_breaks_after,
+    _Family,
     _tally_size, _tally_count, _tally_times, _count_tally, _open_table,
     _rows_table,
     _elapsed_paths,
@@ -107,6 +108,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.tangent_type(::Type{_ParentEvents}) = Mooncake.NoTangent
 # A tree's index holds only where its rows are, which carries no derivative.
 Mooncake.tangent_type(::Type{_TreeIndex}) = Mooncake.NoTangent
+Mooncake.tangent_type(::Type{<:_Family}) = Mooncake.NoTangent
 Mooncake.tangent_type(::Type{_ChildRows}) = Mooncake.NoTangent
 Mooncake.tangent_type(::Type{_CountTally}) = Mooncake.NoTangent
 for f in (_is_followed, _outcome, _n_child_rows, _family, _folded_children)

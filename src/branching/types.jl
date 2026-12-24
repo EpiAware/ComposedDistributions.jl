@@ -112,11 +112,15 @@ A child's trees read its parent's course through covariates named
 the parent's birth for `child`, and from the child's birth for `course`.
 A course that is a single delay is the event `course`.
 A parent's event that did not happen is `Inf`.
-One not seen by a record's `obs_time` is read as `Inf` only by a cut-off at
-it, `varying(Dirac; covariate = :parent_<event>, reference = Dirac(Inf))`,
-which acts the same before `obs_time` whether the event comes later or never.
-Any other read of such an event is an error when the tree is scored, as its
-score would need to average over when the event happens.
+One not seen by a record's `obs_time` is read as `Inf` by a cut-off at it,
+`varying(Dirac; covariate = :parent_<event>, reference = Dirac(Inf))`, which
+acts the same before `obs_time` whether the event comes later or never.
+For any other read, `logpdf` averages the parent's score over when the event
+happens past `obs_time`, jointly with every child and child's course that reads
+it, plus the chance that it never happens.
+It does so for one such event of a course that is a single delay, or a chain
+whose earlier steps were seen; two such events, an event after a step not seen,
+a race or split as the course, or an average inside another, are errors.
 Any other covariate is an error.
 
 Ancestors (individuals with no parent) arrive by `seeds`: one at time 0 by

@@ -228,7 +228,10 @@ function _event_times_after(g, from::Real)
     masses = map(c -> pdf_ad_safe(g, c), times)
     T = promote_type(eltype(masses), typeof(never))
     return _EventsAfter(
-        from, g, _EventTimes(breaks, times, T.(masses), T(never))
+        from, g,
+        _EventTimes(
+            breaks, times, convert(Matrix{T}, masses), convert(T, never)
+        )
     )
 end
 # The breaks past `from`, by the quantiles of what is left of the law there.
@@ -251,30 +254,39 @@ end
     return vcat(from, later)
 end
 
-# The log of the average of `exp(log_factor(t))` over the times of an event
-# not seen by `after.start`, with the chance that it never happens at
-# `log_factor(Inf)`. A panel is cut at each of `cuts` inside it, where what
-# reads the event can start or stop, and its points crowd towards the cut
-# from below. The largest term is taken out as a plain number before the sum.
-function _log_average(log_factor::F, after::_EventsAfter, cuts) where {F}
-    logs = _average_logs(log_factor, after, cuts)
+# The log of the average of `exp(log_factor(t, args...))` over the times of an
+# event not seen by `after.start`, with the chance that it never happens at
+# `t = Inf`. The `args` are passed on rather than held in a closure, so that a
+# backend can tell what is data from what is fitted. A panel is cut at each of
+# `cuts` inside it, where what reads the event can start or stop, and its
+# points crowd towards the cut from below. The largest term is taken out as a
+# plain number before the sum.
+@inline function _log_average(
+        log_factor::F, after::_EventsAfter, cuts, args::Vararg{Any, N}
+    ) where {F, N}
+    logs = _average_logs(log_factor, after, cuts, args...)
     never = after.times.never
-    missed = _break_value(never) > 0 ? log(never) + log_factor(Inf) :
-        oftype(log(never), -Inf)
+    missed = _break_value(never) > 0 ?
+        log(never) + log_factor(Inf, args...) : oftype(log(never), -Inf)
     top = max(_break_value(missed), maximum(_break_value, logs; init = -Inf))
     isfinite(top) || return missed + (isempty(logs) ? 0 : sum(logs) * 0)
     total = exp(missed - top) + sum(l -> exp(l - top), logs; init = 0.0)
     return top + log(total)
 end
-function _average_logs(log_factor::F, after, cuts) where {F}
+@inline function _average_logs(
+        log_factor::F, after, cuts, args::Vararg{Any, N}
+    ) where {F, N}
     (; start, law, times) = after
     breaks = times.breaks
     if isempty(breaks)
         return [
-            log(m) + log_factor(c) for (c, m) in zip(times.times, times.masses)
+            log(m) + log_factor(c, args...)
+                for (c, m) in zip(times.times, times.masses)
         ]
     end
-    logs = typeof(log(times.masses[1]) + log_factor(times.times[1]))[]
+    logs = typeof(
+        log(times.masses[1]) + log_factor(times.times[1], args...)
+    )[]
     for p in 1:(length(breaks) - 1)
         lo = p == 1 ? start : oftype(start + 0.0, breaks[p])
         hi = breaks[p + 1]
@@ -287,7 +299,7 @@ function _average_logs(log_factor::F, after, cuts) where {F}
                     logs, log(
                         width / 2 * _PANEL_POINTS.weights[i] *
                             times.masses[i, p]
-                    ) + log_factor(c)
+                    ) + log_factor(c, args...)
                 )
             end
         else
@@ -298,7 +310,7 @@ function _average_logs(log_factor::F, after, cuts) where {F}
                     c = to - width * gap
                     push!(
                         logs, log(width * w * pdf_ad_safe(law, c)) +
-                            log_factor(c)
+                            log_factor(c, args...)
                     )
                 end
                 from = to

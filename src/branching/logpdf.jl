@@ -16,8 +16,10 @@ not resolved scores the probability that no outcome had happened by then.
 A course step not seen by `obs_time` scores its survival, as for any Composed
 record.
 A parent's course event not seen enters its children's trees as `Inf` when
-they read it only as a cut-off, `varying(Dirac; ...)`, and is an error
-otherwise (see [`branching`](@ref)).
+they read it only as a cut-off, `varying(Dirac; ...)`.
+Otherwise the parent's score is averaged over when the event happens past
+`obs_time`, with its children and the courses of theirs that read it (see
+[`branching`](@ref)).
 
 Individual ids can be any distinct values, and the rows can be in any order.
 An individual's `n_children` is the number of its rows in `children`, or
@@ -921,54 +923,105 @@ function _families_logpdf(::Type{T}, b, table, index, births, total) where {T}
     return total
 end
 function _family_logpdf(::Type{T}, b, table, index, births, k, step) where {T}
-    law = _instantiate_at(b.course, _course_covariates(table, k))
-    horizon = _horizon(table, k)
-    return _with_course_record(table, Val(1), k) do record
-        seen, spent, wait = _seen_before(T, law, record, horizon, step)
-        e = _course_events(b.course)[step]
-        after = _event_times_after(wait, horizon - spent)
-        kids = _folded_children(index, k)
-        reads(s) = _family_terms(
-            T, b, table, index, births, k, e, spent + s, kids
-        )
-        cuts = _family_cuts(b, table, index, births, k, e, spent, after)
-        return seen + _score_term(T, _log_average(reads, after, cuts))
-    end
+    e = _course_events(b.course)[step]
+    family = _Family(index, births, k, e, _folded_children(index, k))
+    return _with_course_record(
+        _family_from_record, table, Val(1), k, T, b, table, family, step
+    )
 end
-# The terms of a course before the step to average over, the time they take,
-# and that step's law.
-_seen_before(::Type{T}, law, ::Missing, horizon, step) where {T} =
-    (zero(T), 0.0, law)
-function _seen_before(
-        ::Type{T}, law, course::_SeenSteps, horizon, step
+# Where an average is in the tree, held together so that each call takes a few
+# arguments, none held in a closure, and apart from the table, which can hold
+# a fitted time: Enzyme can then tell what is data from what is fitted.
+struct _Family{I, B}
+    index::I
+    births::B
+    k::Int
+    event::Symbol
+    kids::Vector{Int}
+end
+function _family_from_record(
+        record, ::Type{T}, b, table, family::_Family, step
     ) where {T}
-    steps = Tuple(law.components)
-    seen, spent = zero(T), 0.0
-    for j in 1:(step - 1)
-        t = course.times[j]
-        seen += _score_term(T, logpdf(steps[j], t))
-        spent += t
-    end
-    return seen, spent, steps[step]
+    law = _instantiate_at(b.course, _course_covariates(table, family.k))
+    return _with_seen(
+        _family_after_seen, T, law, record, step, b, table, family
+    )
+end
+function _family_after_seen(
+        seen, spent, wait, ::Type{T}, b, table, family::_Family
+    ) where {T}
+    (; index, births, k, event) = family
+    after = _event_times_after(wait, _horizon(table, k) - spent)
+    cuts = _family_cuts(b, table, index, births, k, event, spent, after)
+    average = _log_average(
+        _family_terms_after, after, cuts, T, b, table, family, spent
+    )
+    return seen + _score_term(T, average)
+end
+function _family_terms_after(
+        s, ::Type{T}, b, table, family::_Family, spent
+    ) where {T}
+    (; index, births, k, event, kids) = family
+    return _family_terms(T, b, table, index, births, k, event, spent + s, kids)
+end
+# Call `f` with the terms of a course before the step to average over, the
+# time they take, and that step's law. The steps are walked one by one, so
+# that each has its own type.
+@inline function _with_seen(
+        f::F, ::Type{T}, law, ::Missing, step, args::Vararg{Any, N}
+    ) where {F, T, N}
+    return f(zero(T), false, law, T, args...)
+end
+@inline function _with_seen(
+        f::F, ::Type{T}, law, course::_SeenSteps, step, args::Vararg{Any, N}
+    ) where {F, T, N}
+    return _seen_steps_then(
+        f, T, Tuple(law.components), course.times, step, zero(T), false,
+        args...
+    )
 end
 # A record keyed by the steps of a chain, as a user built it.
-function _seen_before(
-        ::Type{T}, law::Sequential{N}, course::NamedTuple, horizon, step
-    ) where {T, N}
-    steps = Tuple(law.components)
-    seen, spent = zero(T), zero(T)
-    for j in 1:(step - 1)
-        t = getfield(course, N[j])
-        seen += _score_term(T, logpdf(steps[j], t))
-        spent += t
-    end
-    return seen, spent, steps[step]
+@inline function _with_seen(
+        f::F, ::Type{T}, law::Sequential{N}, course::NamedTuple, step,
+        args::Vararg{Any, M}
+    ) where {F, T, N, M}
+    times = map(n -> getfield(course, n), N)
+    return _seen_steps_then(
+        f, T, Tuple(law.components), times, step, zero(T), false, args...
+    )
 end
-function _seen_before(::Type{T}, law, course, horizon, step) where {T}
+@inline function _with_seen(
+        f::F, ::Type{T}, law, course, step, args::Vararg{Any, N}
+    ) where {F, T, N}
     throw(
         ArgumentError(
             "a course whose event is averaged over needs a record of a " *
                 "single delay, or of a chain keyed by its steps"
+        )
+    )
+end
+@inline function _seen_steps_then(
+        f::F, ::Type{T}, steps::Tuple, times::Tuple, step, seen, spent,
+        args::Vararg{Any, N}
+    ) where {F, T, N}
+    step == 1 && return f(seen, spent, first(steps), T, args...)
+    t = first(times)
+    t isa Missing && _throw_average_order()
+    return _seen_steps_then(
+        f, T, Base.tail(steps), Base.tail(times), step - 1,
+        seen + _score_term(T, logpdf(first(steps), t)), spent + t, args...
+    )
+end
+@inline function _seen_steps_then(
+        f, ::Type, ::Tuple{}, ::Tuple{}, step, seen, spent, args...
+    )
+    return _throw_average_order()
+end
+@noinline function _throw_average_order()
+    throw(
+        ArgumentError(
+            "a course whose event is averaged over needs every step before " *
+                "it seen"
         )
     )
 end
@@ -994,10 +1047,9 @@ function _family_terms(
             _course_covariates(table, i), b.parent_events.course, e, t - shift
         )
         law = _instantiate_at(b.course, covs)
-        horizon = _horizon(table, i)
-        total += _with_course_record(table, Val(1), i) do record
-            _course_logpdf(T, law, record, horizon)
-        end
+        total += _with_course_record(
+            _course_term, table, Val(1), i, T, law, _horizon(table, i)
+        )
     end
     return total
 end
@@ -1041,14 +1093,19 @@ function _family_cuts(b, table, index, births, k, e, spent, after)
     return cuts
 end
 
+_course_term(record, ::Type{T}, law, horizon) where {T} =
+    _course_logpdf(T, law, record, horizon)
+
 # Apply `f` to the course record of individual `i`, in whichever group holds
-# it, so that its type is known.
-function _with_course_record(f::F, table, ::Val{g}, i) where {F, g}
+# it, so that its type is known, and to `args`.
+@inline function _with_course_record(
+        f::F, table, ::Val{g}, i, args::Vararg{Any, N}
+    ) where {F, g, N}
     g > _n_course_groups(table) &&
         throw(ArgumentError("no course record for individual $i"))
     for k in 1:_course_group_size(table, Val(g))
         _course_group_index(table, Val(g), k) == i &&
-            return f(_course_group_record(table, Val(g), k))
+            return f(_course_group_record(table, Val(g), k), args...)
     end
-    return _with_course_record(f, table, Val(g + 1), i)
+    return _with_course_record(f, table, Val(g + 1), i, args...)
 end
