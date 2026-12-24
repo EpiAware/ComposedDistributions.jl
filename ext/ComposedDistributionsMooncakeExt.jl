@@ -39,6 +39,13 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _peak,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
+    _TreeTable, _TreeIndex, _ChildRows, _DataTable, _trees_as_data,
+    _tree_size, _horizon, _course_group_size, _course_group_index,
+    _course_group_record, _course_covariates,
+    _child_covariates, _child_time, _obs_time, _is_followed, _outcome,
+    _n_child_rows, _child_row, _seed_times, _CountTally,
+    _tally_size, _tally_count, _tally_times, _count_tally, _open_table,
+    _rows_table,
     _elapsed_paths,
     AbstractOneOf,
     _throw_unflatten_dimmismatch,
@@ -98,6 +105,104 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_parent_events), Any, Any,
 }
 Mooncake.tangent_type(::Type{_ParentEvents}) = Mooncake.NoTangent
+# A tree's index holds only where its rows are, which carries no derivative.
+Mooncake.tangent_type(::Type{_TreeIndex}) = Mooncake.NoTangent
+Mooncake.tangent_type(::Type{_ChildRows}) = Mooncake.NoTangent
+Mooncake.tangent_type(::Type{_CountTally}) = Mooncake.NoTangent
+for f in (_is_followed, _outcome, _n_child_rows)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+        typeof(f), _TreeIndex, Int,
+    }
+end
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_child_row), _TreeIndex, Int, Int,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_count_tally), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_tally_size), _CountTally,
+}
+for f in (_tally_count, _tally_times)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+        typeof(f), _CountTally, Int,
+    }
+end
+
+# The rows of a drawn tree, and a table read from them, are data, and the
+# scorer reads such a table one number at a time through these. A table read
+# from rows a user built is followed, so that a fitted time has its derivative.
+const _RowsTable = _TreeTable{<:Any, <:Any, <:Any, true}
+Mooncake.tangent_type(::Type{<:_DataTable}) = Mooncake.NoTangent
+Mooncake.tangent_type(::Type{<:_RowsTable}) = Mooncake.NoTangent
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_rows_table), Any, Any, Any, Any, Any,
+}
+for f in (_tree_size, _obs_time)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(f), _RowsTable}
+end
+for f in (_horizon, _course_covariates, _child_covariates, _child_time)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+        typeof(f), _RowsTable, Int,
+    }
+end
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_course_group_size), _RowsTable, Val,
+}
+for f in (_course_group_index, _course_group_record)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+        typeof(f), _RowsTable, Val, Int,
+    }
+end
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_seed_times), _RowsTable, _TreeIndex,
+}
+
+# Mooncake cannot follow a vector of rows with a field of type
+# `Union{Missing, Float64}`, so a table a user built with one is an error.
+@noinline function _throw_open_rows()
+    throw(
+        ArgumentError(
+            "Mooncake cannot follow a tree whose rows a user built with a " *
+                "time field that may be `missing`: for a tree that is data, " *
+                "read it with `group_records`; for fitted times, keep them " *
+                "in a field that is never `missing`"
+        )
+    )
+end
+Mooncake.@is_primitive Mooncake.DefaultCtx Tuple{
+    typeof(_open_table), Any, Any, Any, Any, Any,
+}
+Mooncake.rrule!!(::Mooncake.CoDual{typeof(_open_table)}, ::Vararg{Any, 5}) =
+    _throw_open_rows()
+Mooncake.frule!!(::Mooncake.Dual{typeof(_open_table)}, ::Vararg{Any, 5}) =
+    _throw_open_rows()
+
+# Mooncake cannot tell trees that are data from trees with a fitted time, so
+# it refuses to follow `group_records`, which reads them as data.
+@noinline function _throw_traced_group_records()
+    throw(
+        ArgumentError(
+            "Mooncake cannot follow `group_records`, which reads the times " *
+                "of trees as data: call it outside the differentiated " *
+                "function, or score a tree with a fitted time with " *
+                "`logpdf(b, tree)`"
+        )
+    )
+end
+Mooncake.@is_primitive Mooncake.DefaultCtx Tuple{
+    typeof(_trees_as_data), Any,
+}
+function Mooncake.rrule!!(
+        ::Mooncake.CoDual{typeof(_trees_as_data)}, ::Mooncake.CoDual
+    )
+    return _throw_traced_group_records()
+end
+function Mooncake.frule!!(
+        ::Mooncake.Dual{typeof(_trees_as_data)}, ::Mooncake.Dual
+    )
+    return _throw_traced_group_records()
+end
 
 # A tree's event and value names are built from its edge names with string
 # work; they carry no derivative, and the record scorer reads them before it

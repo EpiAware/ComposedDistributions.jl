@@ -20,17 +20,19 @@ function _cause_panels(Y::_HazardCauseDelay)
     return (;
         shortest = _shortest(Y), longest = _longest(Y), steep = _is_steep(Y),
         scale = _law_scale(Y), edges = _density_edges(Y.node),
+        jumping = Y.node.delays,
     )
 end
+_open_end(Y::_HazardCauseDelay) = last(_hazard_window(Y.node))
 
 # The integral of `f` over `[a, b]`, or `none` when the cause has no time there.
 function _cause_integral(f::F, Y, at, a, b, none) where {F}
     left, right = max(a, at.shortest), min(b, at.longest)
     isfinite(_break_value(left)) || (left = oftype(left, _deep_start(Y)))
     isfinite(_break_value(right)) ||
-        (right = oftype(right, last(_hazard_window(Y.node))))
+        (right = oftype(right, _open_end(Y)))
     right > left || return none
-    edges = (at.edges..., _survival_jumps(Y.node.delays, left, right)...)
+    edges = (at.edges..., _survival_jumps(at.jumping, left, right)...)
     panel(a, b) = _step_panel(f, at.shortest, at.scale, at.steep, a, b)
     _splits(left, right, edges, at.scale) || return panel(left, right)
     ends = (left, right, edges...)
@@ -71,19 +73,20 @@ function _window_mass(Y::_HazardCauseDelay, a, b)
     return _cause_mass(Y, _cause_panels(Y), a, b)
 end
 function _cause_mass(Y, at, a, b)
-    none = zero(_mass_type(Y, a, b))
-    return _cause_integral(y -> _cause_density(Y, y), Y, at, a, b, none)
+    none = _mass_none(Y, at, a, b)
+    return _cause_integral(y -> _cause_density(Y, at, y), Y, at, a, b, none)
 end
 function _split_mass(Y, at, a, b)
-    none = zero(_mass_type(Y, a, b))
+    none = _mass_none(Y, at, a, b)
     return _cause_integral(Y, at, a, b, _Split(none, none)) do y
-        mass, share = _cause_density(Y, y), (y - a) / (b - a)
+        mass, share = _cause_density(Y, at, y), (y - a) / (b - a)
         return _Split(mass * (1 - share), mass * share)
     end
 end
-_cause_density(Y, y) = exp(_hazard_cause_logpdf(Y.node, Y.cause, y))
-_mass_type(Y, a, b) = float(
-    promote_type(_score_type(typeof(Y)), typeof(a), typeof(b))
+_cause_density(Y::_HazardCauseDelay, at, y) =
+    exp(_hazard_cause_logpdf(Y.node, Y.cause, y))
+_mass_none(Y, at, a, b) = zero(
+    float(promote_type(_score_type(typeof(Y)), typeof(a), typeof(b)))
 )
 
 # The chance that every other cause still waits at the fixed time of this one.
@@ -126,7 +129,9 @@ function _masses_on_lags(Y::_HazardCauseDelay, w, lags)
     _takes_points(Y) && return [
         _point_window_mass(Y, w, (l + 1) * w, l * w) for l in 0:(lags - 1)
     ]
-    at = _cause_panels(Y)
+    return _split_on_lags(Y, _cause_panels(Y), w, lags)
+end
+function _split_on_lags(Y, at, w, lags)
     parts = [_split_mass(Y, at, l * w, (l + 1) * w) for l in 0:(lags - 1)]
     return [
         l == 1 ? parts[1].fall : parts[l].fall + parts[l - 1].rise

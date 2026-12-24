@@ -553,10 +553,10 @@ end
 function ComposedDistributions._branching_expectation(
         b::Branching; max_delay = nothing, cutoff = 1.0e-3, width = 1
     )
-    _check_no_parent(b.child, "child")
-    _check_no_parent(b.course, "course")
+    _check_no_parent(b.course)
     rule = _lag_rule(max_delay, cutoff, width)
-    masses = _birth_masses(b.child, rule)
+    masses = has_varying(b.child) ? _averaged_births(b, rule) :
+        _birth_masses(b.child, rule)
     k = mean(b.offspring) .* masses
     ours = (; birth = _renewal(k), seeds = _Ancestors(_seeds(b.seeds), width))
     course = _course_convolutions(b.course, rule)
@@ -611,32 +611,108 @@ function (a::_Ancestors)(n::Integer)
     return _renewal(masses)(ones(n); history = [0.0], add = first_gap)
 end
 
-# A tree that reads its parent's course has varying leaves.
-_check_no_parent(::Nothing, what) = nothing
-function _check_no_parent(d, what)
-    has_varying(d) && throw(
+# When a course reads its parent's, no two generations are alike, so the births
+# follow no one recurrence.
+_check_no_parent(::Nothing) = nothing
+function _check_no_parent(course)
+    has_varying(course) && throw(
         ArgumentError(
-            "a $what that reads its parent's course has no expected-value " *
-                "lowering. For a child blocked at an event of its parent, " *
-                "lower the race with that event's delay instead, such as " *
-                "`compete(:birth => delay, :blocked => isolation_delay)`, " *
-                "which has the same expected births"
+            "a course that reads its parent's course has no expected-value " *
+                "lowering: each generation's course depends on the one " *
+                "before, so no single recurrence gives the births; draw " *
+                "trees with `rand` and average them instead"
         )
     )
     return nothing
+end
+
+# The masses of a birth through a child that reads one of its parent's events.
+function _averaged_births(b, rule)
+    read = b.parent_events.child
+    events = unique(values(read))
+    length(read) == 1 || throw(
+        ArgumentError(
+            "a child that reads more than one of its parent's events has no " *
+                "expected-value lowering, as it would be an average over " *
+                "them together; got $(join(repr.(events), ", "))"
+        )
+    )
+    event = only(values(read))
+    masses(lags) = ComposedDistributions._parent_masses(
+        b.child, _birth_place(b.child), b.course, event, float(rule.width),
+        lags
+    )
+    enough() = Float64(_enough_lags(masses, rule))
+    rule.fixed === nothing &&
+        return masses(Int(EpiAwareADTools.nondifferentiable(enough)()))
+    kernel = masses(rule.fixed)
+    rule.cutoff === nothing && return kernel
+    lost() = _lost_births(masses, kernel, rule)::Float64
+    EpiAwareADTools.nondifferentiable(lost)()
+    return kernel
+end
+# The birth's place among the outcomes, read from the type.
+@generated function _birth_place(c::AbstractOneOf)
+    i = findfirst(==(:birth), ComposedDistributions._node_names(c))
+    i === nothing && return :(_throw_no_birth(component_names(c)))
+    return :(Val($i))
+end
+_birth_place(c) = Val(1)
+
+# The lags that hold all but `cutoff` of the births, from twice as many each
+# time until the second half adds a tenth of that.
+function _long_births(masses, cutoff)
+    lags = 32
+    while true
+        values = map(ComposedDistributions._break_value, masses(2lags))
+        total = sum(values)
+        rest = sum(@view values[(lags + 1):end])
+        rest <= cutoff / 10 * total && return values, total
+        lags > 4096 && throw(
+            ArgumentError(
+                "the births of this child spread over more than $(2lags) " *
+                    "lags; give a `max_delay`"
+            )
+        )
+        lags *= 2
+    end
+    return
+end
+function _enough_lags(masses, rule)
+    values, total = _long_births(masses, rule.cutoff)
+    total > 0 || return 2
+    held = cumsum(values)
+    return max(2, findfirst(>=((1 - rule.cutoff) * total), held))
+end
+function _lost_births(masses, kernel, rule)
+    _, total = _long_births(masses, rule.cutoff)
+    total > 0 || return 0.0
+    lost = max(0.0, 1 - _plain_sum(kernel) / total)
+    lost > rule.cutoff && throw(
+        ArgumentError(
+            "the births leave out $(round(lost; sigdigits = 3)) of their " *
+                "mass past lag $(rule.fixed - 1), more than cutoff = " *
+                "$(rule.cutoff); give a larger max_delay, or cutoff = " *
+                "nothing to leave out what lies past it"
+        )
+    )
+    return lost
 end
 
 # The masses, lag 0 first, of a birth through one potential child.
 _birth_masses(c, rule) = _kernel(c, rule)
 function _birth_masses(c::AbstractOneOf, rule)
     ops = _convolutions(c, rule)
-    haskey(ops, :birth) || throw(
+    haskey(ops, :birth) || _throw_no_birth(keys(ops))
+    return ops.birth.kernel
+end
+
+@noinline function _throw_no_birth(outcomes)
+    throw(
         ArgumentError(
-            "a branching child needs a `:birth` outcome; got " *
-                "$(keys(ops))"
+            "a branching child needs a `:birth` outcome; got $outcomes"
         )
     )
-    return ops.birth.kernel
 end
 
 # A recurrence runs from lag 1, with the lag-0 mass as its same-day weight.

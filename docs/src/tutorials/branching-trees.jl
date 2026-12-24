@@ -181,17 +181,12 @@ draw(plt; axis = (ylabel = "Infections",))
 # ## Expected infections
 #
 # `lower` gives the expected infections with no simulation, as a recurrence.
-# It cannot take a contact that reads its infector's course.
-# On average, though, a contact blocked by isolation is a race between
-# infection and the case's own time to isolation, so lower that race instead.
-# This holds for expected numbers only: contacts of one case share its isolation
-# time, so draw and score trees with `b`.
+# Its kernel averages over the isolation time that the contacts read.
 
 using ComposableRecurrences, CensoredDistributions
 using LoweredDistributions: lower, Expectation
 
-race = compete(:birth => Exponential(5.0), :isolate => case)
-ops = lower(branching(offspring, case, race), Expectation; width = 0.25)
+ops = lower(b, Expectation; width = 0.25)
 steps = 4 * 12
 new = ops.birth(ones(steps); add = ops.seeds(steps))
 
