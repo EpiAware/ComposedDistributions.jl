@@ -317,6 +317,9 @@ end
 function mean(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("mean")
     _check_proper_race(c, "mean")
+    return _chosen_again(_race_mean, c)
+end
+function _race_mean(c::Compete)
     hi = _hazard_marginal_window(c)
     lo = _hazard_marginal_floor(c)
     return lo + _hazard_panelled_integrate(
@@ -327,9 +330,12 @@ end
 function var(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("var")
     _check_proper_race(c, "variance")
+    return _chosen_again(_race_var, c)
+end
+function _race_var(c::Compete)
     hi = _hazard_marginal_window(c)
     lo = _hazard_marginal_floor(c)
-    m = mean(c) - lo
+    m = _race_mean(c) - lo
     e2 = _hazard_panelled_integrate(
         t -> 2 * (t - lo) * exp(_hazard_logsurvival(c, t)), lo, hi, c
     )
@@ -481,6 +487,10 @@ See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
 function probs(c::Compete)
     _is_nonterminal(c) && _nonterminal_marginal_error("probs")
     _check_no_discrete_cause(c, "`probs`")
+    winning = _chosen_again_tuple(_race_probs, c, Val(_n_branches(c)))
+    return NamedTuple{component_names(c)}(winning)
+end
+function _race_probs(c::Compete)
     lo, hi = _hazard_window(c)
     n = _n_branches(c)
     # Computed once and shared across every cause's integral below: the
@@ -498,8 +508,7 @@ function probs(c::Compete)
     # proper (eventually-certain) causes, so rescale down to a valid probability
     # vector in that case, leaving a genuine sub-one defective deficit intact.
     total = sum(winning)
-    winning = total > one(total) ? winning ./ total : winning
-    return NamedTuple{component_names(c)}(winning)
+    return total > one(total) ? winning ./ total : winning
 end
 
 # The probability that cause `j` wins. A cause with a density wins with the
@@ -964,7 +973,8 @@ pdf(d::_HazardCauseDelay, t::Real) = exp(logpdf(d, t))
 # zero mass. Integrated over the same window as `probs`, so beyond it (and at
 # `Inf`) the cdf is the cause's winning probability rather than a wider, less
 # accurate integral.
-function cdf(d::_HazardCauseDelay, t::Real)
+cdf(d::_HazardCauseDelay, t::Real) = _chosen_again(_cause_cdf, d, t)
+function _cause_cdf(d::_HazardCauseDelay, t::Real)
     point = _point_mass(d.node.delays[d.cause])
     if point !== nothing
         mass = exp(_others_logsurvival(d.node, d.cause, point))

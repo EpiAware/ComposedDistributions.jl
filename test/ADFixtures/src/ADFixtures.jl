@@ -33,11 +33,10 @@ module ADFixtures
 __precompile__(false)
 
 using ComposedDistributions
-using ComposedDistributions: event, group_records, unflatten, update,
-    reconstruct
-using Distributions: Dirac, Exponential, Gamma, LogNormal, NegativeBinomial,
-    Normal, Poisson, Weibull,
-    Uniform,
+using ComposedDistributions: centred_pool_rows, event, group_records,
+    pool_centred_logprior, pool, reconstruct, unflatten, update
+using Distributions: Dirac, Dirichlet, Exponential, Gamma, LogNormal,
+    NegativeBinomial, Normal, Poisson, Weibull, Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
 using ModifiedDistributions: gate
@@ -115,18 +114,6 @@ end
 "Scenario names broken on every backend."
 broken_scenario_names() = String[]
 
-# The partial-pooling reconstruction differentiates `logpdf(Gamma(shape), x)`
-# w.r.t. a shape that is `exp(mu + tau*z)` with `mu`, `tau` SHARED across the
-# strata. At this fixture's eval point the second stratum's shape lands
-# exactly on `1.0`, which routes a nonzero cotangent into
-# `LogExpFunctions.xlogy`'s `iszero(x)` branch inside
-# `Distributions.gammalogpdf`. Mooncake has no native rule for the
-# two-argument `xlogy`/`xlog1py` (deriving one from the primal branch gives `0`
-# instead of `log(y)` at `x == 0`), so
-# `EpiAwareADToolsLogExpFunctionsMooncakeExt` imports the ChainRulesCore rules
-# for `xlogy`/`xlog1py` (shipped by `LogExpFunctionsChainRulesCoreExt`) as
-# Mooncake primitives, and this scenario runs on Mooncake.
-
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
 function backend_broken_scenarios()
     return Dict{String, Set{String}}()
@@ -159,6 +146,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     out = DIT.Scenario{:gradient, :out}[]
 
     function _push!(name, f, θ₀, contexts)
+        # A local that shares its name with one of this function's is boxed, and
+        # Enzyme then gives a zero gradient with no error.
+        Core.Box in fieldtypes(typeof(f)) &&
+            error("the scenario \"$name\" captures a reassigned variable")
         res1 = with_reference ? _reference(f, θ₀, contexts) : nothing
         prep_args = (; x = θ₀, contexts = contexts)
         return push!(
@@ -687,52 +678,39 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.4, 2.0, 0.6], (Constant(obs),)
     )
 
-    # Resolve with an uncertain branch-probability simplex: the estimated stick
-    # coordinate `θ[3]` reconstructs the branch probabilities through the
-    # stick-breaking map, so the gradient of the mixture marginal flows through
-    # the reconstruction (the AD-critical path for node-level uncertainty)
-    # as well as the two delays' shapes.
-    _push!(
-        "Resolve stick-breaking branch-prob logpdf",
-        (
-            θ,
-            obs
-        ) -> begin
-            p = ComposedDistributions._stick_to_simplex((θ[3],))
-            sum(
-                x -> logpdf(
-                    resolve(
-                        :death => (Gamma(θ[1], 1.0), p[1]),
-                        :disch => (Gamma(θ[2], 1.5), p[2])
-                    ), x
-                ), obs
-            )
-        end,
-        [1.5, 2.0, 0.4], (Constant(obs),)
+    # Parameters that reach a tree through `reconstruct`: outcome probabilities
+    # with a `Dirichlet` prior, and shapes pooled across two places, one group
+    # fitted by its offsets and one by its values, with the prior of the second.
+    # One shape is exactly one, where a `Gamma` density takes `0 log x`.
+    splitting = resolve(
+        :death => uncertain(Gamma(1.5, 1.0); alpha = LogNormal(0.5, 0.2)),
+        :recover => uncertain(Gamma(2.0, 1.5); alpha = LogNormal(0.5, 0.2));
+        branch_probs = Dirichlet(ones(2))
     )
-
-    # Partial pooling: two strata whose shapes are reconstructed non-centred
-    # from the shared location-scale population `(mu, sigma)` = `(θ[1], θ[2])`
-    # and their own latents `θ[3]`, `θ[4]` through `exp(mu + sigma*z)` (a
-    # `LogNormal` population — exactly the non-centred map the codec applies),
-    # the AD-critical path for pooling. The gradient flows through the
-    # reconstruction — with `mu`, `sigma` shared across both strata, so the
-    # reverse pass must accumulate each hyperparameter from both — into each
-    # stratum's Gamma `logpdf`.
     _push!(
-        "Pool non-centred reconstruction logpdf",
-        (
-            θ,
-            obs
-        ) -> begin
-            s1 = exp(θ[1] + θ[2] * θ[3])
-            s2 = exp(θ[1] + θ[2] * θ[4])
-            sum(
-                x -> logpdf(Gamma(s1, 1.0), x) + logpdf(Gamma(s2, 1.0), x),
-                obs
-            )
+        "Reconstructed branch probabilities logpdf",
+        (θ, node, data) -> begin
+            fitted_split = reconstruct(node, θ)
+            sum(x -> logpdf(fitted_split, x), data)
         end,
-        [0.2, 0.5, 0.3, -0.4], (Constant(obs),)
+        [1.5, 2.0, 0.4], (Constant(splitting), Constant(obs))
+    )
+    values = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.5, 0.3))
+    pooled = parallel(
+        :north => uncertain(Gamma(2.0, 1.0); alpha = pool(:offset)),
+        :south => uncertain(Gamma(2.0, 1.0); alpha = pool(:offset)),
+        :east => uncertain(Gamma(3.0, 1.0); alpha = pool(:value, values)),
+        :west => uncertain(Gamma(3.0, 1.0); alpha = pool(:value, values))
+    )
+    _push!(
+        "Reconstructed pooled shapes logpdf",
+        (θ, tree, rows, record) -> logpdf(reconstruct(tree, θ), record) +
+            pool_centred_logprior(rows, unflatten(tree, θ)),
+        [0.2, 0.5, 0.3, -0.4, 2.0, 3.0, 1.5],
+        (
+            Constant(pooled), Constant(centred_pool_rows(pooled)),
+            Constant([1.0, 2.0, 3.0, 1.5]),
+        )
     )
 
     # Choose selected-branch marginal: a `Choose` scored at the named `:index`
@@ -1358,6 +1336,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     edge_races = (
         "shift" => m -> compete(:a => m + Gamma(2.0, 1.0), :b => slow),
         "bound" => m -> compete(:a => Uniform(0.0, m), :b => slow),
+        "lower truncation" => m -> compete(
+            :a => truncated(LogNormal(1.0, 0.5); lower = m / 4), :b => slow
+        ),
         "fixed time" => m -> compete(:a => Gamma(2.5, 2.0), :b => Dirac(m)),
     )
     for (what, edge_race) in edge_races

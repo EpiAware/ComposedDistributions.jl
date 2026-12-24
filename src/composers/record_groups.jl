@@ -114,7 +114,7 @@ function _sum_groups(tree, groups::Tuple)
 end
 function _sum_group(tree, group)
     group.windows === nothing ||
-        return _score_windows(_only_step(tree), group.windows)
+        return _chosen_again(_score_windows, _only_step(tree), group.windows)
     group.selected === nothing || return _sum_selected(tree, group)
     return _sum_counted(row -> logpdf(tree, row), group.rows, group.counts)
 end
@@ -124,7 +124,7 @@ function _sum_selected(t::TruncatedTree{on}, group) where {on}
         row -> _record_loglik(t.tree, E, row), group.rows, group.counts
     )
     selections = _sum_counted(group.selected.rows, group.selected.counts) do row
-        _selection_logprob(t.tree, E, Val(on), row, _follow_up(row))
+        _selection_logprob(t.tree, E, Val(on), row)
     end
     return records - selections
 end

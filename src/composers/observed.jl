@@ -93,7 +93,7 @@ end
 quantile(d::Sequential, p::Real) = _total_quantile(observed_distribution(d), p)
 _total_quantile(d, p::Real) = quantile(d, p)
 function _total_quantile(d::Convolved, p::Real)
-    return _searched_quantile(_one_of_quantile, d, p)
+    return _chosen_again(_searched_quantile, d, _one_of_quantile, p)
 end
 
 # Flatten a composer's components to the leaves whose sum is the chain's
