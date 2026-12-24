@@ -236,7 +236,10 @@ function _censored_tree(
         children, obs_time
     )
     rows = map(children) do c
-        seen = isfinite(c.time) && birth[c.parent] + c.time <= obs_time
+        # A birth at the time `max_individuals` stopped the tree, after the
+        # last individual, is not in the tree, so it is not seen.
+        seen = isfinite(c.time) && birth[c.parent] + c.time <= obs_time &&
+            !(c.outcome === :birth && c.child isa Missing)
         return seen ? c : merge(c, (outcome = missing, time = missing))
     end
     unresolved = Set(c.parent for c in rows if c.time isa Missing)
