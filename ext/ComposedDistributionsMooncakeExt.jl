@@ -43,7 +43,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _course_covariates, _child_covariates, _child_time, _obs_time,
     _is_followed, _outcome, _n_child_rows, _child_row, _seed_times,
     _SeenSteps, _CountTally, _tally_size, _tally_count, _tally_times,
-    _tree_table, _data_table, _count_tally, _read_tree, _tree_tally,
+    _tree_table, _data_table, _count_tally, _read_tree,
     _elapsed_paths,
     AbstractOneOf,
     _throw_unflatten_dimmismatch,
@@ -139,9 +139,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_data_table), Any, Any, Any,
 }
-for f in (_count_tally, _tree_tally)
-    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(f), Any, Any}
-end
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_count_tally), Any, Any,
+}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_read_tree), Any, Any,
 }

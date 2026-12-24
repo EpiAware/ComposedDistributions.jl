@@ -48,8 +48,7 @@ function logpdf(b::Branching, record::NamedTuple)
     score = iszero(fitted) ?
         _tree_logpdf(T, b, _data_table(b, record, index), index, births) :
         _tree_logpdf(T, b, _tree_table(b, record, index), index, births)
-    counts = _offspring_logpdf(T, b.offspring, _tree_tally(index, births))
-    return _score_term(T, score) + counts
+    return _score_term(T, score)
 end
 
 # A tree read and checked once, as `group_records` keeps it.
@@ -127,7 +126,8 @@ function _sum_tree_group(b::Branching, group)
     total = _offspring_logpdf(T, b.offspring, group.tally)
     for k in eachindex(rows)
         r = rows[k]
-        total += counts[k] * _tree_logpdf(T, b, r.table, r.index, r.births)
+        total += counts[k] *
+            _tree_logpdf(T, b, r.table, r.index, r.births, false)
     end
     return total
 end
@@ -141,12 +141,6 @@ struct _CountTally
     times::Vector{Int}
 end
 _count_tally(indexes, ::Val{true}) = _CountTally(Int[], Int[])
-# One tree's counts, each once, as there are few to gain from merging.
-_tree_tally(index, births::Val{true}) = _count_tally(index, births)
-function _tree_tally(index, ::Val{false})
-    counts = [_n_child_rows(index, i) for i in findall(index.followed)]
-    return _CountTally(counts, ones(Int, length(counts)))
-end
 function _count_tally(indexes, ::Val{false})
     ns = Int[]
     for index in indexes, i in eachindex(index.followed)
@@ -171,14 +165,19 @@ _tally_times(t::_CountTally, k::Int) = t.times[k]
 function _offspring_logpdf(::Type{T}, offspring, tally) where {T}
     total = zero(T)
     for k in 1:_tally_size(tally)
+        m = _tally_times(tally, k)
+        m == 0 && continue
         term = logpdf(offspring, _tally_count(tally, k))
-        total += _tally_times(tally, k) * _score_term(T, term)
+        total += m * _score_term(T, term)
     end
     return total
 end
 
+# With `each_count`, each followed individual's number of potential children
+# is scored with it; a group scores them from its tally instead.
 function _tree_logpdf(
-        ::Type{T}, b::Branching, table, index, births::Val
+        ::Type{T}, b::Branching, table, index, births::Val,
+        each_count::Bool = true
     ) where {T}
     total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
     for i in 1:_tree_size(table)
@@ -190,6 +189,10 @@ function _tree_logpdf(
         total += _children_logpdf(
             T, b.offspring, child, table, index, i, horizon, births
         )
+        if each_count && births isa Val{false}
+            n = _n_child_rows(index, i)
+            total += _score_term(T, logpdf(b.offspring, n))
+        end
     end
     return total
 end
@@ -287,10 +290,7 @@ function _tree_table(
         k == 0 ? _covariates_at(course_events, NamedTuple(), 0.0) :
             _covariates_at(course_events, times[k], birth[i] - birth[k])
     end
-    records = [
-        _with_horizon(c.course, h) for (c, h) in zip(individuals, horizon)
-    ]
-    courses = _read_courses(law, course_covariates, records)
+    courses = _read_courses(law, course_covariates, individuals, horizon)
     return _TreeTable(
         _data_float(obs_time), birth, horizon, courses, course_covariates,
         [_covariates_at(child_events, t, 0.0) for t in times],
@@ -318,40 +318,50 @@ end
 # is such a chain and the record is keyed by its steps, and as it is
 # otherwise. Which it is follows from the types of the law and the records;
 # a `varying` step is read as the leaf it gives.
-function _read_courses(law, covariates, records::AbstractVector)
-    _reads_as_seen_steps(typeof(law), eltype(records)) || return records
-    courses = Vector{_SeenSteps{_n_steps(law)}}(undef, length(records))
-    isempty(records) && return courses
+function _read_courses(law, covariates, individuals, horizon)
+    R = _course_type(eltype(individuals))
+    if !_reads_as_seen_steps(typeof(law), R)
+        return [
+            _with_horizon(c.course, h) for (c, h) in zip(individuals, horizon)
+        ]
+    end
+    courses = Vector{_SeenSteps{_n_steps(law)}}(undef, length(individuals))
+    isempty(courses) && return courses
     # The records are keyed by the steps, as the types show; a `varying` step
     # must still give a leaf.
-    steps = _instantiate_at(law, first(covariates)).components
-    any(c -> c isa AbstractComposedDistribution, steps) && throw(
+    _has_varying_step(typeof(law)) && any(
+        c -> c isa AbstractComposedDistribution,
+        _instantiate_at(law, first(covariates)).components
+    ) && throw(
         ArgumentError(
             "a course whose step is `varying` must give a leaf delay to " *
                 "be scored from a step-keyed record"
         )
     )
-    for (i, x) in enumerate(records)
-        courses[i] = _seen_steps(law, x)
+    for i in eachindex(courses)
+        courses[i] = _seen_steps(law, individuals[i].course, horizon[i])
     end
     return courses
 end
+_course_type(::Type) = Any
+_course_type(::Type{R}) where {R <: NamedTuple} =
+    hasfield(R, :course) ? fieldtype(R, :course) : Any
+_has_varying_step(::Type{<:Sequential{N, C}}) where {N, C} =
+    any(S -> S <: Varying, fieldtypes(C))
 _n_steps(::Sequential{N}) where {N} = length(N)
 _reads_as_seen_steps(::Type, ::Type) = false
 Base.@assume_effects :foldable function _reads_as_seen_steps(
         ::Type{<:Sequential{N, C}}, ::Type{NamedTuple{K, V}}
     ) where {N, C, K, V}
-    length(K) == length(N) + 1 && :obs_time in K || return false
-    all(k -> k === :obs_time || k in N, K) || return false
+    length(K) == length(N) && all(k -> k in N, K) || return false
     all(F -> F <: Union{Missing, Real}, fieldtypes(V)) || return false
     return all(fieldtypes(C)) do S
         S <: UnivariateDistribution && !(S <: AbstractComposedDistribution) &&
             !(S <: FromEvent)
     end
 end
-function _seen_steps(::Sequential{N}, x::NamedTuple) where {N}
-    times = map(n -> _step_time_or_nan(getfield(x, n)), N)
-    follow_up = _data_float(x.obs_time)
+function _seen_steps(::Sequential{N}, course::NamedTuple, follow_up) where {N}
+    times = map(n -> _step_time_or_nan(getfield(course, n)), N)
     seen, spent, ended = 0, 0.0, false
     for t in times
         if isnan(t)
