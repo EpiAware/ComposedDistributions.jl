@@ -274,15 +274,34 @@ function _convolutions(d, rule)
 end
 
 # A root split names its outcomes, not the events of an outcome tree: each is
-# keyed by its last event, as `delay_masses` of the node sums them.
+# keyed by its last event, as `delay_masses` of the node sums them. An outcome
+# with several endpoints has no last event, so it gives its own events.
 function _convolutions(d::Resolve, rule)
     _check_fixed(d)
-    ops = map(d.delays, d.branch_probs) do delay, p
-        delay isa NoEvent && return nothing
-        _, ends = _checked_walk(delay, _thinned(_ORIGIN, p), rule)
-        return _op(_single_end(ends, delay, _ORIGIN))
+    outs = map(_outcome_names(d), d.delays, d.branch_probs) do name, delay, p
+        delay isa NoEvent && return (;)
+        events, ends = _checked_walk(delay, _thinned(_ORIGIN, p), rule)
+        ends === nothing &&
+            return _named_ops(_event_names_val(delay), map(_op, events))
+        return _named_ops(name, (_op(_single(ends, delay, _ORIGIN)),))
     end
-    return _named_ops(Val(component_names(d)), ops)
+    ops = merge(outs...)
+    length(ops) == sum(length, outs) || _throw_same_name(outs)
+    return ops
+end
+@generated function _outcome_names(d::Resolve)
+    names = ComposedDistributions._node_names(d)
+    return :(($((:(Val(($(QuoteNode(n)),))) for n in names)...),))
+end
+@noinline function _throw_same_name(outs)
+    names = [k for out in outs for k in keys(out)]
+    twice = unique(filter(n -> count(==(n), names) > 1, names))
+    throw(
+        ArgumentError(
+            "the outcomes of this split give more than one event named " *
+                "$(join(repr.(twice), ", ")); rename them"
+        )
+    )
 end
 
 # An event's operator, or `nothing` for an event with no delay.
@@ -525,45 +544,78 @@ function _single(ends::Tuple, d, at)
     return _Reached((at.links..., d), kernel)
 end
 
-function _single_end(ends, d, at)
-    ends === nothing && _no_masses(
-        d,
-        "it is a split outcome with several endpoints, so it has no single " *
-            "event; make the split a chain step, where each branch keys " *
-            "its own events"
-    )
-    return _single(ends, d, at)
-end
-
 # The kernel to the last event of a delay or tree.
 function _kernel(d, rule)
     _, ends = _checked_walk(d, _ORIGIN, rule)
-    return _single_end(ends, d, _ORIGIN).kernel
+    ends === nothing &&
+        _no_masses(d, "it has several endpoints, and one is needed here")
+    return _single(ends, d, _ORIGIN).kernel
 end
 
 # --- (iii) a branching process ---------------------------------------------
 
 # The renewal equation of the expected births: kernel
-# `E[offspring]` times the `:birth` masses, then each individual's course on
-# the arrivals.
+# `E[offspring]` times the `:birth` masses, then the ancestors, then each
+# individual's course on the arrivals.
 function ComposedDistributions._branching_expectation(
         b::Branching; max_delay = nothing, cutoff = 1.0e-3, width = 1
-    )
-    b.seeds === nothing || throw(
-        ArgumentError(
-            "lower gives the operators only, so it cannot use `seeds`; " *
-                "build the branching without them and pass the expected " *
-                "ancestors on each lag to the recurrence's `add` input"
-        )
     )
     _check_no_parent(b.child, "child")
     _check_no_parent(b.course, "course")
     rule = _lag_rule(max_delay, cutoff, width)
     masses = _birth_masses(b.child, rule)
     k = mean(b.offspring) .* masses
-    birth = _renewal(k)
+    ours = (; birth = _renewal(k), seeds = _Ancestors(_seeds(b.seeds), width))
     course = _course_convolutions(b.course, rule)
-    return (; birth, course...)
+    ops = merge(ours, course)
+    length(ops) == length(ours) + length(course) || throw(
+        ArgumentError(
+            "`birth` and `seeds` name the births and the ancestors, so no " *
+                "event of the course can have either name; got " *
+                "$(keys(course))"
+        )
+    )
+    return ops
+end
+
+# The expected number of ancestors on each of the first `n` lags.
+struct _Ancestors{S, W}
+    seeds::S
+    width::W
+end
+_seeds(::Nothing) = [0.0]
+_seeds(times::AbstractVector) = times
+function _seeds(gap)
+    has_varying(gap) && throw(
+        ArgumentError(
+            "a gap between ancestors that changes over time has no fixed " *
+                "kernel; build the branching without `seeds` and pass the " *
+                "expected ancestors on each lag to the recurrence's `add`"
+        )
+    )
+    _check_fixed(gap)
+    return gap
+end
+
+function (a::_Ancestors{<:AbstractVector})(n::Integer)
+    lag(t) = floor(Int, ComposedDistributions._break_value(t) / a.width) + 1
+    counts = zeros(n)
+    for t in a.seeds
+        t >= 0 || throw(ArgumentError("an ancestor arrives at $t, before 0"))
+        lag(t) <= n && (counts[lag(t)] += 1)
+    end
+    return counts
+end
+# The first gap starts at exactly time 0, and each later one on the lag of the
+# arrival before it.
+function (a::_Ancestors)(n::Integer)
+    w = float(a.width)
+    first_gap = [
+        ComposedDistributions._mass_in(a.seeds, i * w, (i + 1) * w)
+            for i in 0:(n - 1)
+    ]
+    masses = _link_vector(a.seeds, _LagRule(max(n, 2), nothing, a.width))
+    return _renewal(masses)(ones(n); history = [0.0], add = first_gap)
 end
 
 # A tree that reads its parent's course has varying leaves.
