@@ -300,6 +300,7 @@ include("composers/event_mesh.jl")
 include("composers/outcome_records.jl")
 include("composers/truncated_records.jl")
 include("composers/record_groups.jl")
+include("composers/shared_windows.jl")
 include("composers/from_event.jl")
 include("composers/map_params.jl")
 # Branching processes, in their own folder so that they can stand alone: the

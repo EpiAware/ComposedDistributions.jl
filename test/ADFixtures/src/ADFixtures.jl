@@ -1397,6 +1397,32 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
     end
 
+    # Daily records that share their days, of one step and of two.
+    shared_days = [
+        (onset = o, admit = o + d, obs_time = 12.0, interval = 1.0)
+            for o in 0.0:4.0 for d in (1.0, 2.0, 5.0)
+    ]
+    one_step(θ) = truncated(
+        sequential(:onset_admit => Gamma(θ[1], θ[2])); on = :admit
+    )
+    two_steps(θ) = truncated(
+        sequential(
+            :onset_admit => Gamma(θ[1], θ[2]),
+            :admit_death => LogNormal(0.5, 0.5)
+        ); on = :admit
+    )
+    for (name, tree, list) in (
+            "Grouped daily records of one truncated step" =>
+                (one_step, shared_days),
+            "Grouped daily records of a truncated chain" =>
+                (two_steps, [(; r..., death = missing) for r in shared_days]),
+        ) .|> (p -> (p.first, p.second...))
+        _push!(
+            name, (θ, rows) -> logpdf(tree(θ), rows), [2.0, 1.5],
+            (Constant(group_records(tree([2.0, 1.5]), list)),)
+        )
+    end
+
     # Records that saw different outcomes, one of them at a fitted time.
     _push!(
         "Compete rows of two outcomes with a fitted time",

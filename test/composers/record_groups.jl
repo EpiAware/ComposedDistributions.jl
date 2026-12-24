@@ -42,3 +42,74 @@
 
     @test logpdf(tree, group_records(tree, rows[1:0])) == 0.0
 end
+
+@testitem "daily records that share their days score as they do apart" begin
+    using ComposedDistributions, Distributions, ModifiedDistributions, Test
+    using ComposedDistributions: group_records
+
+    day(o, d; more...) =
+        (; onset = o, report = o + d, obs_time = 30.0, interval = 1.0, more...)
+    days = [day(o, d) for o in 0.0:3.0:21.0 for d in 0.0:8.0]
+    exact = [(onset = 0.0, report = d, obs_time = 30.0) for d in 0.5:1.0:5.0]
+    windows = [
+        (
+            onset_lower = 0.0, onset_upper = w, report_lower = 2.0,
+            report_upper = 2.0 + w, obs_time = 30.0,
+        ) for w in (1.0, 2.0)
+    ]
+    chosen = [day(o, 2.0; obs_window = 20.0) for o in 0.0:5.0]
+    # Each is scored in the way the last member says: `true` when shared.
+    lists = (
+        days => true, days[1:1] => true, exact => false, windows => false,
+        chosen => true, windows[1:1] => true,
+    )
+    steps = (
+        LogNormal(1.0, 0.5), Gamma(2.0, 1.5), shared(:tie, Gamma(0.5, 3.0)),
+        # So narrow that most days have next to no mass.
+        LogNormal(1.0, 0.01), Normal(3.0, 0.2),
+        gate(Exponential(2.0), 0.5, 7.0),
+    )
+    for step in steps, (list, is_shared) in lists
+        chain = sequential(:onset_report => step)
+        for tree in (chain, truncated(chain; on = :report))
+            groups = group_records(tree, list)
+            @test (only(groups.groups).windows !== nothing) == is_shared
+            total = sum(r -> logpdf(tree, r), list)
+            @test @inferred(logpdf(tree, groups)) ≈ total rtol = 1.0e-9
+        end
+    end
+
+    # The days are planned from a tree still to be fitted.
+    waiting = sequential(
+        :onset_report => uncertain(
+            LogNormal(1.0, 0.5); mu = Normal(1.0, 1.0)
+        )
+    )
+    fitted = sequential(:onset_report => LogNormal(0.7, 0.5))
+    @test logpdf(fitted, group_records(waiting, days)) ≈
+        sum(r -> logpdf(fitted, r), days)
+end
+
+@testitem "records of a truncated chain share their selections" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: group_records
+
+    chain = sequential(
+        :onset_admit => Gamma(2.0, 1.5), :admit_death => LogNormal(1.0, 0.5)
+    )
+    rows = [
+        (; onset = o, admit = o + d, death, obs_time = 20.0, interval = 1.0)
+            for o in 0.0:5.0 for d in 0.0:3.0 for death in (missing, o + 9.0)
+    ]
+    for on in (:admit, :death)
+        tree = truncated(chain; on)
+        seen = on === :admit ? rows : filter(r -> r.death !== missing, rows)
+        groups = group_records(tree, seen)
+        for group in groups.groups
+            @test length(group.selected.rows) == 6
+            @test sum(group.selected.counts) == sum(group.counts)
+        end
+        @test @inferred(logpdf(tree, groups)) ≈
+            sum(r -> logpdf(tree, r), seen)
+    end
+end
