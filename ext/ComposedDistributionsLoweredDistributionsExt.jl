@@ -173,13 +173,13 @@ proportion.
 kernels have `1 + ceil(max_delay / width)` lags, and so does the birth kernel,
 whose lag 0 is the recurrence's same-day weight, so the recurrence itself
 holds one lag fewer.
-A child or course that reads its parent's course, through `parent_<event>`
-covariates, is refused.
-A child blocked at an event of its parent has the same expected births as a
-race with the delay to that event, so lower
-`compete(:birth => delay, :blocked => isolation_delay)` in its place.
-That holds for expected numbers only: draw and score trees with the child that
-reads the event, as siblings share it.
+A child can read the time of one event of its parent's course, through a
+`parent_<event>` covariate, such as contacts blocked when the parent isolates.
+Its birth kernel is then the average over that time.
+On ReverseDiff this is slow when the function that reads the event holds a
+fitted number, and a compiled tape is an error; other backends are not slow.
+A child that reads two events is refused, and so is a course that reads its
+parent's course, as each generation then depends on the one before.
 
 # Examples
 ```julia

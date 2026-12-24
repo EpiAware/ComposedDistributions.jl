@@ -129,6 +129,7 @@ struct _EventTimes{C <: Real, T <: Real}
     masses::Matrix{T}
     never::T
 end
+const _NEAR_START = ntuple(k -> 0.2^k, 8)
 const _EVENT_LEVELS = (0.002, 0.05, 0.25, 0.5, 0.75, 0.95, 0.995, 0.9999)
 
 function _event_times(g)
@@ -168,9 +169,11 @@ end
 @noinline function _event_breaks(g)
     plain = _plain(g)
     level(p) = Float64(quantile(plain, _mass_level(plain, p)))
-    ends = (_shortest(plain), level(1 - 1.0e-9))
+    start, stop = _shortest(plain), level(1 - 1.0e-9)
     inside = map(level, _EVENT_LEVELS)
-    return sort!(unique!(Float64[ends..., inside...]))
+    # A density that is infinite at the start needs short panels beside it.
+    near = _is_steep(plain) ? start .+ (level(0.5) - start) .* _NEAR_START : ()
+    return sort!(unique!(Float64[start, near..., inside..., stop]))
 end
 
 # --- the average -------------------------------------------------------------
@@ -248,7 +251,8 @@ function _cause_panels(Y::_ParentAverage)
     c = _break_value(event.times[(end + 1) ÷ 2])
     d = c + max(1.0, abs(c))
     low, high = _given(Y, reading, c), _given(Y, reading, d)
-    births, later = _birth_law((low..., fixed...)), _birth_law((high..., fixed...))
+    births = _birth_law((low..., fixed...))
+    later = _birth_law((high..., fixed...))
     offsets = _all_offsets(low, high, c, d)
     lag = _offset(_shortest, births, later, c, d)
     first_event = _shortest(Y.event)
