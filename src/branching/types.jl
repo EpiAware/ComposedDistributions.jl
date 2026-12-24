@@ -23,6 +23,9 @@ drawn and scored as `(; individuals, children, obs_time)`.
 """
 struct BranchingTree <: VariateForm end
 
+# A tree of individuals is not the time of an event, so it is no part of one.
+is_composable(::Distribution{BranchingTree}) = false
+
 # The parent events of a law, by covariate name. Their names are values, so
 # this type does not depend on them and the type of `branching(...)` is known.
 # They are names, so they carry no derivative (see the AD extensions).
@@ -70,7 +73,10 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
             offspring::O, course::C, child::K, seeds::S
         ) where {O, C, K, S}
         events = _ParentEvents(
-            (course = _parent_events(course), child = _parent_events(child))
+            (
+                course = _parent_events(course, _course_events(course)),
+                child = _parent_events(child, _course_events(course)),
+            )
         )
         return new{O, C, K, S}(offspring, course, child, seeds, events)
     end
@@ -106,6 +112,7 @@ A child's trees read its parent's course through covariates named
 the parent's birth for `child`, and from the child's birth for `course`.
 A course that is a single delay is the event `course`.
 A parent's event that did not happen, or was not seen, is `Inf`.
+Any other covariate is an error.
 
 Ancestors (individuals with no parent) arrive by `seeds`: one at time 0 by
 default, at given times when `seeds` is a vector, or, when `seeds` is a

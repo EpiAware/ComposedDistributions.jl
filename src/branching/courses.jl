@@ -49,15 +49,38 @@ function _time_of(ks::Tuple, vs::Tuple, e)
     return _time_of(Base.tail(ks), Base.tail(vs), e)
 end
 
-# The event of its parent that each covariate of a tree is the time of.
-_parent_events(::Nothing) = NamedTuple()
-function _parent_events(tree)
+# The events of a course that a child's trees can read, as `_course_times`
+# names them.
+_course_events(::Nothing) = ()
+_course_events(law::Sequential) = component_names(law)
+_course_events(law::Parallel) = _value_names(law)
+_course_events(law::AbstractOneOf) = component_names(law)
+_course_events(law::Varying) = _course_events(law.reference)
+_course_events(law) = (:course,)
+
+# The parent's event that each covariate of a tree is the time of. The one place
+# that says which covariates a child or a course can read, so that any other
+# is an error and not an event that never happened.
+_parent_events(::Nothing, events) = NamedTuple()
+function _parent_events(tree, events)
     names = Tuple(keys(required_covariates(tree)))
-    return NamedTuple{names}(map(_parent_event, names))
+    return NamedTuple{names}(map(n -> _parent_event(n, events), names))
 end
-function _parent_event(name::Symbol)
-    s = String(name)
-    return startswith(s, "parent_") ? Symbol(chopprefix(s, "parent_")) : :_
+function _parent_event(name::Symbol, events)
+    i = findfirst(e -> Symbol(:parent_, e) === name, events)
+    i === nothing && _throw_not_parent(name, events)
+    return events[i]
+end
+@noinline function _throw_not_parent(name, events)
+    known = isempty(events) ? "none, as there is no course" :
+        join(map(e -> repr(Symbol(:parent_, e)), events), ", ")
+    throw(
+        ArgumentError(
+            "a child or a course of `branching` cannot read the covariate " *
+                "$(repr(name)); it can read the times of its parent's " *
+                "events: $known"
+        )
+    )
 end
 
 function _instantiate_at(tree, covs::NamedTuple)
