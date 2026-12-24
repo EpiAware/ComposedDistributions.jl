@@ -54,8 +54,9 @@ _course_events(law) = (:course,)
 # The parent's event that each covariate of a tree is the time of. The one place
 # that says which covariates a child or a course can read, so that any other
 # is an error and not an event that never happened.
-_parent_events(::Nothing, events) = NamedTuple()
-function _parent_events(tree, events)
+_parent_events(::Nothing, course) = NamedTuple()
+function _parent_events(tree, course)
+    events = _course_events(course)
     names = Tuple(keys(required_covariates(tree)))
     return NamedTuple{names}(map(n -> _parent_event(n, events), names))
 end
