@@ -777,3 +777,30 @@ end
     slope = (third(1.3 + 1.0e-6) - third(1.3)) / 1.0e-6
     @test ForwardDiff.derivative(third, 1.3) ≈ slope rtol = 1.0e-4
 end
+
+@testitem "Expectation lowering: a shared delay is censored once" setup = [
+    RecurrenceTrees,
+] begin
+    import ComposableRecurrences
+    struct CountedLeaf <: ContinuousUnivariateDistribution
+        calls::Ref{Int}
+    end
+    function ComposableRecurrences.delay_masses(
+            d::CountedLeaf, lags; width = 1
+        )
+        d.calls[] += 1
+        return ComposableRecurrences.delay_masses(Gamma(2.0, 1.0), lags; width)
+    end
+
+    # Four events are at or past the counted step.
+    calls = Ref(0)
+    tree = sequential(
+        :a_b => CountedLeaf(calls),
+        :b_c => resolve(:x => (Gamma(1.0, 1.0), 0.3), :y => Gamma(2.0, 1.0)),
+        :c_d => Gamma(3.0, 1.0)
+    )
+    ops = lower(tree, Expectation; max_delay = 30, cutoff = nothing)
+    @test calls[] == 1
+    links = (Gamma(2.0, 1.0), Gamma(1.0, 1.0))
+    @test ops.x.kernel ≈ 0.3 .* masses(links, 31)
+end
