@@ -1577,22 +1577,38 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.1, 0.5], ()
     )
 
-    # The expected births of a branching process over 30 days from one
-    # ancestor, through the offspring mean and the birth and blocker rates.
+    _push!(
+        "Expectation kernels of a split with several endpoints",
+        θ -> expected(
+            resolve(
+                :admitted => (
+                    parallel(:ward => Gamma(θ[1], θ[2]), :test => Gamma(2.0)),
+                    θ[3],
+                ),
+                :discharge => (LogNormal(1.0, 0.5), 1 - θ[3])
+            )
+        ),
+        [2.0, 1.1, 0.3], ()
+    )
+
+    # The expected births of a branching process over 30 days, through the
+    # offspring mean, the birth and blocker rates and the gap between ancestors.
     function births(θ)
         b = branching(
             Poisson(θ[1]),
-            compete(:birth => Exponential(θ[2]), :blocked => Exponential(θ[3]))
+            compete(:birth => Exponential(θ[2]), :blocked => Exponential(θ[3]));
+            seeds = Gamma(2.0, θ[4])
         )
         ops = lower(b, Expectation; max_delay = 20)
         y = ops.birth(
             ones(eltype(θ), 30); history = [zero(eltype(θ))],
-            add = [one(eltype(θ)); zeros(eltype(θ), 29)]
+            add = ops.seeds(30)
         )
         return sum(y)
     end
     _push!(
-        "Expected births of a lowered branching", births, [1.5, 4.0, 8.0], ()
+        "Expected births of a lowered branching", births, [1.5, 4.0, 8.0, 3.0],
+        ()
     )
 
     return out

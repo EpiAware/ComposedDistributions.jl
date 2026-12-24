@@ -41,17 +41,18 @@ links are convolved, so the kernel is as long as the chain needs:
     the chain;
   - a [`Parallel`](@ref ComposedDistributions.Parallel) branch starts from
     the chain to the branch origin;
-  - a [`Resolve`](@ref ComposedDistributions.Resolve) outcome adds a
-    one-element link `[p]` that scales the chain by the outcome probability;
-    a [`NoEvent`](@ref ComposedDistributions.NoEvent) outcome has no event,
-    and its mass is left out rather than renormalised;
+  - a [`Resolve`](@ref ComposedDistributions.Resolve) outcome scales the
+    chain by the outcome probability; a
+    [`NoEvent`](@ref ComposedDistributions.NoEvent) outcome has no event, and
+    its mass is left out rather than renormalised;
   - a [`Compete`](@ref ComposedDistributions.Compete) cause adds its
     cause-resolved (defective) delay; a cause that is itself a tree races on
     its total time, which is censored once;
   - a step after a `Resolve` or `Compete` starts from whichever outcome
     happened, so it follows the node's own kernel, the sum over outcomes;
   - a `Resolve` at the root whose outcomes are trees keys each outcome by
-    its terminal event.
+    its terminal event, and an outcome with several endpoints, such as a
+    `Parallel`, by the names of its own events.
 
 With `max_delay`, every event's kernel has `1 + ceil(max_delay / width)`
 lags from lag 0, whatever the delays' parameters, so a model can be laid out
@@ -87,9 +88,8 @@ A tree with an uncertain or varying leaf is rejected: pin it with
 [`update`](@ref ComposedDistributions.update) or resolve it with
 [`instantiate`](@ref ComposedDistributions.instantiate) first (per time,
 inside a `ComposableRecurrences.TimeVarying`).
-A [`Choose`](@ref ComposedDistributions.Choose), a chain step after a
-`Parallel`, and an outcome that is a `Parallel` where it would need a single
-event are rejected too, since a `Parallel` has several endpoints.
+A [`Choose`](@ref ComposedDistributions.Choose) is rejected too, and so is a
+chain step after a `Parallel`, since a `Parallel` has several endpoints.
 A single delay is not a tree, so it has no `Expectation` lowering; use
 `Convolution(d; lags)` for it.
 
@@ -146,16 +146,19 @@ number of potential children times the masses of the child's `:birth`
 outcome, a delay that may never happen.
 The kernel's sum is the reproduction number.
 The result is a `NamedTuple`: `birth`, a ComposableRecurrences `Recurrence`
-with that kernel, then one `Convolution` per event of an individual's
-course, as `lower(course, Expectation)` gives, or `course` for a course that
-is a single delay.
+with that kernel, `seeds`, the ancestors, then one `Convolution` per event of
+an individual's course, as `lower(course, Expectation)` gives, or `course` for
+a course that is a single delay.
 In an outbreak, the births are infections and the course is a case's course.
 
 The recurrence's input multiplies the birth rate, so `ones(T)` runs the
 process as built.
 Ancestors enter through its `add` input, as the expected number arriving on
-each lag; `lower` gives the operators only, so a `Branching` built with
-`seeds` is refused rather than lowered without them.
+each lag, and `seeds(n)` gives that number for the first `n` lags.
+It counts the ancestor times that `branching` was given, or the one at time 0
+that it puts there by default, and for a gap law it is the expected number of
+arrivals.
+A gap law that changes over time is refused; pass your own `add` instead.
 
 Each lag is a window of `width`, and an individual born on a lag is taken as
 spread evenly over it, as for every delay `lower(tree, Expectation)`
@@ -171,8 +174,7 @@ kernels have `1 + ceil(max_delay / width)` lags, and so does the birth kernel,
 whose lag 0 is the recurrence's same-day weight, so the recurrence itself
 holds one lag fewer.
 A child or course that reads its parent's course, through `parent_<event>`
-covariates, is refused: its kernel is an average over that course, which is
-not done yet.
+covariates, is refused: its kernel is an average over that course.
 
 # Examples
 ```julia
@@ -183,8 +185,7 @@ using LoweredDistributions: lower, Expectation
 b = branching(Poisson(2.0), Gamma(2.0, 2.0),
     compete(:birth => Exponential(4.0), :blocked => Exponential(8.0)))
 ops = lower(b, Expectation)
-ancestor = [1.0; zeros(29)]
-births = ops.birth(ones(30); history = [0.0], add = ancestor)
+births = ops.birth(ones(30); history = [0.0], add = ops.seeds(30))
 ```
 """
 function LoweredDistributions.lower(
