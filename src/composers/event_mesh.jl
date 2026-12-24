@@ -330,6 +330,7 @@ end
 _has_density(d) = Distributions.value_support(typeof(d)) === Continuous
 _has_density(::Distributions.Censored) = false
 _has_density(d::Truncated) = _has_density(d.untruncated)
+_has_density(d::Shared) = _has_density(d.dist)
 _has_density(d::_OutcomeLaw) = _has_density(d.dist)
 _has_density(d::_HazardCauseDelay) = _has_density(d.node.delays[d.cause])
 
