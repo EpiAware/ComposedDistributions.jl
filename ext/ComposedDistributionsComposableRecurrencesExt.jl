@@ -388,13 +388,8 @@ _scaled(kernel, p) = p .* kernel
 # The kernel of a delay after another, on the fixed number of lags when there
 # is one. The first is `nothing` at the origin, and a number when only an
 # outcome's probability has been met.
-function _convolved(::Nothing, masses, fixed)
-    lags = something(fixed, length(masses))
-    return ComposableRecurrences.delay_masses((masses,), lags)
-end
-function _convolved(p::Real, masses, fixed)
-    return p .* _convolved(nothing, masses, fixed)
-end
+_convolved(::Nothing, masses, fixed) = masses
+_convolved(p::Real, masses, fixed) = p .* masses
 function _convolved(kernel, masses, fixed)
     lags = something(fixed, length(kernel) + length(masses) - 1)
     return ComposableRecurrences.delay_masses((kernel, masses), lags)
