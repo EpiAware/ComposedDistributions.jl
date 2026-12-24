@@ -56,13 +56,14 @@ round(quantile(node, 0.9); digits = 4)
 
 See also: [`Resolve`](@ref), [`Compete`](@ref), [`cdf`](@ref)
 """
-quantile(d::AbstractOneOf, p::Real) = _searched_quantile(_one_of_quantile, d, p)
+quantile(d::AbstractOneOf, p::Real) =
+    _chosen_again(_searched_quantile, d, _one_of_quantile, p)
 
 # A quantile found by a search, which carries no derivative of its own. The
 # value is the search's, and is never moved. Where the cdf rises smoothly
 # through `p`, the derivative is that of the inverse of the cdf. Where it jumps
 # over `p`, the quantile sits on a point mass and moves only with it.
-function _searched_quantile(search::S, d, p::Real) where {S}
+function _searched_quantile(d, search::S, p::Real) where {S}
     T = promote_type(_score_type(typeof(d)), typeof(float(p)))
     level = EpiAwareADTools.primal(p)
     find() = Float64(search(_plain_law(d), level))::Float64

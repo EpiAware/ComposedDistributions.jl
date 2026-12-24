@@ -309,7 +309,7 @@ end
 function _uniform_window_mass(
         L::_HazardCauseDelay, w::Real, hi::Real, lo::Real
     )
-    return _quadrature_window_mass(L, w, hi, lo)
+    return _chosen_again(_quadrature_window_mass, L, w, hi, lo)
 end
 # The same mass by Gauss-Legendre over the uniform start.
 function _quadrature_window_mass(L, w::Real, hi::Real, lo::Real)
@@ -688,7 +688,11 @@ _all_unseen(::Tuple) = false
 
 # --- chains -------------------------------------------------------------------
 
-function _chain_event_logpdf(d::Sequential, ::Val{E}, row::NamedTuple) where {E}
+_chain_event_logpdf(d::Sequential, E::Val, row::NamedTuple) =
+    _chosen_again_on(_chain_events_logpdf, d, E, row)
+function _chain_events_logpdf(
+        d::Sequential, ::Val{E}, row::NamedTuple
+    ) where {E}
     obs = _event_observations(Val(E), row)::Tuple
     c = _anchor_chain(d, obs, _record_clock(Val(E), obs))
     return _chain_event_logpdf(c, c.components[end], obs, _follow_up(row))
@@ -800,7 +804,9 @@ end
 # exact, or uniform on its window. The origin must be observed (exactly or by
 # window), because branches that share an unseen origin are not independent.
 
-function _parallel_event_logpdf(
+_parallel_event_logpdf(d::Parallel, E::Val, row::NamedTuple) =
+    _chosen_again_on(_parallel_events_logpdf, d, E, row)
+function _parallel_events_logpdf(
         d::Parallel, ::Val{E}, row::NamedTuple
     ) where {E}
     obs = _event_observations(Val(E), row)::Tuple
@@ -1172,8 +1178,11 @@ end
 # by that outcome's sub-law (its density and cdf already carry the outcome's
 # probability). With no outcome, the node itself is the step left at risk.
 
-function _one_of_event_logpdf(c::AbstractOneOf, row::NamedTuple)
-    obs = _event_observations(Val(_flat_event_names(c)), row)::Tuple
+_one_of_event_logpdf(c::AbstractOneOf, row::NamedTuple) = _chosen_again_on(
+    _one_of_events_logpdf, c, Val(_flat_event_names(c)), row
+)
+function _one_of_events_logpdf(c::AbstractOneOf, E::Val, row::NamedTuple)
+    obs = _event_observations(E, row)::Tuple
     origin = (first(obs),)
     outcome_obs = Base.tail(obs)
     return _one_of_tail_logpdf((), c, origin, outcome_obs, _follow_up(row))
