@@ -47,6 +47,8 @@ scores an observed tree with right-censoring at its `obs_time`.
 - `child`: one potential child's resolution from its parent's birth.
 - `seeds`: how ancestors arrive: `nothing` (one at time 0), their times, or
   the law of the gap between arrivals.
+- `parent_events`: internal; the events of the parent's course that the
+  course and the child read, found once when the law is built.
 
 # See also
 - [`branching`](@ref): the constructor.
