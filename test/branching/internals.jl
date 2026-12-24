@@ -21,6 +21,7 @@
             "_break_value", "_data_float", "_fitted", "_is_nonterminal",
             "_nonterminal_marginal_error", "_one_of_times_logpdf",
             "_outcome_sublaw", "_score_term", "_score_type", "_settle",
+            "_value_names",
         ]
     )
 end
