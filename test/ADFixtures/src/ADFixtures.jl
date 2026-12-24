@@ -1565,6 +1565,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.1, 0.5], ()
     )
     _push!(
+        "Expectation kernels of a race with a cause on whole days",
+        θ -> expected(
+            compete(
+                :a => Poisson(θ[1]), :b => Gamma(θ[2], θ[3]),
+                :c => LogNormal(1.5, 0.4), :d => Weibull(2.0, 6.0),
+                :e => Exponential(9.0)
+            )
+        ),
+        [3.0, 2.0, 1.5], ()
+    )
+    _push!(
         "Expectation kernels of a step after a race",
         θ -> expected(
             sequential(
