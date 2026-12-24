@@ -715,13 +715,25 @@ end
         Expectation
     )
 
-    # A child that reads its parent's course is an average over it.
-    blocker = varying(t -> Exponential(t + 1.0); covariate = :parent_onset)
-    reads = branching(
-        Poisson(2.0), sequential(:onset => Gamma(2.0, 1.0)),
-        compete(:birth => Exponential(4.0), :blocked => blocker)
+    # A child can read one of its parent's events, and a course none.
+    blocker(name) = varying(t -> Exponential(t + 1.0); covariate = name)
+    course = sequential(:onset => Gamma(2.0, 1.0), :stay => Exponential(2.0))
+    both = compete(
+        :birth => Exponential(4.0), :early => blocker(:parent_onset),
+        :late => blocker(:parent_stay)
     )
-    @test_throws r"parent's course.*compete\(:birth" lower(reads, Expectation)
+    @test_throws "more than one of its parent's events" lower(
+        branching(Poisson(2.0), course, both), Expectation
+    )
+    @test_throws "draw trees with `rand`" lower(
+        branching(
+            Poisson(2.0), sequential(:onset => blocker(:parent_onset)), race
+        ), Expectation
+    )
+    early = varying(t -> Normal(t, 1.0); covariate = :parent_onset)
+    @test_throws "before its parent's" lower(
+        branching(Poisson(2.0), course, early), Expectation
+    )
 
     nameless = branching(
         Poisson(2.0),
@@ -887,4 +899,147 @@ end
             @test ops[j].kernel[l + 1] ≈ mass atol = 1.0e-6
         end
     end
+end
+
+@testitem "Expectation lowering: a child that reads its parent's event" setup = [
+    RecurrenceTrees,
+] begin
+    using ConvolvedDistributions: convolved
+    using ModifiedDistributions: affine, thin
+    using Random, Statistics
+
+    # The masses of a birth, from the lag-0 weight and the recurrence's kernel.
+    n = 40
+    function births(course, child)
+        b = branching(Dirac(1), course, child)
+        # Two lags are enough for the births of one individual to add up.
+        ops = @inferred lower(
+            b, Expectation; max_delay = n - 1, cutoff = nothing
+        )
+        op = ops.birth
+        k = op.kernel.kernel
+        # With one ancestor on lag 0, lag 0 holds 1 / (1 - k0) births.
+        k0 = 1 - 1 / first(op(ones(1); add = [1.0]))
+        return [k0; k]
+    end
+    race(causes...) = lower(
+        compete(causes...), Expectation; max_delay = n - 1, cutoff = nothing
+    ).birth.kernel
+    agree(a, b) = maximum(abs, a .- b) < 1.0e-6
+    at(name) = varying(Dirac; covariate = name, reference = Dirac(Inf))
+
+    # Blocked at the event, a child is a race with the event's own delay.
+    G, H = Gamma(2.0, 2.0), Gamma(3.0, 1.5)
+    blocked(B, name) = compete(:birth => B, :blocked => at(name))
+    for event in (
+                H, LogNormal(1.5, 0.5), Weibull(0.7, 4.0), Dirac(4.3),
+                Poisson(3.0),
+            ), B in (G, Gamma(0.4, 2.0))
+        @test agree(
+            births(event, blocked(B, :parent_course)),
+            race(:birth => B, :blocked => event)
+        )
+    end
+    @test agree(
+        births(H, blocked(Dirac(3.4), :parent_course)),
+        race(:birth => Dirac(3.4), :blocked => H)
+    )
+    # An event that may never happen, one inside a course, and one of a split.
+    never = masses(G, n)
+    @test agree(
+        births(thin(H, 0.7), blocked(G, :parent_course)),
+        0.7 .* race(:birth => G, :blocked => H) .+ 0.3 .* never
+    )
+    split = resolve(:x => (H, 0.4), :y => G)
+    @test agree(
+        births(split, blocked(G, :parent_x)),
+        0.4 .* race(:birth => G, :blocked => H) .+ 0.6 .* never
+    )
+    nested = parallel(
+        :a => G, :b => sequential(:c => Gamma(1.0, 1.0), :d => Gamma(2.0, 1.0))
+    )
+    @test agree(
+        births(nested, blocked(G, :parent_b_d)),
+        race(:birth => G, :blocked => Gamma(3.0, 1.0))
+    )
+
+    # Births that start at the event, or come exactly then.
+    from(d) = varying(
+        t -> affine(d; shift = t); covariate = :parent_course, reference = d
+    )
+    for (event, d) in (
+            H => Gamma(2.0, 1.0), LogNormal(1.5, 0.5) => Gamma(1.3, 1.0),
+        )
+        @test agree(
+            births(event, from(d)),
+            masses(convolved(event, d), n)
+        )
+    end
+    @test agree(
+        births(H, at(:parent_course)),
+        masses(H, n)
+    )
+    @test agree(
+        births(Poisson(3.0), at(:parent_course)),
+        masses(Poisson(3.0), n)
+    )
+    @test agree(
+        births(thin(H, 0.7), at(:parent_course)), 0.7 .* masses(H, n)
+    )
+
+    # Births that start with the event only once it is late enough, or at some
+    # other function of it, against an integral over the event's time.
+    reads(f) = varying(f; covariate = :parent_course, reference = G)
+    shifted(d, start) = reads(t -> affine(d; shift = start(t)))
+    late(t) = max(t, 3.0)
+    fine = [(k - 0.5) / 200 for k in 1:200]
+    function direct(start)
+        times = [(k - 0.5) / 100 for k in 1:4000]
+        weights = pdf.(H, times) ./ 100
+        by(y) = sum(w * cdf(G, y - start(c)) for (c, w) in zip(times, weights))
+        totals = [sum(by.(l .- fine)) / 200 for l in 1:n]
+        return diff([0.0; totals])
+    end
+    for (start, within) in (late => 1.0e-4, (t -> t / 2) => 2.0e-4)
+        found = births(H, shifted(G, start))
+        @test maximum(abs, found .- direct(start)) < within
+    end
+    # At a fixed time they have to move with it, at each of its times.
+    for f in (t -> Dirac(late(t) + 1), t -> Dirac(t < 3 ? 3.0 : t)),
+            event in (H, Poisson(3.0))
+        @test_throws "move one for one" births(event, reads(f))
+    end
+    @test_throws "move one for one" births(
+        thin(H, 0.7), reads(t -> Dirac(isfinite(t) ? t + 1 : 5.0))
+    )
+    # A chance that reads the event.
+    chance = resolve(
+        :birth => (G, t -> 0.6), :none => no_event(); covariate = :parent_course
+    )
+    @test agree(births(H, chance), 0.6 .* never)
+
+    # Contacts timed around symptoms, in simulated trees, with some cases that
+    # never have any.
+    around = varying(
+        t -> isfinite(t) ? truncated(Normal(t - 1, 2.0); lower = 0.0) :
+            Gamma(2.0, 3.0);
+        covariate = :parent_onset, reference = Gamma(2.0, 3.0)
+    )
+    b = branching(
+        Poisson(2.0), sequential(:onset => thin(H, 0.7)),
+        compete(:birth => around, :blocked => Exponential(10.0))
+    )
+    days, per_day, runs = 9, 16, 8_000
+    steps = days * per_day
+    ops = lower(b, Expectation; width = 1 / per_day)
+    expected = sum(ops.birth(ones(steps); add = ops.seeds(steps)))
+    rng = Xoshiro(5)
+    seen = map(1:runs) do _
+        tree = rand(rng, b; max_time = days)
+        count(c -> c.birth_time < days, tree.individuals)
+    end
+    @test abs(expected - mean(seen)) < 4 * std(seen) / sqrt(runs)
+    # Without a longest delay the kernel finds its own length.
+    @test length(ops.birth.kernel.kernel) > per_day
+    @test_throws "larger max_delay" lower(b, Expectation; max_delay = 5)
 end

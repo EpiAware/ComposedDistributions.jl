@@ -1,0 +1,475 @@
+# The births of a child that reads the time of one of its parent's events.
+#
+# Given that time `c`, the child is a race or a split as any other. Its births
+# are the average of that over `c`, so their density at `y` is an integral of
+#
+#   (density of the event at c) * (density of a birth at y, given c)
+#
+# plus the case in which the event never happens. The masses on lags then come
+# from the same single pass as a race's.
+
+# --- a child as a product ----------------------------------------------------
+
+# The density of a birth is a product: the birth's own density, the survival of
+# each cause that would block it, and the chance of its outcome. A law or a
+# chance here can still read the event.
+struct _Wins{D}
+    law::D
+end
+struct _Waits{D}
+    law::D
+end
+struct _Chance{P}
+    p::P
+end
+_factor(f::_Wins, y) = pdf_ad_safe(f.law, y)
+_factor(f::_Waits, y) = exp(_cause_logsurvival(f.law, y))
+_factor(f::_Chance, y) = f.p
+_product(::Tuple{}, y) = true
+_product(fs::Tuple, y) = _factor(first(fs), y) * _product(Base.tail(fs), y)
+
+# The chance of outcome `i` of a split whose chances read the event.
+struct _ReadChance{C}
+    split::C
+    outcome::Int
+end
+
+# The place of the birth, `i`, is in a type because it sets the types of these.
+_birth_factors(d, i) = (_Wins(_time_or_read(d)),)
+function _birth_factors(c::Compete, ::Val{i}) where {i}
+    return ntuple(Val(length(c.delays))) do k
+        d = _time_or_read(c.delays[k])
+        k == i ? _Wins(d) : _Waits(d)
+    end
+end
+_birth_factors(c::Resolve, ::Val{i}) where {i} =
+    (_Chance(c.branch_probs[i]), _Wins(_time_or_read(c.delays[i])))
+_birth_factors(c::_CovariateResolve, ::Val{i}) where {i} =
+    (_Chance(_ReadChance(c, i)), _Wins(_time_or_read(c.delays[i])))
+# A cause that is a tree stands for its total time, once nothing in it varies.
+_time_or_read(d) = has_varying(d) ? d : _one_time(d)
+_time_or_read(d::Varying) = _Read(d.f)
+
+# A cause that is a function of the event's time. It holds the function alone,
+# so that a child is plain numbers where its laws are.
+struct _Read{F}
+    f::F
+end
+# A type, such as `Dirac`, is not plain bits in a field.
+struct _Makes{T} end
+(::_Makes{T})(c) where {T} = T(c)
+_Read(::Type{T}) where {T} = _Read(_Makes{T}())
+has_varying(::_Read) = true
+map_params(::G, d::_Read) where {G} = d
+
+_reads(f::Union{_Wins, _Waits}) = has_varying(f.law)
+_reads(f::_Chance) = f.p isa _ReadChance
+
+# The time of the one event a child reads, whatever name it reads it by. The
+# name is known only at run time, so a `Context` would hide the types.
+struct _EventTime{C <: Real} <: AbstractContext
+    time::C
+end
+_covariate(ctx::_EventTime, ::Symbol) = ctx.time
+
+# Each factor at the time `c` of the event.
+_factor_at(f::_Wins, c) = _Wins(_law_at(f.law, c))
+_factor_at(f::_Waits, c) = _Waits(_law_at(f.law, c))
+_factor_at(f::_Chance, c) = _Chance(_chance_at(f.p, c))
+function _law_at(d, c)
+    law = instantiate(d, _EventTime(c))
+    return law isa AbstractComposedDistribution ? observed_distribution(law) :
+        law
+end
+_law_at(d::_Read, c) = _one_time(d.f(c))
+_one_time(d) = d
+_one_time(d::AbstractComposedDistribution) = observed_distribution(d)
+_chance_at(p, c) = p
+_chance_at(p::_ReadChance, c) =
+    _resolve_at(p.split, c).branch_probs[p.outcome]
+
+# The factors that read the event, and those that do not.
+_split_factors(::Tuple{}) = (), ()
+function _split_factors(fs::Tuple)
+    read, fixed = _split_factors(Base.tail(fs))
+    f = first(fs)
+    return _reads(f) ? ((f, read...), fixed) : (read, (f, fixed...))
+end
+
+# --- the parent's event ------------------------------------------------------
+
+# The steps from birth to each event of a course, in the order of its event
+# names, and the steps to where a chain goes on from.
+@generated function _event_steps(course::AbstractOneOf)
+    laws = [
+        :((_outcome_sublaw(course, Val($i)),))
+            for i in eachindex(_node_names(course))
+    ]
+    return :(($(laws...),))
+end
+_event_steps(course) = first(_steps_to(course, ()))
+_steps_to(d, before) = (steps = (before..., d); ((steps,), steps))
+_steps_to(d::Sequential, before) = _chain_steps_to(d.components, before)
+_chain_steps_to(::Tuple{}, before) = (), before
+function _chain_steps_to(steps::Tuple, before)
+    here, stop = _steps_to(first(steps), before)
+    later, last_stop = _chain_steps_to(Base.tail(steps), stop)
+    return (here..., later...), last_stop
+end
+function _steps_to(d::Parallel, before)
+    branches = map(b -> first(_steps_to(b, before)), d.components)
+    return _joined_steps(branches...), before
+end
+_joined_steps() = ()
+_joined_steps(a, rest...) = (a..., _joined_steps(rest...)...)
+
+_total_law(steps::Tuple{Any}) = _one_time(only(steps))
+_total_law(steps::Tuple) = convolved(map(_one_time, steps)...)
+
+# `f` of the law of the time to the event `name`, by recursion: which event a
+# child reads is known only at run time.
+function _with_event(f::F, names::Tuple, steps::Tuple, name) where {F}
+    first(names) === name && return f(_total_law(first(steps)))
+    return _with_event(f, Base.tail(names), Base.tail(steps), name)
+end
+function _with_event(f::F, names::Tuple{Any}, steps::Tuple{Any}, name) where {F}
+    return f(_total_law(only(steps)))
+end
+
+# The points that stand for the event's time. A time with a density has panels
+# between `breaks`, with the density at the points of each. One on whole days,
+# or fixed, has a point for each of its values and no panels.
+struct _EventTimes{C <: Real, T <: Real}
+    breaks::Vector{Float64}
+    times::Matrix{C}
+    masses::Matrix{T}
+    never::T
+end
+const _NEAR_START = ntuple(k -> 0.2^k, 8)
+const _EVENT_LEVELS = (0.002, 0.05, 0.25, 0.5, 0.75, 0.95, 0.995, 0.9999)
+
+function _event_times(g)
+    never = 1 - occurrence_probability(g)
+    at = _point_mass(g)
+    at === nothing || return _on_points([at], [1 - never], never)
+    if _takes_points(g)
+        days = _event_days(g)
+        return _on_points(days, map(k -> pdf_ad_safe(g, k), days), never)
+    end
+    breaks = _event_breaks(g)
+    xs = _PANEL_POINTS.nodes
+    times = [
+        breaks[p] + (breaks[p + 1] - breaks[p]) * (xs[i] + 1) / 2
+            for i in eachindex(xs), p in 1:(length(breaks) - 1)
+    ]
+    masses = map(c -> pdf_ad_safe(g, c), times)
+    return _EventTimes(breaks, times, masses, oftype(first(masses), never))
+end
+const _PANEL_POINTS = _NARROW_RULE
+function _on_points(times, masses, never)
+    T = promote_type(eltype(masses), typeof(never))
+    return _EventTimes(
+        Float64[], reshape(times, :, 1), reshape(T.(masses), :, 1), T(never)
+    )
+end
+# These choose where to look, and carry no derivative.
+@noinline function _event_days(g)
+    grid, plain = _grid(g), _plain(g)
+    last_day = quantile(plain, 1 - 1.0e-12)
+    return Float64[
+        k * grid for k in ceil(Int, minimum(plain) / grid):floor(
+                Int, last_day / grid
+            )
+    ]
+end
+@noinline function _event_breaks(g)
+    plain = _plain(g)
+    level(p) = Float64(quantile(plain, _mass_level(plain, p)))
+    start, stop = _shortest(plain), level(1 - 1.0e-9)
+    inside = map(level, _EVENT_LEVELS)
+    # A density that is infinite at the start needs short panels beside it.
+    near = _is_steep(plain) ? start .+ (level(0.5) - start) .* _NEAR_START : ()
+    return sort!(unique!(Float64[start, near..., inside..., stop]))
+end
+
+# --- the average -------------------------------------------------------------
+
+# A child's births, averaged over the time of a parent's event, whose law is
+# `event`.
+struct _ParentAverage{F <: Tuple, G}
+    factors::F
+    event::G
+end
+map_params(g::G, d::_Wins) where {G} = _Wins(map_params(g, d.law))
+map_params(g::G, d::_Waits) where {G} = _Waits(map_params(g, d.law))
+map_params(g::G, d::_Chance) where {G} = _Chance(g(d.p))
+map_params(g::G, d::_Chance{<:_ReadChance}) where {G} =
+    _Chance(_ReadChance(map_params(g, d.p.split), d.p.outcome))
+map_params(g::G, d::_ParentAverage) where {G} = _ParentAverage(
+    map(f -> map_params(g, f), d.factors), map_params(g, d.event)
+)
+
+occurrence_probability(d::_OutcomeLaw) = d.p * occurrence_probability(d.dist)
+quantile(d::_OutcomeLaw, p::Real) = quantile(d.dist, p / d.p)
+
+# How far a law's `edge` is from the time `c` it was read at, when it moves one
+# for one with that time, as a cause at the event does. Otherwise `NaN`: an edge
+# that stays put is no reason to split the times.
+function _offset(edge::F, low, high, c, d) where {F}
+    a, b = edge(low), edge(high)
+    moves = isfinite(_break_value(a)) &&
+        abs(_break_value(b - a) - (d - c)) <= 1.0e-9 * max(1.0, abs(d))
+    return moves ? a - c : oftype(a - c, NaN)
+end
+_edge_offsets(low::_Chance, high, c, d) = ()
+function _edge_offsets(low, high, c, d)
+    return (
+        _offset(_shortest, low.law, high.law, c, d),
+        _offset(_longest, low.law, high.law, c, d),
+    )
+end
+_all_offsets(::Tuple{}, ::Tuple{}, c, d) = ()
+function _all_offsets(low::Tuple, high::Tuple, c, d)
+    return (
+        _edge_offsets(first(low), first(high), c, d)...,
+        _all_offsets(Base.tail(low), Base.tail(high), c, d)...,
+    )
+end
+
+_factor_scale(f::_Chance) = Inf
+# From plain numbers: a moment on a ReverseDiff tape can have an infinite
+# derivative, which makes every gradient `NaN` even though none is used.
+_factor_scale(f) = (s = _law_scale(_plain(f.law)); s > 0 ? s : Inf)
+_factor_edges(f::_Chance) = ()
+_factor_edges(f) = _cause_edges(f.law)
+_waiting_laws(f::_Waits) = (f.law,)
+_waiting_laws(f) = ()
+# The birth's own law, and the factors without it.
+_birth_law(fs::Tuple) = _birth_law(first(fs), Base.tail(fs))
+_birth_law(f::_Wins, rest) = f.law
+_birth_law(f, rest) = _birth_law(rest)
+_without_birth(::Tuple{}) = ()
+_without_birth(fs::Tuple) =
+    first(fs) isa _Wins ? Base.tail(fs) :
+    (first(fs), _without_birth(Base.tail(fs))...)
+
+_given(reading, c) = map(f -> _factor_at(f, c), reading)
+
+# What places the panels, as for a race: an edge that moves with the event is
+# put where the event can start.
+function _cause_panels(Y::_ParentAverage)
+    reading, fixed = _split_factors(Y.factors)
+    event = _event_times(Y.event)
+    c = _break_value(event.times[(end + 1) ÷ 2])
+    d = c + max(1.0, abs(c))
+    low, high = _given(reading, c), _given(reading, d)
+    births = _birth_law((low..., fixed...))
+    later = _birth_law((high..., fixed...))
+    offsets = _all_offsets(low, high, c, d)
+    lag = _offset(_shortest, births, later, c, d)
+    first_event = _shortest(Y.event)
+    missed = _missed_start(Y, reading, fixed, event)
+    exact = _point_mass(births) !== nothing
+    earliest, together = _birth_starts(reading, fixed, event, lag, exact)
+    exact && !(together && missed == Inf) && _reads_birth(reading) &&
+        _throw_not_with_event()
+    # Births that start at some other function of the event's time can start
+    # anywhere after zero, or before it, which is refused.
+    start = together ? first_event + lag :
+        _reads_birth(reading) ? oftype(first_event + lag, min(earliest, 0)) :
+        oftype(first_event + lag, earliest)
+    edges = (
+        first_event, map(o -> first_event + o, offsets)..., missed, earliest,
+        _flatten_edges(map(_factor_edges, fixed)...)...,
+    )
+    T = promote_type(
+        eltype(event.masses), Base.promote_op(_product, typeof(low), Float64),
+        Base.promote_op(_product, typeof(fixed), Float64)
+    )
+    return (;
+        reading, fixed, event, offsets, lag, births, exact, edges,
+        shortest = missed < start ? oftype(start, missed) : start,
+        longest = _reads_birth(reading) ? Inf : _longest(births),
+        steep = _is_steep(exact ? Y.event : births), none = zero(T),
+        scale = min(
+            _law_scale(_plain(Y.event)),
+            minimum(map(_factor_scale, (low..., fixed...)))
+        ),
+        jumping = _flatten_edges(map(_waiting_laws, fixed)...),
+    )
+end
+_reads_birth(reading) = any(f -> f isa _Wins, reading)
+# The first time a birth can come over all the event's times, and whether it is
+# always `lag` after the event. Two times cannot tell that: births may start
+# with the event only once it is late enough.
+function _birth_starts(reading, fixed, event, lag, exact)
+    earliest, together = Inf, _reads_birth(reading)
+    for c in event.times
+        births = _birth_law((_given(reading, _break_value(c))..., fixed...))
+        start = _break_value(_shortest(births))
+        gap = start - _break_value(c) - _break_value(lag)
+        together &= abs(gap) <= 1.0e-9 * max(1.0, abs(start))
+        together &= (_point_mass(births) !== nothing) == exact
+        earliest = min(earliest, start)
+    end
+    return earliest, together
+end
+# Where births can start when the event never happens.
+function _missed_start(Y, reading, fixed, event)
+    _reads_birth(reading) && _break_value(event.never) > 0 || return Inf
+    births = _birth_law(_given(reading, Inf))
+    at = _point_mass(births)
+    return at === nothing ? _shortest(births) : at
+end
+_mass_none(Y::_ParentAverage, at, a, b) = zero(
+    promote_type(typeof(at.none), typeof(a), typeof(b))
+)
+
+function _cause_density(Y::_ParentAverage, at, y)
+    others = _product(at.fixed, y)
+    if at.exact
+        c = y - at.lag
+        rest = _given(_without_birth(at.reading), c)
+        return others * pdf_ad_safe(Y.event, c) * _product(rest, y)
+    end
+    return others * _averaged(Y, at, y)
+end
+
+# The factors that read the event, at `y`, averaged over the event's time.
+function _averaged(Y, at, y)
+    (; event, reading, none) = at
+    given(c) = _product(_given(reading, c), y)
+    total = none
+    _break_value(event.never) > 0 && (total += event.never * given(Inf))
+    if isempty(event.breaks)
+        for (c, mass) in zip(event.times, event.masses)
+            total += mass * given(c)
+        end
+        return total
+    end
+    for p in 1:(length(event.breaks) - 1)
+        lo, hi = event.breaks[p], event.breaks[p + 1]
+        split = _next_split(at.offsets, y, lo, hi)
+        if _break_value(split) >= hi
+            for i in axes(event.times, 1)
+                total += (hi - lo) / 2 * _PANEL_POINTS.weights[i] *
+                    event.masses[i, p] * given(event.times[i, p])
+            end
+        else
+            total += _split_panel(given, at, y, p, none)
+        end
+    end
+    return total
+end
+
+# The first time in `(lo, hi)` where the child changes at `y`, or `hi`.
+_next_split(::Tuple{}, y, lo, hi) = hi
+function _next_split(offsets::Tuple, y, lo, hi)
+    c = y - first(offsets)
+    later = _next_split(Base.tail(offsets), y, lo, hi)
+    inside = lo < _break_value(c) < _break_value(later)
+    return inside ? promote(c, later)[1] : promote(c, later)[2]
+end
+
+# A panel cut where the child changes. A birth's density can start there, so
+# the points crowd towards each cut from below.
+@noinline function _split_panel(given::F, at, y, p, none) where {F}
+    lo, hi = at.event.breaks[p], at.event.breaks[p + 1]
+    total, from = none, lo + zero(none)
+    while _break_value(from) < hi
+        to = oftype(from, _next_split(at.offsets, y, _break_value(from), hi))
+        width = to - from
+        for (gap, w) in zip(_CUT_GAPS...)
+            c = to - width * gap
+            total += width * w * _event_density(at.event, p, c) * given(c)
+        end
+        from = to
+    end
+    return total
+end
+
+# How far below a cut each point is, on an interval of length one.
+const _CUT_GAPS = _root_nodes(0.0, 1.0, Val(6), _NARROW_NEAR_RULE)
+
+# The event's density between the points of panel `p`, by interpolation, since
+# it can be an integral of its own.
+function _event_density(event, p, c)
+    lo, hi = event.breaks[p], event.breaks[p + 1]
+    z = (2c - lo - hi) / (hi - lo)
+    top, bottom = zero(z * event.masses[1]), zero(z)
+    for (i, x) in enumerate(_PANEL_POINTS.nodes)
+        _break_value(z) == x && return oftype(top, event.masses[i, p])
+        r = _BARYCENTRIC[i] / (z - x)
+        top += r * event.masses[i, p]
+        bottom += r
+    end
+    return top / bottom
+end
+const _BARYCENTRIC = let x = _PANEL_POINTS.nodes
+    ntuple(j -> prod(1 / (x[j] - x[k]) for k in eachindex(x) if k != j), 8)
+end
+
+# --- masses on lags ----------------------------------------------------------
+
+# The masses of a child's births on lags of width `w`, averaged over the event
+# `event` of its parent's course.
+function _parent_masses(child, i, course, event, w, lags)
+    factors = _birth_factors(child, i)
+    return _with_event(_course_events(course), _event_steps(course), event) do g
+        Y = _ParentAverage(factors, g)
+        # One step for a reverse pass, which would otherwise record every point.
+        return EpiAwareADTools.forward_differentiated(
+            _masses_on_lags, Y, w, lags
+        )
+    end
+end
+function _masses_on_lags(Y::_ParentAverage, w, lags)
+    at = _cause_panels(Y)
+    _check_births(at)
+    at.exact || return _split_on_lags(Y, at, w, lags)
+    # Births at fixed times: at one time whatever the event, or at a fixed time
+    # after an event that is on points itself.
+    if !_reads_birth(at.reading)
+        point = _point_mass(at.births)
+        mass = _product(_without_birth(at.fixed), point) *
+            _averaged(Y, at, point)
+        return [_on_lag(point, w, l) * mass for l in 0:(lags - 1)]
+    end
+    isempty(at.event.breaks) || return _split_on_lags(Y, at, w, lags)
+    kernel = zeros(typeof(at.none + at.lag), lags)
+    rest = _without_birth(at.reading)
+    for (c, mass) in zip(at.event.times, at.event.masses)
+        y = c + at.lag
+        wins = mass * _product(_given(rest, c), y) * _product(at.fixed, y)
+        for l in 0:(lags - 1)
+            kernel[l + 1] += _on_lag(y, w, l) * wins
+        end
+    end
+    return kernel
+end
+# The share of starts on a lag that put a time `y` later on lag `l`.
+_on_lag(y, w, l) = _overlap(y, w, (l + 1) * w, l * w) / w
+
+function _check_births(at)
+    _break_value(at.shortest) < 0 && throw(
+        ArgumentError(
+            "a birth cannot come before its parent's, and this child's can " *
+                "start at $(_break_value(at.shortest)); truncate it at zero"
+        )
+    )
+    _has_no_density(at.births) && throw(
+        ArgumentError(
+            "a birth on whole days cannot be averaged over its parent's " *
+                "event; use a delay with a density"
+        )
+    )
+    return nothing
+end
+@noinline function _throw_not_with_event()
+    throw(
+        ArgumentError(
+            "a birth at a fixed time that reads its parent's event has to " *
+                "move one for one with it, as `t -> Dirac(t + 1)` does"
+        )
+    )
+end

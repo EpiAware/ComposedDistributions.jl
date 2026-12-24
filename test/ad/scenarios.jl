@@ -1040,3 +1040,87 @@ end
     @test ForwardDiff.jacobian(y -> ReverseDiff.gradient(dated, y), x) ≈
         ForwardDiff.hessian(dated, x)
 end
+
+# A child whose function of its parent's event holds fitted numbers. A compiled
+# ReverseDiff tape cannot replay such a function, so this is not in the
+# registry, which runs on every backend: that one is held to its error here.
+@testsnippet FittedInFunction begin
+    using ADFixtures: backends
+    using ComposedDistributions
+    using ComposableRecurrences, CensoredDistributions
+    using DifferentiationInterface: gradient
+    using Distributions: Gamma, Normal, Poisson, truncated
+    using LoweredDistributions: lower, Expectation
+    using ForwardDiff, ReverseDiff, Mooncake, Enzyme
+
+    function around_onset(θ)
+        course = Gamma(θ[3], θ[4])
+        child = varying(
+            t -> truncated(Normal(t - θ[1], θ[2]); lower = 0.0);
+            covariate = :parent_course, reference = course
+        )
+        ops = lower(
+            branching(Poisson(1.5), course, child), Expectation;
+            max_delay = 25, cutoff = nothing
+        )
+        return sum(ops.birth(ones(20); add = ops.seeds(20)))
+    end
+    θ_onset = [1.0, 2.0, 3.0, 1.5]
+    function right_on(name)
+        backend = only(b.backend for b in backends() if b.name == name)
+        reference = ForwardDiff.gradient(around_onset, θ_onset)
+        return isapprox(
+            gradient(around_onset, backend, θ_onset), reference; rtol = 1.0e-6
+        )
+    end
+end
+
+@testitem "ForwardDiff: a fitted number in a child's function" setup = [
+    FittedInFunction,
+] tags = [:ad, :forwarddiff] begin
+    h = 1.0e-5
+    slopes = map(1:4) do i
+        step = [j == i ? h : 0.0 for j in 1:4]
+        (around_onset(θ_onset + step) - around_onset(θ_onset - step)) / 2h
+    end
+    @test ForwardDiff.gradient(around_onset, θ_onset) ≈ slopes rtol = 1.0e-5
+end
+
+@testitem "ReverseDiff: a fitted number in a child's function" setup = [
+    FittedInFunction,
+] tags = [:ad, :reversediff] begin
+    @test right_on("ReverseDiff (tape)")
+end
+
+@testitem "ReverseDiff compiled: a fitted number in a child's function" setup = [
+    FittedInFunction,
+] tags = [:ad, :reversediff_compiled] begin
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(around_onset, θ_onset))
+    @test_throws "cannot replay a compiled tape" ReverseDiff.gradient!(
+        zeros(4), tape, 1.1 .* θ_onset
+    )
+end
+
+@testitem "Mooncake reverse: a fitted number in a child's function" setup = [
+    FittedInFunction,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    @test right_on("Mooncake reverse")
+end
+
+@testitem "Mooncake forward: a fitted number in a child's function" setup = [
+    FittedInFunction,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    @test right_on("Mooncake forward")
+end
+
+@testitem "Enzyme reverse: a fitted number in a child's function" setup = [
+    FittedInFunction,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    @test right_on("Enzyme reverse")
+end
+
+@testitem "Enzyme forward: a fitted number in a child's function" setup = [
+    FittedInFunction,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    @test right_on("Enzyme forward")
+end
