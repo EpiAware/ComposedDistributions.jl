@@ -672,10 +672,11 @@ end
 ] begin
     using ADFixtures, ForwardDiff, ReverseDiff
 
-    function is_smooth(f, x)
+    function is_scored(f, x)
         try
-            return isfinite(f(x)) && all(isfinite, ForwardDiff.gradient(f, x))
-        catch
+            return isfinite(f(x))
+        catch e
+            e isa ArgumentError || rethrow()
             return false
         end
     end
@@ -684,12 +685,14 @@ end
         f = θ -> scenario.f(θ, data...)
         x = scenario.x
         points = filter(
-            p -> is_smooth(f, p), [
+            p -> is_scored(f, p), [
                 x, 1.7 .* x, [isodd(i) ? 2.5v : 0.4v for (i, v) in pairs(x)],
                 [isodd(i) ? 0.4v : 2.5v for (i, v) in pairs(x)],
             ]
         )
         @test length(points) > 1
+        # A score with a value has a gradient.
+        @test all(p -> all(isfinite, ForwardDiff.gradient(f, p)), points)
         for recorded in points
             tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
             for p in points
