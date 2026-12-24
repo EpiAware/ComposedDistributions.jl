@@ -199,7 +199,6 @@ function _child_rows(parent_rows::Vector{Int}, n::Int)
     return _ChildRows(rows, starts)
 end
 
-
 # Where each individual's parent is among the rows (`0` for an ancestor) and
 # which rows of `children` are its own, whether its children were followed,
 # and which outcome each potential child had (`0` for none seen). It is found
