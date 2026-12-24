@@ -123,9 +123,9 @@ function _day_record(tree, @nospecialize(record))
     size = get(row, :interval, missing)
     seen = Any[
         _event_obs(
-                e, get(row, e, missing), get(row, Symbol(e, :_lower), missing),
-                get(row, Symbol(e, :_upper), missing), size
-            ) for e in names
+            e, get(row, e, missing), get(row, Symbol(e, :_lower), missing),
+            get(row, Symbol(e, :_upper), missing), size
+        ) for e in names
     ]
     D = _follow_up(row)
     D isa Union{Nothing, Float64} || return nothing
@@ -734,8 +734,8 @@ function _planned_records(tree, records, counts)
     )
     patterns = length(unique(map(d -> d .== _NO_DAY, first.(distinct))))
     return held, groups -> _DayRecords{later, typeof(groups)}(
-        plan, groups, sum(values(people)), length(distinct), patterns
-    )
+            plan, groups, sum(values(people)), length(distinct), patterns
+        )
 end
 
 # The laws of a tree's steps, in the order of the events they lead to.
