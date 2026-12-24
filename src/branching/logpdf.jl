@@ -53,9 +53,19 @@ end
 
 # A tree read and checked once, as `group_records` keeps it.
 function _read_tree(b::Branching, tree::NamedTuple)
+    (; individuals, children, obs_time) = tree
+    iszero(_fitted(individuals, children, obs_time)) || _throw_read_fitted()
     index = _tree_index(b, tree)
-    table = _data_table(b, tree, index)
+    table = _DataTable(_data_table(b, tree, index))
     return (; table, index, births = Val(_observed(tree) === :births))
+end
+@noinline function _throw_read_fitted()
+    throw(
+        ArgumentError(
+            "`group_records` reads the times of a tree as data, so a fitted " *
+                "time is scored with `logpdf(b, tree)` instead"
+        )
+    )
 end
 
 @doc """
@@ -97,7 +107,7 @@ true
 - [`branching`](@ref), [`RecordGroups`](@ref)
 """
 function group_records(b::Branching, trees::AbstractVector)
-    read = [_read_tree(b, tree) for tree in trees]
+    read = [_read_tree(b, tree) for tree in _trees_as_data(trees)]
     types = unique(map(typeof, read))
     groups = map(types) do R
         rows = R[r for r in read if r isa R]
@@ -110,6 +120,9 @@ end
 function group_records(b::Branching, trees::AbstractVector{<:NamedTuple})
     return invoke(group_records, Tuple{Branching, AbstractVector}, b, trees)
 end
+# The trees, which a backend that cannot tell data from a fitted time refuses
+# to follow (see the Mooncake extension).
+_trees_as_data(trees) = trees
 
 function logpdf(b::Branching, records::RecordGroups)
     isempty(records.groups) && return 0.0
@@ -413,7 +426,20 @@ end
 
 # The scorer reads a tree's table and index one number at a time, so that a
 # backend that follows them never builds a derivative for a whole vector of
-# data.
+# data. A table that `group_records` read is held as data, which no backend
+# follows.
+struct _DataTable{T <: _TreeTable}
+    table::T
+end
+for f in (:_tree_size, :_obs_time)
+    @eval $f(t::_DataTable) = $f(t.table)
+end
+for f in (
+        :_horizon, :_course_record, :_course_covariates, :_child_covariates,
+        :_child_time,
+    )
+    @eval $f(t::_DataTable, i::Int) = $f(t.table, i)
+end
 _tree_size(table::_TreeTable) = length(table.birth)
 _horizon(table::_TreeTable, i::Int) = table.horizon[i]
 _course_record(table::_TreeTable, i::Int) = table.courses[i]
@@ -663,7 +689,10 @@ end
 # the density of each gap from time 0 and the chance that no further ancestor
 # had arrived by `obs_time`.
 _seeds_logpdf(::Union{Nothing, AbstractVector}, table, index) = 0.0
-function _seeds_logpdf(seeds::UnivariateDistribution, table::_TreeTable, index)
+function _seeds_logpdf(
+        seeds::UnivariateDistribution, table::Union{_TreeTable, _DataTable},
+        index
+    )
     prev = 0.0
     total = 0.0
     for t in _seed_times(table, index)
@@ -676,6 +705,7 @@ end
 
 # The birth times of the ancestors, in order.
 _seed_times(table::_TreeTable, index) = _seed_times(table.birth, index)
+_seed_times(t::_DataTable, index) = _seed_times(t.table, index)
 function _seed_times(birth::AbstractVector, index)
     return sort(birth[findall(iszero, index.parents)])
 end

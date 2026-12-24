@@ -548,6 +548,14 @@ end
     fitted_end(θ) = logpdf(
         law(θ[2]), merge(infections_tree(1.7), (obs_time = 2.3 + θ[1],))
     )
+    # Trees read by `group_records` are data, so reading one with a fitted
+    # time is an error on every backend, never a zero.
+    grouped_infections(θ) = logpdf(
+        law(θ[2]),
+        ComposedDistributions.group_records(
+            law(θ[2]), [infections_tree(θ[1])]
+        )
+    )
     θ_tree = [1.7, 5.0]
     function slopes(f)
         h = 1.0e-5
@@ -625,6 +633,69 @@ end
     active = Enzyme.set_runtime_activity(Enzyme.Forward)
     @test_throws "runtime activity" gradient(
         fitted_infections, AutoEnzyme(mode = active), θ_tree
+    )
+end
+
+@testitem "ForwardDiff: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :forwarddiff] begin
+    using ForwardDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        grouped_infections, AutoForwardDiff(), θ_tree
+    )
+end
+
+@testitem "ReverseDiff: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :reversediff] begin
+    using ReverseDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        grouped_infections, AutoReverseDiff(), θ_tree
+    )
+end
+
+@testitem "ReverseDiff compiled: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :reversediff_compiled] begin
+    using ReverseDiff
+    @test_throws "a fitted time in a branching tree" gradient(
+        grouped_infections, AutoReverseDiff(; compile = true), θ_tree
+    )
+end
+
+@testitem "Enzyme reverse: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using Enzyme
+    @test_throws "reads the times of a tree as data" gradient(
+        grouped_infections, AutoEnzyme(mode = Enzyme.Reverse), θ_tree
+    )
+end
+
+@testitem "Enzyme forward: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    using Enzyme
+    @test_throws "reads the times of a tree as data" gradient(
+        grouped_infections, AutoEnzyme(mode = Enzyme.Forward), θ_tree
+    )
+end
+
+@testitem "Mooncake reverse: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using Mooncake
+    @test_throws "Mooncake cannot follow `group_records`" gradient(
+        grouped_infections, AutoMooncake(config = nothing), θ_tree
+    )
+end
+
+@testitem "Mooncake forward: group_records refuses a fitted time" setup = [
+    FittedTreeAD,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using Mooncake
+    @test_throws "Mooncake cannot follow `group_records`" gradient(
+        grouped_infections, AutoMooncakeForward(), θ_tree
     )
 end
 
