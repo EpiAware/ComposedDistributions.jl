@@ -71,29 +71,28 @@ See also: [`RecordGroups`](@ref), [`since_first_event`](@ref),
 [`event_record`](@ref)
 """
 function group_records(tree, records::AbstractVector{<:NamedTuple})
-    counts = Dict{NamedTuple, Int}()
-    distinct = NamedTuple[]
-    for record in records
-        n = haskey(record, :count) ? _checked_count(record.count) : 1
-        n == 0 && continue
-        row = _settle(since_first_event(tree, _without_count(record)))
-        haskey(counts, row) || push!(distinct, row)
-        counts[row] = get(counts, row, 0) + n
-    end
-    times = [counts[row] for row in distinct]
-    planned = _planned_rows(tree, distinct, times)
+    all_times = Int[_count_of(record) for record in records]
+    rows, times = records[all_times .> 0], all_times[all_times .> 0]
+    planned = _planned_records(tree, rows, times)
     planned === nothing &&
-        return RecordGroups(_typed_groups(tree, distinct, times))
-    held, plan = planned
-    days = _DayRecords{_splits_later(typeof(tree))}(
-        plan, _typed_groups(tree, distinct[held], times[held])
-    )
-    return RecordGroups(
-        _typed_groups(tree, distinct[.!held], times[.!held]), days
-    )
+        return RecordGroups(_typed_groups(tree, rows, times))
+    held, days = planned
+    # A tree that only a plan scores needs no other form of its records.
+    others = _splits_later(typeof(tree)) ? () :
+        _typed_groups(tree, rows[held], times[held])
+    rest = _typed_groups(tree, rows[.!held], times[.!held])
+    return RecordGroups(rest, days(others))
 end
 # A member for each type of record, as `RecordGroups` describes.
-function _typed_groups(tree, distinct, counts)
+function _typed_groups(tree, records, times)
+    people = Dict{NamedTuple, Int}()
+    distinct = NamedTuple[]
+    for (record, n) in zip(records, times)
+        row = _settle(since_first_event(tree, _without_count(record)))
+        haskey(people, row) || push!(distinct, row)
+        people[row] = get(people, row, 0) + n
+    end
+    counts = Int[people[row] for row in distinct]
     groups = map(unique(map(typeof, distinct))) do T
         members = findall(row -> row isa T, distinct)
         rows, times = T[distinct[i] for i in members], counts[members]
@@ -109,12 +108,17 @@ function group_records(tree, table::NamedTuple)
 end
 
 function Base.show(io::IO, g::RecordGroups)
-    groups = g.days === nothing ? g.groups : (g.groups..., g.days.groups...)
-    total = sum(group -> sum(group.counts), groups; init = 0)
-    distinct = sum(group -> length(group.rows), groups; init = 0)
+    total = sum(group -> sum(group.counts), g.groups; init = 0)
+    distinct = sum(group -> length(group.rows), g.groups; init = 0)
+    patterns = length(g.groups)
+    if g.days !== nothing
+        total += g.days.n_people
+        distinct += g.days.n_distinct
+        patterns += g.days.n_patterns
+    end
     return print(
         io, "RecordGroups(", total, " records, ", distinct, " distinct, ",
-        length(groups), " patterns of missing dates)"
+        patterns, " patterns of missing dates)"
     )
 end
 

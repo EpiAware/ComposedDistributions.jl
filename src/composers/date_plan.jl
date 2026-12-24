@@ -100,23 +100,48 @@ function _splits_later(::Type{T}) where {T}
     return any(e -> e > 1 && count(==(e), before) > 1, before)
 end
 
-# `row` in whole days, and the width of a day, or `nothing` when its dates are
-# not all known to the same width, a whole number of them apart.
-function _day_record(tree, row)
-    E = Val(_flat_event_names(tree))
-    _is_event_record(E, Val(_value_names(tree)), typeof(row)) || return nothing
-    seen = _event_observations(E, row)::Tuple
+# A record whose type does not say which fields are missing, without its count.
+# Neither this nor what reads it compiles again for each pattern of missing
+# dates, of which there can be hundreds.
+function _loose(@nospecialize(record))
+    names = filter(!=(:count), fieldnames(typeof(record)))
+    fields = Any[getfield(record, k) for k in names]
+    return NamedTuple{names, NTuple{length(names), Any}}(Tuple(fields))
+end
+function _count_of(@nospecialize(record))
+    :count in fieldnames(typeof(record)) || return 1
+    return _checked_count(getfield(record, :count))
+end
+
+# `record` in whole days, and the width of a day, or `nothing` when its dates
+# are not all known to the same width, a whole number of them apart.
+function _day_record(tree, @nospecialize(record))
+    names = _flat_event_names(tree)
+    row = _loose(record)
+    _is_event_record(Val(names), Val(_value_names(tree)), typeof(row)) ||
+        return nothing
+    size = get(row, :interval, missing)
+    seen = Any[
+        _event_obs(
+                e, get(row, e, missing), get(row, Symbol(e, :_lower), missing),
+                get(row, Symbol(e, :_upper), missing), size
+            ) for e in names
+    ]
     D = _follow_up(row)
     D isa Union{Nothing, Float64} || return nothing
     first(seen) isa _Window{Float64} || return nothing
-    _check_first_window(seen)
-    _check_follow_up(seen, D)
-    D === nothing || isfinite(D) || return nothing
     start, width = first(seen).lo, first(seen).hi - first(seen).lo
-    days = map(o -> _whole_days(o, start, width), seen)
-    any(isnothing, days) && return nothing
+    isfinite(start) && isfinite(width) || return nothing
     follow_up = D === nothing ? NaN : (D - start) / width
-    return width, _DayRecord(collect(Int, days), follow_up)
+    isinf(follow_up) && return nothing
+    days = Int[]
+    for o in seen
+        day = _whole_days(o, start, width)
+        day === nothing && return nothing
+        day == _NO_DAY || _check_follow_up((o,), D)
+        push!(days, day)
+    end
+    return width, _DayRecord(days, follow_up)
 end
 _whole_days(::_Unseen, start, width) = _NO_DAY
 _whole_days(o, start, width) = nothing
@@ -669,33 +694,48 @@ end
 # --- planned records of a tree -----------------------------------------------
 
 # The records of a tree that a plan holds. `groups` are the same records in the
-# form that scores one at a time, for a law the plan is not right for.
+# form that scores one at a time, for a law the plan is not right for. A tree
+# that splits `later` has none, as only a plan scores it. The numbers are
+# for `show`.
 struct _DayRecords{later, G <: Tuple}
     plan::_DatePlan
     groups::G
+    n_people::Int
+    n_distinct::Int
+    n_patterns::Int
 end
-_DayRecords{later}(plan, groups::G) where {later, G} =
-    _DayRecords{later, G}(plan, groups)
 
 # From this many distinct records on, a plan is faster on every backend.
 const _PLANNED_RECORDS = 20
 
-# Which of `rows` a plan holds, as a `Bool` for each, with the plan; or
-# `nothing` when there is no plan.
-function _planned_rows(tree, rows, counts)
+# Which of `records` a plan holds, as a `Bool` for each, and those records as a
+# function of their typed groups; or `nothing` when there is no plan.
+function _planned_records(tree, records, counts)
     before = _events_before(typeof(tree))
-    before === nothing && return nothing
     # One step alone shares more, by its windows.
-    length(before) > 2 || return nothing
-    found = map(row -> _day_record(tree, row), rows)
+    (before === nothing || length(before) <= 2) && return nothing
+    found = Any[_day_record(tree, record) for record in records]
     first_found = findfirst(!isnothing, found)
     first_found === nothing && return nothing
     width = first(found[first_found])
-    held = map(d -> d !== nothing && first(d) ≈ width, found)
-    count(held) < _PLANNED_RECORDS && !_splits_later(typeof(tree)) &&
-        return nothing
-    records = _DayRecord[last(d) for d in found[held]]
-    return held, _date_plan(before, records, counts[held], width)
+    held = Bool[d !== nothing && first(d) ≈ width for d in found]
+    people = Dict{Tuple{Vector{Int}, Float64}, Int}()
+    for i in findall(held)
+        (; days, follow_up) = last(found[i])
+        key = (days, follow_up)
+        people[key] = get(people, key, 0) + counts[i]
+    end
+    later = _splits_later(typeof(tree))
+    later || length(people) >= _PLANNED_RECORDS || return nothing
+    distinct = sort!(collect(keys(people)); lt = isless)
+    plan = _date_plan(
+        before, [_DayRecord(d...) for d in distinct],
+        [people[d] for d in distinct], width
+    )
+    patterns = length(unique(map(d -> d .== _NO_DAY, first.(distinct))))
+    return held, groups -> _DayRecords{later, typeof(groups)}(
+        plan, groups, sum(values(people)), length(distinct), patterns
+    )
 end
 
 # The laws of a tree's steps, in the order of the events they lead to.
