@@ -194,7 +194,7 @@ end
     # rand returns the named event record; logpdf round-trips it.
     rng = MersenneTwister(20240303)
     rec = rand(rng, res)
-    @test keys(rec) == (:event_1, :death, :disch)
+    @test keys(rec) == (:origin, :death, :disch)
     @test isfinite(logpdf(res, rec))
     # The count form draws a vector of records scoring as the row sum.
     recs = rand(rng, res, 8)
@@ -271,7 +271,7 @@ end
     # rand returns the winning cause's record; logpdf round-trips it.
     rng = MersenneTwister(20240404)
     rec = rand(rng, comp)
-    @test keys(rec) == (:event_1, :death, :recover)
+    @test keys(rec) == (:origin, :death, :recover)
     @test isfinite(logpdf(comp, rec))
 
     # Monte-Carlo the race: the empirical winner frequency matches the DERIVED

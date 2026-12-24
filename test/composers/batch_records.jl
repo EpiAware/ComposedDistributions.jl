@@ -244,12 +244,12 @@ end
     rng = Xoshiro(3)
     drawn = [rand(rng, res) for _ in 1:20]
     followed = [
-        (event_1 = 0.0, death = 4.0, recover = missing, obs_time = 10.0),
-        (event_1 = 1.0, death = missing, recover = missing, obs_time = 6.0),
+        (origin = 0.0, death = 4.0, recover = missing, obs_time = 10.0),
+        (origin = 1.0, death = missing, recover = missing, obs_time = 6.0),
     ]
     windowed = [
-        (event_1 = 0.0, death = 5.0, recover = missing, interval = 1.0),
-        (event_1 = 2.0, death = missing, recover = 4.0, interval = 1.0),
+        (origin = 0.0, death = 5.0, recover = missing, interval = 1.0),
+        (origin = 2.0, death = missing, recover = 4.0, interval = 1.0),
     ]
     for node in (res, cmp), rows in (drawn, followed, windowed)
         by_row = sum(r -> logpdf(node, r), rows)

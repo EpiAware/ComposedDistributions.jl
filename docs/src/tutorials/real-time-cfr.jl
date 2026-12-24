@@ -50,11 +50,10 @@ death = [d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies)]
 # `interval = 1`: a day `d` means the event happened in `[d, d + 1)`.
 # A death after `T` is not yet seen, so its field is `missing`, and
 # `obs_time = T` marks the end of follow-up.
-# Records with the same onset and death days are identical, so they are
-# counted once and weighted.
+# Cases with the same onset and death days share one record, and `count` says how many there are.
 #
 # The record's fields are the node's [`event_names`](@ref): the origin
-# `event_1` (onset) and one field per outcome.
+# `origin` (onset) and one field per outcome.
 
 model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => no_event())
 event_names(model_of(true_cfr, true_delay))
@@ -68,11 +67,8 @@ function records_at(T)
     end
     return [
         (
-            (
-                event_1 = k[1], death = k[2], recover = missing,
-                interval = 1.0, obs_time = Float64(T),
-            ),
-            c,
+            origin = k[1], death = k[2], recover = missing,
+            interval = 1.0, obs_time = Float64(T), count = c,
         ) for (k, c) in counts
     ]
 end
@@ -96,7 +92,7 @@ function model(θ)
     return model_of(cfr, Gamma(exp(θ[2]), exp(θ[3])))
 end
 
-negloglik(θ, records) = -sum(c * logpdf(model(θ), r) for (r, c) in records)
+negloglik(θ, records) = -logpdf(model(θ), records)
 
 # ## Fitting at one cut-off
 #
@@ -107,8 +103,8 @@ function fit_at(T)
     f = OptimizationFunction(negloglik, Optimization.AutoForwardDiff())
     problem = OptimizationProblem(f, [0.0, log(2.0), log(5.0)], records)
     θ = solve(problem, LBFGS()).u
-    deaths = sum((c for (r, c) in records if r.death !== missing); init = 0)
-    cases = sum(c for (_, c) in records)
+    deaths = sum((r.count for r in records if r.death !== missing); init = 0)
+    cases = sum(r -> r.count, records)
     return (
         T = T, naive = deaths / cases, fitted = 1 / (1 + exp(-θ[1])),
         mean_delay = exp(θ[2] + θ[3]),
@@ -177,7 +173,7 @@ function age_records_at(T)
     return [
         (
             (
-                event_1 = floor(o), death = dt < T ? floor(dt) : missing,
+                origin = floor(o), death = dt < T ? floor(dt) : missing,
                 recover = missing, interval = 1.0, obs_time = Float64(T),
             ),
             a,

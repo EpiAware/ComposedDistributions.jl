@@ -1,8 +1,20 @@
 # Records sorted by which of their fields are missing, so that a fit scores
 # records of one type at a time.
 
-# `groups` is a tuple of `(; rows, counts)`: distinct records of one concrete
-# type and how often each occurs. Each keeps its own type in the tuple.
+@doc raw"""
+    RecordGroups
+
+What [`group_records`](@ref) returns, for `logpdf`.
+
+The type is public so that a fitting package can give grouped records a method
+of its own.
+
+# Fields
+- `groups`: a tuple of `(; rows, counts)`, the distinct records of one concrete
+  type and how often each occurs.
+
+See also: [`group_records`](@ref)
+"""
 struct RecordGroups{G <: Tuple}
     groups::G
 end
@@ -12,12 +24,13 @@ end
 
 The records sorted by which of their dates are missing, with repeats counted.
 
-What it returns is only for `logpdf`:
+The result is only meant to be passed to `logpdf`.
 `logpdf(tree, group_records(tree, records))` is the score of `records`, up to
 rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
 It also lets every automatic differentiation backend take records that differ in
 what is missing.
+A record's `count` is how many people have it.
 Each record is first measured from its first event
 ([`since_first_event`](@ref)), so the same delays on different dates are scored
 once and counted twice.
@@ -45,15 +58,18 @@ ComposedDistributions.group_records(tree, records)
 RecordGroups(3 records, 2 distinct, 2 patterns of missing dates)
 ```
 
-See also: [`since_first_event`](@ref), [`event_record`](@ref)
+See also: [`RecordGroups`](@ref), [`since_first_event`](@ref),
+[`event_record`](@ref)
 """
 function group_records(tree, records::AbstractVector{<:NamedTuple})
     counts = Dict{NamedTuple, Int}()
     distinct = NamedTuple[]
     for record in records
-        row = _settle(since_first_event(tree, record))
+        n = haskey(record, :count) ? _checked_count(record.count) : 1
+        n == 0 && continue
+        row = _settle(since_first_event(tree, _without_count(record)))
         haskey(counts, row) || push!(distinct, row)
-        counts[row] = get(counts, row, 0) + 1
+        counts[row] = get(counts, row, 0) + n
     end
     types = unique(map(typeof, distinct))
     groups = map(types) do T

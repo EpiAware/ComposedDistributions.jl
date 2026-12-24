@@ -1,24 +1,8 @@
-# Numeric `Distributions.quantile` for the one_of composers (`Resolve` /
-# `Compete`): their marginal -- a branch-weighted mixture, resp. a
-# racing-hazard `min` -- has no closed-form inverse cdf in general, so the
-# quantile is found by inverting `cdf` numerically.
-#
-# The inversion is a BRACKETED ROOT FIND (bisection on the monotone cdf), not
-# a derivative-free optimisation. An optimiser (e.g. Nelder-Mead over the
-# squared log-odds residual) can stall inside a single slow objective
-# evaluation, and a wall-clock bound such as Optim's `time_limit` cannot help:
-# it is only checked BETWEEN iterations. A cdf is monotone non-decreasing, so
-# its inverse is a root find, and a bracketed root find terminates in a step
-# count fixed by the bracket and the floating-point resolution -- by
-# construction, whatever the node. It is also more accurate (machine precision
-# rather than a solver's tolerance) and needs no optimisation dependency.
-
-# The bracketing and bisection are ConvolvedDistributions' shared
-# `cdf_bracket_quantile`: it grows a bracket from the support by doubling (no
-# `mean`-based start, which for a `Compete` is itself a quadrature calling
-# `quantile`, and is `NaN`/`Inf` for a heavy-tailed cause), then bisects
-# the monotone cdf. The halving count resolves any finite bracket below the gap
-# between adjacent floats.
+# The quantile of a race or a split, which has no closed form. The cdf is
+# inverted by ConvolvedDistributions' `cdf_bracket_quantile`: it grows a bracket
+# from the support by doubling, not from the `mean`, which for a race is an
+# integral that itself asks for a quantile. Bisection then ends in a fixed
+# number of steps, enough to resolve any finite bracket to adjacent floats.
 const _QUANTILE_BISECT_STEPS = 100
 
 function _one_of_quantile(d, p::Real)

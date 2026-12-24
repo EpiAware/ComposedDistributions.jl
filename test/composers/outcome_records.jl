@@ -29,7 +29,7 @@ end
     OutcomeRecordTrees,
 ] begin
     x = (contact = (transmit = missing, isolate = 1.29), onset = 3.73)
-    joint = logpdf(race, (event_1 = 0.0, transmit = missing, isolate = 1.29))
+    joint = logpdf(race, (origin = 0.0, transmit = missing, isolate = 1.29))
     @test logpdf(contacts, x) ≈ joint + logpdf(onset, 3.73)
     # A plain time is scored marginal over the cause.
     marginal = logpdf(contacts, (contact = 1.29, onset = 3.73))
@@ -65,7 +65,7 @@ end
     @test keys(r) == (:x_c, :x_o, :y)
     @test keys(r.x_c) == (:transmit, :isolate)
     @test logpdf(tree, r) ≈
-        logpdf(race, merge((event_1 = 0.0,), r.x_c)) + logpdf(onset, r.x_o) +
+        logpdf(race, merge((origin = 0.0,), r.x_c)) + logpdf(onset, r.x_o) +
         logpdf(admit, r.y)
 end
 

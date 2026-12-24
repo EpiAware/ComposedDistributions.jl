@@ -2896,15 +2896,21 @@ _composer_child_node(::Any, ::Symbol) = nothing
 
 The *flat* event names of a composed distribution.
 
-`event_names(d)` returns the tuple of event names in flat depth-first order:
-the root origin event followed by one target event per leaf edge.
-An inner composer's events are exposed, so `compose((path = [a, b],))` lists the
-inner `(:onset, ...)` events rather than just the `(:path,)` edge. Event names
-are derived from the edge names (an edge `:onset_admit` gives origin `:onset` and
-target `:admit`). An edge name that is not two words joined by an underscore,
-such as `:onset` or the default `:step_1`, contributes `:event_i`. These event
-names key a data row, distinct from the nested edge/child structure of
-[`event_tree`](@ref) (whose first level is the top-level child names).
+`event_names(d)` returns the tuple of event names in flat depth-first order: the
+first event, then the event that each step ends in.
+They are the fields of a record of event times.
+
+A step names the event it ends in:
+- `:onset_admit` runs from `:onset` to `:admit`
+- any other name, such as `:report`, is the event itself
+- a step with a default name, as in `sequential(a, b)`, ends in `:event_1`,
+  `:event_2` and so on
+
+The first event is `:origin`, unless a first step of the form `:onset_admit`
+names it.
+The steps of an inner tree are listed, and its own name is not.
+Two steps that end in an event of one name are an error, because a record could
+not tell them apart.
 
 # Examples
 ```jldoctest
@@ -2919,13 +2925,27 @@ event_names(tree)
 (:onset, :admit, :death)
 ```
 
+```jldoctest
+using ComposedDistributions, Distributions
+
+tree = parallel(
+    :report => LogNormal(1.0, 0.5),
+    :path => sequential(:admit => LogNormal(1.5, 0.4), :death => Gamma(2.0, 1.0))
+)
+event_names(tree)
+
+# output
+
+(:origin, :report, :admit, :death)
+```
+
 # See also
 - [`event_tree`](@ref): the *nested* tree of event names
 - [`event`](@ref): fetch a child or subtree by name path
 - [`composed_to_table`](@ref): the flat structural table
 """
 function event_names(d::Union{Sequential, Parallel, AbstractOneOf})
-    return _flat_event_names(d)
+    return _check_event_names(_flat_event_names(d))
 end
 # A `Choose` has no single flat layout (the active alternative is
 # data-selected), so its flat event names are its alternative names.

@@ -33,7 +33,7 @@ end
 
     p = parallel(:admit => Gamma(2.0, 1.0), :notif => LogNormal(1.0, 0.5))
     @test length(p) == 2
-    @test event_names(p) == (:event_1, :event_2, :event_3)
+    @test event_names(p) == (:origin, :admit, :notif)
     x = [1.2, 2.3]
     @test logpdf(p, x) ≈ logpdf(Gamma(2.0, 1.0), 1.2) +
         logpdf(LogNormal(1.0, 0.5), 2.3)
@@ -1025,7 +1025,7 @@ end
     # compact pair.
     rec = rand(rng, r)
     @test rec isa NamedTuple
-    @test keys(rec) == (:event_1, :event, :none)
+    @test keys(rec) == (:origin, :event, :none)
     # The default-RNG keyword form returns the same `(name, time)` pair shape.
     pair = rand(r; outcome = true)
     @test pair isa Tuple && pair[1] isa Symbol
@@ -1046,8 +1046,8 @@ end
     rng = MersenneTwister(1)
     rec = rand(rng, r)
     @test rec isa NamedTuple
-    @test keys(rec) == event_names(r) == (:event_1, :death, :disch)
-    @test rec.event_1 == 0.0
+    @test keys(rec) == event_names(r) == (:origin, :death, :disch)
+    @test rec.origin == 0.0
     present = filter(n -> rec[n] !== missing, (:death, :disch))
     @test length(present) == 1
     i = present[1] == :death ? 1 : 2
@@ -1066,8 +1066,8 @@ end
     # cause-resolved sub-density (no branch-prob term).
     c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     crec = rand(MersenneTwister(5), c)
-    @test keys(crec) == (:event_1, :death, :recover)
-    @test crec.event_1 == 0.0
+    @test keys(crec) == (:origin, :death, :recover)
+    @test crec.origin == 0.0
     win = filter(n -> crec[n] !== missing, (:death, :recover))[1]
     j = win == :death ? 1 : 2
     t = crec[win]
@@ -1751,4 +1751,16 @@ end
     delays = Tuple{Gamma{Float64}, LogNormal{Float64}}
     @test Base.infer_return_type(sequential, args) <: Sequential{<:Any, delays}
     @test Base.infer_return_type(parallel, args) <: Parallel{<:Any, delays}
+end
+
+@testitem "a bug in a delay is not hidden" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: _try_or
+
+    # What a delay cannot give has a stand-in; a mistake in its code does not.
+    @test _try_or(() -> std(:not_a_delay), 1.0) == 1.0
+    @test _try_or(() -> error("gave up"), 1.0) == 1.0
+    @test _try_or(() -> throw(DomainError(1)), 1.0) == 1.0
+    @test_throws UndefVarError _try_or(() -> not_defined_anywhere, 1.0)
+    @test_throws BoundsError _try_or(() -> [1.0][2], 1.0)
 end

@@ -27,12 +27,10 @@ function _is_positional_edge_name(name::Symbol)
 end
 
 # Split an underscore-joined edge name `:onset_admit` into its
-# `(:onset, :admit)` origin/target event names. A name with no single internal
-# split (or a positional default) has no derivable split and returns `nothing`,
-# so the caller falls back to positional event names. This is the underscored
-# ("_" separator) event/value namespace, distinct from the dotted ("."
-# separator) parameter-path namespace (`_join_path` / `_split_edge` in
-# introspection.jl).
+# `(:onset, :admit)` origin/target event names, or `nothing` for a name that is
+# not of that form. This is the underscored ("_" separator) event/value
+# namespace, distinct from the dotted ("." separator) parameter-path namespace
+# (`_join_path` / `_split_edge` in introspection.jl).
 function _split_edge_name(name::Symbol)
     _is_positional_edge_name(name) && return nothing
     s = string(name)
@@ -40,6 +38,14 @@ function _split_edge_name(name::Symbol)
     length(parts) == 2 || return nothing
     (isempty(parts[1]) || isempty(parts[2])) && return nothing
     return (Symbol(parts[1]), Symbol(parts[2]))
+end
+
+# The event a step ends in: `admit` for `:onset_admit`, the step's own name when
+# it is not of that form, and a number for a default name.
+function _target_event(edge_name::Symbol, counter)
+    _is_positional_edge_name(edge_name) && return _next_event_name(counter)
+    split = _split_edge_name(edge_name)
+    return split === nothing ? edge_name : split[2]
 end
 
 # --- flat event-name layout for a tree --------------------------------------
@@ -55,12 +61,13 @@ the `composed_to_table` pre-order walk; edge names are read from the parent
 composer's `names` field (a leaf edge does not store its own name), so each
 child is visited paired with its edge name.
 
-Event names are derived from the composer's edge names (an edge
-`:onset_admit` gives origin `:onset` and target `:admit`); an edge with a
-positional default name (`:step_i` / `:branch_i`) contributes the positional
-event name `:event_i` instead. These event names key a data row (a linelist
-column is an event time), distinct from the edge names
-([`component_names`](@ref) / the parameter inventory).
+A step names the event it ends in: `:onset_admit` gives the origin `:onset` and
+the target `:admit`, and any other name, such as `:report`, is the target
+itself.
+The origin is `:origin` when no step names it, and a step with a default name
+(`:step_i` / `:branch_i`) ends in `:event_i`.
+These event names key a data row (a linelist column is an event time), distinct
+from the edge names ([`component_names`](@ref) / the parameter inventory).
 """
 function _flat_event_names(d::Union{Sequential, Parallel})
     return _event_names_of(typeof(d))
@@ -71,16 +78,34 @@ end
 Base.@assume_effects :foldable function _event_names_of(::Type{T}) where {T}
     names = Symbol[]
     counter = Ref(0)
-    origin = _root_origin_name(T, counter)
+    origin = something(_root_origin_name(T), :origin)
     push!(names, origin)
     _walk_targets!(names, T, origin, counter)
     return Tuple(names)
 end
 
-# A standalone `Resolve` node has only a positional origin; its outcome event
-# names anchor at the parent event when nested (see `_walk_edge!` below), so on
-# its own it exposes the origin plus one slot per outcome named by its outcomes.
-_flat_event_names(c::AbstractOneOf) = (:event_1, component_names(c)...)
+# A one_of node on its own has no step to name its origin; nested, its outcomes
+# anchor at the parent event (see `_walk_edge!` below).
+_flat_event_names(c::AbstractOneOf) = (:origin, component_names(c)...)
+
+# The names that two events of a tree share, which a record cannot tell apart.
+function _repeated_events(names)
+    return Tuple(unique(filter(e -> count(==(e), names) > 1, collect(names))))
+end
+@noinline function _throw_repeated_events(repeated)
+    throw(
+        ArgumentError(
+            "more than one step of this tree ends in " *
+                "$(join(repr.(repeated), ", ")), so a record of event times " *
+                "cannot tell them apart; give each step a name of its own"
+        )
+    )
+end
+function _check_event_names(names)
+    repeated = _repeated_events(names)
+    isempty(repeated) || _throw_repeated_events(repeated)
+    return names
+end
 
 # The type-level view of a node the walks read: its child names and the types
 # of its children, outcomes, default alternative or reference.
@@ -92,16 +117,17 @@ _outcome_types(::Type{T}) where {T} = Tuple(fieldtype(T, :delays).parameters)
 _default_alternative(::Type{T}) where {T <: Choose} =
     first(fieldtype(T, :alternatives).parameters)
 
-# The root origin event name E_0: derived from the first edge's name split, else
-# positional. For a `Sequential` the first edge is `components[1]`; for a
-# `Parallel` it is the first branch. A nested first child recurses to its own
-# first edge.
-function _root_origin_name(
-        ::Type{T}, counter
-    ) where {T <: Union{Sequential, Parallel}}
-    pair = _root_origin_name_or_nothing(T)
-    pair === nothing && return _next_event_name(counter)
-    return pair
+# The root origin event name, from the first step of a chain or the first branch
+# that names it, or `nothing`. A nested child recurses to its own first step.
+function _root_origin_name(::Type{T}) where {T <: Sequential}
+    return _edge_origin_pair(_node_names(T)[1], _child_types(T)[1])
+end
+function _root_origin_name(::Type{T}) where {T <: Parallel}
+    for (name, C) in zip(_node_names(T), _child_types(T))
+        origin = _edge_origin_pair(name, C)
+        origin === nothing || return origin
+    end
+    return nothing
 end
 
 # The origin event name implied by an edge: the first half of a split edge name,
@@ -113,18 +139,13 @@ end
 function _edge_origin_pair(
         edge_name::Symbol, ::Type{C}
     ) where {C <: Union{Sequential, Parallel}}
-    return _root_origin_name_or_nothing(C)
+    return _root_origin_name(C)
 end
 # A nested `Choose` as a first edge derives its origin from the edge name split
 # (a leaf alternative) or its default alternative's own first edge (a composer
 # alternative); the alternatives share the slot layout, so the default names it.
 function _edge_origin_pair(edge_name::Symbol, ::Type{C}) where {C <: Choose}
     return _edge_origin_pair(edge_name, _default_alternative(C))
-end
-function _root_origin_name_or_nothing(
-        ::Type{T}
-    ) where {T <: Union{Sequential, Parallel}}
-    return _edge_origin_pair(_node_names(T)[1], _child_types(T)[1])
 end
 
 # Append the target event(s) of each edge of composer `T` hanging off `origin`.
@@ -149,15 +170,13 @@ function _walk_targets!(
 end
 
 # Append one edge's target event(s) and return the edge's terminal event name
-# (what a following chain step hangs off). A leaf edge pushes its single target
-# (the second half of its split name, else positional); a nested composer
-# recurses and returns its terminal (its last leaf for a chain, the shared
-# origin for a parallel).
+# (what a following chain step hangs off). A leaf edge pushes its single target;
+# a nested composer recurses and returns its terminal (its last leaf for a
+# chain, the shared origin for a parallel).
 function _walk_edge!(
         names, edge_name::Symbol, ::Type, origin::Symbol, counter
     )
-    split = _split_edge_name(edge_name)
-    target = split === nothing ? _next_event_name(counter) : split[2]
+    target = _target_event(edge_name, counter)
     push!(names, target)
     return target
 end
@@ -257,17 +276,31 @@ end
 # reserved (non-event) fields, so every record scorer matches rows by name the
 # same way.
 
-# Reserved row fields that are not events: a multiplicity weight (`weight` /
-# `count`), a per-record observation horizon (`obs_time`, the
-# follow-up cut-off), a per-record δ-bounded
-# observation-window width (`obs_window`, which adds a lower edge a width δ
-# below the horizon, giving the finite window `[obs_time - δ, obs_time]`), and a
-# per-record Resolve branch-probability override (`branch_probs`) that rides a
-# nested-Resolve tree row and is excluded from by-name event matching.
-const _RESERVED_ROW_FIELDS = (
-    :weight, :count, :obs_time, :obs_window, :interval, :branch_probs,
-    :branch_prob,
-)
+# Record fields that are not events. `reserved_record_fields` says what each is.
+const _RESERVED_ROW_FIELDS = (:count, :obs_time, :obs_window, :interval)
+
+# A record with a `count` stands for that many people with the same record, so
+# its score is multiplied by it. No people score zero, even with a record that
+# cannot happen.
+function _counted_logpdf(d, x::NamedTuple)
+    n = _checked_count(x.count)
+    return n * ((n > 0) * logpdf(d, _without_count(x)))
+end
+function _checked_count(n)
+    n isa Real && isfinite(n) && isinteger(n) && n >= 0 || _throw_count(n)
+    return Int(n)
+end
+@noinline function _throw_count(n)
+    throw(
+        ArgumentError(
+            "a record's `count` must be a whole number of people, zero or " *
+                "more; got $(repr(n))"
+        )
+    )
+end
+@generated function _without_count(x::NamedTuple{K}) where {K}
+    return :(NamedTuple{$(filter(!=(:count), K))}(x))
+end
 
 @doc raw"""
 The reserved per-record field names in a scoring row.
@@ -278,8 +311,8 @@ instead of being treated as events, and every other field must be an event of
 the tree. Returned as a `Tuple` of `Symbol`s. Each reserved field, with its
 owner, type, default and when it is read:
 
-- `weight` / `count` (the scorer; `Real`; default `1`, unweighted): read when a
-  row carries a multiplicity.
+- `count` (every record scorer; a whole number; default `1`): how many people
+  have this record. Its score is multiplied by it.
 - `obs_time` (the record scorer; `Real`; default none): the record's follow-up
   time `D`. An event observed after it is an error, and a node with no outcome
   by `D` is right censored there: it scores the probability that no outcome has
@@ -292,8 +325,6 @@ owner, type, default and when it is read:
 - `interval` (the event-time scorer; `Real`; default none): the width of each
   exact event time's window, so a time `t` means the window `[t, t + interval)`
   (daily data has `interval = 1`).
-- `branch_probs` / `branch_prob` (a nested `Resolve`; probabilities; default the
-  node's own): read when a row overrides a Resolve's branch split.
 
 The covariate context read by a [`Varying`](@ref) leaf is a separate namespace:
 a single flat bag keyed by bare covariate name (`Context(time = 4.0)`), shared
@@ -312,7 +343,7 @@ reserved_record_fields()
 
 # output
 
-(:weight, :count, :obs_time, :obs_window, :interval, :branch_probs, :branch_prob)
+(:count, :obs_time, :obs_window, :interval)
 ```
 
 # See also
