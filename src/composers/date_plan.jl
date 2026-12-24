@@ -203,11 +203,12 @@ end
 
 # --- the points in a day -----------------------------------------------------
 
-# The points of a day, as parts of it, and their weights. What follows an event
+# The `points` of a day, as parts of it, and their weights. What follows an event
 # can change like a root near either end of its day, so the points are those of
-# a Gauss rule in `t`, for a time `sin(pi * t / 2)^2`, which crowd to the ends.
+# a Gauss rule in `t`, for a time `sin(pi * t / 2)^2`, which crowd to the ends. `places` are their `t`.
 # Between the points a value is the polynomial in `t` through them.
 struct _DayRule
+    places::Vector{Float64}
     points::Vector{Float64}
     weights::Vector{Float64}
     # For a step that ends on the day it starts, whose density begins between
@@ -227,7 +228,7 @@ function _day_rule()
     weights = w ./ 2 .* (pi / 2) .* sin.(pi .* ts)
     near = _near_matrix(ts, points, 0, false)
     steep = ntuple(h -> _near_matrix(ts, points, h - 1, true), 2)
-    return _DayRule(points, weights, near, steep)
+    return _DayRule(ts, points, weights, near, steep)
 end
 function _near_matrix(ts, points, days, steep)
     N = length(ts)
@@ -237,11 +238,17 @@ function _near_matrix(ts, points, days, steep)
     adds = zeros(Q, N, N)
     for j in 1:N, i in 1:N, q in 1:Q
         t = _day_place(times[q, i] + points[i] - days)
-        others = (k for k in 1:N if k != j)
-        basis = prod(k -> (t - ts[k]) / (ts[j] - ts[k]), others)
-        adds[q, i, j] = rules[i][2][q] * basis
+        adds[q, i, j] = rules[i][2][q] * _through_points(j, t, ts)
     end
     return times, adds
+end
+# At `t`, the polynomial that is one at point `j` and zero at the others.
+function _through_points(j, t, ts = _DAY_RULE.places)
+    value = one(t)
+    for k in eachindex(ts)
+        k == j || (value *= (t - ts[k]) / (ts[j] - ts[k]))
+    end
+    return value
 end
 # Times since a step's start over a day that begins `from` after it, in two
 # halves so that they crowd to the start and to the end of the day.
@@ -268,10 +275,15 @@ function _step_values(law, width, step::_StepDays)
     scales = N * N * length(days) + N * (length(last_days) + length(waits))
     near = _near_rules(_plain(law), width)
     for (s, day) in enumerate(days)
-        cells = (N * N * (s - 1) + 1):(N * N * s)
-        out[scales + s] = 0 <= day < length(near) ?
-            _near_cells!(view(out, cells), log_density, near[day + 1]...) :
-            _far_cells!(view(out, cells), log_density, day)
+        cells = view(out, (N * N * (s - 1) + 1):(N * N * s))
+        from, to = width * (day - 1), width * (day + 1)
+        out[scales + s] = if _next_jump(_plain(law), from, to) < to
+            _cut_cells!(cells, law, width, log_density, day)
+        elseif 0 <= day < length(near)
+            _near_cells!(cells, log_density, near[day + 1]...)
+        else
+            _far_cells!(cells, log_density, day)
+        end
     end
     from = N * N * length(days)
     for (s, day) in enumerate(last_days)
@@ -345,12 +357,81 @@ function _near_cells!(out, log_density::F, times, adds) where {F}
     return peak
 end
 
+# `f(x, edge)` over the times at which a law's density jumps, its ends included,
+# with `x` the last result.
+function _over_jumps(f::F, x, law) where {F}
+    for edges in (_inner_edges(law)..., _shortest(law), _longest(law))
+        # A law's edges can be numbers or a vector of them.
+        for edge in edges
+            0 < _break_value(edge) < Inf && (x = f(x, edge))
+        end
+    end
+    return x
+end
+function _over_jumps(f::F, x, law::MixtureModel) where {F}
+    for d in components(law)
+        x = _over_jumps(f, x, d)
+    end
+    return x
+end
+# The first jump between `from` and `to`, or `to`. It is the law's own number,
+# so it carries the law's derivative.
+function _next_jump(law, from, to::T) where {T}
+    return _over_jumps(to, law) do next, edge
+        from < edge < next ? T(edge) : next
+    end
+end
+
+# A day in which the density jumps, cut at each jump.
+function _cut_cells!(out, law, width, log_density::F, day) where {F}
+    N = _DAY_POINTS
+    peak = -Inf
+    over_day(i, x, w) = peak = max(peak, _break_value(log_density(x)))
+    _over_cuts(over_day, eltype(out), law, width, day)
+    peak == -Inf && return peak
+    top = peak
+    _over_cuts(eltype(out), law, width, day) do i, x, w
+        density = w * exp(log_density(x) - top)
+        t = _day_place(x + _DAY_RULE.points[i] - day)
+        for j in 1:N
+            out[i + N * (j - 1)] += density * _through_points(j, t)
+        end
+        return nothing
+    end
+    return peak
+end
+# `f(i, x, w)` for each time `x` and weight `w` of a step from point `i` to the
+# day. The times crowd to both ends of each piece between two jumps, and closer
+# to a start at zero, where the density begins.
+function _over_cuts(f::F, ::Type{T}, law, width, day) where {F, T}
+    (; points, weights) = _DAY_RULE
+    steep = _is_steep(_plain(law))
+    for (i, u) in enumerate(points)
+        lo, stop = T(max(day - u, 0)), T(day - u + 1)
+        while lo < stop
+            hi = _next_jump(law, lo * width, stop * width) / width
+            next = hi
+            if _break_value(lo) == 0
+                hi = (lo + hi) / 2
+                foreach((x, w) -> f(i, x, w), _near_nodes(lo, hi, steep)...)
+                lo, hi = hi, next
+            end
+            for (x, w) in zip(points, weights)
+                f(i, lo + (hi - lo) * x, (hi - lo) * w)
+            end
+            lo = next
+        end
+    end
+    return nothing
+end
+
 # The log of a law's mass on `(a, b]`, from whichever tail is the smaller.
 function _log_mass(law, a, b)
     b <= 0 && return oftype(logcdf_ad_safe(law, one(b)), -Inf)
     a <= 0 && return logcdf_ad_safe(law, b)
     if _break_value(cdf_ad_safe(law, a)) > 0.5
         upper = logccdf_ad_safe(law, a)
+        _break_value(upper) == -Inf && return upper
         return upper + log(-expm1(logccdf_ad_safe(law, b) - upper))
     end
     upper = logcdf_ad_safe(law, b)
@@ -591,17 +672,21 @@ _step_laws(d::Shared) = (d.dist,)
 _joined_laws() = ()
 _joined_laws(d, rest...) = (_step_laws(d)..., _joined_laws(rest...)...)
 
-# Whether a law has a density that changes smoothly from zero on, as the points
-# in a day need.
-function _is_planned(law)
-    _has_density(law) && !has_uncertain(law) || return false
-    _shortest(law) == 0 && _longest(law) == Inf || return false
-    return isempty(_inner_edges(law))
+# Whether a plan is right for a law: it starts from zero, and its density changes
+# smoothly within a day, so jumps only after a whole number of them.
+function _is_planned(law, width)
+    _has_density(law) && !has_uncertain(law) && !(law isa Varying) ||
+        return false
+    _break_value(_shortest(law)) == 0 || return false
+    return _over_jumps(true, law) do whole, edge
+        n = _break_value(edge) / width
+        whole && isapprox(n, round(n); atol = 1.0e-9)
+    end
 end
 
 function _sum_days(tree, days::_DayRecords{later}) where {later}
     laws = _step_laws(tree)
-    all(map(_is_planned, laws)) && return _score_plan(laws, days.plan)
+    all(map(law -> _is_planned(law, days.plan.width), laws)) && return _score_plan(laws, days.plan)
     later && _throw_unplanned_law()
     return _sum_groups(tree, days.groups)
 end
@@ -609,9 +694,9 @@ end
     throw(
         ArgumentError(
             "records of dates for a tree that splits after a later event are " *
-                "scored for delays with a density on all times after zero; a " *
-                "step here is truncated, shifted, a mixture, in whole days, " *
-                "or has an uncertain parameter"
+                "scored for delays that start from zero and have a density; a " *
+                "step here is shifted, takes whole values, has an uncertain " *
+                "parameter, or has a density that jumps within a day"
         )
     )
 end

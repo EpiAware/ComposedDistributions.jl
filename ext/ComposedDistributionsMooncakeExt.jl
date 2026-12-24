@@ -147,7 +147,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 
 # Whether a law is scored from a plan is read from its support.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_is_planned), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_is_planned), Any, Any}
 
 # The score of a plan, whose gradient is worked out by `_plan_gradient`.
 const _StepValues = Tuple{Vararg{Vector{Float64}}}
@@ -164,10 +164,10 @@ function Mooncake.rrule!!(
         Mooncake.primal(values), Mooncake.primal(plan)
     )
     back = Mooncake.tangent(values)
+    no_change = Mooncake.zero_rdata(Mooncake.primal(plan))
     function run_plan_pullback(dy::Float64)
         foreach((b, slope) -> b .+= dy .* slope, back, slopes)
-        return Mooncake.NoRData(), Mooncake.NoRData(),
-            Mooncake.zero_rdata(Mooncake.primal(plan))
+        return Mooncake.NoRData(), Mooncake.NoRData(), no_change
     end
     return Mooncake.zero_fcodual(total), run_plan_pullback
 end
