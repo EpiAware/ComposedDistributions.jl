@@ -79,6 +79,8 @@ function _observe(tree, observed::Symbol)
     individuals = map(tree.individuals, born) do c, n
         merge(c, (n_children = c.n_children isa Missing ? missing : n,))
     end
+    individuals = _individual_rows(individuals)
+    rows = _child_rows(rows)
     return merge(
         tree, (individuals = individuals, children = rows, observed = :births)
     )
@@ -253,20 +255,48 @@ function _censored_tree(
         )
     end
     return (;
-        individuals = _one_row_type(individuals),
-        children = _one_row_type(rows), obs_time,
+        individuals = _individual_rows(individuals),
+        children = _child_rows(rows), obs_time,
     )
 end
 
-# Rows whose fields differ in type only by `missing`, as one row type, so that a
-# tree is read quickly.
-function _one_row_type(rows::AbstractVector)
-    (isempty(rows) || isconcretetype(eltype(rows))) && return rows
-    columns = map(keys(first(rows))) do n
-        [getfield(row, n) for row in rows]
+# Every tree of a law has one type, whatever it holds: a field that can be
+# `missing` always admits it, so that trees can share a vector, and a tree of
+# one individual has the same type as a larger one.
+function _individual_rows(rows::AbstractVector)
+    course = _open_type([row.course for row in rows])
+    R = NamedTuple{
+        (:id, :parent, :generation, :birth_time, :n_children, :open, :course),
+        Tuple{
+            Int, Union{Missing, Int}, Int, Float64, Union{Missing, Int}, Bool,
+            course,
+        },
+    }
+    return R[R(row) for row in rows]
+end
+const _ChildRow = NamedTuple{
+    (:parent, :child, :outcome, :time),
+    Tuple{
+        Int, Union{Missing, Int}, Union{Missing, Symbol},
+        Union{Missing, Float64},
+    },
+}
+_child_rows(rows::AbstractVector) = _ChildRow[_ChildRow(row) for row in rows]
+
+# The type of a field of the rows that admits `missing`: a time when no row
+# has one, and a record of such fields for a course that is a record, which
+# is itself never `missing`.
+function _open_type(values::AbstractVector)
+    seen = [v for v in values if !(v isa Missing)]
+    isempty(seen) && return Union{Missing, Float64}
+    all(v -> v isa Nothing, seen) && return Nothing
+    if all(v -> v isa NamedTuple, seen)
+        K = keys(first(seen))
+        fields = map(k -> _open_type([getfield(v, k) for v in seen]), K)
+        R = NamedTuple{K, Tuple{fields...}}
+        return length(seen) == length(values) ? R : Union{Missing, R}
     end
-    R = NamedTuple{keys(first(rows)), Tuple{map(eltype, columns)...}}
-    return R[R(row) for row in map(tuple, columns...)]
+    return Union{Missing, mapreduce(typeof, promote_type, seen)}
 end
 
 # --- continuing an observed tree ---------------------------------------------

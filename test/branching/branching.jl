@@ -615,3 +615,85 @@ end
         @test logpdf(law, shuffled) ≈ logpdf(law, tree)
     end
 end
+
+@testitem "branching: trees read once with group_records" setup = [
+    BranchingTrees,
+] begin
+    using ComposedDistributions: group_records
+    b = branching(NegativeBinomial(2.0, 0.5), case, contact)
+    for observed in (:children, :births)
+        trees = [
+            rand(MersenneTwister(s), b; max_individuals = 25, observed)
+                for s in 1:40
+        ]
+        groups = group_records(b, trees)
+        @test length(groups.groups) == 1
+        @test logpdf(b, groups) ≈ sum(t -> logpdf(b, t), trees)
+        # The law's parameters may change; the trees are read once.
+        other = branching(NegativeBinomial(3.0, 0.4), case, contact)
+        @test logpdf(other, groups) ≈ sum(t -> logpdf(other, t), trees)
+    end
+    # Trees traced by hand, of different types, are kept in groups by type.
+    hand = (
+        individuals = [
+            (;
+                id = :a, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 1, open = false,
+                course = (onset = 2.0, isolation = 1.0),
+            ),
+            (;
+                id = :b, parent = :a, generation = 1, birth_time = 2.5,
+                n_children = 0, open = false,
+                course = (onset = 1.0, isolation = missing),
+            ),
+        ],
+        children = [(parent = :a, child = :b, outcome = :birth, time = 2.5)],
+        obs_time = 5.0,
+    )
+    trees = [hand, rand(MersenneTwister(1), b; max_individuals = 10)]
+    groups = group_records(b, trees)
+    @test length(groups.groups) == 2
+    @test logpdf(b, groups) ≈ sum(t -> logpdf(b, t), trees)
+end
+
+@testitem "branching: a course record read once keeps its checks" setup = [
+    BranchingTrees,
+] begin
+    b = branching(Poisson(1.0), case, contact)
+    tree(course) = (
+        individuals = [
+            (;
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 0, open = false, course,
+            ),
+        ],
+        children = ComposedDistributions._ChildRow[],
+        obs_time = 5.0,
+    )
+    O = Union{Missing, Float64}
+    course(onset, isolation) =
+        NamedTuple{(:onset, :isolation), Tuple{O, O}}((onset, isolation))
+    @test isfinite(logpdf(b, tree(course(1.0, missing))))
+    @test_throws "seen in order" logpdf(b, tree(course(missing, 1.0)))
+    @test_throws "after its follow-up" logpdf(b, tree(course(3.0, 4.0)))
+    @test_throws "step time NaN" logpdf(b, tree(course(NaN, 1.0)))
+end
+
+@testitem "branching: drawn trees of one law have one type" setup = [
+    BranchingTrees,
+] begin
+    b = branching(Poisson(0.8), case, contact)
+    for observed in (:children, :births)
+        trees = [
+            rand(MersenneTwister(s), b; max_individuals = 20, observed)
+                for s in 1:60
+        ]
+        # Some trees are one case alone, and some have more.
+        @test any(t -> length(t.individuals) == 1, trees)
+        @test any(t -> length(t.individuals) > 3, trees)
+        @test isconcretetype(eltype(trees))
+    end
+    plain = branching(Poisson(0.8), Exponential(5.0))
+    trees = [rand(MersenneTwister(s), plain; max_time = 10.0) for s in 1:60]
+    @test isconcretetype(eltype(trees))
+end
