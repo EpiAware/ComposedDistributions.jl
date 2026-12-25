@@ -99,7 +99,7 @@ logpdf(tree, ComposedDistributions.group_records(tree, records))
 The steps of a tree that splits later need a density and cannot be negative.
 A step that takes whole days, such as a `Poisson`, is refused.
 All of its dates need windows of one width, a whole number of them apart.
-The score is right to about `1e-7` a record, or `1e-3` for a step whose density jumps part of the way through a day, as a delay cut off at 8.3 days does.
+The score is right to within `5e-7` a record, or about `1e-3` for a step whose density jumps part of the way through a day, as a delay cut off at 8.3 days does.
 
 ## [Follow-up: `obs_time`](@id follow-up)
 

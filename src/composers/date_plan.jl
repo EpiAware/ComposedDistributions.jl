@@ -13,7 +13,7 @@
 #
 # The plan holds only what the records say, so nothing in it is differentiated.
 
-# The points in a day. With 24 a score is right to about 1e-7, also when all of
+# The points in a day. With 24 a score is within 5e-7, also when all of
 # a record's dates are on one day; 12 take half the time, and are not.
 const _DAY_POINTS = 24
 
