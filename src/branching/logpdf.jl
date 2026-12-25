@@ -49,10 +49,20 @@ function logpdf(b::Branching, record::NamedTuple)
     births = Val(_observed(record) === :births)
     # A tree with an average over an event not seen builds its own table, so
     # that the table of every other tree never meets the law elsewhere and
-    # Enzyme keeps it as data.
-    _has_families(index) && return _score_term(
-        T, _averaged_record_logpdf(T, b, record, index, births, fitted)
-    )
+    # Enzyme keeps it as data. The record itself is not passed on, as Enzyme
+    # would take its rows as stored beside the law.
+    if _has_families(index)
+        iszero(fitted) && return _score_term(
+            T, _averaged_tree_logpdf(
+                T, b, _data_table(b, record, index), index, births, true
+            )
+        )
+        return _score_term(
+            T, _averaged_tree_logpdf(
+                T, b, _tree_table(b, record, index), index, births, true
+            )
+        )
+    end
     # Two calls rather than one on either table, so that Enzyme knows whether
     # the table is data.
     score = iszero(fitted) ?
@@ -251,16 +261,6 @@ end
         T, b, table, index, births, each_count
     )
     return _tree_logpdf(T, b, table, index, births, each_count)
-end
-@noinline function _averaged_record_logpdf(
-        ::Type{T}, b::Branching, record, index, births::Val, fitted
-    ) where {T}
-    iszero(fitted) && return _averaged_tree_logpdf(
-        T, b, _data_table(b, record, index), index, births, true
-    )
-    return _averaged_tree_logpdf(
-        T, b, _tree_table(b, record, index), index, births, true
-    )
 end
 @noinline function _averaged_tree_logpdf(
         ::Type{T}, b::Branching, table, index, births::Val, each_count::Bool

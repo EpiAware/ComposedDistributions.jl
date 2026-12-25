@@ -242,7 +242,7 @@ end
     # happens; the tail is found from the top when it always happens, which
     # keeps its far end.
     occurs = occurrence_probability(plain)
-    left = occurs - cdf(plain, from)
+    left = occurs == 1 ? ccdf(plain, from) : occurs - cdf(plain, from)
     left > 0 || return [from]
     level(q) = Float64(
         occurs == 1 ? Distributions.cquantile(plain, left * q) :
@@ -250,7 +250,11 @@ end
     )
     inside = map(p -> level(1 - p), _EVENT_LEVELS)
     stop = level(1.0e-9)
-    later = sort!(unique!(filter!(b -> b > from, Float64[inside..., stop])))
+    # A density that is infinite at its start is still steep just past it.
+    near = _is_steep(plain) ? from .+ (level(0.5) - from) .* _NEAR_START : ()
+    later = sort!(
+        unique!(filter!(b -> b > from, Float64[near..., inside..., stop]))
+    )
     return vcat(from, later)
 end
 
@@ -268,16 +272,26 @@ end
     never = after.times.never
     missed = _break_value(never) > 0 ?
         log(never) + log_factor(Inf, args...) : oftype(log(never), -Inf)
+    T = promote_type(typeof(missed), eltype(logs))
     top = max(_break_value(missed), maximum(_break_value, logs; init = -Inf))
-    isfinite(top) || return missed + (isempty(logs) ? 0 : sum(logs) * 0)
-    total = exp(missed - top) + sum(l -> exp(l - top), logs; init = 0.0)
+    isfinite(top) || return convert(T, -Inf)
+    # A term that is impossible is left out, as the derivative of
+    # `exp(-Inf - top)` can be `NaN`.
+    total = _term(missed, top) + sum(l -> _term(l, top), logs; init = 0.0)
     return top + log(total)
 end
+_term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
 @inline function _average_logs(
         log_factor::F, after, cuts, args::Vararg{Any, N}
     ) where {F, N}
     (; start, law, times) = after
     breaks = times.breaks
+    # No time past `start` is left, as far into a tail: only the chance that
+    # the event never happens.
+    if isempty(times.times)
+        L = typeof(log(one(eltype(times.masses))) + log_factor(start, args...))
+        return L[]
+    end
     if isempty(breaks)
         return [
             log(m) + log_factor(c, args...)

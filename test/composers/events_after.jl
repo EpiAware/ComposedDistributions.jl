@@ -32,6 +32,19 @@
     @test average(half, onset, 3.0) ≈ 0.3 * 0.5 + 0.7 * ccdf(INC, 3.0) rtol =
         1.0e-7
 
+    # A record that every time rules out has no chance at all, not `NaN`.
+    @test average(_ -> -Inf, INC, 3.0) == 0
+    # Far into a tail the points still cover what is left, and with nothing
+    # left there is only the chance that the event never happens.
+    far = C._log_average(_ -> 0.0, C._event_times_after(INC, 300.0), ())
+    @test far ≈ logccdf(INC, 300.0) rtol = 1.0e-8
+    @test average(_ -> 0.0, onset, 1.0e6) ≈ 0.3 rtol = 1.0e-8
+    # A density that is infinite at its start is steep just past it too.
+    for (law, h) in ((Gamma(0.4, 2.0), 1.0e-6), (Gamma(0.1, 2.0), 1.0e-3))
+        steep = C._log_average(_ -> 0.0, C._event_times_after(law, h), ())
+        @test steep ≈ logccdf(law, h) atol = 1.0e-6
+    end
+
     # An event at a fixed time is one point, or none once it is past.
     at(t) = t == 5.0 ? log(0.3) : -Inf
     @test average(at, Dirac(5.0), 3.0) ≈ 0.3
