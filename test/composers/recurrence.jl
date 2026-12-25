@@ -987,6 +987,7 @@ end
             births(event, from(Gamma(2.0, 1.5))),
             masses(Gamma(shape + 2, 1.5), n)
         )
+        # Up to 2.5e-5 out when the births' own shape is below about 0.5.
         found = births(event, from(Gamma(0.4, 1.5)))
         total = masses(Gamma(shape + 0.4, 1.5), n)
         @test maximum(abs, found .- total) < 2.0e-5
