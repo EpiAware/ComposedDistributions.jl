@@ -205,14 +205,17 @@ function _tree_logpdf(
         each_count::Bool = true
     ) where {T}
     total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
-    total = _courses_logpdf(T, b.course, table, index, Val(1), total)
+    # Whether any average is asked once, so that a tree with none looks up no
+    # individual.
+    families = _has_families(index)
+    total = _courses_logpdf(T, b.course, table, index, families, Val(1), total)
     for i in 1:_tree_size(table)
         horizon = _horizon(table, i)
         _is_followed(index, i) || continue
         # The children of an individual whose event is averaged over are
         # scored in its average; a child in its parent's average has only its
         # course there.
-        if _family(index, i) <= 0
+        if !families || _family(index, i) <= 0
             child = _instantiate_at(b.child, _child_covariates(table, i))
             total = _children_logpdf(
                 T, total, b.offspring, child, table, index, i, horizon, births
@@ -223,25 +226,25 @@ function _tree_logpdf(
             total += _score_term(T, logpdf(b.offspring, n))
         end
     end
-    _has_families(index) || return total
+    families || return total
     return _families_logpdf(T, b, table, index, births, total)
 end
 
 # Each individual's course, a group of records of one type at a time, so that
 # no record's type is only known at run time.
 function _courses_logpdf(
-        ::Type{T}, law, table, index, ::Val{g}, total
+        ::Type{T}, law, table, index, families::Bool, ::Val{g}, total
     ) where {T, g}
     g > _n_course_groups(table) && return total
     for k in 1:_course_group_size(table, Val(g))
         i = _course_group_index(table, Val(g), k)
         # A course in an average is scored there.
-        _family(index, i) == 0 || continue
+        families && _family(index, i) != 0 && continue
         course = _instantiate_at(law, _course_covariates(table, i))
         record = _course_group_record(table, Val(g), k)
         total += _course_logpdf(T, course, record, _horizon(table, i))
     end
-    return _courses_logpdf(T, law, table, index, Val(g + 1), total)
+    return _courses_logpdf(T, law, table, index, families, Val(g + 1), total)
 end
 
 # An individual's potential children, each scored by its outcome. Their
