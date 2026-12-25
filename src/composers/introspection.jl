@@ -896,6 +896,8 @@ function param_names(d)
     _peeled(d, inner) && return param_names(inner)
     return _derived_param_names(typeof(d), typeof(params(d)))
 end
+# Its first field is another distribution, not its shape.
+param_names(::Distributions.InverseGamma) = (:alpha, :theta)
 
 @doc raw"""
 
@@ -1088,6 +1090,9 @@ function _check_leaf_param_alignment(free)
     n = length(tvals)
     n == 0 && return nothing
     length(fs) < n && return nothing
+    # Names given by a method of `param_names` do not come from the fields.
+    param_names(free) == _derived_param_names(typeof(free), typeof(tvals)) ||
+        return nothing
     for i in 1:n
         v = tvals[i]
         v isa Real || continue
