@@ -3,8 +3,8 @@
 # The time to outcome `cause` of a Resolve or Compete, given that this outcome
 # happens. `law` is the outcome's sub-density on the node's time axis (its mass
 # is `mass`, the probability that the outcome happens), so the conditional law
-# is `law` divided by `mass`.
-struct _OutcomeTime{N <: AbstractOneOf, L, P <: Real} <:
+# is `law` divided by `mass`. For a tree `cause` numbers its events.
+struct _OutcomeTime{N, L, P <: Real} <:
     UnivariateDistribution{Continuous}
     node::N
     cause::Int
@@ -14,7 +14,7 @@ end
 
 @doc """
 
-The law of a one-of node's outcome time, given that a named outcome happens.
+The law of the time to a named outcome, given that it happens.
 
 For a [`Compete`](@ref) race this is the law of the winning time given that
 cause `name` wins: the cause's sub-density `f_name(t) ∏_{k ≠ name} S_k(t)`
@@ -26,12 +26,15 @@ For a [`Resolve`](@ref) node it is the outcome's own delay, given that the
 outcome happens: a defective delay (one that may not occur) is divided by its
 occurrence probability.
 
+For a [`Sequential`](@ref) or [`Parallel`](@ref) tree it is the time from the
+tree's first event, so it adds the steps before the node.
+
 The result is a `UnivariateDistribution` with `pdf`, `logpdf`, `cdf`, `ccdf`,
 `quantile` and `rand`. A draw from a race resolves the race until `name` wins.
 A [`NoEvent`](@ref) outcome has no time, so asking for it is an error.
 
 # Arguments
-- `node`: a [`Compete`](@ref) or [`Resolve`](@ref) node.
+- `node`: a [`Compete`](@ref) or [`Resolve`](@ref) node, or a tree with one.
 - `name`: the outcome's name.
 
 # Examples
@@ -47,12 +50,32 @@ round(cdf(gt, Inf); digits = 6)
 1.0
 ```
 
+The time from onset to death, for those who die:
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+pathway = sequential(
+    :onset_admit => Gamma(2.0, 1.0),
+    :admit_outcome => resolve(
+        :death => (Gamma(3.0, 2.0), 0.2), :discharge => Gamma(4.0, 2.0)
+    )
+)
+mean(outcome_time(pathway, :death))
+
+# output
+
+8.0
+```
+
 # See also
 - `Distributions.probs`: the probability of each outcome.
 - [`event`](@ref): an outcome's latent delay, before the race.
 """
-function outcome_time(node::AbstractOneOf, name::Symbol)
-    k = findfirst(==(name), component_names(node))
+Base.@constprop :aggressive function outcome_time(
+        node::AbstractOneOf, name::Symbol
+    )
+    k = _place_of(name, component_names(node))
     k === nothing && throw(
         ArgumentError(
             "$(repr(name)) is not an outcome of this node; its outcomes are " *
@@ -62,14 +85,17 @@ function outcome_time(node::AbstractOneOf, name::Symbol)
     return _outcome_time(node, k)
 end
 
+Base.@assume_effects :foldable _place_of(name, names) =
+    findfirst(==(name), names)
+
 function _outcome_time(c::Compete, k::Int)
     _check_no_discrete_cause(c, "`outcome_time`")
     law = _HazardCauseDelay(c, k)
     return _OutcomeTime(c, k, law, occurrence_probability(law))
 end
 
-function _outcome_time(c::Resolve, k::Int)
-    d = c.delays[k]
+Base.@constprop :aggressive function _outcome_time(c::Resolve, k::Int)
+    d = observed_distribution(c.delays[k])
     _is_no_event(d) && throw(
         ArgumentError(
             "outcome $(repr(component_names(c)[k])) is a NoEvent, which " *
@@ -79,12 +105,53 @@ function _outcome_time(c::Resolve, k::Int)
     return _OutcomeTime(c, k, d, occurrence_probability(d))
 end
 
+# The outcome's node ends the path to it. A Resolve outcome's own delay is added
+# to the steps before it, which keeps a closed form where the sum has one.
+Base.@constprop :aggressive function outcome_time(
+        tree::Union{Sequential, Parallel}, name::Symbol
+    )
+    has_uncertain(tree) && throw(
+        ArgumentError(
+            "cannot read the time to an outcome of a tree with uncertain " *
+                "leaves; set the parameters with `update(tree, params)` first"
+        )
+    )
+    has_varying(tree) && _unresolved_varying_error(tree, outcome_time)
+    path = _event_path(typeof(tree), name)
+    path isa _OutcomePath || _throw_not_an_outcome(tree, name)
+    leaves = _tree_leaves(tree)
+    last_step = outcome_time(leaves[last(path.steps)], name)
+    before = map(i -> leaves[i], Base.front(path.steps))
+    isempty(before) && return last_step
+    law = convolved((before..., _outcome_law(last_step)))
+    k = _place_of(name, event_names(tree))
+    return _OutcomeTime(tree, k, law, occurrence_probability(law))
+end
+_outcome_time(tree::Union{Sequential, Parallel}, k::Int) =
+    outcome_time(tree, event_names(tree)[k])
+_outcome_law(d::_OutcomeTime{<:Compete}) = d
+_outcome_law(d::_OutcomeTime{<:Resolve}) = d.law
+
+@noinline function _throw_not_an_outcome(tree, name)
+    paths = map(n -> n => _event_path(typeof(tree), n), event_names(tree))
+    outcomes = [n for (n, path) in paths if path isa _OutcomePath]
+    throw(
+        ArgumentError(
+            "$(repr(name)) is not an outcome of a `resolve` or `compete` " *
+                "node that this tree reaches by plain steps; those are " *
+                "$outcomes. For the time to any other event use " *
+                "`elapsed_between(tree, name)`"
+        )
+    )
+end
+
 pdf(d::_OutcomeTime, x::Real) = pdf(d.law, x) / d.mass
 logpdf(d::_OutcomeTime, x::Real) = logpdf(d.law, x) - log(d.mass)
 cdf(d::_OutcomeTime, x::Real) = min(cdf_ad_safe(d.law, x) / d.mass, one(d.mass))
 logcdf(d::_OutcomeTime, x::Real) = log(cdf(d, x))
 ccdf(d::_OutcomeTime, x::Real) = exp(logccdf(d, x))
-function logccdf(d::_OutcomeTime{<:Resolve}, x::Real)
+const _ByItsLaw = Union{Nothing, Resolve, Sequential, Parallel}
+function logccdf(d::_OutcomeTime{<:_ByItsLaw}, x::Real)
     return _log_happens_after(d.law, x) - log(d.mass)
 end
 # The cause's sub-density over the times after `x`, on a window as wide as the
@@ -124,8 +191,13 @@ function _outcome_mean(d::_OutcomeTime{<:Compete})
     )
     return first_moment / d.mass
 end
-# A Resolve outcome's delay that always happens keeps its own mean.
-function mean(d::_OutcomeTime{<:Resolve})
+# A sum's mean is that of its parts, each given that it happens.
+mean(d::_OutcomeTime{<:Union{Sequential, Parallel}}) =
+    sum(_mean_if_it_happens, d.law.components)
+_mean_if_it_happens(d) =
+    mean(_OutcomeTime(nothing, 1, d, occurrence_probability(d)))
+# A law that always happens keeps its own mean.
+function mean(d::_OutcomeTime{<:_ByItsLaw})
     occurrence_probability(d.law) == 1 && return mean(d.law)
     return _chosen_again(_survival_mean, d)
 end
@@ -190,9 +262,8 @@ function Base.rand(rng::AbstractRNG, d::_OutcomeTime{<:Compete})
     return
 end
 
-# A draw of a Resolve outcome's delay, redrawn when a defective delay does not
-# occur.
-function Base.rand(rng::AbstractRNG, d::_OutcomeTime{<:Resolve})
+# A draw of the law, redrawn when a defective delay does not occur.
+function Base.rand(rng::AbstractRNG, d::_OutcomeTime{<:_ByItsLaw})
     while true
         t = rand(rng, d.law)
         t === missing || return t
@@ -201,7 +272,9 @@ function Base.rand(rng::AbstractRNG, d::_OutcomeTime{<:Resolve})
 end
 
 function Base.show(io::IO, d::_OutcomeTime)
-    name = component_names(d.node)[d.cause]
+    names = d.node isa AbstractOneOf ? component_names(d.node) :
+        event_names(d.node)
+    name = names[d.cause]
     print(io, "outcome_time(", d.node, ", ", repr(name), ")")
     return nothing
 end
