@@ -6,7 +6,7 @@
 # for a specific instance) and `_unflatten_expr`/`_flatten_reads!` (the
 # generated codec, a compile-time walk that EMITS EXPRESSIONS over a TYPE).
 # Nothing else catches divergence between them, and
-# DistributionsInference.jl's generic `distribution_to_turing` (via its
+# DistributionsInference.jl's generic `to_turing` (via its
 # ComposedDistributions fit-protocol extension) zips the parameter walk's
 # estimated rows against `flatten`'s flat vector index-for-index, assuming the
 # orderings coincide.
@@ -85,7 +85,7 @@ end
     # in what the table's rows MEAN (not just their values), which the
     # same-row-count comparison this helper relies on cannot express. That
     # ordering is already covered end to end, through real NUTS sampling and
-    # readback, by DistributionsInference.jl's "distribution_to_turing
+    # readback, by DistributionsInference.jl's "to_turing
     # round-trip: Dirichlet branch_probs stick coordinate"
     # (test/composed_ext.jl).
     fixed = resolve(
