@@ -15,7 +15,7 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _peak,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _settle, _fitted, _tree_index, _parent_events, _data_table,
-    _count_cutoff, _score_type, _DataTable, _TreeIndex, _CountTally,
+    _count_cutoff, _score_type, _DataTable, _TreeIndex, _CountTally, _Family,
     _TreeTable
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
@@ -112,6 +112,8 @@ EnzymeRules.inactive_type(::Type{<:_DataTable}) = true
 EnzymeRules.inactive_type(::Type{<:_TreeTable{<:Any, <:Any, <:Any, true}}) =
     true
 EnzymeRules.inactive_type(::Type{_TreeIndex}) = true
+# Where an average over an unseen event is in a tree is data.
+EnzymeRules.inactive_type(::Type{<:_Family}) = true
 EnzymeRules.inactive_type(::Type{_CountTally}) = true
 
 # Where a count sum stops is chosen from the parameters, like a node count.

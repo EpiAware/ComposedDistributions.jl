@@ -123,8 +123,8 @@ contact = compete(:birth => Exponential(5.0), :isolate => isolation_blocker)
 # Before `obs_time` it acts the same whether a case isolates after `obs_time`
 # or never, so a tree with an isolation not yet seen is scored exactly.
 # A contact that reads the isolation time any other way, say a generation time
-# that shortens with it, would need its score averaged over when the isolation
-# happens, so `logpdf` gives an error for such a tree.
+# that shortens with it, has its score averaged over when the isolation
+# happens, jointly with the case's other contacts, which takes longer.
 offspring = NegativeBinomial(0.5, 0.5 / (0.5 + 3.0))
 
 b = branching(offspring, case, contact)
