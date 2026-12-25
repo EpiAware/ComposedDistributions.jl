@@ -906,6 +906,7 @@ end
 ] begin
     using ConvolvedDistributions: convolved
     using ModifiedDistributions: affine, thin
+    using ForwardDiff: ForwardDiff
     using Random, Statistics
 
     # The masses of a birth, from the lag-0 weight and the recurrence's kernel.
@@ -992,6 +993,11 @@ end
         total = masses(Gamma(shape + 0.4, 1.5), n)
         @test maximum(abs, found .- total) < 2.0e-5
     end
+    # The derivative in the event's shape, against that of the exact masses.
+    after(shape) = births(Gamma(shape, 1.5), from(Gamma(0.5, 1.5)))
+    exact(shape) = masses(Gamma(shape + 0.5, 1.5), n)
+    slope = (exact(0.4001) .- exact(0.3999)) ./ 0.0002
+    @test maximum(abs, ForwardDiff.derivative(after, 0.4) .- slope) < 2.0e-5
     @test_throws "parent's event is next to" births(
         Gamma(0.02, 1.5), at(:parent_course)
     )
