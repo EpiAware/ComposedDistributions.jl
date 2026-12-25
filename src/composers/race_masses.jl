@@ -20,7 +20,7 @@ function _cause_panels(Y::_HazardCauseDelay)
     return (;
         shortest = _shortest(Y), longest = _longest(Y), steep = _is_steep(Y),
         scale = _law_scale(Y), edges = _density_edges(Y.node),
-        jumping = Y.node.delays,
+        jumping = Y.node.delays, shift = false,
     )
 end
 _open_end(Y::_HazardCauseDelay) = last(_hazard_window(Y.node))
@@ -32,7 +32,8 @@ function _cause_integral(f::F, Y, at, a, b, none) where {F}
     isfinite(_break_value(right)) ||
         (right = oftype(right, _open_end(Y)))
     right > left || return none
-    edges = (at.edges..., _survival_jumps(at.jumping, left, right)...)
+    jumps = _survival_jumps(at.jumping, left + at.shift, right + at.shift)
+    edges = (at.edges..., map(x -> x .- at.shift, jumps)...)
     panel(a, b) = _step_panel(f, at.shortest, at.scale, at.steep, a, b)
     _splits(left, right, edges, at.scale) || return panel(left, right)
     ends = (left, right, edges...)
@@ -132,7 +133,8 @@ function _masses_on_lags(Y::_HazardCauseDelay, w, lags)
     return _split_on_lags(Y, _cause_panels(Y), w, lags)
 end
 function _split_on_lags(Y, at, w, lags)
-    parts = [_split_mass(Y, at, l * w, (l + 1) * w) for l in 0:(lags - 1)]
+    from(l) = l * w - at.shift
+    parts = [_split_mass(Y, at, from(l), from(l + 1)) for l in 0:(lags - 1)]
     return [
         l == 1 ? parts[1].fall : parts[l].fall + parts[l - 1].rise
             for l in 1:lags

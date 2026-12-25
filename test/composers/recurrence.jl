@@ -979,6 +979,24 @@ end
         births(H, at(:parent_course)),
         masses(H, n)
     )
+    # An event, or births after it, with a density that is infinite at zero.
+    for shape in (0.1, 0.4, 0.9)
+        event = Gamma(shape, 1.5)
+        @test agree(births(event, at(:parent_course)), masses(event, n))
+        @test agree(
+            births(event, from(Gamma(2.0, 1.5))),
+            masses(Gamma(shape + 2, 1.5), n)
+        )
+        found = births(event, from(Gamma(0.4, 1.5)))
+        total = masses(Gamma(shape + 0.4, 1.5), n)
+        @test maximum(abs, found .- total) < 2.0e-5
+    end
+    @test_throws "parent's event is next to" births(
+        Gamma(0.02, 1.5), at(:parent_course)
+    )
+    @test_throws "birth's delay is next to" births(
+        H, from(Gamma(0.1, 1.5))
+    )
     @test agree(
         births(Poisson(3.0), at(:parent_course)),
         masses(Poisson(3.0), n)

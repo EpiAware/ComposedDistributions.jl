@@ -1753,6 +1753,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
     )
 
+    # Births after an event, both with densities that are infinite at zero.
+    function early_births(θ)
+        after(d) = varying(
+            t -> affine(d; shift = t); covariate = :parent_course, reference = d
+        )
+        child = compete(
+            :birth => after(Gamma(0.5, 2.0)), :blocked => Exponential(θ[3])
+        )
+        b = branching(Poisson(1.5), Gamma(θ[1], θ[2]), child)
+        ops = lower(b, Expectation; max_delay = 20, cutoff = nothing)
+        return sum(ops.birth(ones(15); add = ops.seeds(15)))
+    end
+    _push!(
+        "Expected births after an event close to its parent's birth",
+        early_births, [0.4, 3.0, 6.0], ()
+    )
+
     return out
 end
 
