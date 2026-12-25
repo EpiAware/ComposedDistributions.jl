@@ -474,12 +474,12 @@ end
 @testitem "Enzyme reverse: outcome rows as data and as parameters" setup = [
     OutcomeRowsAD,
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    # Before Julia 1.13 Enzyme refuses with a message of its own.
+    refusal = VERSION < v"1.13" ? Exception : "may also be `missing`"
     for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
         @test data_match(mode)
         for f in fitted
-            @test_throws "may also be `missing`" gradient(
-                f, AutoEnzyme(; mode), [3.0]
-            )
+            @test_throws refusal gradient(f, AutoEnzyme(; mode), [3.0])
         end
     end
 end
