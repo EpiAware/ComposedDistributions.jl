@@ -136,7 +136,7 @@ end
 # intrinsic), so the messages must stay off the differentiated path. This tree
 # has no shared/pooled parameters, so it does not touch pooled
 # reconstructions. Drives `unflatten`/`update` directly rather than through
-# the DistributionsInference-owned `distribution_to_logdensity`/`logdensity`
+# the DistributionsInference-owned `to_logdensity`/`logdensity`
 # log-density layer.
 @testsnippet UnflattenAD begin
     using ADTypes: AutoForwardDiff

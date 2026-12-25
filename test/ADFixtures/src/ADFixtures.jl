@@ -17,7 +17,7 @@ through the picked branch's own `logpdf`), a `Censored` leaf
 `shared` tag's gradient accumulation, and a `Truncated`-wrapped uncertain
 leaf's wrapper registry).
 
-Scenarios that differentiate the `distribution_to_logdensity`/`logdensity`
+Scenarios that differentiate the `to_logdensity`/`logdensity`
 layer itself, including the `:latent` category, live in
 DistributionsInference.jl with the rest of the inference layer. The two codec
 scenarios live here: they test this package's own `unflatten`/`update`.
@@ -875,7 +875,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # The reverse-mode gradient of that one parameter must accumulate from both
     # occurrences' likelihoods, the AD-critical path for tag dedup. Driven
     # through `unflatten`/`update` with a hand-written likelihood rather than
-    # the DistributionsInference-owned `distribution_to_logdensity`/`logdensity`
+    # the DistributionsInference-owned `to_logdensity`/`logdensity`
     # layer.
     shared_u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     shared_tree = compose((a = shared(:g, shared_u), b = shared(:g, shared_u)))
