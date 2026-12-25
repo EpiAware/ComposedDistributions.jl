@@ -1,6 +1,6 @@
 # Getting started
 
-This page is the quickstart for the `ComposedDistributions` documentation. The home page is generated from the README, so it stays short; put the walkthrough a new user needs here and grow it into tutorials as the package develops.
+This page is the quickstart for the `ComposedDistributions` documentation.
 
 ## Installation
 
@@ -63,7 +63,7 @@ record = rand(Xoshiro(1), admission)
 ```
 
 ```ansi
-(path_onset_admit = 1.219540408861313, path_admit_outcome = @NamedTuple{death::Union{Missing, Float64}, discharge::Union{Missing, Float64}}((missing, 3.054755933253062)), onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
+(path_onset_admit = 1.219540408861313, path_admit_outcome = (death = missing, discharge = 3.054755933253062), onset_report = 0.48257329798973975, onset_referral = 0.5073200149288529)
 ```
 
 The draw is a named record with one field per step and branch, and the outcome slot names which outcome occurred.
@@ -85,35 +85,35 @@ composed_to_table(admission)
 
 ```ansi
 composed table (27 rows)
-  edge                             param      node        role       value  support     prior           
-  ───────────────────────────────  ─────────  ──────────  ─────────  ─────  ──────────  ────────────────
-                                              Parallel    node                                          
-  path                                        Sequential  node                                          
-  path.onset_admit                            Uncertain   node                                          
-  path.onset_admit                            LogNormal   node                                          
-  path.onset_admit                 mu         LogNormal   param      0.0    (0.0, Inf)  Normal(0.0, 0.2)
-  path.onset_admit                 sigma      LogNormal   param      0.4    (0.0, Inf)                  
-  path.admit_outcome                          Resolve     node                                          
-  path.admit_outcome.death                    Gamma       node                                          
-  path.admit_outcome.death         alpha      Gamma       param      1.5    (0.0, Inf)                  
-  path.admit_outcome.death         theta      Gamma       param      1.0    (0.0, Inf)                  
-  path.admit_outcome.discharge                Gamma       node                                          
-  path.admit_outcome.discharge     alpha      Gamma       param      2.0    (0.0, Inf)                  
-  path.admit_outcome.discharge     theta      Gamma       param      1.5    (0.0, Inf)                  
-  path.admit_outcome.branch_probs  death      Resolve     param      0.12   (0.0, 1.0)                  
-  path.admit_outcome.branch_probs  discharge  Resolve     param      0.88   (0.0, 1.0)                  
-  onset_report                                Truncated   node                                          
-  onset_report                     lower      Truncated   attribute                                     
-  onset_report                     upper      Truncated   attribute  21.0                               
-  onset_report                                Gamma       node                                          
-  onset_report                     alpha      Gamma       param      1.5    (0.0, Inf)                  
-  onset_report                     theta      Gamma       param      1.0    (0.0, Inf)                  
-  onset_referral                              Censored    node                                          
-  onset_referral                   lower      Censored    attribute                                     
-  onset_referral                   upper      Censored    attribute  14.0                               
-  onset_referral                              Gamma       node                                          
-  onset_referral                   alpha      Gamma       param      1.0    (0.0, Inf)                  
-  onset_referral                   theta      Gamma       param      2.0    (0.0, Inf)                  
+  edge                             param      node        role       value  support      prior           
+  ───────────────────────────────  ─────────  ──────────  ─────────  ─────  ───────────  ────────────────
+                                              Parallel    node                                           
+  path                                        Sequential  node                                           
+  path.onset_admit                            Uncertain   node                                           
+  path.onset_admit                            LogNormal   node                                           
+  path.onset_admit                 mu         LogNormal   param      0.0    (-Inf, Inf)  Normal(0.0, 0.2)
+  path.onset_admit                 sigma      LogNormal   param      0.4    (0.0, Inf)                   
+  path.admit_outcome                          Resolve     node                                           
+  path.admit_outcome.death                    Gamma       node                                           
+  path.admit_outcome.death         alpha      Gamma       param      1.5    (0.0, Inf)                   
+  path.admit_outcome.death         theta      Gamma       param      1.0    (0.0, Inf)                   
+  path.admit_outcome.discharge                Gamma       node                                           
+  path.admit_outcome.discharge     alpha      Gamma       param      2.0    (0.0, Inf)                   
+  path.admit_outcome.discharge     theta      Gamma       param      1.5    (0.0, Inf)                   
+  path.admit_outcome.branch_probs  death      Resolve     param      0.12   (0.0, 1.0)                   
+  path.admit_outcome.branch_probs  discharge  Resolve     param      0.88   (0.0, 1.0)                   
+  onset_report                                Truncated   node                                           
+  onset_report                     lower      Truncated   attribute                                      
+  onset_report                     upper      Truncated   attribute  21.0                                
+  onset_report                                Gamma       node                                           
+  onset_report                     alpha      Gamma       param      1.5    (0.0, Inf)                   
+  onset_report                     theta      Gamma       param      1.0    (0.0, Inf)                   
+  onset_referral                              Censored    node                                           
+  onset_referral                   lower      Censored    attribute                                      
+  onset_referral                   upper      Censored    attribute  14.0                                
+  onset_referral                              Gamma       node                                           
+  onset_referral                   alpha      Gamma       param      1.0    (0.0, Inf)                   
+  onset_referral                   theta      Gamma       param      2.0    (0.0, Inf)                   
 ```
 
 [`event`](/lib/public#ComposedDistributions.event) fetches any node by its dotted path, so the death outcome's delay is reachable directly.
@@ -127,16 +127,6 @@ Gamma distribution
 Parameters:
   α = 1.5
   θ = 1.0
-```
-
-The tree still has an [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf, so it estimates rather than scores at one fixed value until that leaf is pinned or fitted.
-
-```julia
-has_uncertain(admission)
-```
-
-```ansi
-true
 ```
 
 Pinning `onset_admit` to a concrete delay collapses the admission chain to one convolved total via [`observed_distribution`](/lib/public#ComposedDistributions.observed_distribution), integrating the intermediate admission event out.
@@ -160,15 +150,17 @@ Every composer above names its children two equivalent ways: `name => dist` arro
 ```julia
 using ComposedDistributions, Distributions
 
-arrow = sequential(:onset_admit => Gamma(2.0, 1.0),
+sequential(:onset_admit => Gamma(2.0, 1.0),
     :admit_death => LogNormal(0.5, 0.4))
-equals = sequential((onset_admit = Gamma(2.0, 1.0),
+sequential((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
-arrow == equals
 ```
 
 ```ansi
-true
+Sequential (2 steps)
+├─ onset_admit: Gamma(2.0, 1.0)
+└─ admit_death: LogNormal(0.5, 0.4)
+
 ```
 
 Use the equals form for hand-written, fixed names, and the arrow form for data-driven or computed names (a `Symbol` built programmatically). The same pairing holds for `parallel`, `resolve`, `compete` and `choose`.
@@ -177,7 +169,7 @@ Use the equals form for hand-written, fixed names, and the arrow form for data-d
 
 A literature-reported delay rarely comes with exact parameters. Write the uncertainty inline with [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) (as `onset_admit` does above): a distribution literal in a parameter slot reads as that parameter's prior, the natural spelling of the positional [`uncertain`](/lib/public#ComposedDistributions.uncertain) family form. The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call). Scoring refuses until concrete values are pinned with [`update`](/lib/public#ComposedDistributions.update), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
 
-An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf is one of two _deferred leaves_, resolved to a concrete distribution later rather than fixed at build time. See [Concepts](/explanation/concepts#concepts) for how it relates to its sibling [`Varying`](@ref).
+An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf is one of two _deferred leaves_, resolved to a concrete distribution later rather than fixed at build time. See [Concepts](/explanation/concepts#concepts) for how it relates to its sibling [`Varying`](/lib/internals#ComposedDistributions.Varying).
 
 ## Learning more
 - Find the right verb by intent on the [Concepts](/explanation/concepts#concepts) page.

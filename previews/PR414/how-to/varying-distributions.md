@@ -1,19 +1,17 @@
 # Time-, strata-, and covariate-varying distributions
 
-A composed tree is _stationary_ by default: every leaf is a fixed `Distributions.jl` distribution. Real delays are often **non-stationary**: an onset→admission delay shortens over a wave, a case-fatality ratio drifts, a delay differs by region. The package models this by generalising the **leaf**, not by adding a new composer verb. A leaf becomes a map from a _context_ to a distribution, and [`instantiate`](/lib/public#ComposedDistributions.instantiate) resolves a whole tree against a context.
+A composed tree is _stationary_ by default: every leaf is a fixed `Distributions.jl` distribution. Real delays are often **non-stationary**: an onset→admission delay shortens over a wave, a case-fatality ratio drifts, a delay differs by region. A leaf can be a map from a _context_ to a distribution, and [`instantiate`](/lib/public#ComposedDistributions.instantiate) resolves a whole tree against a context.
 
 >
-> [`Varying`](@ref) and [`Uncertain`](@ref) are the two _deferred leaves_. See [Concepts](/explanation/concepts#concepts) for how they differ (observed covariate vs latent parameter) and share one resolution walk.
+> [`Varying`](/lib/internals#ComposedDistributions.Varying) and [`Uncertain`](/lib/internals#ComposedDistributions.Uncertain) are the two _deferred leaves_. See [Concepts](/explanation/concepts#concepts) for how they differ (observed covariate vs latent parameter) and share one resolution walk.
 >
 
 ## The two pieces
-- [`varying`](/lib/public#ComposedDistributions.varying) — builds a leaf holding a map `covariate ↦ Distribution`, the covariate it reads (default `:time`), and a `reference` distribution it behaves as until it is resolved.
+- [`varying`](/lib/public#ComposedDistributions.varying) — builds a leaf holding a map `covariate ↦ Distribution`, the covariate it reads (default `:time`), and a `reference` distribution that gives the leaf its parameters and event names.
 
 - [`instantiate`](/lib/public#ComposedDistributions.instantiate)`(tree; covariates...)` — resolves every varying leaf at the named covariate values (`time = 5.0`, `region = :north`) and returns the same tree made concrete. It is the identity on fixed leaves, so existing stationary trees are untouched.
 
->
-> A [`Varying`](@ref) leaf behaves as its `reference` distribution (e.g. the `t = 0` delay) until you call [`instantiate`](/lib/public#ComposedDistributions.instantiate). Scoring or sampling a raw tree that still holds a `Varying` leaf, with `logpdf(tree, x)` or `rand(tree)`, does **not** error. It silently uses the reference, which is a wrong answer against real per-record times. Always resolve first (`resolved = instantiate(tree; time = t)`) and score the resolved tree. In a fitting loop, guard the call with [`has_varying`](/lib/public#ComposedDistributions.has_varying): `@assert !has_varying(resolved)`.
->
+Scoring, sampling or summarising a tree before its varying leaves are resolved is an error.
 
 ## A time-varying delay
 
@@ -23,24 +21,16 @@ using ComposedDistributions, Distributions
 # An onset→admission delay whose scale grows with calendar time.
 d = varying(t -> Gamma(2.0, 1.0 + 0.02t))
 
-mean(d)                                    # the reference (t = 0)
+map(t -> mean(instantiate(d; time = t)), [0.0, 10.0])
 ```
 
 ```ansi
-2.0
+2-element Vector{Float64}:
+ 2.0
+ 2.4
 ```
 
-Without a context the leaf behaves as its reference, the delay at `t = 0`.
-
-```julia
-mean(instantiate(d; time = 10.0)) # the delay at t = 10
-```
-
-```ansi
-2.4
-```
-
-Resolving at `t = 10` gives a longer mean delay, because the scale grows with time.
+The mean delay is longer at `t = 10`, because the scale grows with time.
 
 A `Varying` leaf drops into any composer as an ordinary leaf, because it _is_ a `UnivariateDistribution`:
 
@@ -62,7 +52,7 @@ Every varying step is now a fixed `Gamma`, so the chain scores and samples as us
 
 ## Strata (a categorical covariate)
 
-Time is just one covariate; a stratum is another. Name the covariate and pass a `reference` (there is no meaningful `f(0.0)` for a categorical index):
+Time is just one covariate; a stratum is another. Name the covariate and pass a `reference`, as `f(0.0)` has no meaning for a region:
 
 ```julia
 by_region = varying(r -> r === :north ? Gamma(2.0, 1.0) : Gamma(3.0, 1.5);
@@ -82,7 +72,7 @@ The context's region picks the southern delay.
 
 ## Node-level variation (a time-varying CFR)
 
-Because a [`Resolve`](@ref) is itself univariate, a whole node can vary with no new machinery. Here the case-fatality ratio rises over time:
+Because a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) is itself univariate, a whole node can vary with no new machinery. Here the case-fatality ratio rises over time:
 
 ```julia
 cfr(t) = 0.2 + 0.02t
@@ -103,7 +93,7 @@ The resolved node is an ordinary `Resolve` with the CFR at `t = 10`.
 
 ## `Choose` resolves the same way
 
-A [`Choose`](@ref) already selects an alternative by an observed data field. That is the categorical case of covariate indexing, so it resolves the same way: give the selector in the context and `instantiate` collapses to the chosen branch.
+A [`Choose`](/lib/internals#ComposedDistributions.Choose) already selects an alternative by an observed data field. That is the categorical case of covariate indexing, so it resolves the same way: give the selector in the context and `instantiate` collapses to the chosen branch.
 
 ```julia
 disj = choose(:index => Gamma(2.0, 1.0), :sourced => Gamma(4.0, 1.5))
@@ -161,7 +151,7 @@ Parameters:
 This is the same generalisation as [`uncertain`](/lib/public#ComposedDistributions.uncertain), along a different index:
 - A `Varying` leaf keyed on a sampled parameter is the bare bridge, resolved once the sampler fills the slot.
 
-- [`Uncertain`](@ref) is the richer latent leaf: it also carries each parameter's **prior** (so [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) rides it on the `prior` column), draws the marginal with `rand`, and collapses via [`update`](/lib/public#ComposedDistributions.update).
+- [`Uncertain`](/lib/internals#ComposedDistributions.Uncertain) is the richer latent leaf: it also carries each parameter's **prior** (so [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) rides it on the `prior` column), draws the marginal with `rand`, and collapses via [`update`](/lib/public#ComposedDistributions.update).
 
 - Both are deferred leaves resolved by one machinery, so a leaf keyed on an observed covariate whose per-level parameter is itself `uncertain` is both cases at once.
 

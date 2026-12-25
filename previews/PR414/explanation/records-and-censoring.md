@@ -1,12 +1,12 @@
 # Records, censoring and follow-up
 
-This page explains how a composed tree scores an observed record when some event times are only known to a window, some are not recorded, and follow-up stops at a cut-off date. It is for readers fitting delays to line-list data who need to know exactly what each record field means.
+A composed tree can score a record in which some event times are only known to a window, some are not recorded, and follow-up stops at a cut-off date.
 
 ## Two record shapes
 
-A record keyed by a chain's steps (`onset_admit`, `admit_death`) gives each step's duration. A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_names`](/lib/public#ComposedDistributions.event_names)) gives each event's time. Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record. [`event_record`](/lib/public#ComposedDistributions.event_record) converts a step draw from a chain into an event-time record.
+A record keyed by a chain's steps (`onset_admit`, `admit_death`) gives each step's duration. A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_names`](/lib/public#ComposedDistributions.event_names)) gives each event's time. A step named after one event, such as `:admit`, gives its name to both. So a record of times must include the first event, as in `(origin = 0.0, admit = 2.0, death = 5.0)`. Without it, `(admit = 2.0, death = 5.0)` is read as two durations. Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record. [`event_record`](/lib/public#ComposedDistributions.event_record) converts a step draw into an event-time record.
 
-In a step-keyed record, a [`Resolve`](@ref) or [`Compete`](@ref) node nested as a step or branch takes one slot. A draw fills that slot with a nested record keyed by the node's outcomes: the outcome that occurred holds its time and the others are `missing`. For example, `(contact = (transmit = missing, isolate = 1.29), onset = 3.73)`. `logpdf` scores a nested record as the time and the outcome jointly. A plain time in the slot, such as `(contact = 1.29, onset = 3.73)`, is scored marginal over the outcome.
+In a step-keyed record, a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) or [`Compete`](/lib/internals#ComposedDistributions.Compete) node nested as a step or branch takes one slot. A draw fills that slot with a nested record keyed by the node's outcomes: the outcome that occurred holds its time and the others are `missing`. For example, `(contact = (transmit = missing, isolate = 1.29), onset = 3.73)`. `logpdf` scores a nested record as the time and the outcome jointly. A plain time in the slot, such as `(contact = 1.29, onset = 3.73)`, is scored marginal over the outcome.
 
 ## What each event field can say
 
@@ -15,21 +15,41 @@ Each event in an event-time record is one of three things.
 
 - A window: `admit_lower = 2.0, admit_upper = 3.0`, meaning the event happened in `[2, 3)`.
 
-- `missing`: the time was not recorded.
+- `missing`: the event was not observed.
 
-`missing` has one meaning everywhere: the value was not observed, and the likelihood marginalises over it. It never means that the event did not happen. An event known not to have happened by the end of follow-up is expressed with `obs_time`, described below. An event known never to happen is expressed with `obs_time = Inf`.
+What `missing` says depends on where it is.
+- Before an observed event, the event did happen, and the likelihood integrates over when.
+
+- After the last observed event, in a record with `obs_time`, the event had not happened by then (see [below](/explanation/records-and-censoring#follow-up)).
+
+- After the last observed event, in a record without `obs_time`, it says nothing.
+
+An event known never to happen is expressed with `obs_time = Inf`.
 
 The reserved field `interval` turns every exact time into a window of that width. Daily data has `interval = 1`, so `admit = 2.0` means the admission happened on day 2, in `[2, 3)`.
 
-Double interval censoring needs nothing extra: the origin event's window and the later event's window are both windows on event times. A chain censors its observed event times, not its steps.
+Double interval censoring needs nothing extra: the origin event's window and the later event's window are both windows on event times. A chain censors its observed event times, not its steps. A step built with `primary_censored` or `double_interval_censored` has had its start censored already, so a record that gives that start as a window is an error.
+
+A step can also take whole days only, as a `Poisson` does, or one fixed time, as a `Dirac` does. The likelihood then sums over the values that end in the window. A value on day 3 is in `[3, 4)` and not in `[2, 3)`.
 
 ## How a record is scored
 
 The observed events (exact or windowed) anchor the likelihood. Between two anchors, the steps act as one delay: when an intermediate event is missing, the steps on either side of it are convolved. A windowed anchor's time is integrated over its window, and the first anchor's time is taken as uniform on its window.
 
-For a [`Resolve`](@ref) or [`Compete`](@ref) node, the observed outcome's delay links the origin to the outcome. For a `Resolve`, that delay is scaled by the outcome's branch probability. For a `Compete`, the delay is the cause's share of the race. An observed non-occurrence (a [`no_event`](/lib/public#ComposedDistributions.no_event) outcome) scores its probability alone.
+For a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) or [`Compete`](/lib/internals#ComposedDistributions.Compete) node, the observed outcome's delay links the origin to the outcome. For a `Resolve`, that delay is scaled by the outcome's branch probability. For a `Compete`, the delay is the cause's share of the race. An observed non-occurrence (a [`no_event`](/lib/public#ComposedDistributions.no_event) outcome) scores its probability alone.
 
-Pass records of different types as a Tuple, not a Vector, so the score stays type-stable.
+Branches that start together, such as a report beside an admission that ends in death or discharge, share the first event. Its time must be observed, exactly or by a window, and is integrated over once for all of them. Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end in one.
+
+## Many records
+
+`logpdf(tree, records)` adds up the scores of a vector of records or of a column table, whose rows may differ in what is missing. A record that several people share can be given once with a `count`, as in `(onset = 0.0, admit = 2.0, count = 3)`. Its score is then multiplied by three.
+
+In a model you write yourself, call [`group_records`](/lib/public#ComposedDistributions.group_records) on the data once, outside the model, and score what it returns. It sorts the records by what is missing and counts repeats, so each score and gradient takes less time.
+
+```julia
+groups = ComposedDistributions.group_records(tree, records)
+logpdf(tree, groups)    # as often as the sampler asks
+```
 
 ## Follow-up: `obs_time`
 
@@ -42,7 +62,7 @@ Pass records of different types as a Tuple, not a Vector, so the score stays typ
 
 - Observed events are not conditioned on having been seen by `D`.
 
-A record keyed by steps can carry `obs_time` too. For a `parallel` record, each missing step scores `1 - F(D)` and each observed step scores its density. For a `sequential` record, the steps before the first missing step are observed, and the first missing step scores `1 - F(D - t)`, where `t` is the sum of the observed steps. Every step after the first missing one must also be missing. A record with a missing step between observed ones cannot be scored this way: use the event-time record, which handles gaps by convolution.
+A record keyed by steps can carry `obs_time` too. For a `parallel` record, each missing step scores `1 - F(D)` and each observed step scores its density. For a `sequential` record, the steps before the first missing step are observed, and the first missing step scores `1 - F(D - t)`, where `t` is the sum of the observed steps. Every step after the first missing one must also be missing. A step that is a `Resolve` or `Compete` node is missing when none of its outcomes has a time, and then scores the probability that no outcome had occurred. A record with a missing step between observed ones cannot be scored this way: use the event-time record, which handles gaps by convolution.
 
 This keeps one proper likelihood for a record set that mixes resolved and unresolved records. Conditioning every observed event on being seen by `D` and also scoring an at-risk term for unresolved records would count the follow-up twice.
 
@@ -54,19 +74,17 @@ Truncation, where only records whose event happened by `D` are in the data at al
 
 ## Censoring or truncating a whole tree
 
-`truncated`, `censored`, `primary_censored` and `interval_censored` act on a single observed time. Applied to a tree, they act on the tree's own observed time when it has one. For a [`Sequential`](@ref) chain that is the total time from origin to the last event. For a [`Resolve`](@ref) or [`Compete`](@ref) it is the time the node resolves. The result is an ordinary censored or truncated distribution of that time, so the outcome label and the intermediate events are not kept. A tree that may end with no event gives a defective time, whose cdf tops out at the tree's occurrence probability. Truncation conditions on the event happening within its bounds, and censoring places a never-occurring event beyond the upper bound. A tree with an uncertain or varying leaf stays a tree until it is resolved with [`update`](/lib/public#ComposedDistributions.update) or [`instantiate`](/lib/public#ComposedDistributions.instantiate). Until then a draw resolves the uncertain leaves afresh each time, scoring an uncertain tree is an error, and a varying leaf scores at its reference. A tree with several endpoints, such as a [`Parallel`](@ref), has no single observed time, and these verbs refuse it. Censor its leaves instead, or score its records with `obs_time` and `truncated(tree; on = event)`.
+`truncated`, `censored`, `primary_censored` and `interval_censored` act on a single observed time. Applied to a tree, they act on the tree's own observed time when it has one. For a [`Sequential`](/lib/internals#ComposedDistributions.Sequential) chain that is the total time from origin to the last event. For a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) or [`Compete`](/lib/internals#ComposedDistributions.Compete) it is the time the node resolves. The result is an ordinary censored or truncated distribution of that time, so the outcome label and the intermediate events are not kept. A tree that may end with no event gives a defective time, whose cdf tops out at the tree's occurrence probability. Truncation conditions on the event happening within its bounds, and censoring places a never-occurring event beyond the upper bound. A tree with an uncertain or varying leaf stays a tree until it is resolved with [`update`](/lib/public#ComposedDistributions.update) or [`instantiate`](/lib/public#ComposedDistributions.instantiate). Until then scoring it is an error, and a draw resolves the uncertain leaves afresh each time. A tree with several endpoints, such as a [`Parallel`](/lib/internals#ComposedDistributions.Parallel), has no single observed time, and these verbs refuse it. Censor its leaves instead, or score its records with `obs_time` and `truncated(tree; on = event)`.
 
 ## Laws that may not occur
 
 A defective law occurs only with some probability `p < 1`: a [`no_event`](/lib/public#ComposedDistributions.no_event) outcome, a gated or thinned delay, or a race cause that may never fire. Its cdf tops out at `p`, so every at-risk term above keeps the never-occurs mass. A tree draw leaves an event that did not occur `missing`, and in a chain every later event is `missing` with it.
 
-## Unresolved uncertain leaves
+## Unresolved leaves
 
-An [`Uncertain`](@ref) leaf carries distributions for its parameters. Scoring it before those parameters are resolved would use the template's values rather than the marginal, so scoring refuses until the leaf is resolved, for example with `update(tree, unflatten(tree, θ))`.
+An [`Uncertain`](/lib/internals#ComposedDistributions.Uncertain) leaf carries distributions for its parameters. A [`Varying`](/lib/internals#ComposedDistributions.Varying) leaf depends on a covariate. Scoring either, or asking for its `quantile` or moments, is an error until it is resolved, with `update(tree, unflatten(tree, θ))` for the first and `instantiate(tree; time = t)` for the second. `rand` draws from an uncertain leaf's marginal, and refuses a varying one.
 
 ## Choices made here
-
-These are design choices, stated so they can be reviewed.
 - A bare `obs_time` means follow-up (right censoring); truncation needs `truncated(tree; on = …)`, with `obs_window` narrowing its selection to a window.
 
 - A missing event after the last observed one, with `obs_time` set, means "had not happened by `obs_time`".
@@ -77,7 +95,7 @@ These are design choices, stated so they can be reviewed.
 
 - A likelihood weight on a step that is integrated over (a windowed or missing intermediate event) is refused, because a power of a density inside an integral is not defined.
 
-- Windowed intermediate events are integrated with 32-point Gauss-Legendre quadrature, and closed-form cdf differences are used wherever no later event depends on the windowed time.
+- Windowed intermediate events are integrated by quadrature, and closed-form cdf differences are used wherever no later event depends on the windowed time.
 
 ## See also
 - [`reserved_record_fields`](/lib/public#ComposedDistributions.reserved_record_fields): every reserved record field and when it is read.

@@ -14,4 +14,4 @@ ComposedDistributionsEnzymeCoreExt.ComposedDistributionsEnzymeCoreExt
 ComposedDistributionsEnzymeCoreExt
 ```
 
-Marks the quadrature-window helpers of a `Compete` race inactive for Enzyme. The window and its panel breaks are points on the time axis chosen from the causes' quantiles and supports; they carry no derivative, like a quadrature node count. Enzyme then runs them as plain code and never traces into the quantile inversions behind them, which it cannot differentiate. The gradient still flows through the integrand evaluated on that window.
+Marks for Enzyme the functions whose results carry no derivative: the window and panel breaks a `Compete` race is integrated on, which outcome a record saw, and records that are read as data. Enzyme then runs them as plain code. A record can only be read as data when none of its times is fitted, so that is checked first and is an error otherwise.

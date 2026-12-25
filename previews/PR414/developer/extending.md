@@ -1,8 +1,8 @@
 # Extending ComposedDistributions
 
-This page is the reference for what makes a type a _valid_ participant in composition: a leaf, a leaf wrapper, or a composer node. It states the exact method contract the package relies on for each role, what each role costs to implement, and what today's contract does and does not yet cover.
+A type takes part in composition as a leaf, a leaf wrapper or a composer node. This page lists the methods each role needs.
 
-The reusable interface-conformance suite `ComposedDistributions.TestUtils` checks these contracts over every built-in shape and the worked examples on this page, and the package runs it in `test/interfaces.jl`, so the prose here and the tests stay in sync.
+The reusable interface-conformance suite `ComposedDistributions.TestUtils` checks these contracts over every built-in shape and the worked examples on this page, and the package runs it in `test/interfaces.jl`.
 
 ## Node types
 
@@ -25,7 +25,7 @@ The composer nodes share one supertype, `AbstractComposedDistribution{F, S}`. Th
 
 ## Adding a leaf: nothing
 
-Any type conforming to the `Distributions.jl` univariate interface is a valid leaf with no `ComposedDistributions` method of its own. Conformance here means implementing `Distributions.params`, `logpdf`, `rand`, and `minimum`/`maximum`: methods `Distributions.jl` itself requires of a univariate distribution, not a `ComposedDistributions`-specific hook. `composed_to_table`'s `support` column reads `minimum`/`maximum` directly, so a leaf missing either composes and scores but cannot table. It composes, ties, gets wrapped in `uncertain`, and scores through the flat codec, unchanged. Its estimable parameter names come from its own type, so a named parameter table row needs no method either; see [Parameter names](/developer/extending#parameter-names) below for the one case that does.
+Any type conforming to the `Distributions.jl` univariate interface is a valid leaf with no `ComposedDistributions` method of its own. Conformance here means implementing `Distributions.params`, `logpdf`, `rand`, and `minimum`/`maximum`: methods `Distributions.jl` itself requires of a univariate distribution, not a `ComposedDistributions`-specific hook. It composes, ties, gets wrapped in `uncertain`, and scores through the flat codec, unchanged. Its estimable parameter names come from its own type, so a named parameter table row needs no method either; see [Parameter names](/developer/extending#parameter-names) below for the one case that does.
 
 Subtyping `UnivariateDistribution` remains the recommended shape for a leaf: `Distributions.jl`'s own `truncated`/`censored`, and anything else dispatching on that supertype, require it. A leaf that only implements the interface above, without subtyping, still composes, tables, scores, flattens and fits. It is the escape hatch for a type that cannot subtype, but it cannot be wrapped by `Distributions.jl`'s own `truncated`/`censored`.
 
@@ -40,15 +40,15 @@ composed_to_table(tree)
 
 ```ansi
 composed table (7 rows)
-  edge   param  node       role   value  support     prior
-  ─────  ─────  ─────────  ─────  ─────  ──────────  ─────
-                Parallel   node                           
-  onset         Gamma      node                           
-  onset  alpha  Gamma      param  2.0    (0.0, Inf)       
-  onset  theta  Gamma      param  1.0    (0.0, Inf)       
-  admit         LogNormal  node                           
-  admit  mu     LogNormal  param  0.5    (0.0, Inf)       
-  admit  sigma  LogNormal  param  0.4    (0.0, Inf)       
+  edge   param  node       role   value  support      prior
+  ─────  ─────  ─────────  ─────  ─────  ───────────  ─────
+                Parallel   node                            
+  onset         Gamma      node                            
+  onset  alpha  Gamma      param  2.0    (0.0, Inf)        
+  onset  theta  Gamma      param  1.0    (0.0, Inf)        
+  admit         LogNormal  node                            
+  admit  mu     LogNormal  param  0.5    (-Inf, Inf)       
+  admit  sigma  LogNormal  param  0.4    (0.0, Inf)        
 ```
 
 The leaf needed no method of its own to appear in the table with its parameters.
@@ -89,10 +89,10 @@ composed table (7 rows)
   ─────  ─────  ─────────  ─────  ─────  ───────────  ─────
                 Parallel   node                            
   onset         Zilch      node                            
-  onset  m      Zilch      param  1.0    (-Inf, Inf)       
-  onset  s      Zilch      param  2.0    (-Inf, Inf)       
+  onset  m      Zilch      param  1.0                      
+  onset  s      Zilch      param  2.0                      
   admit         LogNormal  node                            
-  admit  mu     LogNormal  param  0.5    (0.0, Inf)        
+  admit  mu     LogNormal  param  0.5    (-Inf, Inf)       
   admit  sigma  LogNormal  param  0.4    (0.0, Inf)        
 ```
 
@@ -134,19 +134,20 @@ The two required methods:
 
 Everything else is optional, and each default is correct for a wrapper that carries nothing of that kind. Override one only when the wrapper does.
 
-|                                                                                                      Optional method |                                           Role |    Default when unimplemented |
-| --------------------------------------------------------------------------------------------------------------------:| ----------------------------------------------:| -----------------------------:|
-|                                                           [`free_leaf`](/lib/public#ComposedDistributions.free_leaf) |               peel to the innermost free delay |  recursion through `get_dist` |
-|                                               [`node_attributes`](/lib/public#ComposedDistributions.node_attributes) | the layer's own fixed, non-parameter structure |                  `(;)` (none) |
-|                                                       [`param_names`](/lib/public#ComposedDistributions.param_names) |       the inner delay's native parameter names |  positional (`:param_1`, ...) |
-|                                             [`leaf_param_names`](/lib/public#ComposedDistributions.leaf_param_names) |         the estimable names, native then extra |           `param_names` alone |
-|                                                           [`leaf_ctor`](/lib/public#ComposedDistributions.leaf_ctor) |  the constructor that rebuilds the inner delay |    the type's own constructor |
-|                                               [`uncertain_specs`](/lib/public#ComposedDistributions.uncertain_specs) |       attached priors, or `nothing` when fixed |             `nothing` (fixed) |
-|                                                         [`shared_tag`](/lib/public#ComposedDistributions.shared_tag) |               the shared tie tag, or `nothing` |            `nothing` (untied) |
-| [`leaf_mean`](/lib/public#ComposedDistributions.leaf_mean), [`leaf_var`](/lib/public#ComposedDistributions.leaf_var) |                               per-leaf moments | the inner free delay's moment |
-|                                           [`extra_leaf_params`](/lib/public#ComposedDistributions.extra_leaf_params) |    modifier-owned free parameters and supports |                  `(;)` (none) |
-|                                   [`set_extra_leaf_params`](/lib/public#ComposedDistributions.set_extra_leaf_params) |                  rebuild with new extra values |                      identity |
-|                                           [`leaf_detail_lines`](/lib/public#ComposedDistributions.leaf_detail_lines) |                      `inspect` rendering lines |         the type's own `show` |
+|                                                                                                      Optional method |                                           Role |                               Default when unimplemented |
+| --------------------------------------------------------------------------------------------------------------------:| ----------------------------------------------:| --------------------------------------------------------:|
+|                                                           [`free_leaf`](/lib/public#ComposedDistributions.free_leaf) |               peel to the innermost free delay |                             recursion through `get_dist` |
+|                                               [`node_attributes`](/lib/public#ComposedDistributions.node_attributes) | the layer's own fixed, non-parameter structure |                                             `(;)` (none) |
+|                                                       [`param_names`](/lib/public#ComposedDistributions.param_names) |       the inner delay's native parameter names |                             positional (`:param_1`, ...) |
+|                                                 [`param_supports`](/lib/public#ComposedDistributions.param_supports) |             the range of each native parameter | unknown (`nothing`), so code that needs a bound can stop |
+|                                             [`leaf_param_names`](/lib/public#ComposedDistributions.leaf_param_names) |         the estimable names, native then extra |                                      `param_names` alone |
+|                                                           [`leaf_ctor`](/lib/public#ComposedDistributions.leaf_ctor) |  the constructor that rebuilds the inner delay |                               the type's own constructor |
+|                                               [`uncertain_specs`](/lib/public#ComposedDistributions.uncertain_specs) |       attached priors, or `nothing` when fixed |                                        `nothing` (fixed) |
+|                                                         [`shared_tag`](/lib/public#ComposedDistributions.shared_tag) |               the shared tie tag, or `nothing` |                                       `nothing` (untied) |
+| [`leaf_mean`](/lib/public#ComposedDistributions.leaf_mean), [`leaf_var`](/lib/public#ComposedDistributions.leaf_var) |                               per-leaf moments |                            the inner free delay's moment |
+|                                           [`extra_leaf_params`](/lib/public#ComposedDistributions.extra_leaf_params) |    modifier-owned free parameters and supports |                                             `(;)` (none) |
+|                                   [`set_extra_leaf_params`](/lib/public#ComposedDistributions.set_extra_leaf_params) |                  rebuild with new extra values |                                                 identity |
+|                                           [`leaf_detail_lines`](/lib/public#ComposedDistributions.leaf_detail_lines) |                      `inspect` rendering lines |                                    the type's own `show` |
 
 The peel and rebuild pair is the base of the protocol. `get_dist` peels a single layer, and the read-through hooks (`free_leaf`, `shared_tag`, `uncertain_specs`, `extra_leaf_params`) recurse through it, so one method covers all of them. The peel stops when `get_dist` returns a value of the wrapper's own type, so store the inner distribution in a field typed by a type parameter (`dist::D`), as every built-in wrapper does. A `get_dist` that returns a vector belongs to a distribution with several components, such as a `Convolved`, and is treated as a leaf. The check is then made from the types alone, so the peel compiles to field reads with no runtime test. The `free_leaf` hook reaches the inner free delay whose parameters are the leaf's free parameters, and `rewrap_leaf` re-applies the fixed structure around a rebuilt delay. A plain leaf is its own inner distribution and `rewrap_leaf` returns the new inner delay, so the identity holds without a method. The `composed_to_table` function folds the same peel into the wrapper layers it lists, one `:node` row each, so a wrapper appears in the table with no further method.
 
@@ -168,7 +169,7 @@ leaf = Gamma(2.0, 1.0)
 (free = Gamma(2.0, 1.0), names = (:alpha, :theta), specs = nothing, tag = nothing, mean = 2.0, extras = NamedTuple())
 ```
 
-A truncated leaf peels its fixed structure to the inner delay, so the parameter table lists only the inner free parameters. Its `leaf_mean` reports the truncated moment (not the inner delay's), because `Truncated` overrides it. Distributions.jl has a closed-form truncated mean for `truncated(Normal(0.0, 1.0); lower = 0.0)`, so the difference from the untruncated `Normal(0.0, 1.0)` mean (`0.0`) is visible below. A family such as `Gamma` has no closed-form truncated moment, so there `leaf_mean` falls back to the untruncated one and the two would look the same.
+A truncated leaf peels its fixed structure to the inner delay, so the parameter table lists only the inner free parameters. Its `leaf_mean` reports the truncated moment (not the inner delay's), because `Truncated` overrides it.
 
 ```julia
 tr = truncated(Normal(0.0, 1.0); lower = 0.0)
@@ -179,7 +180,7 @@ rebuilt = ComposedDistributions.rewrap_leaf(tr, Normal(1.0, 2.0))
 ```
 
 ```ansi
-(inner = Normal(0.0, 1.0), rebuilt = truncated(Normal(1.0, 2.0), 0.0, nothing), mean = 0.7978845608028653)
+(inner = Normal(0.0, 1.0), rebuilt = truncated(Normal(1.0, 2.0), 0.0, nothing), mean = 0.7978845608027303)
 ```
 
 The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the mean is the truncated one.
@@ -189,13 +190,13 @@ The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the m
 
 2. Add a `node_attributes` method when the wrapper carries fixed structure worth showing, as a truncation bound or a censoring window does. Each entry becomes one `:attribute` row of `composed_to_table`.
 
-3. Override `leaf_mean` and `leaf_var` only when the wrapper's transform changes the moment, as an affine scale and shift does, or as `Truncated` and `Distributions.Censored` do. The built-in overrides in `composed_moments.jl` show the fallback rule when the underlying family has no closed form.
+3. Override `leaf_mean` and `leaf_var` only when the wrapper's transform changes the moment, as an affine scale and shift does, or as `Truncated` and `Distributions.Censored` do.
 
 4. Implement `extra_leaf_params` and `set_extra_leaf_params` only when the wrapper owns a free parameter beyond the inner delay's native ones.
 
 5. Add a `leaf_detail_lines` method when the wrapper's raw struct dump would clutter an `inspect` tree.
 
-6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(get_dist(w), ctx)` when the wrapper can hold a [`Varying`](@ref) leaf. The default returns a leaf unchanged, so without it a varying delay under the wrapper is never resolved.
+6. Add an `instantiate(w, ctx)` method that rebuilds the wrapper around `instantiate(get_dist(w), ctx)` when the wrapper can hold a [`Varying`](/lib/internals#ComposedDistributions.Varying) leaf. The default returns a leaf unchanged, so without it a varying delay under the wrapper is never resolved.
 
 7. Add a `ComposableRecurrences.delay_masses(w, lags; width = 1)` method, in your package's ComposableRecurrences extension, when the wrapper's masses on a grid are not those of censoring its own `cdf` (a series scaling, say). A tree's kernels then use those masses in a chain or a `Resolve` outcome. A `Compete` rejects a cause whose own masses differ from its censored `cdf`, because the race reads only its causes' cdfs.
 
@@ -232,6 +233,12 @@ ComposedDistributions.leaf_param_names(MomentLeaf{LogNormal}((8.0, 2.0)))
 
 The names come from the `param_names` override, not from the fields.
 
+[`param_supports`](/lib/public#ComposedDistributions.param_supports) gives the range of each of these parameters. A new type has no known ranges, and code that needs one, such as the transform of a centred pool, can then stop with an error. Define it when the parameters are bounded:
+
+```julia
+ComposedDistributions.param_supports(::MomentLeaf) = ((0.0, Inf), (0.0, Inf))
+```
+
 ## Writing a new composer node
 
 A node combines named children into a bigger structure: a table row, a slice of the flat estimated-parameter vector, a slice of the flat event vector. Two methods carry the whole contract, reached by the qualified name (`public`, not exported):
@@ -258,9 +265,9 @@ Add [`node_attributes`](/lib/public#ComposedDistributions.node_attributes) when 
 
 ### Codec (flatten/unflatten/fit) support
 
-A tree's estimated-parameter codec ([`flat_dimension`](/lib/public#ComposedDistributions.flat_dimension)/[`flatten`](/lib/public#ComposedDistributions.flatten)/[`unflatten`](/lib/public#ComposedDistributions.unflatten)/[`reconstruct`](/lib/public#ComposedDistributions.reconstruct), the primitive a sampler-driven fit routes through) is generated once per distinct tree _type_, from a compile-time walk over that type alone. It uses no `Dict` and no per-call tree walk, so the reverse-mode AD backends differentiate through it (see the module banner on `src/composers/codec_gen.jl`). That compile-time walk cannot call `node_children`/`component_names`, or any other method a downstream package defines. A `@generated` function calling a method that a _different_, downstream package supplies is a Julia world-age hazard. A two-package test reproduces a `MethodError: ... world age` even after both packages are fully loaded. By contrast, `node_children` itself is an ordinary _runtime_ dispatch, called from the code the generator emits rather than from the generator itself. It carries no such risk, which is exactly why it is fine to require but a compile-time equivalent is not.
+A tree's estimated-parameter codec ([`flat_dimension`](/lib/public#ComposedDistributions.flat_dimension)/[`flatten`](/lib/public#ComposedDistributions.flatten)/[`unflatten`](/lib/public#ComposedDistributions.unflatten)/[`reconstruct`](/lib/public#ComposedDistributions.reconstruct), the primitive a sampler-driven fit routes through) is generated once per distinct tree _type_, from a compile-time walk over that type alone. The reverse-mode AD backends differentiate through it. That compile-time walk cannot call a method that another package defines, so it reads what it needs from the node's type.
 
-So a node wanting codec support declares its own child names (matching `component_names`) and its children's types (matching `node_children`'s return type) as its **first two type parameters**, in that order. That is the shape `Sequential`/`Parallel`/`Choose`/`Compete` already use. A node subtyping `AbstractComposedDistribution` without that shape gets a clear, actionable `ArgumentError` naming the type the first time the codec is asked to walk it, never a silent miscount.
+So a node wanting codec support declares its own child names (matching `component_names`) and its children's types (matching `node_children`'s return type) as its **first two type parameters**, in that order. That is the shape `Sequential`/`Parallel`/`Choose`/`Compete` already use. A node subtyping `AbstractComposedDistribution` without that shape raises an `ArgumentError` naming the type.
 
 ### Steps
 1. Subtype `AbstractComposedDistribution{F, S}`, with your own child names and children's types as the first two type parameters if you want codec support (see above).
@@ -271,7 +278,7 @@ So a node wanting codec support declares its own child names (matching `componen
 
 4. Implement `node_attributes` if the node carries fixed structure that is not a free parameter.
 
-5. Verify against the suite ([`TestUtils.test_node_interface`](/developer/extending#ComposedDistributions.TestUtils.test_node_interface) covers the node contract; run it, don't just read the list above).
+5. Verify against the suite ([`TestUtils.test_node_interface`](/developer/extending#ComposedDistributions.TestUtils.test_node_interface) covers the node contract).
 
 ```julia
 using ComposedDistributions, Distributions
@@ -357,13 +364,13 @@ Parameters:
 
 The uncertain leg is now a concrete `Gamma` with shape 4.
 
-### What this does not (yet) cover
+### What this does not cover
 
-`component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the contract above, and so is the codec once the node carries the type-parameter layout. The _named event_ surface is not. `rand(tree)` returning a labelled `NamedTuple`, `logpdf(tree, nt::NamedTuple)`, and `event_names`/`event_tree`/`event` are exercised only over the five built-in node kinds. So are top-level `rand`/`logpdf`/moments when the node is a standalone root. A downstream node's own event naming and root-level sampling are open questions, not part of this contract. A node with exactly one flat slot (occupying a single named position, like the one_of family) is unaffected by this gap.
+`component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the contract above, and so is the codec once the node carries the type-parameter layout. The _named event_ surface is not. `rand(tree)` returning a labelled `NamedTuple`, `logpdf(tree, nt::NamedTuple)`, and `event_names`/`event_tree`/`event` are exercised only over the five built-in node kinds. So are top-level `rand`/`logpdf`/moments when the node is a standalone root. A new node defines its own methods for those it needs. A node with exactly one flat slot (occupying a single named position, like the one_of family) is unaffected by this gap.
 
 ## The one_of-outcome family: `AbstractOneOf`
 
-The two one_of-outcome nodes share the supertype `AbstractOneOf`: [`Resolve`](@ref) (the fixed-probability mixture, cause and timing independent) and [`Compete`](@ref) (racing hazards, with the winning probability derived from the hazards). `AbstractOneOf` subtypes `AbstractComposedDistribution{Univariate, Continuous}`, so the one_of family is the univariate arm of the composer hierarchy. Both are univariate marginals, so each occupies a single flat slot and satisfies the node contract through the univariate-leaf base case, and is not subject to the "what this does not yet cover" gap above.
+The two one_of-outcome nodes share the supertype `AbstractOneOf`: [`Resolve`](/lib/internals#ComposedDistributions.Resolve) (the fixed-probability mixture, cause and timing independent) and [`Compete`](/lib/internals#ComposedDistributions.Compete) (racing hazards, with the winning probability derived from the hazards). `AbstractOneOf` subtypes `AbstractComposedDistribution{Univariate, Continuous}`, so the one_of family is the univariate arm of the composer hierarchy. Both are univariate marginals, so each occupies a single flat slot and satisfies the node contract through the univariate-leaf base case, and is not subject to the "what this does not yet cover" gap above.
 
 A valid member subtypes `AbstractOneOf`, stores its outcome `names`, and implements the standard univariate interface (`logpdf`, `rand`, and the moments it can compute) so the marginal is a proper distribution.
 
@@ -383,24 +390,25 @@ Both nodes are members of the one_of family.
 
 ### A custom delay as a `Compete` cause
 
-A cause of a [`Compete`](@ref) can be any univariate delay, including a custom leaf or wrapper type. A defective cause follows the ecosystem convention that ConvolvedDistributions owns: its `cdf` and `pdf` are already scaled by its occurrence probability `p`, so `cdf(d, Inf) == p`. The race uses each cause's survival `1 - cdf` and density as they are, so it is defective too, with occurrence probability `1 - ∏ (1 - p_k)`. Such a type provides these methods on top of the univariate interface:
+A cause of a [`Compete`](/lib/internals#ComposedDistributions.Compete) can be any univariate delay, including a custom leaf or wrapper type. A defective cause follows the ecosystem convention that ConvolvedDistributions owns: its `cdf` and `pdf` are already scaled by its occurrence probability `p`, so `cdf(d, Inf) == p`. The race uses each cause's survival `1 - cdf` and density as they are, so it is defective too, with occurrence probability `1 - ∏ (1 - p_k)`. Such a type provides these methods on top of the univariate interface:
 
-|                                                 Method |                                                       Role |
-| ------------------------------------------------------:| ----------------------------------------------------------:|
-| `occurrence_probability` (from ConvolvedDistributions) |                   the mass `cdf` reaches; `1.0` by default |
-|                             `rand` returning `missing` |               a draw where a defective cause does not fire |
-|                                   `quantile` up to `p` | the race's quadrature windows ask for `quantile(d, q * p)` |
-|                  `EpiAwareADTools.primal_distribution` |         the same delay rebuilt from AD-stripped parameters |
+|                                                 Method |                                                                                 Role |
+| ------------------------------------------------------:| ------------------------------------------------------------------------------------:|
+| `occurrence_probability` (from ConvolvedDistributions) |                                             the mass `cdf` reaches; `1.0` by default |
+|                             `rand` returning `missing` |                                         a draw where a defective cause does not fire |
+|                                   `quantile` up to `p` |                           the race's quadrature windows ask for `quantile(d, q * p)` |
+|         `density_breaks` (from ConvolvedDistributions) | the times at which the density jumps, other than its first and last; none by default |
+|                     `EpiAwareADTools.map_params(g, d)` |                            the same delay with `g` applied to each of its parameters |
 
-`primal_distribution` is needed because censoring a race on a grid (for example with CensoredDistributions 0.3, which is built on ConvolvedDistributions) rebuilds each cause from its AD-stripped parameters. The default reads `params` and calls the type's constructor, so a type whose `params` do not match its constructor defines its own method. ModifiedDistributions' `thin` and `gate` follow this convention: each is a defective law whose `cdf` tops out at its occurrence probability, so either is a race cause.
+`map_params` is needed because censoring a race on a grid, for example with CensoredDistributions, rebuilds each cause from plain parameters. The default reads `params` and calls the type's constructor, so a type whose `params` do not match its constructor defines its own method. ModifiedDistributions' `thin` and `gate` follow this convention: each is a defective law whose `cdf` tops out at its occurrence probability, so either is a race cause.
 
 ### A branch whose `logpdf` is not its density
 
-A [`Resolve`](@ref) mixture and a [`Compete`](@ref) race form their model quantities (marginal density, `cdf`, `quantile`, `probs` and the cause kernels behind `lower(tree, Expectation)`) from each branch's density, read through [`ComposedDistributions.branch_logdensity`](/lib/public#ComposedDistributions.branch_logdensity). The default is the branch's own `logpdf`. A wrapper whose `logpdf` is not the density of its `cdf`, such as a likelihood weight, adds a `branch_logdensity` method returning the density underneath, so the model quantities ignore the weight. The record likelihood of an observed outcome, `logpdf(node, record)`, still uses the branch's own `logpdf`, so a weight there still weights that record. An outcome a record does not observe is marginalised with the model density. A weight meant for the whole node belongs on the node instead.
+A [`Resolve`](/lib/internals#ComposedDistributions.Resolve) mixture and a [`Compete`](/lib/internals#ComposedDistributions.Compete) race form their model quantities (marginal density, `cdf`, `quantile`, `probs` and the cause kernels behind `lower(tree, Expectation)`) from each branch's density, read through [`ComposedDistributions.branch_logdensity`](/lib/public#ComposedDistributions.branch_logdensity). The default is the branch's own `logpdf`. A wrapper whose `logpdf` is not the density of its `cdf`, such as a likelihood weight, adds a `branch_logdensity` method returning the density underneath, so the model quantities ignore the weight. The record likelihood of an observed outcome, `logpdf(node, record)`, still uses the branch's own `logpdf`, so a weight there still weights that record. An outcome a record does not observe is marginalised with the model density. A weight meant for the whole node belongs on the node instead.
 
 ## The introspection contract
 
-A composed tree exposes its structure through name introspection. `component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the node contract above; `event_names`/`event_tree`/`event` are, for now, exercised only over the five built-in node kinds.
+A composed tree exposes its structure through name introspection. `component_names`, `composed_to_table` and `node_attributes` are generic over any node satisfying the node contract above; `event_names`/`event_tree`/`event` cover the five built-in node kinds.
 - `component_names(node)` — the `Tuple` of immediate child names;
 
 - [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) — the full node/attribute/parameter inventory (one row per composer node, leaf wrapper layer, fixed-structure attribute and free parameter); a composed distribution is itself a Tables.jl source over this table. Filter its `role` column to `:param` for the free-parameter-only rows;
@@ -453,7 +461,7 @@ tree = compose((onset_admit = Gamma(2.0, 1.0),
 The reusable suite lives in the `ComposedDistributions.TestUtils` submodule. It holds these checks:
 - `test_interface` runs the public checklist over the fixture set.
 
-- `test_node_interface` runs the node-extension checklist, including the `flat_dimension` invariant (`test_estimation_dimension`). The codec's estimated-parameter count must match `composed_to_table`'s estimated-row count, so a node that silently drops an uncertain leaf from the codec fails the suite instead of shipping green.
+- `test_node_interface` runs the node-extension checklist, including the `flat_dimension` invariant (`test_estimation_dimension`). The codec's estimated-parameter count must match `composed_to_table`'s estimated-row count, so a node that drops an uncertain leaf from the codec fails.
 
 - `test_composed_interface` wraps both and asserts the `AbstractComposedDistribution` membership.
 

@@ -23,8 +23,25 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`ComposedDistributions.Varying`](#ComposedDistributions.Varying)
 - [`ComposedDistributions._AbstractEventSpec`](#ComposedDistributions._AbstractEventSpec)
 - [`ComposedDistributions._ComposedTable`](#ComposedDistributions._ComposedTable)
-- [`Base.rand`](#Base.rand)
-- [`Base.show`](#Base.show)
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Pool})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Pool,%20Int64})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose,%20ComposedDistributions.AbstractContext})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose,%20Int64})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Parallel})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Sequential})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.AbstractOneOf})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20Branching})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Uncertain})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Compete})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Varying})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Uncertain})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Shared})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Sequential})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Choose})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Parallel})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Resolve})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Pool})
 - [`ComposedDistributions._composed_params`](#ComposedDistributions._composed_params)
 - [`ComposedDistributions._composer_rand`](#ComposedDistributions._composer_rand)
 - [`ComposedDistributions._edit_at`](#ComposedDistributions._edit_at)
@@ -35,16 +52,27 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`ConvolvedDistributions.difference`](#ConvolvedDistributions.difference-Tuple{ComposedDistributions.Sequential,%20Any})
 - [`Distributions.ccdf`](#Distributions.ccdf-Tuple{ComposedDistributions.Compete,%20Real})
 - [`Distributions.cdf`](#Distributions.cdf-Tuple{ComposedDistributions.Resolve,%20Real})
-- [`Distributions.logpdf`](#Distributions.logpdf)
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector{>:Missing}})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector{<:NamedTuple}})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{Branching,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector{>:Missing}})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Choose,%20AbstractVector{<:NamedTuple}})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Choose,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20Real})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Resolve,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Resolve,%20Real})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Resolve,%20Real})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Choose,%20Real})
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
-- [`Distributions.probs`](#Distributions.probs-Tuple{ComposedDistributions.Resolve})
 - [`Distributions.probs`](#Distributions.probs-Tuple{ComposedDistributions.Compete})
+- [`Distributions.probs`](#Distributions.probs-Tuple{ComposedDistributions.Resolve})
 - [`Distributions.truncated`](#Distributions.truncated-Tuple{Branching})
-- [`Statistics.mean`](#Statistics.mean-Tuple{ComposedDistributions.Resolve})
 - [`Statistics.mean`](#Statistics.mean-Tuple{ComposedDistributions.Sequential})
+- [`Statistics.mean`](#Statistics.mean-Tuple{ComposedDistributions.Resolve})
 - [`Statistics.quantile`](#Statistics.quantile-Tuple{ComposedDistributions.AbstractOneOf,%20Real})
 - [`Statistics.std`](#Statistics.std-Tuple{ComposedDistributions.Sequential})
 - [`Statistics.var`](#Statistics.var-Tuple{ComposedDistributions.Sequential})
@@ -65,7 +93,7 @@ A data-selected disjunction over independent named alternatives.
 
 Scoring and model dispatch route to the selected alternative: `logpdf(d, x; kind)` takes the chosen name as the `kind` keyword (no default — a `Choose` has no single distribution to score without a selection). Sampling has two forms: `rand(d; kind)` draws the named alternative directly, while a bare `rand(d)` (no `kind`, the forward-simulation path) samples an alternative uniformly and returns a self-describing record tagging which was drawn (the `selector` field set to its name plus the alternative's own draw), so `logpdf(d, rand(d))` round-trips with no `kind` argument. The selection walk is type-stable: the selected alternative is found by a hand-rolled recursion over the name tuple that barriers into the chosen alternative's concrete type, so inference of the hot-path `logpdf` is preserved.
 
-An alternative may itself be any distribution or a nested composer ([`Sequential`](/lib/internals#ComposedDistributions.Sequential), [`Parallel`](/lib/internals#ComposedDistributions.Parallel), [`Resolve`](/lib/internals#ComposedDistributions.Resolve), or another `Choose`), so a composed tree nests inside a data-selected split. A `Choose` may also nest the other way, as a child of a `Sequential` / `Parallel` / [`compose`](/lib/public#ComposedDistributions.compose) composer: the flat, data-free value path (`logpdf`/`rand` without a `kind`) commits to its first alternative, so the node's flat width is that alternative's leaf count; every alternative must share that leaf count for the nested `Choose` to occupy one fixed flat slot, or the parent's width query errors.
+An alternative may itself be any distribution or a nested composer ([`Sequential`](/lib/internals#ComposedDistributions.Sequential), [`Parallel`](/lib/internals#ComposedDistributions.Parallel), [`Resolve`](/lib/internals#ComposedDistributions.Resolve), or another `Choose`), so a composed tree nests inside a data-selected split. A `Choose` may also nest the other way, as a child of a `Sequential` / `Parallel` / [`compose`](/lib/public#ComposedDistributions.compose) composer. Such a tree is scored and drawn once an alternative is picked, with [`instantiate`](/lib/public#ComposedDistributions.instantiate)`(tree; kind = :name)`, and is an error before that. Every alternative must have the same number of leaves, so that the nested `Choose` takes one fixed place in the tree.
 
 For parameter introspection ([`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table), [`update`](/lib/public#ComposedDistributions.update)) the alternatives' parameters are namespaced per alternative: independent per-branch params live under their alternative name (`index.…` / `sourced.…`), so each branch's parameters are inventoried and sampled separately. A parameter tied across alternatives via [`shared`](/lib/public#ComposedDistributions.shared)`(:tag, ...)` is keyed once by its `tag` and is inventoried once and sampled once, so the tied value is shared by every alternative that uses it.
 
@@ -106,9 +134,9 @@ Given cause-specific delay distributions `D_1, ..., D_n`, `Compete` represents t
 
 Build it with the [`compete`](/lib/public#ComposedDistributions.compete) constructor by giving bare delays (no branch probabilities): `compete(:death => D1, :recover => D2)`.
 
-A cause may be a defective law: one that occurs only with probability `p = occurrence_probability(D)` below one. Following the ecosystem convention (owned by ConvolvedDistributions), a defective law's `cdf` and `pdf` are already scaled by `p`, so `cdf(D, ∞) = p`, and its `rand` returns `missing` with probability `1 - p`. The race uses each cause's own survival `1 - cdf(D, t)` and density as they are. The race is then defective too: with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability` of the node is one minus that. ModifiedDistributions' `thin` and `gate` are defective laws of this kind, so either is a race cause. A point-mass cause such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes. A custom cause type also defines `EpiAwareADTools.primal_distribution` when its `params` do not match its constructor, because censoring the race on a grid rebuilds each cause from AD-stripped parameters (see the extending guide).
+A cause may be a defective law: one that occurs only with probability `p = occurrence_probability(D)` below one. Following the ecosystem convention (owned by ConvolvedDistributions), a defective law's `cdf` and `pdf` are already scaled by `p`, so `cdf(D, ∞) = p`, and its `rand` returns `missing` with probability `1 - p`. The race uses each cause's own survival `1 - cdf(D, t)` and density as they are. The race is then defective too: with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability` of the node is one minus that. ModifiedDistributions' `thin` and `gate` are defective laws of this kind, so either is a race cause. A point-mass cause such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes. A race takes at most one other discrete delay, because two can tie, and then scores records but has no [`probs`](/lib/internals#Distributions.probs-Tuple{ComposedDistributions.Resolve}) or [`outcome_time`](/lib/public#ComposedDistributions.outcome_time). A custom cause type also defines `EpiAwareADTools.map_params` when its `params` do not match its constructor, because censoring the race on a grid rebuilds each cause from plain parameters (see the extending guide).
 
-Three views must agree: [`rand`](/lib/internals#Base.rand) draws a latent time per cause (a `missing` draw is a cause that does not fire) and returns the winning cause's named event record, with every time `missing` when no cause fires; [`logpdf`](/lib/internals#Distributions.logpdf) is the one_of-risks likelihood (marginal or cause-resolved); and each outcome's cause-resolved sub-density is sub-stochastic (not renormalised). `Compete` ships against plain `Distributions.ccdf`/`logccdf`, so any stock univariate leaf races without a package-specific interface.
+Three views must agree: `rand` draws a latent time per cause (a `missing` draw is a cause that does not fire) and returns the winning cause's named event record, with every time `missing` when no cause fires; [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}) is the one_of-risks likelihood (marginal or cause-resolved); and each outcome's sub-density integrates to the probability that it wins. Any continuous univariate distribution can race.
 
 **Fields**
 - the one_of outcome names (`Symbol`s) live in the `names` type parameter (read with [`component_names`](@ref)).
@@ -198,7 +226,7 @@ event_names(tree)
 
 # output
 
-(:event_1, :event_2, :event_3, :death, :discharge)
+(:origin, :onset, :admission, :death, :discharge)
 ```
 
 **See also**
@@ -248,7 +276,7 @@ Independent branches composed from any univariate distributions.
 
 $$\log f(v_1, \dots, v_n) = \sum_{i=1}^{n} \log f_{D_i}(v_i).$$
 
-The branches are independent here: this is the plain generic composition. The shared-origin coupling (where every branch shares one latent primary event) is a censored specialisation layered on top elsewhere, not part of this type.
+The branches are independent.
 
 **Fields**
 - `components`: tuple of the branch distributions (each univariate or a nested composer).
@@ -308,7 +336,7 @@ Resolve outcomes composed from any univariate distributions: exactly one of seve
 
 Being univariate, a `Resolve` nests as a child of [`Sequential`](/lib/internals#ComposedDistributions.Sequential) or [`Parallel`](/lib/internals#ComposedDistributions.Parallel). This is the plain generic composition; per-record outcome selection and censoring are not part of this type.
 
-The branch probabilities are ordinarily fixed structure. To estimate them, attach a simplex-valued `Distributions.Dirichlet` prior (or the [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` marker, free with no prior chosen yet) with [`update`](/lib/public#ComposedDistributions.update)`(node, (branch_probs = Dirichlet(α),))`: the `Dirichlet` is what you write, but the codec estimates the node through the `Dirichlet`'s K-1 stick-breaking coordinates (`:stick_1 … :stick_{K-1}`, each a `Beta`, so every draw lands on the simplex and the gradient is well-defined), and the probabilities are recovered from any draw (via [`update`](/lib/public#ComposedDistributions.update) / `Distributions.probs`). See [`update`](/lib/public#ComposedDistributions.update) for the full story.
+The branch probabilities are ordinarily fixed structure. To estimate them, give [`resolve`](/lib/public#ComposedDistributions.resolve) a prior for them, or attach a `Distributions.Dirichlet` prior (or the [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` marker, free with no prior chosen yet) with [`update`](/lib/public#ComposedDistributions.update)`(node, (branch_probs = Dirichlet(α),))`: the `Dirichlet` is what you write, but the codec estimates the node through the `Dirichlet`'s K-1 stick-breaking coordinates (`:stick_1 … :stick_{K-1}`, each a `Beta`, so every draw lands on the simplex and the gradient is well-defined), and the probabilities are recovered from any draw (via [`update`](/lib/public#ComposedDistributions.update) / `Distributions.probs`). See [`update`](/lib/public#ComposedDistributions.update) for the full story.
 
 **Fields**
 - the one_of outcome names (`Symbol`s) live in the `names` type parameter (read with [`component_names`](@ref)).
@@ -376,7 +404,7 @@ struct Shared{tag, D} <: Distributions.UnivariateDistribution{Distributions.Valu
 
 A name-tagged leaf tied across the branches of a composed distribution.
 
-`Shared` wraps a leaf distribution with a `tag` (a `Symbol`) marking it as a shared parameter group. Two `Shared` leaves carrying the same tag are treated as the same free parameter by the prior/params interface: [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) lists the group's parameters once (deduped by tag), a downstream `composed_parameters_model` samples the group once and places the sampled values in every occurrence, and [`update`](/lib/public#ComposedDistributions.update) updates all occurrences from one entry. The wrapper is transparent to scoring and sampling (every distribution method delegates to the wrapped leaf), so it only changes how parameters are inventoried, sampled and reconstructed.
+`Shared` wraps a leaf distribution with a `tag` (a `Symbol`) marking it as a shared parameter group. Two `Shared` leaves carrying the same tag are treated as the same free parameter by the prior/params interface: [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) lists the group's parameters once, the flat parameter vector holds one value for each, and [`update`](/lib/public#ComposedDistributions.update) updates all occurrences from one entry. The wrapper is transparent to scoring and sampling (every distribution method delegates to the wrapped leaf), so it only changes how parameters are inventoried, sampled and reconstructed.
 
 **Fields**
 - the shared-parameter group name (`Symbol`) lives in the `tag` type parameter (read with [`shared_tag`](/lib/public#ComposedDistributions.shared_tag)).
@@ -407,11 +435,7 @@ The generative model is hierarchical:
 
 $$\theta_j \sim \text{spec}_j, \qquad x \sim D(\theta),$$
 
-with fixed parameters taken from the template. `rand` draws the marginal (parameters drawn internally). The density and distribution functions (`logpdf`, `pdf`, `cdf`, `logcdf`, `ccdf`, `logccdf`) refuse with an error: at the template's values they would not be the marginal, so a score would be silently wrong. `quantile` and the moments report the template's central values. Collapse an uncertain leaf to a concrete distribution by pinning its parameters with [`update`](/lib/public#ComposedDistributions.update)`(tree, params)`.
-
->
-> Scoring a raw `Uncertain` leaf is an error. `quantile` and the moments `mean`/`var`/`std` report the template's central values, not the marginal, so a summary answers "as if" its parameters were fixed at the template. Check a tree with [`has_uncertain`](/lib/public#ComposedDistributions.has_uncertain), and collapse to concrete values first with [`update`](/lib/public#ComposedDistributions.update)`(tree, params)`.
->
+with fixed parameters taken from the template. `rand` draws the marginal (parameters drawn internally). Scoring the leaf, or asking for its cdf, `quantile`, `mean`, `var` or `std`, is an error, as the template's values are not the marginal's. Pin its parameters first with [`update`](/lib/public#ComposedDistributions.update)`(tree, params)`, which gives a concrete distribution.
 
 **Fields**
 - `template`: the concrete (possibly wrapped) leaf supplying the family, the fixed parameter values, and the fixed wrapper structure.
@@ -438,22 +462,18 @@ struct Varying{F, D} <: Distributions.Distribution{Distributions.Univariate, Dis
 
 A context-indexed leaf: a delay whose distribution varies with a covariate.
 
-`Varying` holds a map `f` from a covariate value to a `UnivariateDistribution` (e.g. `t -> Gamma(alpha(t), theta)`), the `covariate` name it reads from a [`Context`](/lib/internals#ComposedDistributions.Context) (default `:time`), and a `reference` distribution used whenever the leaf is queried _without_ a context. Because `Varying <: UnivariateDistribution` it drops into [`Sequential`](/lib/internals#ComposedDistributions.Sequential) / [`Parallel`](/lib/internals#ComposedDistributions.Parallel) / [`compose`](/lib/public#ComposedDistributions.compose) as an ordinary leaf, and every `Distributions` method (`logpdf`, `cdf`, `mean`, `rand`, `params`, ...) delegates to the `reference`, so a tree with varying leaves still scores and samples at its reference by default.
+`Varying` holds a map `f` from a covariate value to a `UnivariateDistribution` (e.g. `t -> Gamma(alpha(t), theta)`), the `covariate` name it reads from a [`Context`](/lib/internals#ComposedDistributions.Context) (default `:time`), and a `reference` distribution, which gives the leaf its parameters and event names. It drops into [`Sequential`](/lib/internals#ComposedDistributions.Sequential), [`Parallel`](/lib/internals#ComposedDistributions.Parallel) and [`compose`](/lib/public#ComposedDistributions.compose) as an ordinary leaf.
 
-[`instantiate`](/lib/public#ComposedDistributions.instantiate)`(d, ctx)` is the step that swaps the reference for `f` evaluated at the context's covariate: `instantiate(leaf; time = 4.0)` returns `f(4.0)`. Resolve a whole tree at a context and then score / sample / convolve the concrete result.
+[`instantiate`](/lib/public#ComposedDistributions.instantiate)`(leaf; time = 4.0)` returns `f(4.0)`. Resolve a whole tree this way, then score, sample or convolve the concrete result. Doing so with the leaf unresolved is an error.
 
->
-> Because the leaf delegates to `reference`, scoring or sampling a tree that still holds a `Varying` leaf does _not_ error — it silently uses the reference (a wrong answer against real per-record covariates). Always [`instantiate`](/lib/public#ComposedDistributions.instantiate) first, and guard a fitting loop with [`has_varying`](/lib/public#ComposedDistributions.has_varying).
->
-
-The varying map `f` is fixed structure (like a truncation bound or a censoring window), so the introspection interface ([`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table), [`update`](/lib/public#ComposedDistributions.update)) treats the `reference`'s parameters as the free parameters and peels/rewraps through the wrapper; the coefficients of `f` are not (yet) inventoried (see the design note's open questions).
+[`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) and [`update`](/lib/public#ComposedDistributions.update) read the parameters of the `reference`. The coefficients of `f` are not parameters of the tree; see [`varying`](/lib/public#ComposedDistributions.varying) for how to estimate them.
 
 **Fields**
 - `f`: map from a covariate value to a `UnivariateDistribution`.
 
 - `covariate`: the [`Context`](/lib/internals#ComposedDistributions.Context) field name to read (`Symbol`, default `:time`).
 
-- `reference`: the distribution used when no context is supplied.
+- `reference`: a distribution of the shape `f` gives.
 
 **See also**
 - [`varying`](/lib/public#ComposedDistributions.varying): friendly constructor.
@@ -469,7 +489,7 @@ The varying map `f` is fixed structure (like a truncation bound or a censoring w
 
 - `covariate::Symbol`: The `Context` field name this leaf reads (default `:time`).
 
-- `reference::Any`: The distribution used when no context is supplied.
+- `reference::Any`: A distribution of the shape `f` gives.
 
 ComposedDistributions._AbstractEventSpec
 
@@ -566,7 +586,7 @@ _flat_event_names(d)
 
 The internal worker behind the public [`event_names`](/lib/public#ComposedDistributions.event_names) (flat) accessor: the tuple of event names matching the scored event vector `[E_0, E_1, ..., E_k]`, the root origin event followed by one target event per edge in depth-first order. Built by appending into a `Symbol[]` and freezing to a tuple, mirroring the `composed_to_table` pre-order walk; edge names are read from the parent composer's `names` field (a leaf edge does not store its own name), so each child is visited paired with its edge name.
 
-Event names are derived from the composer's edge names (an edge `:onset_admit` gives origin `:onset` and target `:admit`); an edge with a positional default name (`:step_i` / `:branch_i`) contributes the positional event name `:event_i` instead. These event names key a data row (a linelist column is an event time), distinct from the edge names ([`component_names`](/lib/public#ComposedDistributions.component_names) / the parameter inventory).
+A step names the event it ends in: `:onset_admit` gives the origin `:onset` and the target `:admit`, and any other name, such as `:report`, is the target itself. The origin is `:origin` when no step names it, and a step with a default name (`:step_i` / `:branch_i`) ends in `:event_i`. These event names key a data row (a linelist column is an event time), distinct from the edge names ([`component_names`](/lib/public#ComposedDistributions.component_names) / the parameter inventory).
 
 ComposedDistributions._hazard_panelled_integrate
 
@@ -576,6 +596,13 @@ _hazard_panelled_integrate(
     lo,
     hi,
     c::ComposedDistributions.Compete
+) -> Any
+_hazard_panelled_integrate(
+    f,
+    lo,
+    hi,
+    c::ComposedDistributions.Compete,
+    from
 ) -> Any
 
 ```
@@ -606,7 +633,7 @@ Cumulative distribution function of the one_of-outcome marginal at `x`.
 
 The branch-prob-weighted mixture cdf `Σ_i p_i F_i(x)`, summed directly so the probabilities keep their (possibly AD `Dual`) element type rather than being stripped by `as_mixture`'s `float.(branch_probs)`. This keeps the cdf AD-safe on a differentiated path (e.g. a censored-survival term), matching `logpdf`.
 
-For a defective node (a no-event branch present) a no-event branch never contributes to "occurred by `x`" at any `x`, so it is skipped rather than scored; the sum rises only to [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve})`(c)` as `x → ∞`, a proper sub-stochastic law rather than one coerced back to mass one. [`ccdf`](/lib/internals#Distributions.ccdf-Tuple{ComposedDistributions.Compete,%20Real}) is `1 - cdf`, the generic `Distributions` fallback, so it comes along for free: the defective survival that flattens at the no-event probability instead of decaying to zero.
+For a defective node (a no-event branch present) a no-event branch never contributes to "occurred by `x`" at any `x`, so it is skipped rather than scored; the sum rises only to [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve})`(c)` as `x → ∞`, a proper sub-stochastic law rather than one coerced back to mass one. [`ccdf`](/lib/internals#Distributions.ccdf-Tuple{ComposedDistributions.Compete,%20Real}) of such a node flattens at the no-event probability instead of decaying to zero.
 
 See also: [`as_mixture`](/lib/public#ComposedDistributions.as_mixture), [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve})
 
@@ -648,106 +675,6 @@ true
 Distributions.logpdf
 
 ```julia
-logpdf(d::Distribution{ArrayLikeVariate{N}}, x::AbstractArray{<:Real,N}) where {N}
-```
-
-Evaluate the logarithm of the probability density function of `d` at `x`.
-
-This function checks if the size of `x` is compatible with distribution `d`. This check can be disabled by using `@inbounds`.
-
-**Implementation**
-
-Instead of `logpdf` one should implement `_logpdf(d, x)` which does not have to check the size of `x`.
-
-See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), [`gradlogpdf`](@ref).
-
-```julia
-logpdf(d::Distribution{ArrayLikeVariate{N}}, x) where {N}
-```
-
-Evaluate the logarithm of the probability density function of `d` at every element in a collection `x`.
-
-This function checks for every element of `x` if its size is compatible with distribution `d`. This check can be disabled by using `@inbounds`.
-
-Here, `x` can be
-- an array of dimension `> N` with `size(x)[1:N] == size(d)`, or
-
-- an array of arrays `xi` of dimension `N` with `size(xi) == size(d)`.
-
-```julia
-logpdf(d::UnivariateDistribution, x::Real)
-```
-
-Evaluate the logarithm of probability density (mass) at `x`.
-
-See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}).
-
-```julia
-logpdf(d::Union{UnivariateMixture, MultivariateMixture}, x)
-```
-
-Evaluate the logarithm of the (mixed) probability density function over `x`. Here, `x` can be a single sample or an array of multiple samples.
-
-```julia
-logpdf(d::ConvolvedDistributions.Convolved, x::Real) -> Any
-
-```
-
-Compute the log probability density function.
-
-See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), [`logcdf`](@ref)
-
-```julia
-logpdf(
-    d::ConvolvedDistributions.Convolved,
-    x::AbstractVector{<:Real}
-) -> Any
-
-```
-
-Compute log densities for a vector of points, analytically where [`convolved_logpdf`](@ref) has an exact route, otherwise as the log of the batched PDF solve.
-
-Each numeric point is integrated over the same window the scalar path picks (shared composite panels plus per-point end corrections), so batched and scalar numeric log densities agree to well within ~1e-8 even for wide batches (typically near machine precision; extreme 100x-plus point spans stay within ~1e-6).
-
-See also: [`logpdf`](/lib/internals#Distributions.logpdf), [`pdf`](/lib/internals#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
-
-```julia
-logpdf(d::ConvolvedDistributions.Difference, z::Real) -> Any
-
-```
-
-Compute the log probability density function.
-
-See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), [`logcdf`](@ref)
-
-```julia
-logpdf(d::ConvolvedDistributions.Product, z::Real) -> Any
-
-```
-
-Compute the log probability density function.
-
-See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), [`logcdf`](@ref)
-
-```julia
-logpdf(d::ConvolvedDistributions.Ratio, z::Real) -> Any
-
-```
-
-Compute the log probability density function.
-
-See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), [`logcdf`](@ref)
-
-```julia
-logpdf(d::ConvolvedDistributions.Compound, z::Real) -> Any
-
-```
-
-Compute the log probability density (or mass) function.
-
-See also: [`pdf`](/lib/internals#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), [`logcdf`](@ref)
-
-```julia
 logpdf(
     d::ComposedDistributions.Sequential,
     x::AbstractVector
@@ -758,6 +685,8 @@ logpdf(
 Log probability density of a chain's step-value vector.
 
 See also: [`Sequential`](/lib/internals#ComposedDistributions.Sequential)
+
+:Missing}}' href='#Distributions.logpdf-Tuple{ComposedDistributions.Sequential, AbstractVector{>:Missing}}'>Distributions.logpdf
 
 ```julia
 logpdf(
@@ -771,6 +700,8 @@ Log probability density of a chain's step-value vector admitting `missing` steps
 
 See also: [`Sequential`](/lib/internals#ComposedDistributions.Sequential)
 
+Distributions.logpdf
+
 ```julia
 logpdf(
     d::ComposedDistributions.Parallel,
@@ -783,6 +714,8 @@ Log probability density of a branch-value vector, summed over branches.
 
 See also: [`Parallel`](/lib/internals#ComposedDistributions.Parallel)
 
+:Missing}}' href='#Distributions.logpdf-Tuple{ComposedDistributions.Parallel, AbstractVector{>:Missing}}'>Distributions.logpdf
+
 ```julia
 logpdf(
     d::ComposedDistributions.Parallel,
@@ -794,6 +727,8 @@ logpdf(
 Log probability density of a branch-value vector admitting `missing` branches: `missing` in a slot means that branch was not observed (the ecosystem-wide convention), scoring the observed branches and integrating out the rest (each unobserved branch's own marginal contributes zero log density).
 
 See also: [`Parallel`](/lib/internals#ComposedDistributions.Parallel)
+
+Distributions.logpdf
 
 ```julia
 logpdf(c::ComposedDistributions.Resolve, x::Real) -> Any
@@ -808,6 +743,8 @@ For a defective node (a no-event branch present) a no-event branch has no densit
 
 See also: [`as_mixture`](/lib/public#ComposedDistributions.as_mixture), [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve})
 
+Distributions.logpdf
+
 ```julia
 logpdf(
     c::ComposedDistributions.Resolve,
@@ -820,7 +757,9 @@ Score a standalone [`Resolve`](/lib/internals#ComposedDistributions.Resolve) out
 
 A record with no outcome scores `0` unless it carries a follow-up time `obs_time = D`: it is then right censored at `D` and scores `log(1 - Σ_k p_k F_k(D - o))`, the probability that no outcome has occurred by `D` (a `NoEvent` outcome's mass stays in it). An outcome observed after `D` is an error.
 
-See also: [`rand`](/lib/internals#Base.rand), [`event_names`](/lib/public#ComposedDistributions.event_names), [`reserved_record_fields`](/lib/public#ComposedDistributions.reserved_record_fields)
+See also: `rand`, [`event_names`](/lib/public#ComposedDistributions.event_names), [`reserved_record_fields`](/lib/public#ComposedDistributions.reserved_record_fields)
+
+Distributions.logpdf
 
 ```julia
 logpdf(c::ComposedDistributions.Compete, t::Real) -> Any
@@ -832,6 +771,8 @@ Log density of the racing-hazard marginal any-event time `T = min_k D_k`.
 The marginal density is `∑_j f_j(t) ∏_{k≠j} S_k(t)`; this is its log via the log-sum-exp of the cause-resolved sub-densities, AD-safe (the leaf params propagate, no `float` stripping).
 
 See also: [`Compete`](/lib/internals#ComposedDistributions.Compete), `Distributions.probs`
+
+Distributions.logpdf
 
 ```julia
 logpdf(
@@ -845,7 +786,9 @@ Score a standalone [`Compete`](/lib/internals#ComposedDistributions.Compete) cau
 
 A record with no cause scores `0` unless it carries a follow-up time `obs_time = D`: it is then right censored at `D` and scores `Σ_k log S_k(D - o)`, the probability that no cause has fired by `D` (a defective cause's never-firing mass stays in it). A cause observed after `D` is an error.
 
-See also: [`rand`](/lib/internals#Base.rand), [`event_names`](/lib/public#ComposedDistributions.event_names), [`reserved_record_fields`](/lib/public#ComposedDistributions.reserved_record_fields)
+See also: `rand`, [`event_names`](/lib/public#ComposedDistributions.event_names), [`reserved_record_fields`](/lib/public#ComposedDistributions.reserved_record_fields)
+
+Distributions.logpdf
 
 ```julia
 logpdf(
@@ -883,7 +826,9 @@ logpdf(d, rand(Xoshiro(1), d, 4; kind = :path); kind = :path)
 -15.267397363791588
 ```
 
-See also: [`Choose`](/lib/internals#ComposedDistributions.Choose), [`rand`](/lib/internals#Base.rand)
+See also: [`Choose`](/lib/internals#ComposedDistributions.Choose), `rand`
+
+Distributions.logpdf
 
 ```julia
 logpdf(
@@ -895,9 +840,11 @@ logpdf(
 
 Log density of a batch of labelled records, summed over the batch.
 
-A `Vector` of `NamedTuple` records (e.g. `[rand(d) for _ in 1:n]`) scores each record through the single-record [`logpdf`](/lib/internals#Distributions.logpdf)`(d, ::NamedTuple)` value-name path and sums. The `AbstractVector{<:NamedTuple}` element type is disjoint from the flat single-record `logpdf(d, ::AbstractVector{<:Real})` method, so a scalar-valued record vector is never mistaken for a batch (and vice versa). The concrete `Sequential`/`Parallel` methods (rather than a `Union`) keep this strictly more specific than the flat per-type methods, so dispatch is unambiguous. A column table (as [`rand`](/lib/internals#Base.rand)`(d, n)` returns) is scored by the `NamedTuple` method's table branch.
+A `Vector` of `NamedTuple` records (e.g. `[rand(d) for _ in 1:n]`) scores each record through the single-record [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})`(d, ::NamedTuple)` value-name path and sums. The `AbstractVector{<:NamedTuple}` element type is disjoint from the flat single-record `logpdf(d, ::AbstractVector{<:Real})` method, so a scalar-valued record vector is never mistaken for a batch (and vice versa). The concrete `Sequential`/`Parallel` methods (rather than a `Union`) keep this strictly more specific than the flat per-type methods, so dispatch is unambiguous. A column table (as `rand(d, n)` returns) is scored by the `NamedTuple` method's table branch.
 
-See also: [`rand`](/lib/internals#Base.rand), [`event_names`](/lib/public#ComposedDistributions.event_names)
+See also: `rand`, [`event_names`](/lib/public#ComposedDistributions.event_names)
+
+Distributions.logpdf
 
 ```julia
 logpdf(
@@ -910,7 +857,7 @@ logpdf(
 
 Log density of a batch of [`Choose`](/lib/internals#ComposedDistributions.Choose) records, summed over the batch.
 
-A kind-less `rand(d, n)` returns a `Vector` of self-describing records rather than a column table (the drawn alternative varies row to row, so there is no one column layout), and each record scores through the selector-reading [`logpdf`](/lib/internals#Distributions.logpdf)`(d, ::NamedTuple)` path. Passing `kind` instead hands the whole vector to the named alternative's own batch `logpdf`.
+A kind-less `rand(d, n)` returns a `Vector` of self-describing records rather than a column table (the drawn alternative varies row to row, so there is no one column layout), and each record scores through the selector-reading [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})`(d, ::NamedTuple)` path. Passing `kind` instead hands the whole vector to the named alternative's own batch `logpdf`.
 
 **Arguments**
 - `d`: the [`Choose`](/lib/internals#ComposedDistributions.Choose) node to score under.
@@ -932,10 +879,12 @@ logpdf(d, rand(Xoshiro(1), d, 4))
 -7.008792454665993
 ```
 
-See also: [`rand`](/lib/internals#Base.rand), [`Choose`](/lib/internals#ComposedDistributions.Choose)
+See also: `rand`, [`Choose`](/lib/internals#ComposedDistributions.Choose)
+
+Distributions.logpdf
 
 ```julia
-logpdf(b::Branching, tree::NamedTuple) -> Any
+logpdf(b::Branching, record::NamedTuple) -> Any
 
 ```
 
@@ -943,9 +892,11 @@ logpdf(b::Branching, tree::NamedTuple) -> Any
 logpdf(b::Branching, tree)
 ```
 
-The log-likelihood of an observed transmission tree, right-censored at its `obs_time`.
+The log-likelihood of an observed branching tree, right-censored at its `obs_time`.
 
-Each case contributes its course, scored with the case tree instantiated at its infector's course, and, when its contacts are known (`n_contacts` not `missing`), the offspring term and one term per contact. A contact resolved by `obs_time` scores its outcome at its time; one not resolved scores the probability that no outcome had happened by then. A case course step not seen by `obs_time` scores its survival, as for any Composed record. An infector's course event not seen enters its children's trees as `Inf`.
+Each individual contributes its course, scored with the course tree instantiated at its parent's course, and, when its children are known (`n_children` not `missing`), the offspring term and one term per potential child. A potential child resolved by `obs_time` scores its outcome at its time; one not resolved scores the probability that no outcome had happened by then. A course step not seen by `obs_time` scores its survival, as for any Composed record. A parent's course event not seen enters its children's trees as `Inf` when they read it only as a cut-off, `varying(Dirac; ...)`, and is an error otherwise (see [`branching`](/lib/public#ComposedDistributions.branching)).
+
+Individual ids can be any distinct values, and the rows can be in any order. An individual's `n_children` is the number of its rows in `children`, or `missing` when its children were not followed. Then only its course is scored, and the individual says nothing about births. An individual that was followed and had no potential children has `n_children = 0`. A tree that contradicts itself is an error: a birth time that its child row does not give, an outcome the child does not have, or ancestors that `seeds` does not allow.
 
 **See also**
 - [`branching`](/lib/public#ComposedDistributions.branching)
@@ -1036,7 +987,7 @@ pdf(
 
 Probability density of a chain's step-value vector.
 
-See also: [`logpdf`](/lib/internals#Distributions.logpdf)
+See also: [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 
 Distributions.pdf
 
@@ -1050,7 +1001,7 @@ pdf(
 
 Probability density of a branch-value vector.
 
-See also: [`logpdf`](/lib/internals#Distributions.logpdf)
+See also: [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 
 Distributions.pdf
 
@@ -1061,9 +1012,9 @@ pdf(c::ComposedDistributions.Resolve, x::Real) -> Any
 
 Probability density of the one_of-outcome marginal at `x`.
 
-`exp` of the AD-safe [`logpdf`](/lib/internals#Distributions.logpdf), so branch-prob gradients survive (see the `logpdf` note on why `as_mixture` is avoided on a differentiated path).
+`exp` of the AD-safe [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), so branch-prob gradients survive (see the `logpdf` note on why `as_mixture` is avoided on a differentiated path).
 
-See also: [`logpdf`](/lib/internals#Distributions.logpdf)
+See also: [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 
 Distributions.pdf
 
@@ -1074,7 +1025,7 @@ pdf(d::ComposedDistributions.Choose, x::Real; kind)
 
 Probability density of the selected alternative at `x`.
 
-See also: [`logpdf`](/lib/internals#Distributions.logpdf)
+See also: [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 
 Distributions.probs
 
@@ -1128,11 +1079,11 @@ Computed by AD-safe fixed-node Gauss-Legendre quadrature of the cause-resolved s
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-probs(node)
+map(p -> round(p; digits = 6), probs(node))
 
 # output
 
-(death = 0.5247999998443356, recover = 0.4751999997734858)
+(death = 0.5248, recover = 0.4752)
 ```
 
 See also: [`Compete`](/lib/internals#ComposedDistributions.Compete), [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve})
@@ -1149,7 +1100,7 @@ quantile(
 
 Compute the quantile (inverse cdf) of a one_of node's marginal: the fixed-probability mixture of a [`Resolve`](/lib/internals#ComposedDistributions.Resolve), or the racing-hazard any-event time of a [`Compete`](/lib/internals#ComposedDistributions.Compete), the minimum over its causes.
 
-Neither marginal has a closed-form inverse in general, so [`cdf`](/lib/internals#Distributions.cdf-Tuple{ComposedDistributions.Resolve,%20Real}) is inverted numerically by bisection over a bracket grown from the node's support. A cdf is monotone, so this is a root find with a step count bounded by construction, and it resolves the quantile to floating-point precision.
+Neither marginal has a closed-form inverse in general, so [`cdf`](/lib/internals#Distributions.cdf-Tuple{ComposedDistributions.Resolve,%20Real}) is inverted numerically, by a search over a bracket grown from the node's support.
 
 `p = 0` and `p = 1` return the support ends exactly. A racing node whose causes need not all fire has a cdf that tops out below one, so any `p` above that ceiling returns `maximum(d)`.
 
@@ -1188,56 +1139,6 @@ See also: [`Resolve`](/lib/internals#ComposedDistributions.Resolve), [`Compete`]
 Base.rand
 
 ```julia
-rand([rng::AbstractRNG,] s::Sampleable)
-```
-
-Generate one sample for `s`.
-
-```julia
-rand([rng::AbstractRNG,] s::Sampleable, n::Int)
-```
-
-Generate `n` samples from `s`. The form of the returned object depends on the variate form of `s`:
-- When `s` is univariate, it returns a vector of length `n`.
-
-- When `s` is multivariate, it returns a matrix with `n` columns.
-
-- When `s` is matrix-variate, it returns an array, where each element is a sample matrix.
-    rand([rng::AbstractRNG,] s::Sampleable, dim1::Int, dim2::Int...)   rand([rng::AbstractRNG,] s::Sampleable, dims::Dims)
-
-Generate an array of samples from `s` whose shape is determined by the given dimensions.
-
-```julia
-rand(rng::AbstractRNG, d::UnivariateDistribution)
-```
-
-Generate a scalar sample from `d`. The general fallback is `quantile(d, rand())`.
-
-```julia
-rand(::AbstractRNG, ::Distributions.AbstractMvNormal)
-```
-
-Sample a random vector from the provided multi-variate normal distribution.
-
-```julia
-rand(::AbstractRNG, ::Sampleable)
-```
-
-Samples from the sampler and returns the result.
-
-```julia
-rand(d::Union{UnivariateMixture, MultivariateMixture})
-```
-
-Draw a sample from the mixture model `d`.
-
-```julia
-rand(d::Union{UnivariateMixture, MultivariateMixture}, n)
-```
-
-Draw `n` samples from `d`.
-
-```julia
 rand(
     rng::Random.AbstractRNG,
     d::ComposedDistributions.Sequential
@@ -1248,6 +1149,8 @@ rand(
 Sample a chain realisation as a `NamedTuple` keyed by the per-step value names: one entry per leaf step, a nested [`Sequential`](/lib/internals#ComposedDistributions.Sequential)/[`Parallel`](/lib/internals#ComposedDistributions.Parallel) step contributing its own sub-values under dotted-joined names, and a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) step contributing its own collapsed scalar.
 
 See also: [`Sequential`](/lib/internals#ComposedDistributions.Sequential)
+
+Base.rand
 
 ```julia
 rand(
@@ -1261,18 +1164,20 @@ Sample a branch realisation as a `NamedTuple` keyed by the per-branch value name
 
 See also: [`Parallel`](/lib/internals#ComposedDistributions.Parallel)
 
+Base.rand
+
 ```julia
 rand(
     rng::Random.AbstractRNG,
     c::ComposedDistributions.AbstractOneOf;
     outcome
-) -> NamedTuple{_A, NTuple{_A1, T}} where {_A, _A1, T}
+)
 
 ```
 
 Sample a one_of node ([`Resolve`](/lib/internals#ComposedDistributions.Resolve) / [`Compete`](/lib/internals#ComposedDistributions.Compete)).
 
-By default (`outcome = false`) the draw returns the full named event record of the outcome that fired: a `NamedTuple` keyed by [`event_names`](/lib/public#ComposedDistributions.event_names), a positional origin slot then one slot per outcome, with the fired outcome's time present and the others `missing`. This is the same self-describing record the in-tree path produces (the node nested in a `compose(...)` tree), so a standalone draw identifies which outcome won and feeds straight back into [`logpdf`](/lib/internals#Distributions.logpdf).
+By default (`outcome = false`) the draw returns the full named event record of the outcome that fired: a `NamedTuple` keyed by [`event_names`](/lib/public#ComposedDistributions.event_names), a positional origin slot then one slot per outcome, with the fired outcome's time present and the others `missing`. This is the same self-describing record the in-tree path produces (the node nested in a `compose(...)` tree), so a standalone draw identifies which outcome won and feeds straight back into [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}).
 
 With `outcome = true` the draw instead returns the compact `(name, time)` pair of the outcome that fired, so a standalone draw tells you which outcome/cause won without reading the sparse record. For a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) the outcome is drawn from the branch probabilities and the time from that outcome's own delay; for a [`Compete`](/lib/internals#ComposedDistributions.Compete) a latent time is drawn per cause and the `argmin` cause with its `min` time is returned (the marginal any-event time `min_k D_k` alone is the pair's second element). A no-event win yields a `missing` time.
 
@@ -1297,6 +1202,8 @@ rand(MersenneTwister(1), node; outcome = true)      # the (name, time) pair
 
 See also: [`event_names`](/lib/public#ComposedDistributions.event_names), [`as_mixture`](/lib/public#ComposedDistributions.as_mixture)
 
+Base.rand
+
 ```julia
 rand(
     rng::Random.AbstractRNG,
@@ -1308,11 +1215,13 @@ rand(
 
 Sample a [`Choose`](/lib/internals#ComposedDistributions.Choose), returning a self-describing record tagging which alternative was drawn.
 
-Without a `kind` (the forward-simulation path, where no data names the branch) an alternative is sampled uniformly and the result is a `NamedTuple` carrying the `selector` field set to the drawn alternative's name plus that alternative's own draw, so the record identifies which alternative fired and feeds straight back into [`logpdf`](/lib/internals#Distributions.logpdf) with no extra arguments. A leaf alternative's value is labelled `:value`; a composer alternative contributes its own flat event-record fields.
+Without a `kind` (the forward-simulation path, where no data names the branch) an alternative is sampled uniformly and the result is a `NamedTuple` carrying the `selector` field set to the drawn alternative's name plus that alternative's own draw, so the record identifies which alternative fired and feeds straight back into [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}) with no extra arguments. A leaf alternative's value is labelled `:value`; a composer alternative contributes its own flat event-record fields.
 
 With a `kind` (explicit selection) the draw is that alternative's own `rand` returned directly (a scalar for a leaf, a labelled `NamedTuple` for a composer), not wrapped in a selector tag: the caller already named the alternative, so this is the in-tree / committed-selection path (`logpdf(d, draw; kind)` scores it).
 
-See also: [`Choose`](/lib/internals#ComposedDistributions.Choose), [`logpdf`](/lib/internals#Distributions.logpdf)
+See also: [`Choose`](/lib/internals#ComposedDistributions.Choose), [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
+
+Base.rand
 
 ```julia
 rand(
@@ -1326,7 +1235,7 @@ rand(
 
 Draw `n` independent [`Choose`](/lib/internals#ComposedDistributions.Choose) realisations.
 
-Mirrors the single-draw `rand(d; kind)` convention. With a `kind`, the batch draws directly from that alternative (`rand(rng, dist, n)`, the alternative's own multi-draw form) — the committed-selection path, no selector tag. Without a `kind`, each of the `n` draws is its own self-describing tagged record (a `Vector` of `NamedTuple`s, one per draw), the forward-simulation path, so each round-trips through [`logpdf`](/lib/internals#Distributions.logpdf) with no extra argument.
+Mirrors the single-draw `rand(d; kind)` convention. With a `kind`, the batch draws directly from that alternative (`rand(rng, dist, n)`, the alternative's own multi-draw form) — the committed-selection path, no selector tag. Without a `kind`, each of the `n` draws is its own self-describing tagged record (a `Vector` of `NamedTuple`s, one per draw), the forward-simulation path, so each round-trips through [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}) with no extra argument.
 
 Either shape scores as a batch in one call, `logpdf(d, rand(d, n; kind))`, passing back the same `kind` the draw used. The result is the summed log density, matching the single-record scorer applied row by row.
 
@@ -1353,7 +1262,9 @@ logpdf(d, xs; kind = :short)
 -9.058565201849696
 ```
 
-See also: [`rand`](/lib/internals#Base.rand)`(::Choose)`, [`logpdf`](/lib/internals#Distributions.logpdf)
+See also: `rand(::Choose)`, [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
+
+Base.rand
 
 ```julia
 rand(
@@ -1369,6 +1280,8 @@ A parameter still marked [`no_prior`](/lib/public#ComposedDistributions.no_prior
 
 See also: [`Uncertain`](/lib/internals#ComposedDistributions.Uncertain), [`update`](/lib/public#ComposedDistributions.update), [`no_prior`](/lib/public#ComposedDistributions.no_prior)
 
+Base.rand
+
 ```julia
 rand(
     rng::Random.AbstractRNG,
@@ -1383,6 +1296,8 @@ This is the marginal of a single pooled parameter in isolation; the joint prior-
 
 See also: [`Pool`](/lib/internals#ComposedDistributions.Pool), [`pool`](/lib/public#ComposedDistributions.pool)
 
+Base.rand
+
 ```julia
 rand(
     rng::Random.AbstractRNG,
@@ -1394,9 +1309,11 @@ rand(
 
 Draw `n` independent marginal draws of one pooled parameter.
 
-Mirrors the single-draw [`rand`](/lib/internals#Base.rand)`(::Pool)`: delegates to the population's own multi-draw `rand(rng, population, n)`. As with the single-draw form, this is the marginal of one pooled parameter in isolation, not the joint prior-predictive of a whole pooled tree.
+Mirrors the single-draw `rand(::Pool)`: delegates to the population's own multi-draw `rand(rng, population, n)`. As with the single-draw form, this is the marginal of one pooled parameter in isolation, not the joint prior-predictive of a whole pooled tree.
 
 See also: [`Pool`](/lib/internals#ComposedDistributions.Pool), [`pool`](/lib/public#ComposedDistributions.pool)
+
+Base.rand
 
 ```julia
 rand(
@@ -1413,7 +1330,7 @@ rand(rng, d::Choose, ctx)
 
 Draw from the alternative a covariate context picks, as a record tagging it.
 
-The context picks by its `selector` value when it has one, and otherwise by the alternatives' predicates (see [`choose`](/lib/public#ComposedDistributions.choose)). The draw is the chosen alternative, resolved at `ctx`, in a record whose `selector` field names it, so [`logpdf`](/lib/internals#Distributions.logpdf) scores it with no extra argument.
+The context picks by its `selector` value when it has one, and otherwise by the alternatives' predicates (see [`choose`](/lib/public#ComposedDistributions.choose)). The draw is the chosen alternative, resolved at `ctx`, in a record whose `selector` field names it, so [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}) scores it with no extra argument.
 
 **Arguments**
 - `rng`: random number generator. Defaults to the global one.
@@ -1439,14 +1356,16 @@ rand(Xoshiro(1), d, Context(age = 72)).severity
 :severe
 ```
 
-See also: [`choose`](/lib/public#ComposedDistributions.choose), [`logpdf`](/lib/internals#Distributions.logpdf)
+See also: [`choose`](/lib/public#ComposedDistributions.choose), [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
+
+Base.rand
 
 ```julia
 rand(
     rng::Random.AbstractRNG,
     b::Branching;
     given,
-    max_cases,
+    max_individuals,
     max_generations,
     max_time,
     observed
@@ -1455,22 +1374,22 @@ rand(
 ```
 
 ```julia
-rand(rng, b::Branching; given = nothing, max_cases = Inf,
-     max_generations = Inf, max_time = Inf, observed = :contacts)
+rand(rng, b::Branching; given = nothing, max_individuals = Inf,
+     max_generations = Inf, max_time = Inf, observed = :children)
 ```
 
-Draw one transmission tree from `b`, as `(; cases, contacts, obs_time)`.
+Draw one branching tree from `b`, as `(; individuals, children, obs_time)`.
 
-The keywords are sampling budgets, not part of the law: a draw stops at the first one reached, and reports where it stopped as right-censoring that `logpdf` reads. `max_time` and `max_cases` stop at an observation time, the `max_time` or the infection time of the `max_cases`-th case, returned as `obs_time`: contacts not resolved by then are censored. `max_generations` leaves the contacts of the last generation undrawn (`n_contacts` is `missing`).
+The keywords are sampling budgets, not part of the law: a draw stops at the first one reached, and reports where it stopped as right-censoring that `logpdf` reads. `max_time` and `max_individuals` stop at an observation time, the `max_time` or the birth time of the `max_individuals`-th individual, returned as `obs_time`: potential children not resolved by then are censored. `max_generations` leaves the children of the last generation undrawn (`n_children` is `missing`).
 
-With `given`, an observed tree, the draw is a forecast that continues it: the observed cases and contacts are kept, what each case had not shown by the observed `obs_time` is drawn given that it happens after it, the contacts of cases whose contacts were not observed are drawn afresh, and the tree then grows as above. `max_time` must not be before the observed `obs_time`.
+With `given`, an observed tree, the draw is a forecast that continues it: the observed individuals and children are kept, what each individual had not shown by the observed `obs_time` is drawn given that it happens after it, the children of individuals whose children were not observed are drawn afresh, and the tree then grows as above. `max_time` must not be before the observed `obs_time`.
 
-`cases` has one row per case: `id`, `parent` (`missing` for the index case), `generation` (0 for the index case), `infection_time`, `n_contacts`, `open` and `course` (the case's course, steps not seen by `obs_time` `missing`). `contacts` has one row per potential contact: `infector`, `infectee` (`missing` unless it transmitted), `outcome` and `time` (from the infector's infection; both `missing` when not resolved by `obs_time`).
+`individuals` has one row per individual: `id`, `parent` (`missing` for an ancestor), `generation` (0 for an ancestor), `birth_time`, `n_children` (the number of potential children), `open` and `course` (the individual's course, steps not seen by `obs_time` `missing`). `children` has one row per potential child: `parent`, `child` (`missing` unless it was born), `outcome` and `time` (from the parent's birth; both `missing` when not resolved by `obs_time`). Both are tables of data, which read and convert as vectors of named tuples but cannot be changed in place: `collect` one to change it, for example to put fitted times in, and keep fitted times in fields that are never `missing`.
 
-With `observed = :infections` the record keeps only the contacts that infected someone, as when only infected cases are seen, and carries `observed = :infections` so that `logpdf` scores it that way.
+With `observed = :births` the record keeps only the children that were born, as when only born individuals are seen, and `n_children` counts those. It carries `observed = :births` so that `logpdf` scores it that way.
 
 **See also**
-- [`branching`](/lib/public#ComposedDistributions.branching), [`open_cases`](/lib/public#ComposedDistributions.open_cases)
+- [`branching`](/lib/public#ComposedDistributions.branching), [`open_individuals`](/lib/public#ComposedDistributions.open_individuals)
 
 ComposedDistributions.rebind_covariates
 
@@ -1514,33 +1433,6 @@ rebind_covariates(ctx; inc_shape = 2.5).covariates
 Base.show
 
 ```julia
-show(io::IO, mime, x)
-```
-
-The [`display`](@ref) functions ultimately call `show` in order to write an object `x` as a given `mime` type to a given I/O stream `io` (usually a memory buffer), if possible. In order to provide a rich multimedia representation of a user-defined type `T`, it is only necessary to define a new `show` method for `T`, via: `show(io, ::MIME"mime", x::T) = ...`, where `mime` is a MIME-type string and the function body calls [`write`](@ref) (or similar) to write that representation of `x` to `io`. (Note that the `MIME""` notation only supports literal strings; to construct `MIME` types in a more flexible manner use `MIME{Symbol("")}`.)
-
-For example, if you define a `MyImage` type and know how to write it to a PNG file, you could define a function `show(io, ::MIME"image/png", x::MyImage) = ...` to allow your images to be displayed on any PNG-capable `AbstractDisplay` (such as IJulia). As usual, be sure to `import Base.show` in order to add new methods to the built-in Julia function `show`.
-
-Technically, the `MIME"mime"` macro defines a singleton type for the given `mime` string, which allows us to exploit Julia's dispatch mechanisms in determining how to display objects of any given type.
-
-The default MIME type is `MIME"text/plain"`. There is a fallback definition for `text/plain` output that calls `show` with 2 arguments, so it is not always necessary to add a method for that case. If a type benefits from custom human-readable output though, `show(::IO, ::MIME"text/plain", ::T)` should be defined. For example, the `Day` type uses `1 day` as the output for the `text/plain` MIME type, and `Day(1)` as the output of 2-argument `show`.
-
-**Examples**
-
-```julia
-julia> struct Day
-           n::Int
-       end
-
-julia> Base.show(io::IO, ::MIME"text/plain", d::Day) = print(io, d.n, " day")
-
-julia> Day(1)
-1 day
-```
-
-Container types generally implement 3-argument `show` by calling `show(io, MIME"text/plain"(), x)` for elements `x`, with `:compact => true` set in an [`IOContext`](@ref) passed as the first argument.
-
-```julia
 show(
     io::IO,
     _::MIME{Symbol("text/plain")},
@@ -1552,6 +1444,8 @@ show(
 Print a [`Sequential`](/lib/internals#ComposedDistributions.Sequential) chain as a recursive indented tree, descending into any nested composer children so the whole structure is shown at once.
 
 See also: [`Sequential`](/lib/internals#ComposedDistributions.Sequential)
+
+Base.show
 
 ```julia
 show(
@@ -1566,6 +1460,8 @@ Print a [`Parallel`](/lib/internals#ComposedDistributions.Parallel) composer as 
 
 See also: [`Parallel`](/lib/internals#ComposedDistributions.Parallel)
 
+Base.show
+
 ```julia
 show(
     io::IO,
@@ -1578,6 +1474,8 @@ show(
 Print a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) node as a recursive indented tree, labelling each outcome with its name and branch probability and descending into any nested composer outcome so the whole structure is shown at once.
 
 See also: [`Resolve`](/lib/internals#ComposedDistributions.Resolve)
+
+Base.show
 
 ```julia
 show(
@@ -1592,6 +1490,8 @@ Print a [`Compete`](/lib/internals#ComposedDistributions.Compete) node as a recu
 
 See also: [`Compete`](/lib/internals#ComposedDistributions.Compete)
 
+Base.show
+
 ```julia
 show(
     io::IO,
@@ -1605,14 +1505,18 @@ Print a [`Choose`](/lib/internals#ComposedDistributions.Choose) node as its sele
 
 See also: [`Choose`](/lib/internals#ComposedDistributions.Choose)
 
+Base.show
+
 ```julia
-show(io::IO, d::ComposedDistributions.Shared{tag})
+show(io::IO, d::ComposedDistributions.Shared)
 
 ```
 
 Print a [`Shared`](/lib/internals#ComposedDistributions.Shared) tagged leaf as its tag and wrapped distribution.
 
 See also: [`shared`](/lib/public#ComposedDistributions.shared)
+
+Base.show
 
 ```julia
 show(io::IO, d::ComposedDistributions.Uncertain)
@@ -1623,6 +1527,8 @@ Print an [`Uncertain`](/lib/internals#ComposedDistributions.Uncertain) leaf as i
 
 See also: [`uncertain`](/lib/public#ComposedDistributions.uncertain)
 
+Base.show
+
 ```julia
 show(io::IO, p::ComposedDistributions.Pool)
 
@@ -1632,6 +1538,8 @@ Print a [`Pool`](/lib/internals#ComposedDistributions.Pool) spec as its construc
 
 See also: [`pool`](/lib/public#ComposedDistributions.pool)
 
+Base.show
+
 ```julia
 show(io::IO, d::ComposedDistributions.Varying)
 
@@ -1640,27 +1548,6 @@ show(io::IO, d::ComposedDistributions.Varying)
 Print a [`Varying`](/lib/internals#ComposedDistributions.Varying) leaf as its constructor form: the covariate it maps and its reference distribution.
 
 See also: [`varying`](/lib/public#ComposedDistributions.varying)
-
-```julia
-show([io::IO = stdout], x)
-```
-
-Write a text representation of a value `x` to the output stream `io`. New types `T` should overload `show(io::IO, x::T)`. The representation used by `show` generally includes Julia-specific formatting and type information, and should be parseable Julia code when possible.
-
-[`repr`](@ref) returns the output of `show` as a string.
-
-For a more verbose human-readable text output for objects of type `T`, define `show(io::IO, ::MIME"text/plain", ::T)` in addition. Checking the `:compact` [`IOContext`](@ref) key (often checked as `get(io, :compact, false)::Bool`) of `io` in such methods is recommended, since some containers show their elements by calling this method with `:compact => true`.
-
-See also [`print`](@ref), which writes un-decorated representations.
-
-**Examples**
-
-```julia
-julia> show("Hello World!")
-"Hello World!"
-julia> print("Hello World!")
-Hello World!
-```
 
 Statistics.std
 
@@ -1684,12 +1571,12 @@ truncated(b::Branching; on, upper)
 ```
 
 ```julia
-truncated(b::Branching; on = :infection, upper)
+truncated(b::Branching; on = :birth, upper)
 ```
 
-The law of a transmission tree observed to time `upper`: only infections by `upper` are in the tree, and its record is right-censored at `obs_time = upper`.
+The law of a branching tree observed to time `upper`: only births by `upper` are in the tree, and its record is right-censored at `obs_time = upper`.
 
-`rand` draws to `upper`. For one outbreak observed to `upper`, the censoring at `obs_time` is already its likelihood, so `logpdf` is that of `b` on a tree whose `obs_time` is at most `upper`.
+`rand` draws to `upper`. For one tree observed to `upper`, the censoring at `obs_time` is already its likelihood, so `logpdf` is that of `b` on a tree whose `obs_time` is at most `upper`.
 
 **Examples**
 
@@ -1697,9 +1584,9 @@ The law of a transmission tree observed to time `upper`: only infections by `upp
 using ComposedDistributions, Distributions, Random
 
 b = branching(Poisson(1.5), Exponential(5.0))
-seen = truncated(b; on = :infection, upper = 10.0)
+seen = truncated(b; on = :birth, upper = 10.0)
 tree = rand(MersenneTwister(3), seen)
-(tree.obs_time, all(c -> c.infection_time <= 10.0, tree.cases))
+(tree.obs_time, all(c -> c.birth_time <= 10.0, tree.individuals))
 
 # output
 

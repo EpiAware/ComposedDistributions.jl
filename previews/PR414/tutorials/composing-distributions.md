@@ -1,584 +1,282 @@
 # Composing distributions
 
-## Introduction
-
-ComposedDistributions.jl composes per-event delay distributions into one object that describes a whole record: named events linked by delays, wired into a tree.
-
-### What we do here
-
-Each section is a small runnable example rather than a full analysis. We:
-1. Compose a record from per-event delays with [`compose`](/lib/public#ComposedDistributions.compose), starting from plain [Distributions.jl](https://juliastats.org/Distributions.jl) leaves.
-
-2. Build the five composers directly ([`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref), [`Choose`](@ref)) and see how they nest.
-
-3. Score and simulate from one composed object.
-
-4. Read parameters and attach priors with [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) and [`update`](/lib/public#ComposedDistributions.update).
-
-5. Edit an assembled tree with [`update`](/lib/public#ComposedDistributions.update), [`prune`](/lib/public#ComposedDistributions.prune) and [`splice`](/lib/public#ComposedDistributions.splice).
-
-### The operator map
-
-Every operator here falls into one of three families: structural composers wire branches into a tree, combinators add or difference whole delays, and the introspection verbs read or edit an assembled object. See the [Concepts](/explanation/concepts#concepts) verb map for the full list, grouped the same way.
-
-## Packages used
-
-We use Distributions for the delay distributions and Random for reproducibility.
+This tutorial builds a model of a hospital pathway one piece at a time, simulates patients from it, scores a data set and then changes the model.
 
 ```julia
 using ComposedDistributions
-using ComposedDistributions: event, prune, splice, tie
-using ComposedDistributions: update
-using ConvolvedDistributions
+using ComposedDistributions: event, prune, splice, tie, update
 using Distributions
 using Random
+using AlgebraOfGraphics, CairoMakie
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
 ```
 
-## Composing a record
+## Join delays
 
-A record is a set of events linked by delays. [`compose`](/lib/public#ComposedDistributions.compose) is the front-end: it takes a friendly description and lowers it to a nested stack of the composers, without introducing a new tree type. A NamedTuple of bare distributions names each branch off one shared origin (a [`Parallel`](@ref)); a `Vector` value is a chain of steps (a [`Sequential`](@ref)).
+There are five ways to join delays, and each takes the result of any other.
 
-```julia
-onset_admit = LogNormal(1.5, 0.4);
+|                                                     Function |                                      The events |
+| ------------------------------------------------------------:| -----------------------------------------------:|
+| [`sequential`](/lib/public#ComposedDistributions.sequential) |                              follow one another |
+|     [`parallel`](/lib/public#ComposedDistributions.parallel) |                       start from the same event |
+|       [`resolve`](/lib/public#ComposedDistributions.resolve) |    are alternatives, with probabilities you set |
+|       [`compete`](/lib/public#ComposedDistributions.compete) |                 race, and the first one happens |
+|         [`choose`](/lib/public#ComposedDistributions.choose) | are alternatives, picked by a field in the data |
 
-admit_death = Gamma(2.0, 1.0);
-```
-
-Two branches off one onset: an onset-to-admission delay and an onset-to-notification delay.
-
-```julia
-parallel_stack = compose(
-    (
-        onset_admit = onset_admit,
-        onset_notif = Gamma(1.5, 1.0),
-    )
-);
-
-event_names(parallel_stack)
-```
-
-```ansi
-(:onset, :admit, :notif)
-```
-
-A composed stack is a distribution like any leaf. It simulates a named event record with `rand`,
-
-```julia
-rand(Xoshiro(1), parallel_stack)
-```
-
-```ansi
-(onset_admit = 4.356925919792406, onset_notif = 1.8400307468613506)
-```
-
-and scores one with `logpdf`. The whole toolkit below is built on these two operations.
-
-```julia
-logpdf(parallel_stack, rand(Xoshiro(1), parallel_stack))
-```
-
-```ansi
--2.89126290386135
-```
-
-A chain step is a `Vector`: onset to admission, then admission to death.
-
-```julia
-chain = compose((path = [onset_admit, admit_death],));
-
-event_names(chain)
-```
-
-```ansi
-(:event_1, :event_2, :event_3)
-```
-
-The same stack also lowers from an explicit Tables.jl table, so a column-oriented data source builds a composer without a hand-written NamedTuple. A table has `name` and `dist` columns, one row per branch. A `chain` column folds rows sharing a non-zero id into a [`Sequential`](@ref), and a `compete`/`prob` column pair folds rows into a [`Resolve`](@ref) node whose `prob` entries are the branch probabilities.
-
-```julia
-table = [
-    (name = :death, dist = Gamma(1.5, 1.0), compete = 1, prob = 0.3),
-    (name = :discharge, dist = Gamma(2.0, 1.5), compete = 1, prob = 0.7),
-    (
-        name = :onset_notif, dist = Gamma(1.5, 1.0), compete = 0,
-        prob = missing,
-    ),
-];
-
-table_stack = compose(table);
-
-event_names(table_stack)
-```
-
-```ansi
-(:event_1, :death, :discharge, :notif)
-```
-
-## The five composers
-
-Each front-end lowers to these composers, which can also be built directly. They differ in how the branches relate.
-
-[`Sequential`](@ref) is a conjunctive chain: each step adds an independent delay onto the previous event. The lowercase [`sequential`](/lib/public#ComposedDistributions.sequential) verb is the public constructor; name the steps with `name => dist` pairs.
-
-```julia
-seq = sequential(:onset_admit => onset_admit, :admit_death => admit_death);
-```
-
-[`Parallel`](@ref) places independent branches off one shared origin, built with the [`parallel`](/lib/public#ComposedDistributions.parallel) verb.
-
-```julia
-par = parallel(:onset_admit => onset_admit, :onset_notif => admit_death);
-```
-
-[`Resolve`](@ref) is a disjunction where exactly one outcome occurs, governed by fixed branch probabilities that sum to one. A death-versus-discharge split makes the death probability the case-fatality ratio.
-
-```julia
-cfr = 0.3;
-
-resolution = resolve(
-    :death => (Gamma(1.5, 1.0), cfr),
-    :discharge => (Gamma(2.0, 1.5), 1 - cfr)
-);
-```
-
-The last outcome's probability may be omitted (a bare `name => delay`). It then takes the residual `1 - sum(of the others)`, so the discharge probability `1 - cfr` need not be written out.
-
-```julia
-resolution_residual = resolve(
-    :death => (Gamma(1.5, 1.0), cfr),
-    :discharge => Gamma(2.0, 1.5)
-);
-```
-
-Its marginal is the time to resolution regardless of which outcome occurs.
-
-```julia
-mean(resolution)
-```
-
-```ansi
-2.55
-```
-
-A `Resolve` node carries its own time-to-resolution event slot alongside the named per-outcome slots, so its flat event layout pairs that resolution slot (defaulting to `:event_1`) with the outcome names.
-
-```julia
-event_names(resolution)
-```
-
-```ansi
-(:event_1, :death, :discharge)
-```
-
-[`Compete`](@ref) is the racing-hazard sibling of `Resolve`, built with the [`compete`](/lib/public#ComposedDistributions.compete) verb from bare `name => delay` outcomes (no probabilities). The cause-specific delays race, the first to fire wins, and which outcome wins is coupled to when it fires. Where `resolve` takes the winning probability as a fixed parameter, `compete` derives it from the hazards: the marginal any-event time is `min` of the racing delays, with survival the product of the per-cause survivals.
-
-```julia
-racing = compete(:death => Gamma(1.5, 1.0), :discharge => Gamma(2.0, 1.5));
-```
-
-[Competing outcomes](/tutorials/competing-outcomes#competing-outcomes) works through `resolve` versus `compete` in full, including when to reach for each.
-
-[`Choose`](@ref) is a data-selected disjunction: the alternatives are independent sub-models with different origins, and a data field picks which one applies to a record. Neither `Parallel` nor `Resolve` (both shared origin) expresses this.
-
-```julia
-selector = choose(:index => onset_admit, :sourced => admit_death);
-```
-
-Scoring names the active alternative through the `kind` keyword.
-
-```julia
-logpdf(selector, 3.0; kind = :index)
-```
-
-```ansi
--1.6047353862744176
-```
-
-## Nesting
-
-The composers nest, so trees of arbitrary depth are built by composing on composers. A `compose` result drops into another `compose` as a branch.
-
-```julia
-early = compose((onset_admit = onset_admit, onset_notif = admit_death));
-
-nested = compose((early = early, late = chain));
-
-event_names(nested)
-```
-
-```ansi
-(:onset, :admit, :notif, :event_1, :event_2)
-```
-
-A pre-built composer is a valid `Sequential` step, so a chain can carry a `Resolve` resolution as its terminal step. Naming the chain steps gives the simulated record readable event names.
+[`compose`](/lib/public#ComposedDistributions.compose) builds a whole tree from named branches. Here patients are admitted after onset and then die or are discharged, and each case is also reported.
 
 ```julia
 tree = compose(
     (
         path = sequential(
-            :onset_admit => onset_admit,
-            :admit_resolve => resolution
+            :onset_admit => LogNormal(1.5, 0.4),
+            :admit_outcome => resolve(
+                :death => (Gamma(4.0, 2.0), 0.3), :discharge => Gamma(3.0, 3.0)
+            ),
         ),
-        onset_notif = admit_death,
+        onset_report = Gamma(2.0, 2.0),
     )
-);
-```
-
-The flat event layout of a tree is derived from the edge names.
-
-```julia
-event_names(tree)
-```
-
-```ansi
-(:onset, :admit, :death, :discharge, :notif)
-```
-
-## Scoring and simulation from one object
-
-The composer is dual-purpose: it scores observed records and simulates new ones. A `rand` of a tree returns a full named event record, and `logpdf` reads one straight back.
-
-```julia
-record = rand(Xoshiro(7), tree)
-```
-
-```ansi
-(path_onset_admit = 3.7632484408708633, path_admit_resolve = @NamedTuple{death::Union{Missing, Float64}, discharge::Union{Missing, Float64}}((missing, 0.477544094272877)), onset_notif = 0.8838923479842206)
-```
-
-The resolution's slot is a nested record: the outcome that occurred holds its time and the other outcome is `missing`. The labelled draw round-trips through `logpdf`, which scores the time and the outcome jointly. Giving the slot its time alone scores the time, marginal over the outcome.
-
-```julia
-resolved_at = coalesce(values(record.path_admit_resolve)...)
-(
-    with_outcome = logpdf(tree, record),
-    time_only = logpdf(
-        tree, merge(record, (path_admit_resolve = resolved_at,))
-    ),
 )
 ```
 
 ```ansi
-(with_outcome = -4.655703707467561, time_only = -3.804342220775429)
+Parallel (2 branches)
+├─ path: Sequential (2 steps)
+│  ├─ onset_admit: LogNormal(1.5, 0.4)
+│  └─ admit_outcome: Resolve (2 outcomes)
+│     ├─ death (p = 0.3): Gamma(4.0, 2.0)
+│     └─ discharge (p = 0.7): Gamma(3.0, 3.0)
+└─ onset_report: Gamma(2.0, 2.0)
+
 ```
 
-A `Resolve` node scores and samples its marginal time to resolution directly.
+## Simulate patients
+
+`rand` gives every delay for each patient.
 
 ```julia
-logpdf(resolution, 3.0)
+patients = rand(Xoshiro(2), tree, 200)
+rand(Xoshiro(2), tree)
 ```
 
 ```ansi
--1.8610823128872573
+(path_onset_admit = 4.471415844281382, path_admit_outcome = (death = missing, discharge = 3.8800321559896576), onset_report = 2.471874821326618)
 ```
 
-[`rand`](/lib/internals#Base.rand)`(node; outcome = true)` draws which outcome occurs and its time as a compact `(outcome, time)` pair, so a standalone draw tells you which outcome won.
+Each row below is one patient, from onset to outcome.
 
 ```julia
-rand(Xoshiro(7), resolution; outcome = true)
+shown = 1:12
+admitted = patients.path_onset_admit[shown]
+ending = patients.path_admit_outcome[shown]
+finished = admitted .+ [coalesce(e.death, e.discharge) for e in ending]
+events = (
+    t = [admitted; patients.onset_report[shown]; finished],
+    patient = repeat(collect(shown), 3),
+    event = [
+        fill("admitted", 12); fill("reported", 12);
+        [ismissing(e.death) ? "discharged" : "died" for e in ending]
+    ],
+)
+stays = (start = zeros(12), stop = finished, patient = collect(shown))
+draw(
+    data(stays) *
+        mapping(:patient, :start, :stop) *
+        visual(Rangebars, color = :grey80, direction = :x) +
+        data(events) *
+        mapping(:t, :patient, color = :event => "", marker = :event => "") *
+        visual(Scatter, markersize = 11);
+    axis = (xlabel = "Days since onset", ylabel = "Patient", yticks = 1:12)
+)
+```
+
+![](kcmvkim.png){width=600px height=450px}
+
+## Score a data set
+
+`logpdf` scores all the patients at once. [`update`](/lib/public#ComposedDistributions.update) puts a new delay in place of an old one, so the fit of different values can be compared. The likelihood is highest near the admission delay that the patients were simulated with, `mu = 1.5`.
+
+```julia
+mu = collect(1.35:0.005:1.65)
+loglik = [
+    logpdf(update(tree, (:path, :onset_admit) => LogNormal(m, 0.4)), patients)
+        for m in mu
+]
+draw(
+    data((; mu, loglik)) *
+        mapping(
+        :mu => "mu of the admission delay", :loglik => "Log-likelihood"
+    ) *
+        visual(Lines, linewidth = 2)
+)
+```
+
+![](smqnznc.png){width=600px height=450px}
+
+To fit a tree, use [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/).
+
+## Find a part
+
+[`event`](/lib/public#ComposedDistributions.event) takes the names on the way to a part of the tree.
+
+```julia
+event(tree, :path, :admit_outcome)
 ```
 
 ```ansi
-(:death, 4.894059791798188)
+Resolve (2 outcomes)
+├─ death (p = 0.3): Gamma(4.0, 2.0)
+└─ discharge (p = 0.7): Gamma(3.0, 3.0)
+
 ```
 
-## Combining whole delays
-
-Where the composers wire named branches into a tree, the combinators join two whole delays algebraically. The `convolved` verb forms the sum `X + Y` (the total of two independent delays), and `difference` forms the dual `X - Y`. Both are ConvolvedDistributions' own verbs, extended here for composed tree operands (a bare distribution works unchanged too).
+[`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) lists every part, with its parameters.
 
 ```julia
-total = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4));
+composed_to_table(tree)
+```
 
-(
-    convolved_mean = mean(total),
-    summed_mean = mean(Gamma(2.0, 1.0)) + mean(LogNormal(0.5, 0.4)),
+```ansi
+composed table (17 rows)
+  edge                             param      node        role   value  support      prior
+  ───────────────────────────────  ─────────  ──────────  ─────  ─────  ───────────  ─────
+                                              Parallel    node                            
+  path                                        Sequential  node                            
+  path.onset_admit                            LogNormal   node                            
+  path.onset_admit                 mu         LogNormal   param  1.5    (-Inf, Inf)       
+  path.onset_admit                 sigma      LogNormal   param  0.4    (0.0, Inf)        
+  path.admit_outcome                          Resolve     node                            
+  path.admit_outcome.death                    Gamma       node                            
+  path.admit_outcome.death         alpha      Gamma       param  4.0    (0.0, Inf)        
+  path.admit_outcome.death         theta      Gamma       param  2.0    (0.0, Inf)        
+  path.admit_outcome.discharge                Gamma       node                            
+  path.admit_outcome.discharge     alpha      Gamma       param  3.0    (0.0, Inf)        
+  path.admit_outcome.discharge     theta      Gamma       param  3.0    (0.0, Inf)        
+  path.admit_outcome.branch_probs  death      Resolve     param  0.3    (0.0, 1.0)        
+  path.admit_outcome.branch_probs  discharge  Resolve     param  0.7    (0.0, 1.0)        
+  onset_report                                Gamma       node                            
+  onset_report                     alpha      Gamma       param  2.0    (0.0, Inf)        
+  onset_report                     theta      Gamma       param  2.0    (0.0, Inf)        
+```
+
+## Change the model
+
+[`splice`](/lib/public#ComposedDistributions.splice) adds a step. Here admission is followed by a wait for a bed.
+
+```julia
+splice(tree, (:path, :onset_admit); after = :bed_wait => Exponential(0.5))
+```
+
+```ansi
+Parallel (2 branches)
+├─ path: Sequential (2 steps)
+│  ├─ onset_admit: Sequential (2 steps)
+│  │  ├─ onset_admit: LogNormal(1.5, 0.4)
+│  │  └─ bed_wait: Exponential(0.5)
+│  └─ admit_outcome: Resolve (2 outcomes)
+│     ├─ death (p = 0.3): Gamma(4.0, 2.0)
+│     └─ discharge (p = 0.7): Gamma(3.0, 3.0)
+└─ onset_report: Gamma(2.0, 2.0)
+
+```
+
+[`prune`](/lib/public#ComposedDistributions.prune) removes a branch.
+
+```julia
+prune(
+    compose(
+        (
+            onset_admit = LogNormal(1.5, 0.4), onset_report = Gamma(2.0, 2.0),
+            onset_test = Gamma(1.0, 1.0),
+        )
+    ), :onset_test
 )
 ```
 
 ```ansi
-(convolved_mean = 3.7860384307500734, summed_mean = 3.7860384307500734)
+Parallel (2 branches)
+├─ onset_admit: LogNormal(1.5, 0.4)
+└─ onset_report: Gamma(2.0, 2.0)
+
 ```
 
-## Reading the composed marginal
-
-A composed chain has a marginal delay from its origin to its final event. The moments are additive over the steps, so `mean` and `var` of a [`Sequential`](@ref) sum the per-step moments.
+[`tie`](/lib/public#ComposedDistributions.tie) makes two delays share their parameters in a fit.
 
 ```julia
-chain_moments = sequential(
-    :onset_admit => Gamma(2.0, 1.0),
-    :admit_death => LogNormal(0.5, 0.4)
-);
-
-mean(chain_moments), var(chain_moments)
+tie(
+    compose((a = Gamma(2.0, 1.0), b = Gamma(2.0, 1.0))), :a, :b;
+    name = :same_delay
+)
 ```
 
 ```ansi
-(3.7860384307500734, 2.553488101144678)
+Parallel (2 branches)
+├─ a: shared(:same_delay, Gamma(2.0, 1.0))
+└─ b: shared(:same_delay, Gamma(2.0, 1.0))
+
 ```
 
-[`observed_distribution`](/lib/public#ComposedDistributions.observed_distribution) collapses that chain to the single convolved distribution of its origin-to-final gap, integrating the intermediate event out. Its mean matches the chain's overall mean.
+## Give parameters priors
+
+[`uncertain`](/lib/public#ComposedDistributions.uncertain) gives the parameters you name a prior, and leaves the rest fixed.
 
 ```julia
-collapsed = observed_distribution(chain_moments);
-
-(collapsed_mean = mean(collapsed), chain_mean = mean(chain_moments))
-```
-
-```ansi
-(collapsed_mean = 3.7860384307500734, chain_mean = 3.7860384307500734)
-```
-
-## Parameters and priors
-
-A composed distribution carries a flat inventory of its full structure. [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) lists one row per composer node, leaf layer, fixed-structure attribute and scalar parameter, keyed by the edge path and the parameter name, with the support a prior must respect. It prints as a table and is a Tables.jl source, so `tbl.edge` / `tbl.param` read its columns; `tbl.role` distinguishes `:node`, `:attribute` and `:param` rows.
-
-```julia
-template = compose(
-    (
-        onset_admit = Gamma(2.0, 1.0),
-        admit_death = LogNormal(0.5, 0.4),
+uncertain(
+    tree;
+    onset_report = (
+        alpha = LogNormal(0.7, 0.3), theta = LogNormal(0.7, 0.3),
     )
-);
-
-tbl = composed_to_table(template)
+)
 ```
 
 ```ansi
-composed table (7 rows)
-  edge         param  node       role   value  support     prior
-  ───────────  ─────  ─────────  ─────  ─────  ──────────  ─────
-                      Parallel   node                           
-  onset_admit         Gamma      node                           
-  onset_admit  alpha  Gamma      param  2.0    (0.0, Inf)       
-  onset_admit  theta  Gamma      param  1.0    (0.0, Inf)       
-  admit_death         LogNormal  node                           
-  admit_death  mu     LogNormal  param  0.5    (0.0, Inf)       
-  admit_death  sigma  LogNormal  param  0.4    (0.0, Inf)       
+Parallel (2 branches)
+├─ path: Sequential (2 steps)
+│  ├─ onset_admit: LogNormal(1.5, 0.4)
+│  └─ admit_outcome: Resolve (2 outcomes)
+│     ├─ death (p = 0.3): Gamma(4.0, 2.0)
+│     └─ discharge (p = 0.7): Gamma(3.0, 3.0)
+└─ onset_report: uncertain(Gamma(2.0, 2.0); alpha = LogNormal(0.7, 0.3), theta = LogNormal(0.7, 0.3))
+
 ```
 
-Its columns are accessed by name.
+## Build from a table
+
+`compose` also takes a table with a `name` and a `dist` column.
 
 ```julia
-tbl.edge, tbl.param
+compose(
+    [
+        (name = :onset_admit, dist = LogNormal(1.5, 0.4)),
+        (name = :onset_report, dist = Gamma(2.0, 2.0)),
+    ]
+)
 ```
 
 ```ansi
-([Symbol(""), :onset_admit, :onset_admit, :onset_admit, :admit_death, :admit_death, :admit_death], [Symbol(""), Symbol(""), :alpha, :theta, Symbol(""), :mu, :sigma])
+Parallel (2 branches)
+├─ onset_admit: LogNormal(1.5, 0.4)
+└─ onset_report: Gamma(2.0, 2.0)
+
 ```
 
-The free-parameter-only view is a filter on `role`, a plain Julia one-liner over the columns (no extra dependency needed).
+## Pick a branch from the data
+
+With [`choose`](/lib/public#ComposedDistributions.choose), a field in the data says which delay applies.
 
 ```julia
-param_idx = tbl.role .== :param;
-tbl.edge[param_idx], tbl.param[param_idx]
+by_route = choose(:hospital => Gamma(2.0, 1.0), :community => Gamma(4.0, 2.0))
+logpdf(by_route, 3.0; kind = :community)
 ```
 
 ```ansi
-([:onset_admit, :onset_admit, :admit_death, :admit_death], [:alpha, :theta, :mu, :sigma])
+-2.768511325463507
 ```
-
-ComposedDistributions does not guess a prior from a parameter's name or support — an `InverseGaussian`'s `mu` is positive, a `GEV`'s `shape` is signed, so no single per-name rule is right for every family. Bare [`uncertain`](/lib/public#ComposedDistributions.uncertain)`(tree)` marks every free parameter [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` instead: free, with no prior chosen.
-
-```julia
-everything = uncertain(template)
-
-composed_to_table(everything).prior
-```
-
-```ansi
-9-element Vector{Any}:
- nothing
- nothing
- nothing
- no_prior()
- no_prior()
- nothing
- nothing
- no_prior()
- no_prior()
-```
-
-Attach real priors with [`uncertain`](/lib/public#ComposedDistributions.uncertain)`(tree; ...)`, naming one per parameter against the table's own edge/param names.
-
-```julia
-priored = uncertain(
-    template;
-    onset_admit = (
-        alpha = truncated(Normal(2.0, 0.5); lower = 0),
-        theta = truncated(Normal(1.0, 1.0); lower = 0),
-    ),
-    admit_death = (
-        mu = Normal(0.5, 1.0),
-        sigma = truncated(Normal(0.4, 1.0); lower = 0),
-    )
-);
-
-composed_to_table(priored).prior
-```
-
-```ansi
-9-element Vector{Any}:
- nothing
- nothing
- nothing
- truncated(Normal(2.0, 0.5), 0.0, nothing)
- truncated(Normal(1.0, 1.0), 0.0, nothing)
- nothing
- nothing
- Normal(0.5, 1.0)
- truncated(Normal(0.4, 1.0), 0.0, nothing)
-```
-
-## Editing a composed tree
-
-[`update`](/lib/public#ComposedDistributions.update) applies a set of parameter values back to a composed object, returning a distribution of the same structure.
-
-```julia
-updated = update(
-    template, (
-        onset_admit = (alpha = 3.0, theta = 1.5),
-        admit_death = (mu = 0.7, sigma = 0.5),
-    )
-);
-
-mean(updated)
-```
-
-```ansi
-(onset_admit = 4.5, admit_death = 2.2818807653293036)
-```
-
-[`update`](/lib/public#ComposedDistributions.update) also replaces whole nodes, not just their values. Passing `path => new_node` swaps the node at an address for a new distribution, keeping the tree shape. The address is the same one [`event`](/lib/public#ComposedDistributions.event) reads: a bare name, a dotted `Symbol`, or a tuple of edge names.
-
-```julia
-replaced = update(template, :admit_death => Gamma(3.0, 1.5));
-
-event(replaced, :admit_death)
-```
-
-```ansi
-Gamma distribution
-Parameters:
-  α = 3.0
-  θ = 1.5
-```
-
-Two edits that change the tree shape are kept separate. [`prune`](/lib/public#ComposedDistributions.prune) drops a branch from a node (renormalising a [`Resolve`](@ref) arm's remaining probabilities), and [`splice`](/lib/public#ComposedDistributions.splice) inserts a step around a node.
-
-```julia
-three_way = resolve(
-    :death => (Gamma(1.5, 1.0), 0.3),
-    :discharge => (Gamma(2.0, 1.5), 0.4),
-    :transfer => (Gamma(1.0, 1.0), 0.3)
-);
-
-resolution_tree = compose((resolution = three_way, onset = Gamma(1.0, 1.0)));
-
-pruned = prune(resolution_tree, :resolution, :transfer);
-```
-
-The `:transfer` outcome is gone from the pruned node's event layout.
-
-```julia
-event_names(event(pruned, :resolution))
-```
-
-```ansi
-(:event_1, :death, :discharge)
-```
-
-`splice` wraps a node in a chain, here adding a reporting delay after the death branch.
-
-```julia
-spliced = splice(
-    template, :admit_death;
-    after = :death_report => Gamma(1.0, 2.0)
-);
-
-event_names(event(spliced, :admit_death))
-```
-
-```ansi
-(:admit, :death, :report)
-```
-
-[`tie`](/lib/public#ComposedDistributions.tie) links leaves at several paths into one free parameter group, so [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) inventories the tied occurrences once under the shared tag rather than as separate parameters.
-
-```julia
-shared_rate = compose((a = Gamma(2.0, 1.0), b = Gamma(2.0, 1.0)));
-
-tied = tie(shared_rate, :a, :b; name = :rate);
-
-tied_tbl = composed_to_table(tied);
-unique(tied_tbl.edge[tied_tbl.role .== :param])
-```
-
-```ansi
-1-element Vector{Symbol}:
- :rate
-```
-
-## Syntax reference
-
-Every public composition form on one object, with whether it preserves the tree shape.
-- `compose((a = d1, b = d2))` (builds): NamedTuple front-end; a `Vector` value is a chain.
-
-- `compose(table)` (builds): Tables.jl `name`/`dist` source; a `chain` column folds rows into a `Sequential`, a `compete`/`prob` pair into a `Resolve`.
-
-- `sequential(:a => d1, :b => d2)` (builds): a [`Sequential`](@ref) chain (steps add up).
-
-- `parallel(:a => d1, :b => d2)` (builds): a [`Parallel`](@ref) branch set (shared origin).
-
-- `resolve(:a => (d1, p1), :b => (d2, p2))` (builds): a [`Resolve`](@ref) node; the last prob may be omitted as the residual.
-
-- `compete(:a => d1, :b => d2)` (builds): a [`Compete`](@ref) racing-hazard node (the winning probability derived from the hazards).
-
-- `choose(:a => d1, :b => d2)` (builds): a [`Choose`](@ref) disjunction (data picks the branch).
-
-- `convolved(d1, d2)` (builds): a `Convolved` sum `X + Y`.
-
-- `difference(d1, d2)` (builds): a `Difference` `X - Y`.
-
-- `shared(:tag, d)` (leaf wrap): tag a leaf as a tied parameter group.
-
-- `tie(d, paths...; name)` (keeps shape): tie leaves at `paths` into one group.
-
-- `update(d, (a = (alpha = 3,),))` (keeps shape): replace free parameter values.
-
-- `update(d, path => new_node)` (keeps shape): replace a whole node.
-
-- `prune(d, path...)` (changes topology): drop a branch (renormalise a `Resolve` arm).
-
-- `splice(d, path; before, after)` (changes topology): insert a step at a node.
-
-- `event(d, path...)` (read): fetch a child or descend a name path.
-
-- `event_tree(d)` (read): the nested tree of event names.
-
-- `event_names(d)` (read): the per-record key names.
-
-- `observed_distribution(d)` (read): collapse a chain to its convolved total.
-
-- `composed_to_table(d)` (read): the full node/attribute/parameter inventory; filter `role == :param` for parameters only.
-
-The address `path` in `event` / `update` / `prune` / `splice` / `tie` is the same in all: a bare `Symbol`, a dotted `Symbol` (`:a.b`), or a tuple of edge names. The calls `shared(:tag, d)` and `tie(d, paths...; name = :tag)` are two spellings of the same tie: `shared` tags a leaf where it is built, `tie` walks the tree to the named leaves and wraps each in the same tie. Both make the tagged occurrences one free parameter.
-
-## Summary
-- [`compose`](/lib/public#ComposedDistributions.compose) lowers a NamedTuple, table, or matrix to the same composer stack.
-
-- [`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref), [`Compete`](@ref) and [`Choose`](@ref) are conjunctive chains, shared-origin branches, fixed-probability disjunctions, racing-hazard disjunctions and data-selected disjunctions.
-
-- The composers nest, including a composer as a chain step.
-
-- One object scores records and simulates them: `logpdf` reads a record, `rand` generates one.
-
-- `convolved` and `difference` combine two whole delays algebraically.
-
-- `mean` and `var` read the composed marginal moments, and [`observed_distribution`](/lib/public#ComposedDistributions.observed_distribution) collapses a chain to its convolved total.
-
-- [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) reads the full structural inventory, and [`uncertain`](/lib/public#ComposedDistributions.uncertain) attaches priors (or [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()`) to it.
-
-- [`update`](/lib/public#ComposedDistributions.update) edits the tree: `path => new_node` replaces nodes keeping the shape, [`prune`](/lib/public#ComposedDistributions.prune) and [`splice`](/lib/public#ComposedDistributions.splice) are the two topology edits, and [`tie`](/lib/public#ComposedDistributions.tie) links leaves into one parameter group.
 
 ## Where next
-- The [Public API](/lib/public#public-api) lists every composer, combinator and introspection verb with its full docstring.
+- [Concepts](/explanation/concepts#concepts) lists every function, grouped by what it does.
+
+- [Delay chains](/tutorials/linear-chain#linear-chain) and [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes) look closer at two of the ways to join delays.
+
+- [Records, censoring and follow-up](/explanation/records-and-censoring#records-and-censoring) scores events known only to the day.

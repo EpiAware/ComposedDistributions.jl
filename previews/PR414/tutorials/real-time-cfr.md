@@ -63,9 +63,9 @@ death = [d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies)]
 
 ## Records at a cut-off date
 
-At cut-off day `T` the line list holds every case with onset before `T`. Onset and death are recorded as whole days, so each record carries `interval = 1`: a day `d` means the event happened in `[d, d + 1)`. A death after `T` is not yet seen, so its field is `missing`, and `obs_time = T` marks the end of follow-up. Records with the same onset and death days are identical, so they are counted once and weighted.
+At cut-off day `T` the line list holds every case with onset before `T`. Onset and death are recorded as whole days, so each record carries `interval = 1`: a day `d` means the event happened in `[d, d + 1)`. A death after `T` is not yet seen, so its field is `missing`, and `obs_time = T` marks the end of follow-up. Cases with the same onset and death days share one record, and `count` says how many there are.
 
-The record's fields are the node's [`event_names`](/lib/public#ComposedDistributions.event_names): the origin `event_1` (onset) and one field per outcome.
+The record's fields are the node's [`event_names`](/lib/public#ComposedDistributions.event_names): the origin `origin` (onset) and one field per outcome.
 
 ```julia
 model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => no_event())
@@ -80,11 +80,8 @@ function records_at(T)
     end
     return [
         (
-            (
-                event_1 = k[1], death = k[2], recover = missing,
-                interval = 1.0, obs_time = Float64(T),
-            ),
-            c,
+            origin = k[1], death = k[2], recover = missing,
+            interval = 1.0, obs_time = Float64(T), count = c,
         ) for (k, c) in counts
     ]
 end
@@ -93,10 +90,10 @@ records_at(30)[1:3]
 ```
 
 ```ansi
-3-element Vector{Tuple{NamedTuple{(:event_1, :death, :recover, :interval, :obs_time)}, Int64}}:
- ((event_1 = 23.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0), 7)
- ((event_1 = 15.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0), 3)
- ((event_1 = 26.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0), 17)
+3-element Vector{NamedTuple{(:origin, :death, :recover, :interval, :obs_time, :count)}}:
+ (origin = 23.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 7)
+ (origin = 15.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 3)
+ (origin = 26.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 17)
 ```
 
 ## The likelihood
@@ -111,7 +108,7 @@ function model(θ)
     return model_of(cfr, Gamma(exp(θ[2]), exp(θ[3])))
 end
 
-negloglik(θ, records) = -sum(c * logpdf(model(θ), r) for (r, c) in records)
+negloglik(θ, records) = -logpdf(model(θ), records)
 ```
 
 ```ansi
@@ -128,8 +125,8 @@ function fit_at(T)
     f = OptimizationFunction(negloglik, Optimization.AutoForwardDiff())
     problem = OptimizationProblem(f, [0.0, log(2.0), log(5.0)], records)
     θ = solve(problem, LBFGS()).u
-    deaths = sum((c for (r, c) in records if r.death !== missing); init = 0)
-    cases = sum(c for (_, c) in records)
+    deaths = sum((r.count for r in records if r.death !== missing); init = 0)
+    cases = sum(r -> r.count, records)
     return (
         T = T, naive = deaths / cases, fitted = 1 / (1 + exp(-θ[1])),
         mean_delay = exp(θ[2] + θ[3]),
@@ -140,7 +137,7 @@ fit_at(30)
 ```
 
 ```ansi
-(T = 30, naive = 0.1278538812785388, fitted = 0.26992676958560835, mean_delay = 9.752501782677447)
+(T = 30, naive = 0.1278538812785388, fitted = 0.2699267695880863, mean_delay = 9.752501782804666)
 ```
 
 At day 30 the naive estimate is well below the true 0.3, while the fitted CFR is close to it, and the fitted mean delay is near the true 12 days.
@@ -166,7 +163,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-![](jzrubdc.png){width=700px height=400px}
+![](yrsjlls.png){width=700px height=400px}
 
 The naive estimate is biased low early, when many recent cases are still within the delay to death. The fitted estimate uses each unresolved case's chance of dying later, so it is close to the truth from the first cut-off.
 
@@ -232,7 +229,7 @@ function age_records_at(T)
     return [
         (
             (
-                event_1 = floor(o), death = dt < T ? floor(dt) : missing,
+                origin = floor(o), death = dt < T ? floor(dt) : missing,
                 recover = missing, interval = 1.0, obs_time = Float64(T),
             ),
             a,
@@ -262,7 +259,7 @@ problem = OptimizationProblem(f, [0.0, 0.0, log(2.0), log(5.0)], age_records)
 ```
 
 ```ansi
-(α = -0.8490692033412626, β = 1.1764990473276355, mean_delay = 12.109807714009165)
+(α = -0.8490692033435878, β = 1.1764990473264958, mean_delay = 12.109807713970348)
 ```
 
 The fitted curve follows the true one across ages, from records cut off at day 60.
@@ -286,7 +283,7 @@ axislegend(ax_age; position = :lt)
 fig_age
 ```
 
-![](acqrebt.png){width=700px height=400px}
+![](rzjudcx.png){width=700px height=400px}
 
 ## Summary
 - `resolve(:death => (delay, cfr), :recover => no_event())` is a death that happens with probability `cfr` after a delay.

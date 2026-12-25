@@ -388,7 +388,7 @@ Released 2026-07-31. [Read it on GitHub](https://github.com/EpiAware/ComposedDis
 
 - Resolve branch probabilities cannot be estimated under uncertain-first (#89)
 
-- Docs: bare [](@ref) cannot resolve (two method docstrings) — pick an anchoring convention (#95)
+- Docs: bare [] (@ref) cannot resolve (two method docstrings) — pick an anchoring convention (#95)
 
 - Mooncake reverse returns a wrong gradient for the pooled (shared mu/tau) reconstruction (#99)
 

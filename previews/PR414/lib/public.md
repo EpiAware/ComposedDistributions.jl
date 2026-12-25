@@ -2,9 +2,10 @@
 
     ComposedDistributions
 
-The verb grammar for n-ary composition over any `Distributions.jl`
-`UnivariateDistribution`. Compose delays into chains ([`Sequential`](@ref)),
-independent branches ([`Parallel`](@ref)), fixed-probability or racing one_of
+Join the delays between events, such as symptom onset, admission and death, into
+one distribution that you can simulate from and fit to data. Any univariate
+distribution from `Distributions.jl` works as a delay. Compose delays into
+chains ([`Sequential`](@ref)), independent branches ([`Parallel`](@ref)), fixed-probability or racing one_of
 outcomes ([`Resolve`](@ref) / [`Compete`](@ref)) and data-selected disjunctions
 ([`Choose`](@ref)); the [`compose`](@ref) front-end lowers a NamedTuple, a
 Tables.jl table, or a nested matrix to the same stack. Read the structure with
@@ -35,15 +36,15 @@ composed_to_table(tree)
 # output
 
 composed table (8 rows)
-  edge                param  node        role   value  support     prior
-  ──────────────────  ─────  ──────────  ─────  ─────  ──────────  ─────
+  edge                param  node        role   value  support      prior
+  ──────────────────  ─────  ──────────  ─────  ─────  ───────────  ─────
                              Parallel    node
   onset_admit                Sequential  node
   onset_admit.step_1         Gamma       node
   onset_admit.step_1  alpha  Gamma       param  2.0    (0.0, Inf)
   onset_admit.step_1  theta  Gamma       param  1.0    (0.0, Inf)
   onset_admit.step_2         LogNormal   node
-  onset_admit.step_2  mu     LogNormal   param  0.5    (0.0, Inf)
+  onset_admit.step_2  mu     LogNormal   param  0.5    (-Inf, Inf)
   onset_admit.step_2  sigma  LogNormal   param  0.4    (0.0, Inf)
 ```
 
@@ -94,7 +95,7 @@ event_names(tree)
 
 # output
 
-(:event_1, :event_2, :event_3, :death, :discharge)
+(:origin, :onset, :admission, :death, :discharge)
 ```
 
 # See also
@@ -167,7 +168,7 @@ event tree: the multivariate [`Sequential`](@ref) / [`Parallel`](@ref) /
 variate form so the one supertype spans both.
 
 Required methods a concrete subtype implements (the node interface; see
-[Adding a valid composer node](@ref new-composer-node) for the full contract
+[Writing a new composer node](@ref new-composer-node) for the full contract
 and a worked example):
 
 - [`node_children`](@ref)`(node)` and [`node_rebuild`](@ref)`(node, children)`
@@ -186,10 +187,9 @@ mixture) overrides `child_nleaves`/`child_logpdf`/`child_rand!` directly, as
 needs the node's own child names and children's types as its first two type
 parameters — see [`node_children`](@ref)'s docstring for why.
 
-Not yet part of the generic contract: a
-downstream node's `event_names`/`event_tree` (flat/nested event naming),
-top-level `rand`/`logpdf` when the node is used as a standalone root
-distribution, and `Base.show`.
+The generic contract does not cover `event_names`/`event_tree`, top-level
+`rand`/`logpdf` when the node is the root of a tree, or `Base.show`; a new node
+defines its own methods for those it needs.
 
 Verify a subtype with
 `ComposedDistributions.TestUtils.test_node_interface` (the node contract) and
@@ -260,21 +260,30 @@ true
 
     Branching{O, C, K, S}
 
-A distribution over transmission trees, built with [`branching`](@ref).
+A distribution over branching trees, built with [`branching`](@ref).
 
-`rand` draws a tree as `(; cases, contacts, obs_time)`, and `logpdf` scores an
-observed tree with right-censoring at its `obs_time`.
+`rand` draws a tree as `(; individuals, children, obs_time)`, and `logpdf`
+scores an observed tree with right-censoring at its `obs_time`.
 
 # Fields
-- `offspring`: the number of potential contacts per case.
-- `case`: a case's own course from its infection, or `nothing`.
-- `contact`: one potential contact's resolution from its infector's
-  infection.
-- `seeds`: how index cases arrive: `nothing` (one at time 0), their times,
-  or the law of the gap between arrivals.
+- `offspring`: the number of potential children per individual.
+- `course`: an individual's own course from its birth, or `nothing`.
+- `child`: one potential child's resolution from its parent's birth.
+- `seeds`: how ancestors arrive: `nothing` (one at time 0), their times, or
+  the law of the gap between arrivals.
+- `parent_events`: internal; the events of the parent's course that the
+  course and the child read, found once when the law is built.
 
 # See also
 - [`branching`](@ref): the constructor.
+
+## `BranchingTree`
+
+
+    BranchingTree
+
+The variate form of a [`Branching`](@ref) distribution: one branching tree,
+drawn and scored as `(; individuals, children, obs_time)`.
 
 ## `CentredPoolPrior`
 
@@ -283,7 +292,7 @@ pooled parameter's row.
 
 It is not a fixed distribution (the population depends on the estimated
 hyperparameters), so DistributionsInference.jl's
-`distribution_to_logdensity`/`logdensity` scores it separately
+`to_logdensity`/`logdensity` scores it separately
 ([`pool_centred_logprior`](@ref)) and skips it in the fixed per-row prior
 sum.
 A non-`nothing` entry, so the row still counts as estimated.
@@ -356,13 +365,21 @@ true
 - [`uncertain`](@ref): attaches a spec (a prior, `no_prior()`, or `pool(...)`).
 - [`Uncertain`](@ref): the leaf a spec attaches to.
 
-## `TransmissionTree`
+## `RecordGroups`
 
+    RecordGroups
 
-    TransmissionTree
+What [`group_records`](@ref) returns, for `logpdf`.
 
-The variate form of a [`Branching`](@ref) distribution: one transmission tree,
-drawn and scored as `(; cases, contacts, obs_time)`.
+The type is public so that a fitting package can give grouped records a method
+of its own.
+
+# Fields
+- `groups`: a tuple with a member for each concrete type of record. Its `rows`
+  are the distinct records and `counts` how often each occurs. `windows` and
+  `selected` hold what the records share, or `nothing`.
+
+See also: [`group_records`](@ref)
 
 ## `TruncatedBranching`
 
@@ -370,7 +387,7 @@ drawn and scored as `(; cases, contacts, obs_time)`.
     TruncatedBranching
 
 A [`Branching`](@ref) observed to a horizon, from
-`truncated(b; on = :infection, upper)`.
+`truncated(b; on = :birth, upper)`.
 
 # Fields
 - `tree`: the tree law.
@@ -456,48 +473,62 @@ true
 ## `branching`
 
 
-    branching(offspring, case, contact; seeds = nothing)
-    branching(offspring, contact; seeds = nothing)
+    branching(offspring, course, child; seeds = nothing)
+    branching(offspring, child; seeds = nothing)
 
-Build a [`Branching`](@ref) distribution over transmission trees.
+Build a [`Branching`](@ref) distribution over branching trees.
 
-Each case draws `n ~ offspring` potential contacts.
-Each contact is resolved by the `contact` tree, measured from its infector's
-infection: its `:transmit` outcome infects a new case at that time, and any
-other outcome blocks it.
-A plain distribution as `contact` is a contact that always transmits.
-Each case's own course is one draw of the `case` tree, measured from its
-infection; the two-argument form has no case course.
+The name comes from the branching process.
+Every other composer describes the events of one individual.
+`branching` repeats such trees individual by individual: each potential child
+that ends in `:birth` starts a new individual, with its own course and
+children.
+In an outbreak an individual is a case, a birth is an infection and a child's
+delay is the generation time; for dividing cells a birth is a division.
 
-A child's trees read its infector's course through covariates named
-`parent_<event>`, with [`varying`](@ref) leaves: the infector's event times
-from the infector's infection for `contact`, and from the child's infection for
-`case`.
-An infector event that did not happen, or was not seen, is `Inf`.
+Each individual draws `n ~ offspring` potential children.
+Each potential child is resolved by the `child` tree, measured from its
+parent's birth: its `:birth` outcome starts a new individual at that time, and
+any other outcome blocks it.
+A plain distribution as `child` is a child that is always born.
+Each individual's own course is one draw of the `course` tree, measured from
+its birth; the two-argument form has no course.
 
-Index cases (cases with no infector) arrive by `seeds`: one at time 0 by
+A child's trees read its parent's course through covariates named
+`parent_<event>`, with [`varying`](@ref) leaves: the parent's event times from
+the parent's birth for `child`, and from the child's birth for `course`.
+A course that is a single delay is the event `course`.
+A parent's event that did not happen is `Inf`.
+One not seen by a record's `obs_time` is read as `Inf` only by a cut-off at
+it, `varying(Dirac; covariate = :parent_<event>, reference = Dirac(Inf))`,
+which acts the same before `obs_time` whether the event comes later or never.
+Any other read of such an event is an error when the tree is scored, as its
+score would need to average over when the event happens.
+Any other covariate is an error.
+
+Ancestors (individuals with no parent) arrive by `seeds`: one at time 0 by
 default, at given times when `seeds` is a vector, or, when `seeds` is a
 distribution, at the sums of independent gaps drawn from it, starting from
 time 0.
 A gap law with a `time` covariate (a [`varying`](@ref) leaf) is resolved at the
 previous arrival, which gives a rate that changes over time.
-`logpdf` scores the arrival gaps and the chance that no further index case had
+`logpdf` scores the arrival gaps and the chance that no further ancestor had
 arrived by `obs_time`.
-A draw with a gap law needs a budget (`max_time`, `max_cases` or
+A draw with a gap law needs a budget (`max_time`, `max_individuals` or
 `max_generations`), since arrivals do not stop on their own.
 
 The composer is the tree law only.
 Right-censoring at an observation time is the tree record's `obs_time`, and
-`truncated(b; on = :infection, upper = T)` is the law of a tree observed to
-`T`.
+`truncated(b; on = :birth, upper = T)` is the law of a tree observed to `T`.
 
 # Arguments
-- `offspring`: a discrete distribution of potential contacts per case.
-- `case`: a composed tree, or a plain distribution, for a case's course.
-- `contact`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:transmit`
-  outcome, or a plain distribution of the generation time.
-- `seeds`: `nothing`, a vector of index-case times, or the distribution of
-  the gap between index-case arrivals.
+- `offspring`: a discrete distribution of potential children per individual.
+- `course`: a composed tree, or a plain distribution, for an individual's
+  course.
+- `child`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:birth`
+  outcome, or a plain distribution of the time from the parent's birth.
+- `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
+  gap between ancestor arrivals.
 
 # Examples
 ```jldoctest
@@ -505,7 +536,7 @@ using ComposedDistributions, Distributions, Random
 
 b = branching(Poisson(0.8), Exponential(5.0))
 tree = rand(MersenneTwister(1), b)
-(length(tree.cases) >= 1, isfinite(logpdf(b, tree)))
+(length(tree.individuals) >= 1, isfinite(logpdf(b, tree)))
 
 # output
 
@@ -514,8 +545,8 @@ tree = rand(MersenneTwister(1), b)
 
 # See also
 - [`Branching`](@ref): the distribution type.
-- [`open_cases`](@ref ComposedDistributions.open_cases): cases whose onward
-  transmission is not fully seen.
+- [`open_individuals`](@ref ComposedDistributions.open_individuals):
+  individuals whose children are not fully seen.
 
 ## `centred_pool_rows`
 
@@ -524,7 +555,7 @@ The centred pooled parameters' `(path, param, pool)` rows, in table order,
 as a `Tuple`.
 
 Collected from one `_ParamSink` walk (typically at
-`distribution_to_logdensity` construction time) — the same zero-extra-work
+`to_logdensity` construction time) — the same zero-extra-work
 parameter-only walk [`composed_to_table`](@ref) widens, run directly rather
 than through the full table, so a tree with only non-centred (or no) pooling
 adds no per-evaluation cost. Reached by qualified name from outside this
@@ -558,6 +589,44 @@ foreach(println, rows)
 
 # See also
 - [`CentredPoolPrior`](@ref), [`pool_centred_logprior`](@ref)
+
+## `chain_summary`
+
+
+    chain_summary(tree)
+
+The size, number of generations, duration and extinction of a branching
+tree.
+
+`size` is the number of individuals, `generations` the number of generations,
+`duration` the time from the first birth to the last, and `extinct` is true
+when no individual is open, so the tree ended on its own.
+
+# Arguments
+- `tree`: a branching tree, with its `individuals` as rows or as a column
+  table.
+
+# Examples
+```jldoctest
+using ComposedDistributions
+using ComposedDistributions: chain_summary
+
+individuals = (;
+    id = 1:3, parent = [0, 1, 1], generation = [0, 1, 1],
+    birth_time = [0.0, 4.0, 6.5], open = [false, false, false],
+)
+chain_summary((; individuals))
+
+# output
+
+(size = 3, generations = 2, duration = 6.5, extinct = true)
+```
+
+The share of trees that ended on their own is
+`mean(t -> chain_summary(t).extinct, trees)`.
+
+# See also
+- [`offspring_counts`](@ref): the children of each individual.
 
 ## `child_logpdf`
 
@@ -732,6 +801,46 @@ logpdf(d, 3.0; kind = :index)
 # See also
 - [`Choose`](@ref): the disjunction type
 
+## `cluster_share`
+
+
+    cluster_share(trees; size)
+
+The share of clusters with more than `size` individuals.
+
+A cluster is an ancestor, whose parent is not an individual of the tree, with
+all of its descendants.
+One tree can hold several clusters, and a vector of trees pools the clusters
+of all of them.
+A cluster with open individuals counts at its size so far, so for a tree
+still growing the share is a lower bound.
+No trees, a tree with no individuals or a loop in `parent` is an error.
+
+# Arguments
+- `trees`: a branching tree, or a vector of them.
+
+# Keyword Arguments
+- `size`: the cluster size to exceed.
+
+# Examples
+```jldoctest
+using ComposedDistributions
+using ComposedDistributions: cluster_share
+
+individuals = (;
+    id = 1:6, parent = [0, 1, 1, 0, 0, 5], generation = [0, 1, 1, 0, 0, 1],
+    birth_time = [0.0, 3, 4, 1, 2, 6], open = falses(6),
+)
+cluster_share((; individuals); size = 1)
+
+# output
+
+0.6666666666666666
+```
+
+# See also
+- [`chain_summary`](@ref): the size and fate of one tree.
+
 ## `compete`
 
 
@@ -757,11 +866,11 @@ mixture where cause is independent of timing) use [`resolve`](@ref) instead.
 using ComposedDistributions, Distributions
 
 node = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-probs(node)
+map(p -> round(p; digits = 6), probs(node))
 
 # output
 
-(death = 0.5247999998443356, recover = 0.4751999997734858)
+(death = 0.5248, recover = 0.4752)
 ```
 
 ```jldoctest
@@ -769,11 +878,11 @@ using ComposedDistributions, Distributions
 
 # The equivalent named tuple spelling for hand-written outcomes.
 node = compete((death = Gamma(2.0, 3.0), recover = Gamma(3.0, 2.0)))
-probs(node)
+map(p -> round(p; digits = 6), probs(node))
 
 # output
 
-(death = 0.5247999998443356, recover = 0.4751999997734858)
+(death = 0.5248, recover = 0.4752)
 ```
 
 # See also
@@ -913,10 +1022,11 @@ attribute, and per scalar free parameter. Columns:
 - `role`: one of `:node`, `:attribute`, `:param`.
 - `value`: the current value (a `:param`/`:attribute` row), or `nothing` (a
   `:node` row).
-- `support`: the parameter's domain (a `:param` row), else `nothing`.
+- `support`: the range the parameter can take (a `:param` row), or `nothing`
+  when it is not known (see [`param_supports`](@ref)) and on other rows.
 - `prior`: the attached spec of an [`uncertain`](@ref) parameter (a `:param`
   row) — a distribution, a [`pool`](@ref)`(...)` group, or the
-  [`no_prior`](@ref)`()` marker (free, no prior yet) — or `nothing` for a
+  [`no_prior`](@ref)`()` marker (free, with no prior) — or `nothing` for a
   fixed parameter.
 
 The parameter-only view (the `role == :param` rows, minus the `node`/`role`
@@ -951,8 +1061,8 @@ table (`Tables.columns(d) == Tables.columns(composed_to_table(d))`), so
 for the parameter-only projection.
 
 Only an in-memory (DataFrame) round trip is supported: the `node` column holds
-types, and a `Varying` leaf's `map` attribute, a `Convolved`/`Difference`
-composite's `method` solver and a pooled parameter's [`pool`](@ref) spec are
+types, and a `Varying` leaf's `map` attribute, a combined delay's `method`
+solver and a pooled parameter's [`pool`](@ref) spec are
 live objects — none are values a text format (CSV) can carry.
 
 # Arguments
@@ -990,32 +1100,28 @@ tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
 ## `elapsed_between`
 
 
-Distribution of the elapsed distance between two named events of a chain.
+Distribution of the time between two named events of a tree.
 
-`elapsed_between(chain, from, to)` returns the LAW of the elapsed distance from
-event `from` to event `to` on a [`Sequential`](@ref) chain, as an ordinary
-univariate distribution: the convolution of the steps strictly between the two
-events. `elapsed_between(chain, to)` is the common origin-to-`to` form (the
-convolution of the chain prefix up to `to`).
+`elapsed_between(tree, from, to)` returns the law of the time from event `from`
+to event `to` as a univariate distribution.
+`elapsed_between(tree, to)` measures from the tree's first event.
 
-This is the distribution-level counterpart to the sample-level difference of two
-event positions, and is deliberately NOT [`difference`](@ref): two events on one
-chain descend from a shared origin, so their absolute positions are not
-independent and `difference(chain, chain)` would double-count the shared leading
-steps. `elapsed_between` convolves only the intervening steps, so it is the
-correct same-chain law. The result discretises and composes like any other
-univariate component, and recomputes when an upstream step's parameters change.
+When `from` comes before `to` on one path, the time is the sum of the delays
+between them.
+When they are on different branches of a [`Parallel`](@ref), it is the
+difference of the two totals from the last event the branches share, and it can
+be negative.
+Delays before that shared event cancel, so they are left out.
 
-Only a plain continuous chain (every step a delay leaf or a nested plain chain,
-no branching) has a single elapsed-distance law between two of its events; a
-chain with a branching step, or a pair whose ordering has no single scalar law,
-is rejected with a clear error. An uncertain-leaf chain must be pinned with
-[`update`](@ref) first, as the template density is not the marginal.
+It throws an `ArgumentError` when `to` is not after `from`, when either event is
+an outcome of a branching node or follows one, and when the tree has
+[`uncertain`](@ref) leaves, whose parameters should be set with [`update`](@ref)
+first.
 
 # Arguments
-- `chain`: a [`Sequential`](@ref) chain.
-- `from`: the earlier event name (origin-to-`to` form omits it).
-- `to`: the later event name.
+- `tree`: a [`Sequential`](@ref) or [`Parallel`](@ref) tree.
+- `from`: the name of the event to measure from.
+- `to`: the name of the event to measure to.
 
 # Examples
 ```jldoctest
@@ -1038,10 +1144,26 @@ mean(law0)
 3.7860384307500734
 ```
 
+Between two branches: the time from report to death.
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+tree = compose((
+    onset_report = Gamma(2.0, 1.0),
+    onset_death = Gamma(4.0, 2.0)))
+
+mean(elapsed_between(tree, :report, :death))
+
+# output
+
+6.0
+```
+
 # See also
-- `ConvolvedDistributions.convolved`: the chain-step convolution this returns.
-- [`event_names`](@ref): the chain's event names, the valid selectors.
-- [`difference`](@ref): the difference of two INDEPENDENT observed totals.
+- `ConvolvedDistributions.convolved` and [`difference`](@ref): the sum and the
+  difference this returns.
+- [`event_names`](@ref): the event names of the tree.
 
 ## `event`
 
@@ -1119,14 +1241,21 @@ event_increments(tree, (a = 1.0, b = 3.0))
 
 The *flat* event names of a composed distribution.
 
-`event_names(d)` returns the tuple of event names in flat depth-first order:
-the root origin event followed by one target event per leaf edge.
-An inner composer's events are exposed, so `compose((path = [a, b],))` lists the
-inner `(:onset, ...)` events rather than just the `(:path,)` edge. Event names
-are derived from the edge names (an edge `:onset_admit` gives origin `:onset` and
-target `:admit`); a positional default edge contributes `:event_i`. These event
-names key a data row, distinct from the nested edge/child structure of
-[`event_tree`](@ref) (whose first level is the top-level child names).
+`event_names(d)` returns the tuple of event names in flat depth-first order: the
+first event, then the event that each step ends in.
+They are the fields of a record of event times.
+
+A step names the event it ends in:
+- `:onset_admit` runs from `:onset` to `:admit`
+- any other name, such as `:report`, is the event itself
+- a step with a default name, as in `sequential(a, b)`, ends in `:event_1`,
+  `:event_2` and so on
+
+The first event is `:origin`, unless a first step of the form `:onset_admit`
+names it.
+The steps of an inner tree are listed, and its own name is not.
+Two steps that end in an event of one name are an error, because a record could
+not tell them apart.
 
 # Examples
 ```jldoctest
@@ -1141,6 +1270,20 @@ event_names(tree)
 (:onset, :admit, :death)
 ```
 
+```jldoctest
+using ComposedDistributions, Distributions
+
+tree = parallel(
+    :report => LogNormal(1.0, 0.5),
+    :path => sequential(:admit => LogNormal(1.5, 0.4), :death => Gamma(2.0, 1.0))
+)
+event_names(tree)
+
+# output
+
+(:origin, :report, :admit, :death)
+```
+
 # See also
 - [`event_tree`](@ref): the *nested* tree of event names
 - [`event`](@ref): fetch a child or subtree by name path
@@ -1152,20 +1295,22 @@ Convert a drawn record of per-step values into an event-time record.
 
 The result is keyed by [`event_names`](@ref): the origin at `origin` and each
 later event at its absolute time. It is the record shape that
-`logpdf(chain, record)` scores by event time, where an event may also be
+`logpdf(tree, record)` scores by event time, where an event may also be
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
-A chain ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws a nested
-record for that node; each of its outcomes becomes an event, at its time if it
-occurred and `missing` otherwise.
+The branches of a [`Parallel`](@ref) tree all start at the origin.
+A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
+a nested record for that node; each of its outcomes becomes an event, at its
+time if it occurred and `missing` otherwise.
 
 # Arguments
-- `d`: the chain (`Sequential` of leaf delays, optionally ending in a
-  `Resolve` or `Compete`) the draw came from.
+- `d`: the tree the draw came from: a chain of leaf delays that may end in a
+  `Resolve` or `Compete`, or a `Parallel` tree of such chains, leaf delays and
+  `Resolve` or `Compete` nodes.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
 # Keyword arguments
-- `origin`: the time of the chain's first event (default `0.0`).
+- `origin`: the time of the tree's first event (default `0.0`).
 
 # Examples
 ```jldoctest
@@ -1191,8 +1336,10 @@ A draw from `d` (`rand(d)`) records each event as an increment from its
 predecessor. `event_times` accumulates these into absolute positions: chain
 steps sum along the chain, parallel branches each measure from the shared
 origin, and a resolved/racing node reports the position of the outcome that
-fired. The result is keyed exactly like the input record and stays in unitless
-distance from the origin. [`event_increments`](@ref) is the inverse.
+fired, which the next step of a chain starts from.
+The result is keyed exactly like the input record and stays in unitless
+distance from the origin.
+[`event_increments`](@ref) is the inverse.
 
 Pass a `Vector` of records for a batch; each row is transformed independently.
 
@@ -1642,21 +1789,97 @@ Sequential (2 steps)
 - [`composed_to_table`](@ref): the table this reads.
 - [`compose`](@ref): the front end that drives it.
 
+## `group_records`
+
+    group_records(tree, records)
+
+The records sorted by which of their dates are missing, with repeats counted.
+
+The result is only meant to be passed to `logpdf`.
+`logpdf(tree, group_records(tree, records))` is the score of `records`, up to
+rounding.
+Sorting once, before a model is fitted, makes each score and gradient faster.
+Records of one step known to the day share most of their work, so those gain
+most.
+It also lets every automatic differentiation backend take records that differ in
+what is missing.
+A record's `count` is how many people have it.
+Each record is first measured from its first event
+([`since_first_event`](@ref)), so the same delays on different dates are scored
+once and counted twice.
+
+# Arguments
+- `tree`: the tree that scores the records.
+- `records`: a vector of `NamedTuple` records, or a column table of them.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+tree = sequential(
+    :onset_admit => Gamma(2.0, 1.0), :admit_death => LogNormal(0.5, 0.4)
+)
+records = [
+    (onset = 3.0, admit = 5.0, death = 6.5),
+    (onset = 8.0, admit = 10.0, death = 11.5),
+    (onset = 1.0, admit = missing, death = 4.0),
+]
+ComposedDistributions.group_records(tree, records)
+
+# output
+
+RecordGroups(3 records, 2 distinct, 2 patterns of missing dates)
+```
+
+See also: [`RecordGroups`](@ref), [`since_first_event`](@ref),
+[`event_record`](@ref)
+
+
+    group_records(b::Branching, trees)
+
+The trees read and checked once, for `logpdf(b, groups)`.
+
+`logpdf(b, group_records(b, trees))` is the sum of `logpdf(b, tree)` over
+`trees`, up to rounding.
+Reading each tree once, before a model is fitted, leaves each score and
+gradient only the arithmetic of the law.
+The times of a tree are data: a tree whose times are fitted is scored with
+`logpdf(b, tree)` instead, and reading one here is an error.
+Mooncake cannot tell data from a fitted time, so it does not follow
+`group_records`: call it outside the differentiated function.
+Trees of different types are kept in one group for each type, so every
+automatic differentiation backend can take them.
+The law's parameters may change between scores, but its structure (its
+events, outcomes and covariates) must be that of `b`.
+
+# Arguments
+- `b`: the branching law whose structure reads the trees.
+- `trees`: a vector of trees, each as `rand(b)` returns.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+b = branching(Poisson(0.8), Exponential(5.0))
+trees = [rand(Xoshiro(s), b; max_individuals = 20) for s in 1:5]
+groups = ComposedDistributions.group_records(b, trees)
+logpdf(b, groups) ≈ sum(t -> logpdf(b, t), trees)
+
+# output
+
+true
+```
+
+# See also
+- [`branching`](@ref), [`RecordGroups`](@ref)
+
 ## `has_uncertain`
 
 
 Whether a composed distribution still contains an [`Uncertain`](@ref) leaf.
 
-An `Uncertain` leaf refuses to be scored until it is collapsed with
-[`update`](@ref)`(tree, params)`, while `quantile` and the moments report the
-template's central values rather than the marginal. Check a tree with this
-predicate before summarising it or handing it to a fit:
-
-```julia
-collapsed = update(tree, fitted_params)
-@assert !has_uncertain(collapsed)   # catch a forgotten update before scoring
-logpdf(collapsed, x)
-```
+Scoring or summarising an `Uncertain` leaf is an error until it is collapsed
+with [`update`](@ref)`(tree, params)`.
 
 `has_uncertain` walks the tree (through `Sequential`/`Parallel`/`Choose`/the
 one_of composers, and through wrapper leaves via the `uncertain_specs` routing
@@ -1695,17 +1918,8 @@ false
 
 Whether a composed distribution still contains an un-resolved [`Varying`](@ref) leaf.
 
-A `Varying` leaf delegates every `Distributions` method to its `reference` until
-the tree is resolved with [`instantiate`](@ref)`(tree, ctx)`, so scoring or
-sampling a raw tree that still holds a `Varying` leaf silently uses the reference
-(e.g. the `t = 0` delay) instead of the per-record value — a silent wrong answer,
-not an error. Guard a scoring/sampling call in a fitting loop with this predicate:
-
-```julia
-resolved = instantiate(tree; time = t)
-@assert !has_varying(resolved)   # catch a forgotten instantiate before scoring
-logpdf(resolved, x)
-```
+Scoring, summarising or sampling a `Varying` leaf is an error until the tree is
+resolved with [`instantiate`](@ref).
 
 `has_varying` walks the tree and returns `true` as soon as any leaf is a
 `Varying`; a fully stationary or fully-`instantiate`d tree returns `false`.
@@ -1957,13 +2171,13 @@ The default is that of the inner free delay (`mean(free_leaf(leaf))`): a plain
 leaf is its own free leaf, a `Convolved` free-leafs to itself and reuses its
 additive `mean`, and an `Uncertain` leaf free-leafs to its template (so a tree
 containing one reports the template moment; guard with [`has_uncertain`](@ref)
-first if that matters). A wrapper whose fixed structure changes the moment
-(`Truncated`, `Distributions.Censored`, or a modifier's `Affine` scale/shift)
-overrides this to report its own analytic moment instead of the untransformed
-inner one when Distributions.jl provides one — peeling past a moment-changing
-layer to its `free_leaf` silently reports the wrong number (peeling
-`truncated(Normal(0, 1); lower = 0.0)` gives `0.0`, the untruncated `Normal`
-mean, against a true truncated mean of `0.7979`).
+first if that matters).
+
+A wrapper whose fixed structure changes the moment has its own method.
+`Truncated` and `Distributions.Censored` report the moment of the delay as
+wrapped, and so does a modifier's `Affine` scale and shift.
+The mean of `truncated(Normal(0, 1); lower = 0.0)` is `0.7979`, for example,
+not the `0.0` of the delay inside.
 
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution whose mean is read.
@@ -2059,12 +2273,8 @@ ComposedDistributions.leaf_signature(Gamma(2.0, 1.0))
 
 Variance of a (possibly wrapped) leaf, seen through its fixed wrapper structure.
 
-The variance dual of [`leaf_mean`](@ref): the inner free delay's variance by
-default (`var(free_leaf(leaf))`), overridden for `Truncated`/`Censored` (and by
-a modifier whose transform changes the moment, such as an `Affine`) to report
-the wrapper's own variance rather than the untransformed inner one, when
-Distributions.jl provides one (see [`leaf_mean`](@ref)'s docstring for the
-fallback rule).
+The variance dual of [`leaf_mean`](@ref): that of the inner free delay by
+default, and that of the delay as wrapped for a wrapper that changes it.
 
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution whose variance is read.
@@ -2411,27 +2621,84 @@ occurrence_probability(node)
 # See also
 - `Distributions.probs`: the per-outcome winning split.
 
-## `open_cases`
+## `offspring_counts`
 
 
-    open_cases(tree)
+    offspring_counts(tree; open = true)
 
-The ids of the cases in a drawn or observed transmission tree whose onward
-transmission is not fully seen: their contacts were not drawn, or some were
-not resolved by the tree's `obs_time`.
+The number of children of each individual of a branching tree, in the order
+of its `individuals`.
+
+Children are counted from the `parent` of each individual, so a table traced
+by hand needs no `n_children`.
+An open individual counts the children seen so far, which can be fewer than
+it will have.
+With `open = false` open individuals are left out, so each count is complete.
+A tree from `rand` marks an individual open when its children were not drawn
+(`max_generations` or `max_individuals` stopped the tree) or when any of them
+was not resolved by `obs_time`.
+A table traced by hand must set `open` the same way.
+
+The counts of the individuals that are not open give the tree's offspring
+law, so the share of children from the individuals with the most is
+`ConvolvedDistributions.top_share` of that law.
+A tree whose closed individuals had no children has no total to share, which
+`top_share` reports as an error.
 
 # Arguments
-- `tree`: a transmission tree, `(; cases, contacts, obs_time)`, from
+- `tree`: a branching tree, with its `individuals` as rows or as a column
+  table.
+
+# Keyword Arguments
+- `open`: whether to count individuals that are open.
+
+# Examples
+```jldoctest
+using ComposedDistributions, ConvolvedDistributions, Distributions
+using ComposedDistributions: offspring_counts
+
+individuals = (;
+    id = 1:6, parent = [0, 1, 1, 2, 2, 3], generation = [0, 1, 1, 2, 2, 2],
+    birth_time = [0.0, 4.0, 5.0, 8.0, 9.0, 10.0],
+    open = [false, false, false, true, true, true],
+)
+counts = offspring_counts((; individuals); open = false)
+law = fit(DiscreteNonParametric, counts)
+counts, ConvolvedDistributions.top_share(law; top = 1 / 3)
+
+# output
+
+([2, 2, 1], 0.4)
+```
+
+# See also
+- [`chain_summary`](@ref): the size and fate of a tree.
+- `ConvolvedDistributions.top_share` and
+  `ConvolvedDistributions.top_fraction`: how unequally a law of counts, such
+  as `fit(DiscreteNonParametric, offspring_counts(tree; open = false))`, is
+  shared out.
+
+## `open_individuals`
+
+
+    open_individuals(tree)
+
+The ids of the individuals in a drawn or observed branching tree whose
+children are not fully seen: their children were not drawn, or some were not
+resolved by the tree's `obs_time`.
+
+# Arguments
+- `tree`: a branching tree, `(; individuals, children, obs_time)`, from
   `rand` of a [`Branching`](@ref) or built from data.
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions, Random
-using ComposedDistributions: open_cases
+using ComposedDistributions: open_individuals
 
 b = branching(Poisson(0.5), Exponential(5.0))
 tree = rand(MersenneTwister(2), b)
-open_cases(tree)
+open_individuals(tree)
 
 # output
 
@@ -2481,34 +2748,6 @@ round(cdf(gt, Inf); digits = 6)
 - `Distributions.probs`: the probability of each outcome.
 - [`event`](@ref): an outcome's latent delay, before the race.
 
-## `panel_breaks`
-
-    panel_breaks(d)
-
-Interior points where cause `d`'s density or hazard is discontinuous, so
-[`Compete`](@ref) quadrature places panel edges at them instead of integrating
-across a jump.
-
-Defaults to `()`; wrapper types such as `Shared`, `Uncertain` and `Truncated`
-forward to their underlying distribution.
-
-# Arguments
-- `d`: a cause distribution in a [`Compete`](@ref) node.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-ComposedDistributions.panel_breaks(Gamma(2.0, 1.0))
-
-# output
-
-()
-```
-
-# See also
-- [`Compete`](@ref), [`outcome_time`](@ref)
-
 ## `parallel`
 
 
@@ -2536,7 +2775,7 @@ event_names(d)
 
 # output
 
-(:event_1, :event_2, :event_3)
+(:origin, :admit, :notif)
 ```
 
 ```jldoctest
@@ -2548,7 +2787,7 @@ event_names(d)
 
 # output
 
-(:event_1, :event_2, :event_3)
+(:origin, :admit, :notif)
 ```
 
 # See also
@@ -2578,7 +2817,9 @@ A leaf type whose free parameters are not aligned with its own fields overrides
 this explicitly, in step with [`leaf_ctor`](@ref): the two together fix the
 coordinates that `composed_to_table`, `uncertain` and the flat codec work in. A
 moment-parameterised wrapper naming a mean and a standard deviation, rather
-than a shape and a scale, is the motivating case.
+than a shape and a scale, is the motivating case. The override returns a
+constant tuple: names that depend on a value make `unflatten` and `reconstruct`
+type-unstable.
 
 # Arguments
 - the leaf distribution whose parameter names are read.
@@ -2597,6 +2838,44 @@ ComposedDistributions.param_names(Gamma(2.0, 1.0))
 # See also
 - [`leaf_ctor`](@ref): the matching rebuild.
 - `get_dist`: the peel a wrapper's own names follow.
+
+## `param_supports`
+
+
+The range each parameter of a leaf distribution can take, matched to
+`params(leaf)`.
+
+`param_supports(leaf)` returns a tuple with a `(lower, upper)` pair for each
+parameter. A parameter whose range is not known has `nothing` in its place.
+
+The common `Distributions.jl` families have their ranges here. For any other
+type each entry is `nothing`, so that code needing a bound can stop instead of
+using a wrong one. Give a type its ranges with a method:
+
+```julia
+ComposedDistributions.param_supports(::MyDelay) = ((0.0, Inf), (-Inf, Inf))
+```
+
+A wrapper (`Truncated`, `Uncertain`, `Shared`, a censoring or modifier layer)
+has the ranges of its inner leaf.
+
+# Arguments
+- the leaf distribution whose parameter ranges are read.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.param_supports(LogNormal(1.5, 0.4))
+
+# output
+
+((-Inf, Inf), (0.0, Inf))
+```
+
+# See also
+- [`param_names`](@ref): the names of the same parameters.
+- [`composed_to_table`](@ref): lists each range in its `support` column.
 
 ## `pool`
 
@@ -2760,7 +3039,8 @@ Drop a branch from a composed distribution (a topology edit).
 
 `prune(d, path)` removes the node addressed by `path` from its parent, changing
 the tree shape. A [`Resolve`](@ref) arm is removed and the remaining branch
-probabilities are renormalised to sum to one; a [`Choose`](@ref) alternative or
+probabilities are renormalised to sum to one, and a `Dirichlet` prior on them
+keeps the weights that are left; a [`Choose`](@ref) alternative (and its rule) or
 a [`Sequential`](@ref)/[`Parallel`](@ref) step is removed. The parent must keep
 at least the minimum number of children (two for `Resolve`/`Choose`, one for
 `Sequential`/`Parallel`). The result is a valid composed distribution that
@@ -2789,7 +3069,7 @@ event_names(event(tree2, :resolution))
 
 # output
 
-(:event_1, :death, :disch)
+(:origin, :death, :disch)
 ```
 
 # See also
@@ -2907,12 +3187,11 @@ Rebuild a composed distribution straight from its estimated flat vector.
 each fixed parameter at its template value. It is
 `update(d, `[`unflatten`](@ref)`(d, x))` named as one verb, and is the
 flat-vector primary a per-gradient hot path routes through
-(DistributionsInference.jl's `distribution_to_logdensity` and
-`distribution_to_turing`).
+(DistributionsInference.jl's `to_logdensity` and
+`to_turing`).
 
-Being that composition rather than a generated function of its own,
-`reconstruct` is not independently shown `@inferred`-concrete; the guarantee
-is [`unflatten`](@ref)'s, and `update`'s inferrability is inherited from it.
+The type of the result follows from the types of `d` and `x`, so a fitting loop
+that calls it on every evaluation stays type-stable.
 
 # Arguments
 - `d`: the composed distribution to rebuild.
@@ -3024,8 +3303,8 @@ instead of being treated as events, and every other field must be an event of
 the tree. Returned as a `Tuple` of `Symbol`s. Each reserved field, with its
 owner, type, default and when it is read:
 
-- `weight` / `count` (the scorer; `Real`; default `1`, unweighted): read when a
-  row carries a multiplicity.
+- `count` (every record scorer; a whole number; default `1`): how many people
+  have this record. Its score is multiplied by it.
 - `obs_time` (the record scorer; `Real`; default none): the record's follow-up
   time `D`. An event observed after it is an error, and a node with no outcome
   by `D` is right censored there: it scores the probability that no outcome has
@@ -3038,8 +3317,6 @@ owner, type, default and when it is read:
 - `interval` (the event-time scorer; `Real`; default none): the width of each
   exact event time's window, so a time `t` means the window `[t, t + interval)`
   (daily data has `interval = 1`).
-- `branch_probs` / `branch_prob` (a nested `Resolve`; probabilities; default the
-  node's own): read when a row overrides a Resolve's branch split.
 
 The covariate context read by a [`Varying`](@ref) leaf is a separate namespace:
 a single flat bag keyed by bare covariate name (`Context(time = 4.0)`), shared
@@ -3058,7 +3335,7 @@ reserved_record_fields()
 
 # output
 
-(:weight, :count, :obs_time, :obs_window, :interval, :branch_probs, :branch_prob)
+(:count, :obs_time, :obs_window, :interval)
 ```
 
 # See also
@@ -3083,13 +3360,19 @@ last, or more than one, is rejected. To omit every probability (a racing-hazard
 node where the winning probability is derived from the hazards) use
 [`compete`](@ref) instead.
 
+With two outcomes, the first probability may be a `Beta` prior, for a
+probability to be estimated; the second outcome is then given as a bare delay.
+With more, give every outcome as a bare delay and pass a `Dirichlet` prior as
+`branch_probs`.
+The node's own probabilities are then the means of the prior.
+
 A branch probability may be a function of a covariate, such as
 `age -> 1 / (1 + exp(-(age - 60) / 10))`.
 The node then depends on the `covariate` keyword's value: [`instantiate`](@ref)
 evaluates the probabilities there and renormalises them to sum to one (a
 residual outcome takes `1 - sum(others)`), with an error if they cannot be.
-Until it is instantiated, `probs`, `mean` and `logpdf` throw an error, and
-`rand` draws at covariate `0.0`.
+The covariate can be a label, such as an age group, as well as a number.
+Until it is instantiated, `probs`, `mean`, `logpdf` and `rand` throw an error.
 
 # Arguments
 - `outcomes`: two or more `name => (delay, branch_prob)` pairs, each giving the
@@ -3102,6 +3385,8 @@ Until it is instantiated, `probs`, `mean` and `logpdf` throw an error, and
 # Keyword Arguments
 - `covariate`: the covariate a callable branch probability reads (default
   `:time`).
+- `branch_probs`: a `Dirichlet` prior for the branch probabilities, with one
+  weight per outcome (default `nothing`).
 
 # Examples
 ```jldoctest
@@ -3143,6 +3428,19 @@ mean(node)
 # output
 
 2.55
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+# A prior for the probability of death.
+node = resolve(:death => (Gamma(1.5, 1.0), Beta(3.0, 7.0)),
+    :disch => Gamma(2.0, 1.5))
+probs(node)
+
+# output
+
+(death = 0.3, disch = 0.7)
 ```
 
 # See also
@@ -3338,6 +3636,55 @@ ComposedDistributions.shared_tag(shared(:inc, Gamma(2.0, 1.0)))
 - [`shared`](@ref): constructs a tagged leaf.
 - [`tie`](@ref): the tree-level, path-based spelling of the same tie.
 
+## `since_first_event`
+
+    since_first_event(tree, record)
+
+The record with its times measured from the tree's first event.
+
+A tree's score of a record depends only on the time between events, so the
+score does not change, up to rounding.
+Two people with the same delays on different dates then have the same record,
+which a caller can score once and count twice.
+
+The first event's time is subtracted from every event, window bound and
+`obs_time`.
+Where the first event has only a window, the start of the window is subtracted.
+Durations (`interval`, `obs_window`) and the `count` do not change.
+A column table is shifted row by row, each row by its own first event.
+
+A record is returned as it is where the shift could change its score or its
+meaning:
+- it is keyed by steps rather than events
+- its first event is missing
+- it has a field that is neither an event nor a
+  [reserved field](@ref reserved_record_fields)
+- the tree still has covariates to read ([`has_varying`](@ref))
+- the tree is not built from `sequential`, `parallel`, `resolve` or `compete`,
+  or a truncation of these
+
+# Arguments
+- `tree`: the tree that scores the record.
+- `record`: a `NamedTuple` keyed by the tree's events, or a column table of
+  such records.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+tree = sequential(
+    :onset_admit => Gamma(2.0, 1.0), :admit_death => LogNormal(0.5, 0.4)
+)
+record = (onset = 103.0, admit = 105.0, death = missing, obs_time = 110.0)
+ComposedDistributions.since_first_event(tree, record)
+
+# output
+
+(onset = 0.0, admit = 2.0, death = missing, obs_time = 7.0)
+```
+
+See also: [`event_record`](@ref), [`event_names`](@ref)
+
 ## `splice`
 
 
@@ -3405,8 +3752,7 @@ it. `below` and `above` may themselves be composite nodes (a `Resolve`/
 # Keyword Arguments
 - `below`: the subtree used for a covariate strictly less than `cutoff`.
 - `above`: the subtree used for a covariate at or past `cutoff`.
-- `reference`: the distribution used without a context (default `below`,
-  the pre-threshold regime).
+- `reference`: a distribution of the same shape (default `below`).
 
 # Examples
 ```julia
@@ -3430,9 +3776,8 @@ by `paths` and wraps it in a [`Shared`](@ref) group tagged `name`, returning the
 rebuilt composed distribution. This is the tree-level, path-based spelling of
 [`shared`](@ref): `tie(d, p1, p2; name = :inc)` produces the exact same artefact
 as building `d` with `shared(:inc, leaf)` at each of those leaves, so every tag
-consumer ([`composed_to_table`](@ref), [`update`](@ref), a
-downstream `composed_parameters_model`) inventories, samples and updates the
-tied leaves as a single free parameter.
+consumer ([`composed_to_table`](@ref), [`update`](@ref) and the flat parameter
+vector) treats the tied leaves as a single free parameter.
 
 Each `path` takes the same forms [`event`](@ref) and [`update`](@ref) accept: a
 bare `Symbol` direct child, a dotted-path `Symbol` (`:"sourced.inc"`, as in
@@ -3461,8 +3806,8 @@ composed_to_table(tied)  # the tied `inc` parameters appear once
 # output
 
 composed table (15 rows)
-  edge         param     node       role       value  support     prior
-  ───────────  ────────  ─────────  ─────────  ─────  ──────────  ─────
+  edge         param     node       role       value  support      prior
+  ───────────  ────────  ─────────  ─────────  ─────  ───────────  ─────
                          Choose     node
                selector  Choose     attribute  kind
   index                  Parallel   node
@@ -3473,7 +3818,7 @@ composed table (15 rows)
   inc          theta     Gamma      param      1.0    (0.0, Inf)
   sourced                Parallel   node
   sourced.src            LogNormal  node
-  sourced.src  mu        LogNormal  param      0.5    (0.0, Inf)
+  sourced.src  mu        LogNormal  param      0.5    (-Inf, Inf)
   sourced.src  sigma     LogNormal  param      0.4    (0.0, Inf)
   sourced.inc            Shared     node
   sourced.inc  tag       Shared     attribute  inc
@@ -3543,11 +3888,8 @@ marginal, and [`update`](@ref)`(tree, params)` collapses an uncertain leaf to
 its concrete template. In [`composed_to_table`](@ref) an uncertain parameter's
 spec rides the row's `prior` column.
 
-!!! warning "Only `rand` is marginal"
-    Scoring the result is an error until it is resolved. `quantile` and the
-    moments `mean`/`var`/`std` report the template's central values, not the
-    marginal. Check a tree with [`has_uncertain`](@ref) before assuming it is
-    fully concrete.
+Scoring the result, or asking for its `quantile` or moments, is an error until
+it is resolved.
 
 A `template` whose parameters are themselves composite (e.g. a `Convolved`/
 `Difference` node from the ConvolvedDistributions interop, whose parameters
@@ -3807,11 +4149,8 @@ collapses the node to concrete probabilities summing to one (read them with
 `Distributions.probs`). `uncertain(tree)` (bare) marks the simplex
 `no_prior()` per `Resolve`, no prior chosen.
 
-Read a fitted chain back onto a template with
-`DistributionsInference.point_estimate` (or `readback_draws` for every draw)
-— this package stays fit-protocol-agnostic, so chain readback lives in
-DistributionsInference.jl rather than here; the NamedTuple it returns pairs
-directly with `update`.
+DistributionsInference.jl fits a tree and reads the fitted chain back as a
+NamedTuple that `update` takes.
 
 ## Arguments
 - `d`: the composed distribution (or bare leaf) to update.
@@ -4031,7 +4370,7 @@ Check that every leaf of each `pool` group declares the same population
 distribution and parameterisation, throwing an `ArgumentError` on a mismatch.
 
 Called once at [`composed_to_table`](@ref) construction time (typically at
-`distribution_to_logdensity` construction), not per gradient evaluation.
+`to_logdensity` construction), not per gradient evaluation.
 Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
 gate a tree before fitting.
@@ -4107,7 +4446,7 @@ crossing roles would silently clobber another entry there. Reusing the same
 tag for a deliberate tie (`shared`/`tie`, or a pool group with several
 members) is the intended feature and is not flagged; only a name crossing
 roles is an error. Called once at [`composed_to_table`](@ref) construction
-time (typically at `distribution_to_logdensity` construction), not per
+time (typically at `to_logdensity` construction), not per
 gradient evaluation. Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
 gate a tree before fitting.
@@ -4181,17 +4520,16 @@ Build a [`Varying`](@ref) context-indexed leaf.
 
 `varying(f; covariate = :time, reference = f(0.0))` wraps a map `f` (a covariate
 value to a `UnivariateDistribution`) as a leaf that varies with the named
-`covariate`. The `reference` distribution is used when the leaf is queried
-without a context; it defaults to `f(0.0)` (the map at the origin), which suits a
-`:time` covariate — pass an explicit `reference` for a categorical covariate
-where `f(0.0)` is not meaningful.
+`covariate`. The `reference` distribution gives the leaf its parameters
+and event names. It is never scored or drawn from. It defaults to `f(0.0)`,
+which suits a `:time` covariate. Pass one for a covariate that is not a number.
 
 # Arguments
 - `f`: map from a covariate value to a `UnivariateDistribution`.
 
 # Keyword Arguments
 - `covariate`: the [`Context`](@ref) field name to read (default `:time`).
-- `reference`: the distribution used without a context (default `f(0.0)`).
+- `reference`: a distribution of the shape `f` gives (default `f(0.0)`).
 
 # Examples
 ```jldoctest
@@ -4199,12 +4537,31 @@ using ComposedDistributions, Distributions
 
 # An onset->admit delay whose mean shortens over calendar time.
 d = varying(t -> Gamma(2.0, 1.0 + 0.1 * t); covariate = :time)
-mean(d)                                   # the reference (t = 0)
 mean(instantiate(d; time = 5.0)) # the delay at t = 5
 
 # output
 
 3.0
+```
+
+To estimate the coefficients of `f`, build the tree from them inside the model,
+so the map uses the values being fitted.
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+function loglik(slope)
+    tree = sequential(
+        :onset_admit => varying(t -> Gamma(2.0, exp(slope * t))),
+        :admit_death => Gamma(1.5, 1.0)
+    )
+    return logpdf(instantiate(tree; time = 5.0), [2.0, 1.0])
+end
+round(loglik(0.1); digits = 3)
+
+# output
+
+-2.399
 ```
 
 # See also

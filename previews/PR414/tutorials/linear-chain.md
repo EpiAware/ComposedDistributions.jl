@@ -1,111 +1,96 @@
 # Delay chains, additive moments, and collapsing
 
-## Introduction
-
-A multi-step delay is a chain: each step adds an independent delay onto the previous event. [`Sequential`](@ref) composes the steps, and the chain is one distribution over the whole origin-to-final gap. When every step is an `Exponential` with the same rate, the total is an Erlang (a `Gamma` with integer shape), the linear chain trick.
-
-This tutorial builds a chain, reads its structure and moments, and collapses it to its total. It builds on [Composing distributions](/tutorials/composing-distributions#composing-distributions).
+A patient's path is often several steps in a row, each starting where the last one ended. [`sequential`](/lib/public#ComposedDistributions.sequential) joins the steps, and [`observed_distribution`](/lib/public#ComposedDistributions.observed_distribution) gives the total.
 
 ```julia
 using ComposedDistributions
+using ComposedDistributions: event
 using Distributions
+using AlgebraOfGraphics, CairoMakie
+
+CairoMakie.activate!(type = "png", px_per_unit = 2)
 ```
 
-## A chain of exponential steps
-
-We build a four-step chain, each step an `Exponential` with mean `theta`. `sequential` names the steps; a bare `Vector` passed to `compose` is the same chain with default step names.
+## A chain of steps
 
 ```julia
-theta = 1.5
-
-steps = [Symbol("step_", i) => Exponential(theta) for i in 1:4]
-
-chain = sequential(steps...)
+chain = sequential(
+    :infection_onset => LogNormal(1.5, 0.4),
+    :onset_admit => Gamma(2.0, 1.5),
+    :admit_death => Gamma(3.0, 2.0)
+)
 ```
 
 ```ansi
-Sequential (4 steps)
-├─ step_1: Exponential(1.5)
-├─ step_2: Exponential(1.5)
-├─ step_3: Exponential(1.5)
-└─ step_4: Exponential(1.5)
+Sequential (3 steps)
+├─ infection_onset: LogNormal(1.5, 0.4)
+├─ onset_admit: Gamma(2.0, 1.5)
+└─ admit_death: Gamma(3.0, 2.0)
 
 ```
 
-The flat event layout is the origin plus one event per step.
+## The total
+
+The total is one distribution, with the events in between left out. Each step moves it to the right and widens it.
 
 ```julia
-event_names(chain)
+total = observed_distribution(chain)
+
+ts = collect(0.0:0.1:35.0)
+labels = ["infection to onset", "infection to admission", "infection to death"]
+stages = [
+    event(chain, :infection_onset),
+    observed_distribution(
+        sequential(event(chain, :infection_onset), event(chain, :onset_admit))
+    ),
+    total,
+]
+densities = (
+    t = repeat(ts, 3),
+    density = reduce(vcat, [pdf.(stage, ts) for stage in stages]),
+    stage = repeat(labels; inner = length(ts)),
+)
+draw(
+    data(densities) *
+        mapping(
+        :t => "Time since infection (days)", :density => "Density",
+        color = :stage => presorted => ""
+    ) *
+        visual(Lines, linewidth = 2)
+)
 ```
 
-```ansi
-(:event_1, :event_2, :event_3, :event_4, :event_5)
-```
+![](yhkndhx.png){width=600px height=450px}
 
-## Additive moments
-
-The overall moments of a chain sum over the steps, so a four-step exponential chain has mean `4 * theta` and variance `4 * theta^2`.
+The mean of the total is the sum of the means of the steps, and the same is true of the variance.
 
 ```julia
 mean(chain), var(chain)
 ```
 
 ```ansi
-(6.0, 9.0)
+(13.854955811237435, 20.589754629448628)
 ```
 
-## Collapsing to the total
+## The chain inside a larger model
 
-[`observed_distribution`](/lib/public#ComposedDistributions.observed_distribution) collapses the chain to the single distribution of its origin-to-final gap, integrating the intermediate events out. For the exponential chain this total is an Erlang, so its moments match `Gamma(4, theta)`.
+A chain is a delay like any other, so it can be one branch of a larger tree.
 
 ```julia
-total = observed_distribution(chain)
-
-(chain_mean = mean(total), gamma_mean = mean(Gamma(4, theta)))
+compose((to_death = chain, infection_report = Gamma(2.0, 3.0)))
 ```
 
 ```ansi
-(chain_mean = 6.0, gamma_mean = 6.0)
+Parallel (2 branches)
+├─ to_death: Sequential (3 steps)
+│  ├─ infection_onset: LogNormal(1.5, 0.4)
+│  ├─ onset_admit: Gamma(2.0, 1.5)
+│  └─ admit_death: Gamma(3.0, 2.0)
+└─ infection_report: Gamma(2.0, 3.0)
+
 ```
-
-The variance matches too.
-
-```julia
-(chain_var = var(total), gamma_var = var(Gamma(4, theta)))
-```
-
-```ansi
-(chain_var = 9.0, gamma_var = 9.0)
-```
-
-A chain of `k` exponential steps of mean `theta` is a `Gamma(k, theta)` delay, the linear chain trick.
-
-## Reusing the chain
-
-A chain is a composer, so it drops into a larger tree as a branch and the same steps can be reused across models.
-
-```julia
-tree = compose((incubation = chain, reporting = Exponential(2.0)))
-
-event_names(tree)
-```
-
-```ansi
-(:event_1, :event_2, :event_3, :event_4, :event_5, :event_6)
-```
-
-## Summary
-- A [`Sequential`](@ref) chain composes per-step delays into one distribution over the whole gap.
-
-- The overall `mean` and `var` are additive over the steps.
-
-- [`observed_distribution`](/lib/public#ComposedDistributions.observed_distribution) collapses the chain to its convolved total.
-
-- A chain of `k` equal exponential steps is a `Gamma(k, theta)`, the linear chain trick, and the chain nests inside a larger tree.
 
 ## Where next
-- [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes) shows the disjunctive one_of nodes.
+- [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes) ends a chain in one of several outcomes.
 
-- [Composing distributions](/tutorials/composing-distributions#composing-distributions) is the full walkthrough of every verb.
-
-- [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/dev/) represents a chain like this as an explicit compartmental system for the CTMC-style algebra.
+- [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/stable/) turns a chain into compartments for an ODE model.

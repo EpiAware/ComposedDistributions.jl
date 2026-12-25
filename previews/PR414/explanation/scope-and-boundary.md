@@ -1,6 +1,6 @@
 # Scope and boundary
 
-A composed object describes the law of one record given its covariates. It is stateless: it holds the delays, the outcome splits and the tree structure, and nothing about any particular record. This page sets out where that layer stops and where a stateful consumer, such as a simulator or a fitting loop, takes over.
+A composed object describes the law of one record given its covariates. It is stateless: it holds the delays, the outcome splits and the tree structure, and nothing about any particular record. A simulator or a fitting loop keeps the state.
 
 ## What a composed object is
 
@@ -42,11 +42,7 @@ The tree needs `time` before it can be used for a record. A consumer keeps its o
 rng = MersenneTwister(1)
 onsets = [3.0, 10.0, 30.0]
 records = map(onsets) do onset
-    law = instantiate(tree; time = onset)
-    # The resolution guard: a leaf left unresolved would silently act as its
-    # reference distribution.
-    @assert !has_varying(law)
-    rand(rng, law)
+    rand(rng, instantiate(tree; time = onset))
 end
 ```
 
