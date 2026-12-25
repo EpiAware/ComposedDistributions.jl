@@ -47,6 +47,12 @@ function logpdf(b::Branching, record::NamedTuple)
     )
     index = _tree_index(b, record)
     births = Val(_observed(record) === :births)
+    # A tree with an average over an event not seen builds its own table, so
+    # that the table of every other tree never meets the law elsewhere and
+    # Enzyme keeps it as data.
+    _has_families(index) && return _score_term(
+        T, _averaged_record_logpdf(T, b, record, index, births, fitted)
+    )
     # Two calls rather than one on either table, so that Enzyme knows whether
     # the table is data.
     score = iszero(fitted) ?
@@ -152,7 +158,7 @@ function _sum_tree_group(b::Branching, group)
     for k in eachindex(rows)
         r = rows[k]
         total += counts[k] *
-            _tree_logpdf(T, b, r.table, r.index, r.births, false)
+            _score_tree(T, b, r.table, r.index, r.births, false)
     end
     return total
 end
@@ -205,7 +211,62 @@ function _tree_logpdf(
         each_count::Bool = true
     ) where {T}
     total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
-    total = _courses_logpdf(T, b.course, table, index, Val(1), total)
+    total = _courses_logpdf(T, b.course, table, Val(1), total)
+    for i in 1:_tree_size(table)
+        horizon = _horizon(table, i)
+        _is_followed(index, i) || continue
+        child = _instantiate_at(b.child, _child_covariates(table, i))
+        total = _children_logpdf(
+            T, total, b.offspring, child, table, index, i, horizon, births
+        )
+        if each_count && births isa Val{false}
+            n = _n_child_rows(index, i)
+            total += _score_term(T, logpdf(b.offspring, n))
+        end
+    end
+    return total
+end
+
+# Each individual's course, a group of records of one type at a time, so that
+# no record's type is only known at run time.
+function _courses_logpdf(::Type{T}, law, table, ::Val{g}, total) where {T, g}
+    g > _n_course_groups(table) && return total
+    for k in 1:_course_group_size(table, Val(g))
+        i = _course_group_index(table, Val(g), k)
+        course = _instantiate_at(law, _course_covariates(table, i))
+        record = _course_group_record(table, Val(g), k)
+        total += _course_logpdf(T, course, record, _horizon(table, i))
+    end
+    return _courses_logpdf(T, law, table, Val(g + 1), total)
+end
+
+# A tree with an average over an event not seen is scored apart, so that the
+# scorer of every other tree is as it was: a reverse pass then records no more
+# for it. A group's tables are data by their type.
+@inline function _score_tree(
+        ::Type{T}, b::Branching, table, index, births::Val,
+        each_count::Bool = true
+    ) where {T}
+    _has_families(index) && return _averaged_tree_logpdf(
+        T, b, table, index, births, each_count
+    )
+    return _tree_logpdf(T, b, table, index, births, each_count)
+end
+@noinline function _averaged_record_logpdf(
+        ::Type{T}, b::Branching, record, index, births::Val, fitted
+    ) where {T}
+    iszero(fitted) && return _averaged_tree_logpdf(
+        T, b, _data_table(b, record, index), index, births, true
+    )
+    return _averaged_tree_logpdf(
+        T, b, _tree_table(b, record, index), index, births, true
+    )
+end
+@noinline function _averaged_tree_logpdf(
+        ::Type{T}, b::Branching, table, index, births::Val, each_count::Bool
+    ) where {T}
+    total = _score_term(T, _seeds_logpdf(b.seeds, table, index))
+    total = _averaged_courses_logpdf(T, b.course, table, index, Val(1), total)
     for i in 1:_tree_size(table)
         horizon = _horizon(table, i)
         _is_followed(index, i) || continue
@@ -223,25 +284,21 @@ function _tree_logpdf(
             total += _score_term(T, logpdf(b.offspring, n))
         end
     end
-    _has_families(index) || return total
     return _families_logpdf(T, b, table, index, births, total)
 end
-
-# Each individual's course, a group of records of one type at a time, so that
-# no record's type is only known at run time.
-function _courses_logpdf(
+# The courses, but those in an average, which are scored there.
+function _averaged_courses_logpdf(
         ::Type{T}, law, table, index, ::Val{g}, total
     ) where {T, g}
     g > _n_course_groups(table) && return total
     for k in 1:_course_group_size(table, Val(g))
         i = _course_group_index(table, Val(g), k)
-        # A course in an average is scored there.
         _family(index, i) == 0 || continue
         course = _instantiate_at(law, _course_covariates(table, i))
         record = _course_group_record(table, Val(g), k)
         total += _course_logpdf(T, course, record, _horizon(table, i))
     end
-    return _courses_logpdf(T, law, table, index, Val(g + 1), total)
+    return _averaged_courses_logpdf(T, law, table, index, Val(g + 1), total)
 end
 
 # An individual's potential children, each scored by its outcome. Their
@@ -918,7 +975,11 @@ function _families_logpdf(::Type{T}, b, table, index, births, total) where {T}
     for k in 1:_tree_size(table)
         step = _family(index, k)
         step > 0 || continue
-        total += _family_logpdf(T, b, table, index, births, k, step)
+        # Its type is asserted, so that `_tree_logpdf` keeps one return type
+        # for trees with no average.
+        total += _score_term(
+            T, _family_logpdf(T, b, table, index, births, k, step)
+        )
     end
     return total
 end
