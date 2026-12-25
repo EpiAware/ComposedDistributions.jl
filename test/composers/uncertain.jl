@@ -91,19 +91,19 @@ end
     @test eltype(typeof(u)) == eltype(typeof(tmpl))
 
     # Scoring an unresolved uncertain leaf would use the template's values, not
-    # the marginal, so the density and distribution functions refuse.
-    for f in (logpdf, pdf, cdf, logcdf, ccdf, logccdf)
-        @test_throws ArgumentError f(u, 1.5)
+    # the marginal, so the density, distribution functions and moments refuse.
+    for f in (logpdf, pdf, cdf, logcdf, ccdf, logccdf, quantile)
+        @test_throws ArgumentError f(u, 0.5)
     end
-    # Quantiles are at the template's central values (documented).
-    @test quantile(u, 0.5) == quantile(tmpl, 0.5)
+    for f in (mean, var, std)
+        @test_throws ArgumentError f(u)
+        @test_throws ArgumentError f(ComposedDistributions.shared(:tie, u))
+    end
 
-    # Template-value moments (uncertainty not propagated; documented).
-    @test mean(u) == mean(tmpl)
-    @test var(u) == var(tmpl)
-    @test std(u) == std(tmpl)
+    # A race asks for the survival before the template's support begins.
+    late = uncertain(Uniform(5.0, 9.0); a = Uniform(0.0, 5.0))
+    @test_throws ArgumentError cdf(compete(:x => late, :y => tmpl), 1.0)
 
-    # has_uncertain is the loud guard for the silent delegation above.
     @test has_uncertain(u)
     @test !has_uncertain(tmpl)
 end
@@ -393,10 +393,11 @@ end
 
     u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
 
-    # Sequential: samples, and its tree moment reads the template's free delay.
+    # Sequential: samples, and its moments refuse.
     s = sequential(:onset_admit => u, :admit_death => LogNormal(0.5, 0.4))
     @test isfinite(sum(values(rand(Xoshiro(1), s))))
-    @test mean(s) ≈ mean(Gamma(2.0, 1.0)) + mean(LogNormal(0.5, 0.4))
+    @test_throws ArgumentError mean(s)
+    @test_throws ArgumentError quantile(s, 0.5)
 
     # Parallel and Compete sample the uncertain leaf directly; a one_of node's
     # `rand` is its named event record. Scoring it needs the leaf resolved.

@@ -117,7 +117,7 @@ The result is an ordinary censored or truncated distribution of that time, so th
 A tree that may end with no event gives a defective time, whose cdf tops out at the tree's occurrence probability.
 Truncation conditions on the event happening within its bounds, and censoring places a never-occurring event beyond the upper bound.
 A tree with an uncertain or varying leaf stays a tree until it is resolved with [`update`](@ref ComposedDistributions.update) or [`instantiate`](@ref).
-Until then a draw resolves the uncertain leaves afresh each time, scoring an uncertain tree is an error, and a varying leaf scores at its reference.
+Until then scoring it is an error, and a draw resolves the uncertain leaves afresh each time.
 A tree with several endpoints, such as a [`Parallel`](@ref ComposedDistributions.Parallel), has no single observed time, and these verbs refuse it.
 Censor its leaves instead, or score its records with `obs_time` and `truncated(tree; on = event)`.
 
@@ -127,10 +127,12 @@ A defective law occurs only with some probability `p < 1`: a [`no_event`](@ref) 
 Its cdf tops out at `p`, so every at-risk term above keeps the never-occurs mass.
 A tree draw leaves an event that did not occur `missing`, and in a chain every later event is `missing` with it.
 
-## Unresolved uncertain leaves
+## Unresolved leaves
 
 An [`Uncertain`](@ref ComposedDistributions.Uncertain) leaf carries distributions for its parameters.
-Scoring it before those parameters are resolved would use the template's values rather than the marginal, so scoring refuses until the leaf is resolved, for example with `update(tree, unflatten(tree, θ))`.
+A [`Varying`](@ref ComposedDistributions.Varying) leaf depends on a covariate.
+Scoring either, or asking for its `quantile` or moments, is an error until it is resolved, with `update(tree, unflatten(tree, θ))` for the first and `instantiate(tree; time = t)` for the second.
+`rand` draws from an uncertain leaf's marginal, and refuses a varying one.
 
 ## Choices made here
 

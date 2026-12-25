@@ -86,6 +86,7 @@ Base.@constprop :aggressive function elapsed_between(
                 "leaves; set the parameters with `update(tree, params)` first"
         )
     )
+    has_varying(tree) && _unresolved_varying_error(tree, elapsed_between)
     before, after = _elapsed_paths(typeof(tree), from, to)
     before isa Tuple && after isa Tuple && !isempty(after) ||
         _throw_no_elapsed(tree, from, to)

@@ -90,6 +90,7 @@ end
 ] begin
     vrace = varying(_ -> race; reference = race)
     tree = compose((contact = vrace, onset = onset))
+    tree = instantiate(tree; time = 1.0)
     x = rand(Xoshiro(2), tree)
     @test isequal(x, rand(Xoshiro(2), contacts))
     @test logpdf(tree, x) ≈ logpdf(contacts, x)

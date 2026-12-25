@@ -43,11 +43,7 @@ A consumer keeps its own state and resolves the tree for each record in turn.
 rng = MersenneTwister(1)
 onsets = [3.0, 10.0, 30.0]
 records = map(onsets) do onset
-    law = instantiate(tree; time = onset)
-    # The resolution guard: a leaf left unresolved would silently act as its
-    # reference distribution.
-    @assert !has_varying(law)
-    rand(rng, law)
+    rand(rng, instantiate(tree; time = onset))
 end
 ```
 
