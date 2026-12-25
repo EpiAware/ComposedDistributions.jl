@@ -51,7 +51,6 @@ end
 function _slot_term(d::Union{Sequential, Parallel}, path::Val, x)
     return _slot_terms(d.components, Val(component_names(d)), path, x)
 end
-_slot_term(d::Varying, path::Val, x) = _slot_term(d.reference, path, x)
 function _slot_term(c::AbstractComposedDistribution, ::Val, x)
     return _throw_unsupported_outcome_slot(c)
 end
@@ -171,9 +170,6 @@ function _outcome_rand!(vals, rng::AbstractRNG, d::Union{Sequential, Parallel})
         end
     end
     return vals
-end
-function _outcome_rand!(vals, rng::AbstractRNG, d::Varying)
-    return _outcome_rand!(vals, rng, d.reference)
 end
 function _outcome_rand!(vals, rng::AbstractRNG, c::AbstractOneOf)
     _is_nonterminal(c) && _throw_nonterminal_nesting(c)

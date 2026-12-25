@@ -181,6 +181,13 @@ has_varying(d::_CompositeLeaf) = any(
     has_varying,
     node_children(d)
 )
+function _walk_covariates!(acc, d::_CompositeLeaf, path)
+    children = node_children(d)
+    for (name, child) in zip(_composite_component_names(children), children)
+        _walk_covariates!(acc, child, (path..., name))
+    end
+    return nothing
+end
 function instantiate(d::_CompositeLeaf, ctx::AbstractContext)
     return node_rebuild(d, map(c -> instantiate(c, ctx), node_children(d)))
 end
