@@ -62,8 +62,6 @@ end
     # `params` arity does not line up 1:1 with the struct's own fields.
     @test ComposedDistributions.param_names(Categorical([0.5, 0.5])) ==
         (:param_1,)
-    @test ComposedDistributions.param_names(InverseGamma(2.0, 1.0)) ==
-        (:param_1, :param_2)
     @test ComposedDistributions.param_names(OrderStatistic(Normal(), 5, 2)) ==
         (:param_1, :param_2, :param_3, :param_4)
     # Zero parameters derives the empty tuple, not a fallback.
@@ -147,7 +145,7 @@ end
 end
 
 @testitem "param_supports: the ranges the constructors accept" begin
-    using ComposedDistributions: param_supports
+    using ComposedDistributions: param_names, param_supports
     using Distributions
 
     families = (
@@ -185,6 +183,18 @@ end
         end
     end
     @test param_supports(Uniform(0.0, 1.0)) == ((-Inf, Inf), (-Inf, Inf))
+
+    # Each of them has names of its own for its parameters.
+    others = (Uniform(0.0, 1.0), Erlang(2, 1.2), Binomial(5, 0.3))
+    for d in (families..., others...)
+        names = @inferred param_names(d)
+        @test length(names) == length(params(d))
+        @test !any(name -> startswith(string(name), "param_"), names)
+    end
+    @test param_names(InverseGamma(2.0, 1.2)) == (:alpha, :theta)
+    fitted = uncertain(InverseGamma(2.0, 1.2); alpha = LogNormal(0.7, 0.2))
+    @test ComposedDistributions.reconstruct(fitted, [3.0]) ==
+        InverseGamma(3.0, 1.2)
 end
 
 @testitem "param_supports: wrappers, unknown families and the table" begin
