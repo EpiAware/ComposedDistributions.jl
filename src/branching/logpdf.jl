@@ -698,13 +698,16 @@ end
 # `k`'s course to average over, `-1` for a child whose course is in its
 # parent's average, and `0` otherwise. A law with no open read gives an empty
 # vector, read as all zeros.
+# The families of a tree with none, shared and never changed, so that such a
+# tree allocates nothing for them.
+const _NO_FAMILIES = Int[]
 function _families(b::Branching, tree, parents, mine, followed)
     events = b.parent_events
     open = (
         course = _open_parent_reads(b.course, events.course),
         child = _open_parent_reads(b.child, events.child),
     )
-    isempty(open.course) && isempty(open.child) && return Int[]
+    isempty(open.course) && isempty(open.child) && return _NO_FAMILIES
     (; individuals, obs_time) = tree
     births = _observed(tree) === :births
     unseen = [
