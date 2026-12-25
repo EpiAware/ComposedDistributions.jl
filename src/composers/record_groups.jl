@@ -73,16 +73,43 @@ See also: [`RecordGroups`](@ref), [`since_first_event`](@ref),
 function group_records(tree, records::AbstractVector{<:NamedTuple})
     all_times = Int[_count_of(record) for record in records]
     rows, times = records[all_times .> 0], all_times[all_times .> 0]
-    planned = _planned_records(tree, rows, times)
-    planned === nothing &&
-        return RecordGroups(_typed_groups(tree, rows, times))
-    held, days = planned
+    found = _day_records(tree, rows, times)
+    planned = found !== nothing && _takes_plan(tree, length(found.records))
+    planned || return RecordGroups(_typed_groups(tree, rows, times))
     # A tree that only a plan scores needs no other form of its records.
+    held = found.held
     others = _splits_later(typeof(tree)) ? () :
         _typed_groups(tree, rows[held], times[held])
     rest = _typed_groups(tree, rows[.!held], times[.!held])
-    return RecordGroups(rest, days(others))
+    return RecordGroups(rest, _planned_records(tree, found, others))
 end
+
+# There are three ways to score grouped records. This is where one is chosen.
+#
+# - Windows (`shared_windows.jl`), for a tree of one step. Each distinct time
+#   between the two dates is one cdf, so 7,000 people take 0.002 ms, and a plan
+#   takes 0.2 ms.
+# - A plan (`date_plan.jl`), for a tree of more steps whose dates are known to
+#   one width. Its cost is mostly in the distinct distances between dates, which
+#   soon stop growing with the number of records.
+# - One record at a time (`event_records.jl`), for the rest: exact times,
+#   outcomes, truncated trees, and few records.
+#
+# A tree that splits after an event other than its first has only the plan. For
+# others a plan is used from `_PLANNED_RECORDS` distinct records. A gradient in
+# reverse is then 2 to 6 times faster, and the lead grows from there. A score,
+# or a gradient in ForwardDiff, can be up to 0.5 ms slower until there are about
+# 40 records, or 200 for a chain of two steps.
+#
+# A plan can still pass its records on, one at a time, when it is scored: a law
+# whose density jumps part of the way through a day, takes whole values or can
+# be negative is known only then (`_sum_days`).
+const _PLANNED_RECORDS = 20
+function _takes_plan(tree, n_distinct)
+    length(_events_before(typeof(tree))) > 2 || return false
+    return _splits_later(typeof(tree)) || n_distinct >= _PLANNED_RECORDS
+end
+
 # A member for each type of record, as `RecordGroups` describes.
 function _typed_groups(tree, records, times)
     people = Dict{NamedTuple, Int}()

@@ -200,6 +200,77 @@ end
     @test logpdf(chain(x), groups) ≈ alone(mixed)(x) atol = 1.0e-4
 end
 
+@testitem "the ways of scoring grouped dates agree where one takes over" begin
+    using ComposedDistributions, Distributions, ForwardDiff, Random, Test
+    using ComposedDistributions: group_records, _day_records, _planned_records,
+        _score_plan, _step_laws
+
+    a(x) = LogNormal(x[1], x[2])
+    b(x) = Gamma(x[3], x[4])
+    trees = (
+        x -> sequential(:start_a => a(x)),
+        x -> sequential(:start_a => a(x), :a_b => b(x)),
+        x -> sequential(
+            :start_a => a(x), :a_b => b(x), :b_c => LogNormal(0.7, 0.5)
+        ),
+        x -> parallel(
+            :path => sequential(:start_a => a(x), :a_b => b(x)),
+            :start_c => LogNormal(0.7, 0.5)
+        ),
+    )
+    x = [1.5, 0.5, 2.0, 1.5]
+    # Records of different days, a third with a date missing.
+    function distinct_rows(tree, n)
+        names = event_names(tree)
+        rng = Xoshiro(5)
+        rows = map(1:400) do i
+            steps = 1 .+ rand(rng, 0:9, length(names) - 1)
+            days = [0.0; cumsum(steps)]
+            gone = i % 3 == 0 && length(names) > 2 ?
+                rand(rng, 2:length(names)) : 0
+            dates = ntuple(k -> k == gone ? missing : days[k], length(names))
+            (; NamedTuple{names}(dates)..., interval = 1.0, obs_time = 60.0)
+        end
+        return unique(rows)[1:n]
+    end
+    for tree in trees
+        steps = length(event_names(tree(x))) - 1
+        for n in (steps == 1 ? (9, 10) : (19, 20, 21))
+            rows = distinct_rows(tree(x), n)
+            groups = group_records(tree(x), rows)
+            # Windows for one step, and a plan for more from 20 records.
+            @test (groups.days === nothing) == (steps == 1 || n < 20)
+            steps == 1 && @test only(groups.groups).windows !== nothing
+            found = _day_records(tree(x), rows, ones(Int, n))
+            @test all(found.held)
+            plan = _planned_records(tree(x), found, ()).plan
+            chosen(y) = logpdf(tree(y), groups)
+            planned(y) = _score_plan(_step_laws(tree(y)), plan)
+            alone(y) = sum(r -> logpdf(tree(y), r), rows)
+            slope = ForwardDiff.gradient(alone, x)
+            for score in (chosen, planned)
+                @test score(x) ≈ alone(x) atol = 5.0e-7 * n
+                @test ForwardDiff.gradient(score, x) ≈ slope rtol = 1.0e-5
+            end
+        end
+    end
+end
+
+@testitem "the step laws of a longer tree are inferred" begin
+    using ComposedDistributions, Distributions, Test
+
+    after = parallel(
+        :b => LogNormal(1.0, 0.5), :c => LogNormal(1.1, 0.5),
+        :d => shared(:tie, Gamma(2.0)), :e => LogNormal(1.3, 0.5)
+    )
+    tree = sequential(:a => LogNormal(0.9, 0.5), :after => after)
+    laws = @inferred ComposedDistributions._step_laws(tree)
+    @test laws == (
+        LogNormal(0.9, 0.5), LogNormal(1.0, 0.5), LogNormal(1.1, 0.5),
+        Gamma(2.0), LogNormal(1.3, 0.5),
+    )
+end
+
 @testitem "what a tree that splits later cannot score is an error" begin
     using ComposedDistributions, Distributions, ForwardDiff, Test
     using ComposedDistributions: group_records

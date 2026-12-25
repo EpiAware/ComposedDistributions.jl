@@ -717,18 +717,13 @@ struct _DayRecords{later, G <: Tuple}
     n_patterns::Int
 end
 
-# From this many distinct records on, a plan is faster on every backend.
-const _PLANNED_RECORDS = 20
-
-# Which of `records` a plan holds, as a `Bool` for each, and those records as a
-# function of their typed groups; or `nothing` when there is no plan.
-_planned_records(tree, records, counts) = nothing
-function _planned_records(
+# The distinct records of dates in whole days among `records`, how many people
+# have each, and which of `records` they are; or `nothing` when there are none.
+_day_records(tree, records, counts) = nothing
+function _day_records(
         tree::Union{Sequential, Parallel}, records, counts
     )
-    before = _events_before(typeof(tree))
-    # One step alone shares more, by its windows.
-    (before === nothing || length(before) <= 2) && return nothing
+    _events_before(typeof(tree)) === nothing && return nothing
     found = Any[_day_record(tree, record) for record in records]
     first_found = findfirst(!isnothing, found)
     first_found === nothing && return nothing
@@ -740,25 +735,44 @@ function _planned_records(
         key = (days, follow_up)
         people[key] = get(people, key, 0) + counts[i]
     end
-    later = _splits_later(typeof(tree))
-    later || length(people) >= _PLANNED_RECORDS || return nothing
     distinct = sort!(collect(keys(people)); lt = isless)
-    plan = _date_plan(
-        before, [_DayRecord(d...) for d in distinct],
-        [people[d] for d in distinct], width
+    return (;
+        held, width, records = [_DayRecord(d...) for d in distinct],
+        counts = [people[d] for d in distinct],
     )
-    patterns = length(unique(map(d -> d .== _NO_DAY, first.(distinct))))
-    return held, groups -> _DayRecords{later, typeof(groups)}(
-            plan, groups, sum(values(people)), length(distinct), patterns
-        )
+end
+
+# The plan of those records. `groups` are the same ones, scored one at a time.
+function _planned_records(tree, found, groups)
+    (; records, counts, width) = found
+    plan = _date_plan(_events_before(typeof(tree)), records, counts, width)
+    patterns = length(unique(map(r -> r.days .== _NO_DAY, records)))
+    return _DayRecords{_splits_later(typeof(tree)), typeof(groups)}(
+        plan, groups, sum(counts), length(records), patterns
+    )
 end
 
 # The laws of a tree's steps, in the order of the events they lead to.
-_step_laws(d::Union{Sequential, Parallel}) = _joined_laws(d.components...)
-_step_laws(d) = (_as_numbers(d),)
-_step_laws(d::Shared) = _step_laws(d.dist)
-_joined_laws() = ()
-_joined_laws(d, rest...) = (_step_laws(d)..., _joined_laws(rest...)...)
+# Generated, as recursion is not inferred for a longer tree.
+@generated function _step_laws(tree)
+    laws = Any[]
+    _add_laws!(laws, tree, :tree)
+    return :(($(laws...),))
+end
+function _add_laws!(laws, ::Type{T}, law) where {T}
+    push!(laws, :(_as_numbers($law)))
+    return nothing
+end
+_add_laws!(laws, ::Type{T}, law) where {T <: Shared} =
+    _add_laws!(laws, fieldtype(T, :dist), :($law.dist))
+function _add_laws!(
+        laws, ::Type{T}, law
+    ) where {T <: Union{Sequential, Parallel}}
+    for (i, C) in enumerate(_child_types(T))
+        _add_laws!(laws, C, :($law.components[$i]))
+    end
+    return nothing
+end
 
 # Whether a plan holds a law's step at all: it has a density, and cannot end
 # before it starts.
