@@ -1766,7 +1766,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     end
     _push!(
         "Expected births after an event close to its parent's birth",
-        early_births, [0.4, 3.0, 6.0], ()
+        early_births, [0.5, 3.0, 6.0], ()
     )
 
     return out
