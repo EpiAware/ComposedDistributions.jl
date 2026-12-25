@@ -221,17 +221,25 @@ end
             )
     ]
 end
-@noinline function _event_breaks(g)
-    plain = _plain(g)
-    level(p) = Float64(quantile(plain, _mass_level(plain, p)))
-    start, stop = _shortest(plain), level(1 - 1.0e-9)
-    steep = _is_steep(plain)
+function _event_breaks(g)
+    (; start, stop, inside, steep) = _event_reach(g)
+    steep || return sort!(unique!(Float64[start, inside..., stop]))
     # A density that is infinite at the start needs short panels beside it, as
     # its low quantiles are too close to the start and too far from each other.
-    near = steep ? start .+ (level(0.5) - start) .* _NEAR_START : ()
-    inside = map(level, filter(p -> p >= 0.5 || !steep, _EVENT_LEVELS))
-    breaks = sort!(unique!(Float64[start, near..., inside..., stop]))
-    return steep ? _within_ratio(breaks) : breaks
+    middle = inside[findfirst(==(0.5), _EVENT_LEVELS)]
+    near = start .+ (middle - start) .* _NEAR_START
+    later = filter(>=(middle), inside)
+    return _within_ratio(
+        sort!(unique!(Float64[start, near..., later..., stop]))
+    )
+end
+@noinline function _event_reach(g)
+    plain = _plain(g)
+    level(p) = Float64(quantile(plain, _mass_level(plain, p)))
+    return (;
+        start = Float64(_shortest(plain)), stop = level(1 - 1.0e-9),
+        inside = map(level, _EVENT_LEVELS), steep = _is_steep(plain),
+    )
 end
 # `breaks` with more between any two of them, past the first, whose distances
 # from the start differ by more than a factor of 8. A power of that distance,

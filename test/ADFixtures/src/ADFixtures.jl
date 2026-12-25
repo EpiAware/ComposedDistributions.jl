@@ -1755,12 +1755,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # Births after an event, both with densities that are infinite at zero.
     function early_births(θ)
-        after(d) = varying(
-            t -> affine(d; shift = t); covariate = :parent_course, reference = d
+        after = varying(
+            t -> affine(Gamma(0.5, 2.0); shift = t);
+            covariate = :parent_course, reference = Gamma(0.5, 2.0)
         )
-        child = compete(
-            :birth => after(Gamma(0.5, 2.0)), :blocked => Exponential(θ[3])
-        )
+        child = compete(:birth => after, :blocked => Exponential(θ[3]))
         b = branching(Poisson(1.5), Gamma(θ[1], θ[2]), child)
         ops = lower(b, Expectation; max_delay = 20, cutoff = nothing)
         return sum(ops.birth(ones(15); add = ops.seeds(15)))

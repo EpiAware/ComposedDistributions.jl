@@ -36,7 +36,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _hazard_bounds, _hazard_panel_breaks, _hazard_starts, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep,
     _cut_window, _panel_edges, _deep_quantile, _deep_start,
-    _peak,
+    _peak, _event_breaks, _event_days, _early_share,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
     _TreeTable, _TreeIndex, _ChildRows, _DataTable, _trees_as_data,
@@ -80,7 +80,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # derivative back in `_panel_nodes`.
 for f in (
         _law_scale, _is_steep, _deep_quantile, _deep_start,
-        _peak,
+        _peak, _event_breaks, _event_days, _early_share,
     )
     @eval Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof($f), Any}
 end
