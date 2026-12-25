@@ -39,7 +39,7 @@ using Distributions: Dirac, Dirichlet, Exponential, Gamma, LogNormal,
     NegativeBinomial, Normal, Poisson, Weibull, Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
-using ModifiedDistributions: gate
+using ModifiedDistributions: affine, gate
 using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
