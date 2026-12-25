@@ -10,16 +10,11 @@ A leaf can be a map from a *context* to a distribution, and [`instantiate`](@ref
 
 ## The two pieces
 
-- [`varying`](@ref) — builds a leaf holding a map `covariate ↦ Distribution`, the covariate it reads (default `:time`), and a `reference` distribution it behaves as until it is resolved.
+- [`varying`](@ref) — builds a leaf holding a map `covariate ↦ Distribution`, the covariate it reads (default `:time`), and a `reference` distribution that gives the leaf its parameters and event names.
 - [`instantiate`](@ref)`(tree; covariates...)` — resolves every varying leaf at the named covariate values (`time = 5.0`, `region = :north`) and returns the same tree made concrete.
   It is the identity on fixed leaves, so existing stationary trees are untouched.
 
-!!! warning "Always `instantiate` before scoring or sampling"
-    A [`Varying`](@ref ComposedDistributions.Varying) leaf behaves as its `reference` distribution (e.g. the `t = 0` delay) until you call [`instantiate`](@ref).
-    Scoring or sampling a raw tree that still holds a `Varying` leaf, with `logpdf(tree, x)` or `rand(tree)`, does **not** error.
-    It silently uses the reference, which is a wrong answer against real per-record times.
-    Always resolve first (`resolved = instantiate(tree; time = t)`) and score the resolved tree.
-    In a fitting loop, guard the call with [`has_varying`](@ref): `@assert !has_varying(resolved)`.
+Scoring, sampling or summarising a tree before its varying leaves are resolved is an error.
 
 ## A time-varying delay
 
@@ -29,16 +24,10 @@ using ComposedDistributions, Distributions
 # An onset→admission delay whose scale grows with calendar time.
 d = varying(t -> Gamma(2.0, 1.0 + 0.02t))
 
-mean(d)                                    # the reference (t = 0)
+map(t -> mean(instantiate(d; time = t)), [0.0, 10.0])
 ```
 
-Without a context the leaf behaves as its reference, the delay at `t = 0`.
-
-```@example varying
-mean(instantiate(d; time = 10.0)) # the delay at t = 10
-```
-
-Resolving at `t = 10` gives a longer mean delay, because the scale grows with time.
+The mean delay is longer at `t = 10`, because the scale grows with time.
 
 A `Varying` leaf drops into any composer as an ordinary leaf, because it *is* a `UnivariateDistribution`:
 
@@ -54,7 +43,7 @@ Every varying step is now a fixed `Gamma`, so the chain scores and samples as us
 ## Strata (a categorical covariate)
 
 Time is just one covariate; a stratum is another.
-Name the covariate and pass a `reference` (there is no meaningful `f(0.0)` for a categorical index):
+Name the covariate and pass a `reference`, as `f(0.0)` has no meaning for a region:
 
 ```@example varying
 by_region = varying(r -> r === :north ? Gamma(2.0, 1.0) : Gamma(3.0, 1.5);
