@@ -54,6 +54,7 @@ function observed_distribution(d::Sequential)
                 "its concrete template first"
         )
     )
+    has_varying(d) && _unresolved_varying_error(d, observed_distribution)
     return length(leaves) == 1 ? only(leaves) : convolved(leaves)
 end
 
@@ -354,9 +355,8 @@ end
 # A whole-tree censoring or truncation of a tree that still has an uncertain or
 # varying leaf. Resolving the tree (`update`) or instantiating it at a context
 # (`instantiate`) lowers it. A draw resolves the uncertain leaves afresh (with
-# tied leaves drawn once), then draws the lowered time. Scoring a tree with an
-# uncertain leaf is an error, as for the leaf itself; a varying leaf scores at
-# its reference, as everywhere else.
+# tied leaves drawn once), then draws the lowered time. Scoring it is an error,
+# as for the leaf itself.
 struct _LoweredTime{T, F} <: UnivariateDistribution{Continuous}
     tree::T
     wrap::F
@@ -397,23 +397,24 @@ for verb in (:truncated, :censored)
     end
 end
 
-function _reference_time(d::_LoweredTime)
-    has_uncertain(d.tree) && throw(
+function _unresolved_time(d::_LoweredTime, f)
+    has_varying(d.tree) && _unresolved_varying_error(d.tree, f)
+    throw(
         ArgumentError(
-            "$(d.verb)(...) of a tree with an uncertain leaf has no density " *
+            "$(d.verb)(...) of a tree with an uncertain leaf has no $f " *
                 "until the leaf is resolved; resolve the tree with " *
                 "`update(tree, params)`, then apply $(d.verb)"
         )
     )
-    return d.wrap(_scalar_time(d.tree, d.verb))
 end
-
 for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf, :quantile, :insupport)
-    @eval $f(d::_LoweredTime, x::Real) = $f(_reference_time(d), x)
+    @eval $f(d::_LoweredTime, ::Real) = _unresolved_time(d, $f)
 end
-minimum(d::_LoweredTime) = minimum(_reference_time(d))
-maximum(d::_LoweredTime) = maximum(_reference_time(d))
+for f in (:mean, :var, :std, :minimum, :maximum)
+    @eval $f(d::_LoweredTime) = _unresolved_time(d, $f)
+end
 function Base.rand(rng::AbstractRNG, d::_LoweredTime)
+    has_varying(d.tree) && _unresolved_varying_error(d.tree, rand)
     tree = _draw_concrete(rng, d.tree, Dict{Symbol, Any}())
     return rand(rng, d.wrap(_scalar_time(tree, d.verb)))
 end

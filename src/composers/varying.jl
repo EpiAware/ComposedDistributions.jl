@@ -4,9 +4,9 @@
 # docstrings below.
 #
 # `Varying` is one of two deferred leaf types: a leaf that is not yet a concrete
-# distribution but a map to one, delegating silently to a fallback until it is
-# resolved, and guarded by a `has_*` predicate. The two cases differ only in
-# what indexes the map and who fills the slot:
+# distribution but a map to one, which has no density, moments or draws of its
+# own until it is resolved. The two cases differ only in what indexes the map
+# and who fills the slot:
 #
 #   - `Varying` (here) maps an *observed* covariate (time, stratum) read from a
 #     `Context`; resolved by `instantiate(tree, ctx)` looking the covariate up.
@@ -220,24 +220,14 @@ A context-indexed leaf: a delay whose distribution varies with a covariate.
 
 `Varying` holds a map `f` from a covariate value to a `UnivariateDistribution`
 (e.g. `t -> Gamma(alpha(t), theta)`), the `covariate` name it reads from a
-[`Context`](@ref) (default `:time`), and a `reference` distribution used whenever
-the leaf is queried *without* a context. Because `Varying <: UnivariateDistribution`
-it drops into [`Sequential`](@ref) / [`Parallel`](@ref) / [`compose`](@ref) as an
-ordinary leaf, and every `Distributions` method (`logpdf`, `cdf`, `mean`, `rand`,
-`params`, ...) delegates to the `reference`, so a tree with varying leaves still
-scores and samples at its reference by default.
+[`Context`](@ref) (default `:time`), and a `reference` distribution, which
+gives the leaf its parameters and event names. It drops into
+[`Sequential`](@ref), [`Parallel`](@ref) and [`compose`](@ref) as an ordinary
+leaf.
 
-[`instantiate`](@ref)`(d, ctx)` is the step that swaps the reference for `f`
-evaluated at the context's covariate: `instantiate(leaf; time = 4.0)`
-returns `f(4.0)`. Resolve a whole tree at a context and then score / sample /
-convolve the concrete result.
-
-!!! warning
-    Because the leaf delegates to `reference`, scoring or sampling a tree that
-    still holds a `Varying` leaf does *not* error — it silently uses the reference
-    (a wrong answer against real per-record covariates). Always
-    [`instantiate`](@ref) first, and guard a fitting loop with
-    [`has_varying`](@ref).
+[`instantiate`](@ref)`(leaf; time = 4.0)` returns `f(4.0)`. Resolve a whole tree
+this way, then score, sample or convolve the concrete result. Doing so with the
+leaf unresolved is an error.
 
 [`composed_to_table`](@ref) and [`update`](@ref) read the parameters of the
 `reference`. The coefficients of `f` are not parameters of the tree; see
@@ -246,7 +236,7 @@ convolve the concrete result.
 # Fields
 - `f`: map from a covariate value to a `UnivariateDistribution`.
 - `covariate`: the [`Context`](@ref) field name to read (`Symbol`, default `:time`).
-- `reference`: the distribution used when no context is supplied.
+- `reference`: a distribution of the shape `f` gives.
 
 # See also
 - [`varying`](@ref): friendly constructor.
@@ -258,7 +248,7 @@ struct Varying{F, D} <: UnivariateDistribution{Continuous}
     f::F
     "The `Context` field name this leaf reads (default `:time`)."
     covariate::Symbol
-    "The distribution used when no context is supplied."
+    "A distribution of the shape `f` gives."
     reference::D
 end
 # A type such as `Dirac` is held as itself, so that what it gives is inferred.
@@ -271,17 +261,16 @@ Build a [`Varying`](@ref) context-indexed leaf.
 
 `varying(f; covariate = :time, reference = f(0.0))` wraps a map `f` (a covariate
 value to a `UnivariateDistribution`) as a leaf that varies with the named
-`covariate`. The `reference` distribution is used when the leaf is queried
-without a context; it defaults to `f(0.0)` (the map at the origin), which suits a
-`:time` covariate — pass an explicit `reference` for a categorical covariate
-where `f(0.0)` is not meaningful.
+`covariate`. The `reference` distribution gives the leaf its parameters
+and event names. It is never scored or drawn from. It defaults to `f(0.0)`,
+which suits a `:time` covariate. Pass one for a covariate that is not a number.
 
 # Arguments
 - `f`: map from a covariate value to a `UnivariateDistribution`.
 
 # Keyword Arguments
 - `covariate`: the [`Context`](@ref) field name to read (default `:time`).
-- `reference`: the distribution used without a context (default `f(0.0)`).
+- `reference`: a distribution of the shape `f` gives (default `f(0.0)`).
 
 # Examples
 ```jldoctest
@@ -289,7 +278,6 @@ using ComposedDistributions, Distributions
 
 # An onset->admit delay whose mean shortens over calendar time.
 d = varying(t -> Gamma(2.0, 1.0 + 0.1 * t); covariate = :time)
-mean(d)                                   # the reference (t = 0)
 mean(instantiate(d; time = 5.0)) # the delay at t = 5
 
 # output
@@ -351,8 +339,7 @@ it. `below` and `above` may themselves be composite nodes (a `Resolve`/
 # Keyword Arguments
 - `below`: the subtree used for a covariate strictly less than `cutoff`.
 - `above`: the subtree used for a covariate at or past `cutoff`.
-- `reference`: the distribution used without a context (default `below`,
-  the pre-threshold regime).
+- `reference`: a distribution of the same shape (default `below`).
 
 # Examples
 ```julia
@@ -373,45 +360,61 @@ function threshold(
     return varying(x -> x < cutoff ? below : above; covariate, reference)
 end
 
-# --- Distributions delegation (a Varying leaf behaves as its reference) -----
+# --- the univariate surface --------------------------------------------------
 #
-# Without a context a Varying leaf *is* its reference distribution, so every
-# scalar Distributions query delegates. This keeps a tree with varying leaves
-# fully usable (score, sample, moments) at the reference, and is what makes the
-# `instantiate` seam opt-in rather than mandatory.
+# The parameters are the reference's. Nothing else has an answer until the
+# covariate is known. That includes the support, which a survival before it
+# would read in place of the law.
 params(d::Varying) = params(d.reference)
-minimum(d::Varying) = minimum(d.reference)
-maximum(d::Varying) = maximum(d.reference)
-insupport(d::Varying, x::Real) = insupport(d.reference, x)
-logpdf(d::Varying, x::Real) = logpdf(d.reference, x)
-pdf(d::Varying, x::Real) = pdf(d.reference, x)
-cdf(d::Varying, x::Real) = cdf(d.reference, x)
-logcdf(d::Varying, x::Real) = logcdf(d.reference, x)
-ccdf(d::Varying, x::Real) = ccdf(d.reference, x)
-logccdf(d::Varying, x::Real) = logccdf(d.reference, x)
 _point_mass(d::Varying) = _point_mass(d.reference)
-quantile(d::Varying, q::Real) = quantile(d.reference, q)
-mean(d::Varying) = leaf_mean(d.reference)
-var(d::Varying) = leaf_var(d.reference)
-std(d::Varying) = std(d.reference)
-sampler(d::Varying) = sampler(d.reference)
-# `kwargs...` passes through a one_of reference's own `outcome`/`kind`
-# keyword (e.g. `rand(varying_node; outcome = true)`), so a `Varying`
-# wrapping a `Resolve`/`Compete` supports its reference's full sampling
-# surface, not just the bare draw.
-Base.rand(rng::AbstractRNG, d::Varying; kwargs...) = rand(
-    rng, d.reference; kwargs...
-)
-function Base.rand(d::Varying; kwargs...)
-    return rand(default_rng(), d.reference; kwargs...)
+
+@noinline function _unresolved_varying_error(d, f)
+    names = sort!(collect(keys(required_covariates(d))))
+    throw(
+        ArgumentError(
+            "$f of a varying leaf needs its covariate, " *
+                "$(join(map(repr, names), ", ")). Resolve it first, e.g. " *
+                "`instantiate(tree; $(first(names)) = value)`."
+        )
+    )
 end
-Base.rand(rng::AbstractRNG, d::Varying, n::Int) = rand(rng, d.reference, n)
-Base.rand(d::Varying, n::Int) = rand(default_rng(), d.reference, n)
-# A standalone one_of reference's own record-shaped `logpdf` (the shape its
-# `rand` returns), so `logpdf(varying_node, rand(varying_node))` round-trips
-# at the reference exactly as it does for a bare `Resolve`/`Compete`.
-logpdf(d::Varying, x::NamedTuple) = logpdf(d.reference, x)
-probs(d::Varying) = probs(d.reference)
+for f in (
+        :logpdf, :pdf, :cdf, :logcdf, :ccdf, :logccdf, :quantile, :insupport,
+    )
+    @eval $f(d::Varying, ::Real) = _unresolved_varying_error(d, $f)
+end
+for f in (:mean, :var, :std, :minimum, :maximum, :probs)
+    @eval $f(d::Varying) = _unresolved_varying_error(d, $f)
+end
+logpdf(d::Varying, ::NamedTuple) = _unresolved_varying_error(d, logpdf)
+sampler(d::Varying) = d
+Base.rand(::AbstractRNG, d::Varying; kwargs...) =
+    _unresolved_varying_error(d, rand)
+Base.rand(d::Varying; kwargs...) = _unresolved_varying_error(d, rand)
+
+# Refuse `f` of a leaf that still holds a varying or uncertain one, which a
+# wrapper's own answer could otherwise look through.
+function _check_resolved(leaf, f)
+    has_varying(leaf) && _unresolved_varying_error(leaf, f)
+    specs = uncertain_specs(leaf)
+    specs === nothing || _unresolved_uncertain_error(specs, f)
+    return nothing
+end
+
+# `truncated` takes the cdf at its bounds, so it is applied to what the map
+# gives.
+function _truncated_varying(d::Varying, l, u)
+    return Varying(
+        x -> truncated(d.f(x), l, u), d.covariate, truncated(d.reference, l, u)
+    )
+end
+Distributions.truncated(d::Varying, l::T, u::T) where {T <: Real} =
+    _truncated_varying(d, l, u)
+Distributions.truncated(d::Varying, l::Real, u::Nothing) =
+    _truncated_varying(d, l, u)
+Distributions.truncated(d::Varying, l::Nothing, u::Real) =
+    _truncated_varying(d, l, u)
+Distributions.truncated(d::Varying, ::Nothing, ::Nothing) = d
 
 # The varying map is fixed structure; the reference carries the free parameters.
 # Peel/rewrap through the wrapper so `composed_to_table` / `update` see the
@@ -460,11 +463,8 @@ end
 # unreachable here since they are multivariate) by CONCRETE type, so a
 # `Varying` wrapping one falls to each function's generic leaf branch
 # instead. Each delegation below forwards to `d.reference`, so a
-# `Varying`-wrapped one_of node is stable and usable (event names, flat
-# slot count, sampling, scoring) BEFORE any `instantiate` call, exactly as
-# it is after one -- an un-resolved `Varying` behaves as its reference
-# throughout, matching the rest of this file's delegation, not a special
-# case for the composite reference. All are unconstrained on the reference
+# `Varying`-wrapped one_of node has the same event names and flat slot count
+# before `instantiate` as after it. All are unconstrained on the reference
 # type: for a plain leaf reference they reach the same generic leaf method.
 
 # The node-interface trio (`component_names`/`event_names`/`event_tree`):
@@ -484,30 +484,8 @@ _event_tree_child(name::Symbol, d::Varying) = _event_tree_child(
     name, d.reference
 )
 
-# The flat, data-free value-vector contract (`child_nleaves`/`child_logpdf`/
-# `child_rand!`, see nesting.jl): a `Varying` nested as a `Sequential`/
-# `Parallel` child must occupy its reference's OWN slot width (a one_of
-# reference's marginal time-to-resolution is one slot; a leaf reference is
-# also one slot), not the generic-leaf default that happens to also be one
-# slot for a leaf but silently mismatches sampling for a one_of reference
-# (`rand` would try to write a one_of's full labelled RECORD into a single
-# flat numeric slot without this, throwing).
+# The flat value-vector width (nesting.jl) is the reference's.
 child_nleaves(d::Varying) = child_nleaves(d.reference)
-function child_logpdf(d::Varying, x, offset, n::Int)
-    return child_logpdf(d.reference, x, offset, n)
-end
-# Disambiguates against the missing-aware `UnivariateDistribution` method
-# above: without this, `x::AbstractVector{>:Missing}` matches both that
-# method (via `Varying <: UnivariateDistribution`) and the generic one
-# just above equally specifically. Delegates the same way.
-function child_logpdf(
-        d::Varying, x::AbstractVector{>:Missing}, offset, n::Int
-    )
-    return child_logpdf(d.reference, x, offset, n)
-end
-function child_rand!(out, offset, rng::AbstractRNG, d::Varying)
-    return child_rand!(out, offset, rng, d.reference)
-end
 
 # The flat event-NAME tree walk (tree_events.jl): a `Varying` nested as a
 # `Sequential`/`Parallel` child, or as a one_of outcome, contributes its
@@ -698,6 +676,10 @@ end
 function instantiate(d::Shared{tag}, ctx::AbstractContext) where {tag}
     return Shared{tag}(instantiate(d.dist, ctx))
 end
+function instantiate(d::Distributions.Censored, ctx::AbstractContext)
+    has_varying(d) || return d
+    return censored(instantiate(d.uncensored, ctx), d.lower, d.upper)
+end
 
 # --- guarding against a forgotten `instantiate` -----------------------------
 
@@ -705,17 +687,8 @@ end
 
 Whether a composed distribution still contains an un-resolved [`Varying`](@ref) leaf.
 
-A `Varying` leaf delegates every `Distributions` method to its `reference` until
-the tree is resolved with [`instantiate`](@ref)`(tree, ctx)`, so scoring or
-sampling a raw tree that still holds a `Varying` leaf silently uses the reference
-(e.g. the `t = 0` delay) instead of the per-record value — a silent wrong answer,
-not an error. Guard a scoring/sampling call in a fitting loop with this predicate:
-
-```julia
-resolved = instantiate(tree; time = t)
-@assert !has_varying(resolved)   # catch a forgotten instantiate before scoring
-logpdf(resolved, x)
-```
+Scoring, summarising or sampling a `Varying` leaf is an error until the tree is
+resolved with [`instantiate`](@ref).
 
 `has_varying` walks the tree and returns `true` as soon as any leaf is a
 `Varying`; a fully stationary or fully-`instantiate`d tree returns `false`.
@@ -845,17 +818,11 @@ function _walk_covariates!(acc, d::Varying, path)
     return nothing
 end
 
-# Fixed-structure wrappers are transparent: a `Varying` leaf nested under a
-# `Truncated`/`Censored`/`Shared` wrapper still reports its covariate.
-_walk_covariates!(acc, d::Truncated, path) = _walk_covariates!(
-    acc, d.untruncated, path
-)
-function _walk_covariates!(acc, d::Distributions.Censored, path)
-    return _walk_covariates!(acc, d.uncensored, path)
+# A wrapped leaf reads what the leaf inside it reads.
+function _walk_covariates!(acc, d, path)
+    inner = get_dist(d)
+    return inner === d ? nothing : _walk_covariates!(acc, inner, path)
 end
-_walk_covariates!(acc, d::Shared, path) = _walk_covariates!(acc, d.dist, path)
-
-_walk_covariates!(acc, ::Any, path) = nothing
 
 @doc """
 

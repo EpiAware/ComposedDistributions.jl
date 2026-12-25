@@ -29,10 +29,9 @@
 #     ModifiedDistributions extension).
 #   - The one special behaviour is `rand`, which draws the marginal by drawing
 #     each spec and rebuilding the concrete leaf through `_uncertain_leaf`. The
-#     density and distribution functions (`logpdf`/`pdf`/`cdf`/`logcdf`/
-#     `ccdf`/`logccdf`) refuse, because answering at the template's values
-#     would be a silently wrong score. `quantile` and the moments report the
-#     template's central values. `has_uncertain` (below) checks a whole tree.
+#     density, the distribution functions, `quantile` and the moments refuse,
+#     because the template's values are not the marginal's. `has_uncertain`
+#     (below) checks a whole tree.
 #   - `Uncertain` is parameterised on the template's `ValueSupport` (`VS`), not
 #     the abstract `ValueSupport` itself: `Distributions.MixtureModel` (built by
 #     `Resolve`'s `as_mixture`, so `rand`/`mean`/`var`/`logpdf` on a `Resolve`
@@ -77,19 +76,10 @@ The generative model is hierarchical:
 ```
 
 with fixed parameters taken from the template. `rand` draws the marginal
-(parameters drawn internally). The density and distribution functions
-(`logpdf`, `pdf`, `cdf`, `logcdf`, `ccdf`, `logccdf`) refuse with an error: at
-the template's values they would not be the marginal, so a score would be
-silently wrong. `quantile` and the moments report the template's central
-values. Collapse an uncertain leaf to a concrete distribution by pinning its
-parameters with [`update`](@ref)`(tree, params)`.
-
-!!! warning \"Only `rand` is marginal\"
-    Scoring a raw `Uncertain` leaf is an error. `quantile` and the moments
-    `mean`/`var`/`std` report the template's central values, not the
-    marginal, so a summary answers \"as if\" its parameters were fixed at the
-    template. Check a tree with [`has_uncertain`](@ref), and collapse to
-    concrete values first with [`update`](@ref)`(tree, params)`.
+(parameters drawn internally). Scoring the leaf, or asking for its cdf,
+`quantile`, `mean`, `var` or `std`, is an error, as the template's values are
+not the marginal's. Pin its parameters first with
+[`update`](@ref)`(tree, params)`, which gives a concrete distribution.
 
 # Fields
 - `template`: the concrete (possibly wrapped) leaf supplying the family, the
@@ -194,11 +184,8 @@ marginal, and [`update`](@ref)`(tree, params)` collapses an uncertain leaf to
 its concrete template. In [`composed_to_table`](@ref) an uncertain parameter's
 spec rides the row's `prior` column.
 
-!!! warning \"Only `rand` is marginal\"
-    Scoring the result is an error until it is resolved. `quantile` and the
-    moments `mean`/`var`/`std` report the template's central values, not the
-    marginal. Check a tree with [`has_uncertain`](@ref) before assuming it is
-    fully concrete.
+Scoring the result, or asking for its `quantile` or moments, is an error until
+it is resolved.
 
 A `template` whose parameters are themselves composite (e.g. a `Convolved`/
 `Difference` node from the ConvolvedDistributions interop, whose parameters
@@ -556,11 +543,9 @@ end
 
 # --- the univariate surface: delegate to the template ------------------------
 #
-# Support, `quantile` and the moments are answered at the template's (central)
-# parameter values; they are not the marginal, which integrates over the
-# parameter draws. The density and distribution functions refuse (below).
-# `rand` is the one method that draws the marginal, and `update` collapses to a
-# concrete leaf.
+# The parameters and support are the template's. The density, the distribution
+# functions, `quantile` and the moments refuse (below). `rand` is the one method
+# that draws the marginal, and `update` collapses to a concrete leaf.
 
 # The uncertainty does not change the draw's element type.
 Base.eltype(::Type{<:Uncertain{VS, L}}) where {VS, L} = eltype(L)
@@ -570,32 +555,31 @@ minimum(d::Uncertain) = minimum(d.template)
 maximum(d::Uncertain) = maximum(d.template)
 insupport(d::Uncertain, x::Real) = insupport(d.template, x)
 
-# Scoring an unresolved uncertain leaf would silently use the template's
-# values rather than the marginal, so the density and distribution functions
-# refuse. A fit resolves each uncertain parameter to a draw first (`update` or
-# `unflatten`), which leaves a concrete leaf.
-@noinline function _unresolved_uncertain_error(d::Uncertain, f::Symbol)
+# An unresolved uncertain leaf would silently answer with the template's values
+# rather than the marginal's. A fit resolves each uncertain parameter to a draw
+# first (`update` or `unflatten`), which leaves a concrete leaf.
+@noinline function _unresolved_uncertain_error(specs::NamedTuple, f)
     throw(
         ArgumentError(
             "$f of an unresolved uncertain leaf (uncertain parameters " *
-                "$(collect(keys(d.specs)))) would use the template's values, " *
+                "$(collect(keys(specs)))) would use the template's values, " *
                 "not the marginal. Resolve it first, e.g. " *
                 "`update(tree, unflatten(tree, θ))`, or `rand` to draw from " *
                 "the marginal."
         )
     )
 end
-logpdf(d::Uncertain, ::Real) = _unresolved_uncertain_error(d, :logpdf)
-pdf(d::Uncertain, ::Real) = _unresolved_uncertain_error(d, :pdf)
-cdf(d::Uncertain, ::Real) = _unresolved_uncertain_error(d, :cdf)
-logcdf(d::Uncertain, ::Real) = _unresolved_uncertain_error(d, :logcdf)
-ccdf(d::Uncertain, ::Real) = _unresolved_uncertain_error(d, :ccdf)
-logccdf(d::Uncertain, ::Real) = _unresolved_uncertain_error(d, :logccdf)
-quantile(d::Uncertain, q::Real) = quantile(d.template, q)
-
-mean(d::Uncertain) = leaf_mean(d.template)
-var(d::Uncertain) = leaf_var(d.template)
-std(d::Uncertain) = std(d.template)
+for f in (:logpdf, :pdf, :cdf, :logcdf, :ccdf, :logccdf, :quantile)
+    @eval $f(d::Uncertain, ::Real) = _unresolved_uncertain_error(d.specs, $f)
+end
+# These would otherwise answer from the template's support alone.
+for f in (:logpdf, :pdf, :cdf, :logcdf, :ccdf, :logccdf)
+    @eval EpiAwareADTools.$(Symbol(f, :_ad_safe))(d::Uncertain, ::Real) =
+        _unresolved_uncertain_error(d.specs, $f)
+end
+for f in (:mean, :var, :std)
+    @eval $f(d::Uncertain) = _unresolved_uncertain_error(d.specs, $f)
+end
 
 sampler(d::Uncertain) = d
 
@@ -720,16 +704,8 @@ Distributions.truncated(d::Uncertain, ::Nothing, ::Nothing) = d
 
 Whether a composed distribution still contains an [`Uncertain`](@ref) leaf.
 
-An `Uncertain` leaf refuses to be scored until it is collapsed with
-[`update`](@ref)`(tree, params)`, while `quantile` and the moments report the
-template's central values rather than the marginal. Check a tree with this
-predicate before summarising it or handing it to a fit:
-
-```julia
-collapsed = update(tree, fitted_params)
-@assert !has_uncertain(collapsed)   # catch a forgotten update before scoring
-logpdf(collapsed, x)
-```
+Scoring or summarising an `Uncertain` leaf is an error until it is collapsed
+with [`update`](@ref)`(tree, params)`.
 
 `has_uncertain` walks the tree (through `Sequential`/`Parallel`/`Choose`/the
 one_of composers, and through wrapper leaves via the `uncertain_specs` routing
