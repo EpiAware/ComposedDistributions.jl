@@ -82,7 +82,7 @@ public CentredPoolPrior, centred_pool_rows, pool_centred_logprior
 
 # The pooling gate surface: DistributionsInference.jl's fit-protocol
 # extension calls `validate_pool_groups` and `validate_tree_names` directly
-# to gate a composed tree once at `distribution_to_logdensity` construction,
+# to gate a composed tree once at `to_logdensity` construction,
 # before `composed_to_table` walks it per gradient evaluation.
 # `validate_pool_groups` checks every leaf of a pool group agrees on
 # population and parameterisation; `validate_tree_names` checks that no pool
@@ -138,8 +138,8 @@ public TestUtils
 # rebuilt-distribution primary (`reconstruct`). No
 # LogDensityProblems/DynamicPPL dependency here or anywhere in this
 # package: DistributionsInference.jl hosts the PPL-facing
-# log-density/extensions (`distribution_to_logdensity` and
-# `distribution_to_turing`) generically over this core via the fit protocol
+# log-density/extensions (`to_logdensity` and
+# `to_turing`) generically over this core via the fit protocol
 # (`parameter_rows`/`reconstruct`).
 public flat_dimension, flatten, unflatten, reconstruct
 

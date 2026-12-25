@@ -338,7 +338,7 @@ pooled parameter's row.
 
 It is not a fixed distribution (the population depends on the estimated
 hyperparameters), so DistributionsInference.jl's
-`distribution_to_logdensity`/`logdensity` scores it separately
+`to_logdensity`/`logdensity` scores it separately
 ([`pool_centred_logprior`](@ref)) and skips it in the fixed per-row prior
 sum.
 A non-`nothing` entry, so the row still counts as estimated.
@@ -713,7 +713,7 @@ end
 # the reconstructed nested `NamedTuple` rather than the fixed per-row prior
 # vector. The `(path, param, pool)` rows are collected once
 # (`centred_pool_rows`, at DistributionsInference.jl's
-# `distribution_to_logdensity` construction), so a tree with only non-centred
+# `to_logdensity` construction), so a tree with only non-centred
 # (or no) pooling adds no per-evaluation cost.
 
 @doc raw"""
@@ -722,7 +722,7 @@ The centred pooled parameters' `(path, param, pool)` rows, in table order,
 as a `Tuple`.
 
 Collected from one `_ParamSink` walk (typically at
-`distribution_to_logdensity` construction time) — the same zero-extra-work
+`to_logdensity` construction time) — the same zero-extra-work
 parameter-only walk [`composed_to_table`](@ref) widens, run directly rather
 than through the full table, so a tree with only non-centred (or no) pooling
 adds no per-evaluation cost. Reached by qualified name from outside this
@@ -852,7 +852,7 @@ end
 # Every leaf of a pooling group must declare the same population and
 # parameterisation (they are one population); the params-table walk emits the
 # group's hyperparameters from the first member it meets. `validate_pool_groups`
-# (called once at DistributionsInference.jl's `distribution_to_logdensity`
+# (called once at DistributionsInference.jl's `to_logdensity`
 # construction, not per gradient evaluation) rejects a mismatch eagerly.
 
 @doc raw"""
@@ -861,7 +861,7 @@ Check that every leaf of each `pool` group declares the same population
 distribution and parameterisation, throwing an `ArgumentError` on a mismatch.
 
 Called once at [`composed_to_table`](@ref) construction time (typically at
-`distribution_to_logdensity` construction), not per gradient evaluation.
+`to_logdensity` construction), not per gradient evaluation.
 Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
 gate a tree before fitting.
@@ -942,7 +942,7 @@ end
 # family's top-level entry alongside the tree's own names). A pool group and a
 # shared tag sharing a name silently clobber each other in that merge, and so
 # does either family sharing a name with a root edge. `validate_tree_names`
-# gates all three cross-role collisions once at `distribution_to_logdensity`
+# gates all three cross-role collisions once at `to_logdensity`
 # construction time, alongside `validate_pool_groups`'s pool group
 # consistency check, not per gradient evaluation. Reusing the same tag for a
 # deliberate tie (`shared`/`tie`, or a pool group with several members) is the
@@ -960,7 +960,7 @@ crossing roles would silently clobber another entry there. Reusing the same
 tag for a deliberate tie (`shared`/`tie`, or a pool group with several
 members) is the intended feature and is not flagged; only a name crossing
 roles is an error. Called once at [`composed_to_table`](@ref) construction
-time (typically at `distribution_to_logdensity` construction), not per
+time (typically at `to_logdensity` construction), not per
 gradient evaluation. Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
 gate a tree before fitting.
