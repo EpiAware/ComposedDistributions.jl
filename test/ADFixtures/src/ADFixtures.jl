@@ -295,6 +295,44 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [3.0, 5.0, 1.5], (Constant(transmission_tree),)
     )
 
+    # An outbreak seen to its end, so with an infinite follow-up.
+    ended = (; open = false, course = (onset = 1.0, isolation = 2.0))
+    finished_tree = (
+        individuals = [
+            (;
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 2, ended...,
+            ),
+            (;
+                id = 2, parent = 1, generation = 1, birth_time = 1.7,
+                n_children = 0, ended...,
+            ),
+            (;
+                id = 3, parent = 1, generation = 1, birth_time = 2.4,
+                n_children = 0, ended...,
+            ),
+        ],
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 1.7),
+            (parent = 1, child = 3, outcome = :birth, time = 2.4),
+        ],
+        obs_time = Inf,
+    )
+    _push!(
+        "Branching tree of a finished outbreak logpdf",
+        (θ, tree) -> begin
+            stay = sequential(
+                :onset => LogNormal(θ[1], 0.5), :isolation => Exponential(θ[2])
+            )
+            leaving = compete(
+                :birth => Exponential(θ[3]), :cured => Gamma(2.0, 4.0)
+            )
+            return logpdf(branching(Poisson(2.0), stay, leaving), tree) +
+                logpdf(branching(Poisson(2.0), stay, Exponential(θ[3])), tree)
+        end,
+        [1.5, 2.0, 5.0], (Constant(finished_tree),)
+    )
+
     # The same outbreak when only infections are seen: each case's count of
     # infections by day 4 is scored through the negative binomial's factorial
     # moment generating function, at the share of contacts the isolation
