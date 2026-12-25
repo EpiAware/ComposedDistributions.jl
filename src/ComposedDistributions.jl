@@ -135,8 +135,7 @@ export branching, Branching
 # Parameter uncertainty: a leaf whose parameters are themselves distributions
 # (nestable). `rand` draws the marginal; `update(tree, params)` collapses an
 # uncertain leaf to its concrete template. `has_uncertain` flags a tree that
-# still holds one, for a scoring/fitting loop to guard against a forgotten
-# `update` (the rest of the surface silently reports the template's values).
+# still holds one.
 export uncertain, has_uncertain, @uncertain
 
 # The "free, no prior yet" spec marker: `no_prior()` marks a parameter
