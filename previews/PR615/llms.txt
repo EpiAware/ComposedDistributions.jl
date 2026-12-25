@@ -1,0 +1,68 @@
+# ComposedDistributions.jl
+
+> Join the delays between events, such as symptom onset, admission and death, into one distribution that you can simulate from and fit to data.
+
+Base URL: https://composeddistributions.epiaware.org/previews/PR615/
+
+Repository: https://github.com/EpiAware/ComposedDistributions.jl. Load only the individual `.md` pages needed for your task, or query live installed docstrings with `@doc ComposedDistributions.<symbol>`.
+
+### Public API
+
+Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc ComposedDistributions.<symbol>`.
+
+Public symbols (99): `@events`, `@uncertain`, `AbstractComposedDistribution`, `AbstractContext`, `AbstractMultiChild`, `AbstractOneOf`, `Branching`, `BranchingTree`, `CentredPoolPrior`, `FromEvent`, `NoPrior`, `RecordGroups`, `TruncatedBranching`, `TruncatedTree`, `as_mixture`, `branch_logdensity`, `branching`, `centred_pool_rows`, `chain_summary`, `child_logpdf`, `child_nleaves`, `child_rand!`, `choose`, `cluster_share`, `compete`, `component_names`, `compose`, `composed_to_table`, `elapsed_between`, `event`, `event_increments`, `event_names`, `event_record`, `event_times`, `event_tree`, `extra_leaf_params`, `fill_events`, `flat_dimension`, `flatten`, `free_leaf`, `from_event`, `from_table`, `group_records`, `has_uncertain`, `has_varying`, `inspect`, `instantiate`, `is_composable`, `leaf_ctor`, `leaf_detail_lines`, `leaf_mean`, `leaf_param_names`, `leaf_signature`, `leaf_var`, `missing_covariates`, `named_value_vector`, `no_event`, `no_prior`, `node_attributes`, `node_children`, `node_rebuild`, `observed_distribution`, `occurrence_probability`, `offspring_counts`, `open_individuals`, `outcome_time`, `parallel`, `param_names`, `param_supports`, `pool`, `pool_centred_logprior`, `pool_group`, `pool_noncentred`, `prune`, `rebuild_leaf`, `reconstruct`, `required_covariates`, `required_parameters`, `reserved_record_fields`, `resolve`, `rewrap_leaf`, `sequential`, `set_extra_leaf_params`, `shared`, `shared_tag`, `since_first_event`, `splice`, `threshold`, `tie`, `transliterate_param_name`, `uncertain`, `uncertain_specs`, `unflatten`, `update`, `validate_pool_groups`, `validate_tree`, `validate_tree_names`, `value_support`, `varying`.
+
+## Overview
+
+- [Home](index.md): Join the delays between events, such as symptom onset, admission and death, into one distribution that you can simulate from and fit to data.
+- [Release notes](release-notes.md): Every release of this package is published as a GitHub release.
+
+## Tutorials
+
+- [Overview](tutorials/index.md): This page is the quickstart for the `ComposedDistributions` documentation.
+- [Composing distributions](tutorials/composing-distributions.md): This tutorial builds a model of a hospital pathway one piece at a time, simulates patients from it, scores a data set and then changes the model.
+- [Competing outcomes](tutorials/competing-outcomes.md): A patient's path often ends in one of several outcomes, such as death or recovery.
+- [Delay chains, additive moments, and collapsing](tutorials/linear-chain.md): A patient's path is often several steps in a row, each starting where the last one ended.
+- [Multi-strata trees and parameter uncertainty](tutorials/strata-uncertainty.md): Delays differ between regions and change over time, and some are not known exactly.
+- [Event skeletons: reusable topologies with @events](tutorials/event-skeletons.md): Several pathogens can share one pathway and differ only in their delays.
+- [Estimating a case fatality ratio in real time](tutorials/real-time-cfr.md): During an outbreak, the case fatality ratio (CFR) is often estimated as deaths divided by cases.
+- [Branching trees with branching](tutorials/branching-trees.md): Every other composer describes the events of one individual.
+
+## How-to guides
+
+- [Time- and covariate-varying distributions](how-to/varying-distributions.md): A composed tree is _stationary_ by default: every leaf is a fixed `Distributions.jl` distribution.
+- [Censoring every event of a tree](how-to/censoring-every-event.md): Line lists record each event of a case to a day, leave some events blank, and stop at the date they were assembled.
+- [Timing a delay from another event](how-to/delays-from-another-event.md): Each step of a tree is timed from the event before it.
+- [FAQ](how-to/faq.md): For a worked example see [Composing distributions](/tutorials/composing-distributions#composing-distributions), and for the verb map see the [Concepts](/explanation/concepts#concepts) page.
+
+## Explanation
+
+- [Concepts](explanation/concepts.md): A composed distribution is a multi-state event process: named events linked by delays, wired into a tree.
+- [Records, censoring and follow-up](explanation/records-and-censoring.md): A composed tree can score a record in which some event times are only known to a window, some are not recorded, and follow-up stops at a cut-off date.
+- [Scope and boundary](explanation/scope-and-boundary.md): A composed object describes the law of one record given its covariates.
+
+## Reference
+
+- [Public API](lib/public.md): Full public API reference for ComposedDistributions.jl.
+- [Internal API](lib/internals.md): Internal implementation documentation for ComposedDistributions.jl.
+- [CensoredDistributions](extensions/censored-distributions.md): `ComposedDistributionsCensoredDistributionsExt` is loaded automatically when CensoredDistributions is available alongside ComposedDistributions.
+- [ComposableRecurrences](extensions/composable-recurrences.md): `ComposedDistributionsComposableRecurrencesExt` is loaded automatically when ComposableRecurrences is available alongside ComposedDistributions.
+- [ComposableRecurrences + LoweredDistributions](extensions/lowered-distributions.md): `ComposedDistributionsLoweredDistributionsExt` is loaded automatically when ComposableRecurrences and LoweredDistributions are both available alongside ComposedDistributions.
+- [EnzymeCore](extensions/enzyme-core.md): `ComposedDistributionsEnzymeCoreExt` is loaded automatically when EnzymeCore is available alongside ComposedDistributions.
+- [ForwardDiff](extensions/forward-diff.md): `ComposedDistributionsForwardDiffExt` is loaded automatically when ForwardDiff is available alongside ComposedDistributions.
+- [Mooncake](extensions/mooncake.md): `ComposedDistributionsMooncakeExt` is loaded automatically when Mooncake is available alongside ComposedDistributions.
+- [ReverseDiff](extensions/reverse-diff.md): `ComposedDistributionsReverseDiffExt` is loaded automatically when ReverseDiff is available alongside ComposedDistributions.
+
+## Benchmarks
+
+- [Performance over time](benchmarks/over-time.md): How `ComposedDistributions`'s benchmark suites have moved across recent revisions: an overall summary across the package first, then one section per suite.
+- [AD comparison](benchmarks/ad-comparison.md): What each AD backend costs on ComposedDistributions.jl's shared AD scenario set.
+
+## Development
+
+- [Overview](developer/index.md): This page is for anyone working on `ComposedDistributions` itself.
+- [Contributing](developer/contributing.md): This page is for anyone opening an issue or pull request on `ComposedDistributions`.
+- [Extending](developer/extending.md): A type takes part in composition as a leaf, a leaf wrapper or a composer node.
+- [Release process](developer/release-process.md): This page is for maintainers releasing a new version of `ComposedDistributions`.
+- [Developer FAQ](developer/faq.md): Short answers to environment questions that come up when developing this package.
+
