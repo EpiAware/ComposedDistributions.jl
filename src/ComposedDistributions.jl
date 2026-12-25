@@ -261,8 +261,6 @@ include("composers/codec_gen.jl")
 include("composers/tree_events.jl")
 # Collapse a chain to its observed convolved total. After the composers.
 include("composers/observed.jl")
-# The law of an outcome time given the outcome: after Compete and Resolve.
-include("composers/outcome_time.jl")
 # ConvolvedDistributions interop (vector convolution, difference, composite
 # leaves): after observed.jl (the collapse), introspection.jl (the
 # composed_to_table / update walks it extends to see through a composite leaf)
@@ -278,6 +276,8 @@ include("composers/table_compose.jl")
 # observed.jl (`_observed_leaves`), introspection.jl (`event_names`) and the
 # `convolved` re-export, whose public verbs it reads.
 include("composers/event_intervals.jl")
+# The law of an outcome time given the outcome: after the walk above.
+include("composers/outcome_time.jl")
 # The internal series seam behind `lower(tree, Expectation)` (generic only;
 # the methods are in the ComposableRecurrences and LoweredDistributions
 # extensions).

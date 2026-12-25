@@ -72,10 +72,8 @@ mean(outcome_time(pathway, :death))
 - `Distributions.probs`: the probability of each outcome.
 - [`event`](@ref): an outcome's latent delay, before the race.
 """
-Base.@constprop :aggressive function outcome_time(
-        node::AbstractOneOf, name::Symbol
-    )
-    k = _place_of(name, component_names(node))
+@inline function outcome_time(node::AbstractOneOf, name::Symbol)
+    k = findfirst(==(name), component_names(node))
     k === nothing && throw(
         ArgumentError(
             "$(repr(name)) is not an outcome of this node; its outcomes are " *
@@ -85,16 +83,13 @@ Base.@constprop :aggressive function outcome_time(
     return _outcome_time(node, k)
 end
 
-Base.@assume_effects :foldable _place_of(name, names) =
-    findfirst(==(name), names)
-
 function _outcome_time(c::Compete, k::Int)
     _check_no_discrete_cause(c, "`outcome_time`")
     law = _HazardCauseDelay(c, k)
     return _OutcomeTime(c, k, law, occurrence_probability(law))
 end
 
-Base.@constprop :aggressive function _outcome_time(c::Resolve, k::Int)
+@inline function _outcome_time(c::Resolve, k::Int)
     d = observed_distribution(c.delays[k])
     _is_no_event(d) && throw(
         ArgumentError(
@@ -107,9 +102,9 @@ end
 
 # The outcome's node ends the path to it. A Resolve outcome's own delay is added
 # to the steps before it, which keeps a closed form where the sum has one.
-Base.@constprop :aggressive function outcome_time(
-        tree::Union{Sequential, Parallel}, name::Symbol
-    )
+@inline outcome_time(tree::Union{Sequential, Parallel}, name::Symbol) =
+    _tree_outcome_time(tree, Val(name))
+function _tree_outcome_time(tree, name::Val)
     has_uncertain(tree) && throw(
         ArgumentError(
             "cannot read the time to an outcome of a tree with uncertain " *
@@ -117,22 +112,31 @@ Base.@constprop :aggressive function outcome_time(
         )
     )
     has_varying(tree) && _unresolved_varying_error(tree, outcome_time)
-    path = _event_path(typeof(tree), name)
-    path isa _OutcomePath || _throw_not_an_outcome(tree, name)
+    place = _outcome_place(tree, name)
+    place === nothing && _throw_not_an_outcome(tree, name)
+    steps, outcome, k = place
     leaves = _tree_leaves(tree)
-    last_step = outcome_time(leaves[last(path.steps)], name)
-    before = map(i -> leaves[i], Base.front(path.steps))
+    last_step = _outcome_time(leaves[last(steps)], outcome)
+    before = map(i -> leaves[i], Base.front(steps))
     isempty(before) && return last_step
     law = convolved((before..., _outcome_law(last_step)))
-    k = _place_of(name, event_names(tree))
     return _OutcomeTime(tree, k, law, occurrence_probability(law))
 end
+# The numbers of the delays on the way to outcome `name`, its place in its node
+# and among the tree's events. Generated, as Mooncake does not run a walk of the
+# type while it compiles.
+@generated function _outcome_place(::T, ::Val{name}) where {T, name}
+    path = _event_path(T, name)
+    path isa _OutcomePath || return nothing
+    event = findfirst(==(name), _event_names_of(T))
+    return (path.steps, path.outcome, event)
+end
 _outcome_time(tree::Union{Sequential, Parallel}, k::Int) =
-    outcome_time(tree, event_names(tree)[k])
+    outcome_time(tree, _flat_event_names(tree)[k])
 _outcome_law(d::_OutcomeTime{<:Compete}) = d
 _outcome_law(d::_OutcomeTime{<:Resolve}) = d.law
 
-@noinline function _throw_not_an_outcome(tree, name)
+@noinline function _throw_not_an_outcome(tree, ::Val{name}) where {name}
     paths = map(n -> n => _event_path(typeof(tree), n), event_names(tree))
     outcomes = [n for (n, path) in paths if path isa _OutcomePath]
     throw(
@@ -273,7 +277,7 @@ end
 
 function Base.show(io::IO, d::_OutcomeTime)
     names = d.node isa AbstractOneOf ? component_names(d.node) :
-        event_names(d.node)
+        _flat_event_names(d.node)
     name = names[d.cause]
     print(io, "outcome_time(", d.node, ", ", repr(name), ")")
     return nothing

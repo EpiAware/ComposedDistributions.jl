@@ -621,6 +621,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0], (Constant(obs),)
     )
 
+    # The time from the start of a tree to that outcome.
+    _push!(
+        "Tree outcome time logpdf, cdf and mean",
+        (θ, obs) -> begin
+            law = outcome_time(
+                sequential(
+                    :onset_admit => LogNormal(θ[3], 0.5),
+                    :admit_end => compete(
+                        :death => Gamma(θ[1], θ[2]), :recover => Gamma(3.0, 2.0)
+                    )
+                ), :death
+            )
+            return sum(x -> logpdf(law, x) + cdf(law, x), obs) + mean(law)
+        end,
+        [2.0, 3.0, 0.4], (Constant(obs),)
+    )
+
     # A step-keyed record: each value scores its own step, and a missing value
     # is not observed, so it is marginalised.
     _push!(

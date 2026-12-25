@@ -162,10 +162,11 @@ Base.@assume_effects :foldable function _elapsed_paths(
 end
 
 # The numbers of the delays from the first event to `name`: `missing` when it is
-# not an event, an `_OutcomePath` when it is an outcome of a branching node, and
-# `nothing` when it follows one.
+# not an event, an `_OutcomePath` when it is an outcome of a branching node, of
+# which it is the one numbered `outcome`, and `nothing` when it follows one.
 struct _OutcomePath{N}
     steps::NTuple{N, Int}
+    outcome::Int
 end
 Base.@assume_effects :foldable function _event_path(
         ::Type{T}, name::Symbol
@@ -196,8 +197,10 @@ function _walk_paths!(
     names = Symbol[]
     _walk_edge!(names, :outcome, T, :origin, Ref(0))
     outcomes = T <: Union{Resolve, Compete} ? _node_names(T) : ()
-    here = path === nothing ? nothing : _OutcomePath((path..., count[]))
-    append!(paths, map(name -> name in outcomes ? here : nothing, names))
+    for name in names
+        k = path === nothing ? nothing : findfirst(==(name), outcomes)
+        push!(paths, k === nothing ? k : _OutcomePath((path..., count[]), k))
+    end
     return nothing
 end
 function _walk_paths!(paths, count, ::Type, path)
