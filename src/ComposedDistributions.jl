@@ -62,7 +62,7 @@ import Base: minimum, maximum
 using Distributions: Distributions, UnivariateDistribution, Distribution,
     Continuous, Discrete, Multivariate, Univariate,
     VariateForm, ValueSupport, MixtureModel, Truncated,
-    truncated, censored, Uniform
+    components, truncated, censored, Uniform
 
 using LogExpFunctions: log1mexp, logaddexp, logsubexp
 using FastGaussQuadrature: gausslegendre
@@ -89,7 +89,8 @@ const _CompositeLeaf = Union{Convolved, _PairLeaf}
 # fully-qualified in Compete.jl, so the module name is imported too).
 import EpiAwareADTools: map_params
 using EpiAwareADTools: EpiAwareADTools, ccdf_ad_safe, cdf_ad_safe,
-    logccdf_ad_safe, logpdf_ad_safe, pdf_ad_safe, primal, truncated_ad_safe
+    Constant, forward_differentiated, logccdf_ad_safe, logcdf_ad_safe,
+    logpdf_ad_safe, pdf_ad_safe, primal, truncated_ad_safe
 # Shared distribution vocabulary owned by ConvolvedDistributions, so every
 # EpiAware package extends one function rather than exporting its own.
 import ConvolvedDistributions: density_breaks, get_dist, occurrence_probability
@@ -303,6 +304,7 @@ include("composers/truncated_records.jl")
 include("composers/record_groups.jl")
 include("composers/shared_windows.jl")
 include("composers/from_event.jl")
+include("composers/date_plan.jl")
 include("composers/map_params.jl")
 # Branching processes, in their own folder so that they can stand alone: the
 # tree law, its draws and its scores.

@@ -60,7 +60,10 @@ Branches that start together, such as a report beside an admission that ends in 
 Its time must be observed, exactly or by a window, and is integrated over once for all of them.
 Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end in one.
 
-## Many records
+A tree can also split after a later event, as when an admission leads to a test and to a death.
+Dates of such a tree are scored once they are grouped, as [below](@ref many-records).
+
+## [Many records](@id many-records)
 
 `logpdf(tree, records)` adds up the scores of a vector of records or of a column table, whose rows may differ in what is missing.
 A record that several people share can be given once with a `count`, as in `(onset = 0.0, admit = 2.0, count = 3)`.
@@ -73,6 +76,30 @@ It sorts the records by what is missing and counts repeats, so each score and gr
 groups = ComposedDistributions.group_records(tree, records)
 logpdf(tree, groups)    # as often as the sampler asks
 ```
+
+Dates known to the day gain most, as records share the work for steps that take the same number of days.
+Seven thousand people take a few milliseconds.
+
+Grouped dates can come from a tree that splits after any of its events, and any date but the first can be missing.
+
+```@example many-records
+using ComposedDistributions, Distributions
+
+tree = sequential(
+    :onset_admit => LogNormal(1.5, 0.5),
+    :after => parallel(:test => LogNormal(0.2, 0.6), :death => Gamma(3.0, 2.5))
+)
+records = [
+    (onset = 0.0, admit = 4.0, test = 5.0, death = 11.0, interval = 1.0),
+    (onset = 0.0, admit = missing, test = 3.0, death = 9.0, interval = 1.0),
+]
+logpdf(tree, ComposedDistributions.group_records(tree, records))
+```
+
+The steps of a tree that splits later need a density and cannot be negative.
+A step that takes whole days, such as a `Poisson`, is refused.
+All of its dates need windows of one width, a whole number of them apart.
+The score is right to within `5e-7` a record, or about `1e-3` for a step whose density jumps part of the way through a day, as a delay cut off at 8.3 days does.
 
 ## [Follow-up: `obs_time`](@id follow-up)
 

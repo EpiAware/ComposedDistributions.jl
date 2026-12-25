@@ -13,12 +13,16 @@ of its own.
 - `groups`: a tuple with a member for each concrete type of record. Its `rows`
   are the distinct records and `counts` how often each occurs. `windows` and
   `selected` hold what the records share, or `nothing`.
+- `days`: the records of dates known to a day that are scored together, or
+  `nothing`. They are not in `groups`.
 
 See also: [`group_records`](@ref)
 """
-struct RecordGroups{G <: Tuple}
+struct RecordGroups{G <: Tuple, D}
     groups::G
+    days::D
 end
+RecordGroups(groups) = RecordGroups(groups, nothing)
 
 @doc raw"""
     group_records(tree, records)
@@ -29,8 +33,10 @@ The result is only meant to be passed to `logpdf`.
 `logpdf(tree, group_records(tree, records))` is the score of `records`, up to
 rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
-Records of one step known to the day share most of their work, so those gain
-most.
+Records known to the day share most of their work, so those gain most.
+A tree that splits after an event other than its first, such as an admission
+that leads to a test and to a death, scores records of dates only when they are
+grouped.
 It also lets every automatic differentiation backend take records that differ in
 what is missing.
 A record's `count` is how many people have it.
@@ -65,25 +71,64 @@ See also: [`RecordGroups`](@ref), [`since_first_event`](@ref),
 [`event_record`](@ref)
 """
 function group_records(tree, records::AbstractVector{<:NamedTuple})
-    counts = Dict{NamedTuple, Int}()
+    all_times = Int[_count_of(record) for record in records]
+    rows, times = records[all_times .> 0], all_times[all_times .> 0]
+    found = _day_records(tree, rows, times)
+    planned = found !== nothing && _takes_plan(tree, length(found.records))
+    planned || return RecordGroups(_typed_groups(tree, rows, times))
+    # A tree that only a plan scores needs no other form of its records.
+    held = found.held
+    others = _splits_later(typeof(tree)) ? () :
+        _typed_groups(tree, rows[held], times[held])
+    rest = _typed_groups(tree, rows[.!held], times[.!held])
+    return RecordGroups(rest, _planned_records(tree, found, others))
+end
+
+# There are three ways to score grouped records. This is where one is chosen.
+#
+# - Windows (`shared_windows.jl`), for a tree of one step. Each distinct time
+#   between the two dates is one cdf, so 7,000 people take 0.002 ms, and a plan
+#   takes 0.2 ms.
+# - A plan (`date_plan.jl`), for a tree of more steps whose dates are known to
+#   one width. Its cost is mostly in the distinct distances between dates, which
+#   soon stop growing with the number of records.
+# - One record at a time (`event_records.jl`), for the rest: exact times,
+#   outcomes, truncated trees, and few records.
+#
+# A tree that splits after an event other than its first has only the plan. For
+# others a plan is used from `_PLANNED_RECORDS` distinct records. A gradient in
+# reverse is then 2 to 6 times faster, and the lead grows from there. A score,
+# or a gradient in ForwardDiff, can be up to 0.5 ms slower until there are about
+# 40 records, or 200 for a chain of two steps.
+#
+# A plan can still pass its records on, one at a time, when it is scored: a law
+# whose density jumps part of the way through a day, takes whole values or can
+# be negative is known only then (`_sum_days`).
+const _PLANNED_RECORDS = 20
+function _takes_plan(tree, n_distinct)
+    length(_events_before(typeof(tree))) > 2 || return false
+    return _splits_later(typeof(tree)) || n_distinct >= _PLANNED_RECORDS
+end
+
+# A member for each type of record, as `RecordGroups` describes.
+function _typed_groups(tree, records, times)
+    people = Dict{NamedTuple, Int}()
     distinct = NamedTuple[]
-    for record in records
-        n = haskey(record, :count) ? _checked_count(record.count) : 1
-        n == 0 && continue
+    for (record, n) in zip(records, times)
         row = _settle(since_first_event(tree, _without_count(record)))
-        haskey(counts, row) || push!(distinct, row)
-        counts[row] = get(counts, row, 0) + n
+        haskey(people, row) || push!(distinct, row)
+        people[row] = get(people, row, 0) + n
     end
-    types = unique(map(typeof, distinct))
-    groups = map(types) do T
-        rows = T[row for row in distinct if row isa T]
-        times = [counts[row] for row in rows]
+    counts = Int[people[row] for row in distinct]
+    groups = map(unique(map(typeof, distinct))) do T
+        members = findall(row -> row isa T, distinct)
+        rows, times = T[distinct[i] for i in members], counts[members]
         windows = _shared_windows(tree, rows, times)
         selected = windows === nothing ?
             _shared_selections(tree, rows, times) : nothing
         return (; rows, counts = times, windows, selected)
     end
-    return RecordGroups(Tuple(groups))
+    return Tuple(groups)
 end
 function group_records(tree, table::NamedTuple)
     return group_records(tree, collect(Tables.namedtupleiterator(table)))
@@ -92,9 +137,15 @@ end
 function Base.show(io::IO, g::RecordGroups)
     total = sum(group -> sum(group.counts), g.groups; init = 0)
     distinct = sum(group -> length(group.rows), g.groups; init = 0)
+    patterns = length(g.groups)
+    if g.days !== nothing
+        total += g.days.n_people
+        distinct += g.days.n_distinct
+        patterns += g.days.n_patterns
+    end
     return print(
         io, "RecordGroups(", total, " records, ", distinct, " distinct, ",
-        length(g.groups), " patterns of missing dates)"
+        patterns, " patterns of missing dates)"
     )
 end
 
@@ -102,8 +153,11 @@ const _RecordScored = Union{
     Sequential, Parallel, AbstractOneOf, Choose, TruncatedTree,
 }
 function logpdf(tree::_RecordScored, records::RecordGroups)
-    isempty(records.groups) && return 0.0
-    return _sum_groups(tree, records.groups)
+    (; groups, days) = records
+    days === nothing || return isempty(groups) ? _sum_days(tree, days) :
+        _sum_days(tree, days) + _sum_groups(tree, groups)
+    isempty(groups) && return 0.0
+    return _sum_groups(tree, groups)
 end
 # Nothing here starts from a zero: Enzyme's forward mode gives an error, or a
 # wrong gradient without one, when a constant is added to the score.

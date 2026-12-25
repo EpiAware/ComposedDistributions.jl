@@ -36,7 +36,7 @@ using ComposedDistributions
 using ComposedDistributions: centred_pool_rows, event, group_records,
     pool_centred_logprior, pool, reconstruct, unflatten, update
 using Distributions: Dirac, Dirichlet, Exponential, Gamma, LogNormal,
-    NegativeBinomial, Normal, Poisson, Weibull, Uniform,
+    MixtureModel, NegativeBinomial, Normal, Poisson, Weibull, Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
 using ModifiedDistributions: gate
@@ -1791,6 +1791,47 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
     )
 
+    # Dates known to the day, scored from a plan, with every number fitted. The
+    # tree splits after admission, whose date may be missing.
+    dated = [
+        (3, 4, 9, 40), (5, 6, 12, 40), (missing, 7, 9, 40),
+        (4, missing, 12, 40), (0, 0, 1, 40), (6, 7, missing, 20),
+        (missing, missing, missing, 6), (7, 8, 8, 40),
+    ]
+    dated_rows = map(dated) do (admit, tested, death, obs_time)
+        (; onset = 0.0, admit, test = tested, death, interval = 1.0, obs_time)
+    end
+    after_admission(θ) = parallel(
+        :test => Gamma(θ[3], θ[4]), :death => LogNormal(θ[5], θ[6])
+    )
+    split_later(θ) = sequential(
+        :onset_admit => LogNormal(θ[1], θ[2]), :after => after_admission(θ)
+    )
+    # Its density jumps at a fitted time, on a whole day.
+    cut_later(θ) = sequential(
+        :onset_admit => truncated(LogNormal(θ[1], θ[2]); upper = θ[7]),
+        :after => after_admission(θ)
+    )
+    # A date that may be wrong.
+    mixed_later(θ) = sequential(
+        :onset_admit => MixtureModel(
+            [LogNormal(θ[1], θ[2]), LogNormal(θ[7], 1.0)], [1 - θ[8], θ[8]]
+        ),
+        :after => after_admission(θ)
+    )
+    delays = [1.5, 0.5, 1.5, 1.0, 1.6, 0.5]
+    for (name, tree, θ) in (
+            ("a split after a later event", split_later, delays),
+            ("a step cut at a fitted time", cut_later, [delays; 8.0]),
+            ("a mixture for a later event", mixed_later, [delays; 2.0; 0.2]),
+        )
+        planned = ComposedDistributions.group_records(tree(θ), dated_rows)
+        _push!(
+            "Dates scored from a plan logpdf, $name",
+            (θ, planned) -> logpdf(tree(θ), planned), θ, (Constant(planned),)
+        )
+    end
+
     return out
 end
 
@@ -1805,6 +1846,15 @@ function replay_points()
     return Dict(
         "Reconstructed branch probabilities logpdf" => [
             [0.6, 3.0, 0.1], [3.0, 0.7, 0.9], [8.0, 1.0, 0.5],
+        ],
+        # The cut has to stay on a whole day, after the last admission.
+        "Dates scored from a plan logpdf, a step cut at a fitted time" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 9.0],
+            [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 30.0],
+        ],
+        "Dates scored from a plan logpdf, a mixture for a later event" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 1.0, 0.5],
+            [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 2.5, 0.05],
         ],
         "Moments of truncated and censored steps" => [
             [-1.0, 0.1, 0.5], [1.5, 1.2, 4.0], [0.0, 0.8, 1.0],
