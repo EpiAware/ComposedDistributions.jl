@@ -3,6 +3,7 @@
 # `UnivariateDistribution`).
 
 @testitem "Sequential: construction, logpdf, params" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     s = sequential(
@@ -32,7 +33,7 @@ end
 
     p = parallel(:admit => Gamma(2.0, 1.0), :notif => LogNormal(1.0, 0.5))
     @test length(p) == 2
-    @test event_names(p) == (:event_1, :event_2, :event_3)
+    @test event_names(p) == (:origin, :admit, :notif)
     x = [1.2, 2.3]
     @test logpdf(p, x) ≈ logpdf(Gamma(2.0, 1.0), 1.2) +
         logpdf(LogNormal(1.0, 0.5), 2.3)
@@ -61,7 +62,7 @@ end
 
     # A `Sequential` (and a `Choose`) have no whole-node support bound; the
     # generic must raise an ArgumentError, not the opaque MethodError about
-    # `iterate` the `Distributions` fallback used to surface.
+    # `iterate` from the `Distributions` fallback.
     s = sequential(
         :onset_admit => Gamma(2.0, 1.0),
         :admit_death => LogNormal(0.5, 0.4)
@@ -74,6 +75,7 @@ end
 end
 
 @testitem "Sequential overall moments are additive" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     s = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
@@ -92,6 +94,8 @@ end
     )
     mix = MixtureModel([Gamma(1.5, 1.0), Gamma(2.0, 1.5)], [cfr, 1 - cfr])
     @test mean(r) ≈ mean(mix)
+    @test @inferred(minimum(r)) == 0.0
+    @test @inferred(maximum(r)) == Inf
     @test logpdf(r, 2.0) ≈ logpdf(mix, 2.0)
     @test cdf(r, 2.0) ≈ cdf(mix, 2.0)
     @test probs(r) == (death = 0.3, disch = 0.7)
@@ -108,18 +112,40 @@ end
 @testitem "Resolve: NoEvent branch is a defective marginal" begin
     using Distributions
 
-    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6))
+    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6))
     @test occurrence_probability(r) ≈ 0.4
-    # A defective marginal has no scalar logpdf / as_mixture: the observed
-    # non-occurrence mass is scored through the event-vector path instead.
-    @test_throws ArgumentError logpdf(r, 2.0)
+    # The scalar density is the sub-density of the occurring branch, and the
+    # support is that branch's.
+    @test logpdf(r, 2.0) ≈ log(0.4) + logpdf(Gamma(1.5, 1.0), 2.0)
+    @test minimum(r) == 0.0
+    @test maximum(r) == Inf
+    @test insupport(r, 2.0)
+    @test !insupport(r, -1.0)
+    # A `MixtureModel` has mass one, so a defective node has no mixture form.
     @test_throws ArgumentError as_mixture(r)
 end
 
-@testitem "Resolve: defective marginal survival (#254)" begin
+@testitem "Resolve: a split with three outcomes compiles at the top level" begin
+    using ComposedDistributions, Distributions
+
+    # The top level compiles this line in its own way, which can fail to finish
+    # when the same line inside a function is instant.
+    node = include_string(
+        Module(), """
+        using ComposedDistributions, Distributions
+        resolve(
+            :die => (Gamma(2.0, 3.0), 0.3), :recover => (Exponential(4.0), 0.45),
+            :none => (no_event(), 0.25)
+        )
+        """
+    )
+    @test occurrence_probability(node) ≈ 0.75
+end
+
+@testitem "Resolve: defective marginal survival" begin
     using Distributions
 
-    r = resolve(:event => (Gamma(2.0, 1.0), 0.6), :none => (NoEvent(), 0.4))
+    r = resolve(:event => (Gamma(2.0, 1.0), 0.6), :none => (no_event(), 0.4))
 
     # `cdf` sums only the occurring branches, so it rises to
     # `occurrence_probability` rather than one.
@@ -140,7 +166,7 @@ end
     # weighted average, renormalised by the occurrence probability.
     r2 = resolve(
         :a => (Gamma(2.0, 1.0), 0.3), :b => (Gamma(5.0, 1.0), 0.3),
-        :none => (NoEvent(), 0.4)
+        :none => (no_event(), 0.4)
     )
     @test mean(r2) ≈
         (0.3 * mean(Gamma(2.0, 1.0)) + 0.3 * mean(Gamma(5.0, 1.0))) / 0.6
@@ -160,12 +186,13 @@ end
 
     # No occurring branch at all: the conditional-on-occurrence mean would be
     # a `0/0` division, so it throws rather than silently returning `NaN`.
-    never = resolve(:a => (NoEvent(), 0.5), :b => (NoEvent(), 0.5))
+    never = resolve(:a => (no_event(), 0.5), :b => (no_event(), 0.5))
     @test occurrence_probability(never) == 0.0
     @test_throws ArgumentError mean(never)
 end
 
 @testitem "Choose: whole-tree mean/var/std are ill-defined" begin
+    using ComposedDistributions: event
     using Distributions
 
     ch = choose(:a => Gamma(1.5, 1.0), :b => Gamma(2.0, 1.0))
@@ -203,12 +230,12 @@ end
     @test var(c) >= 0
 end
 
-@testitem "Compete: winning probabilities sum to exactly one (#115)" begin
+@testitem "Compete: winning probabilities sum to exactly one" begin
     using Distributions
 
     # Two proper competing risks: exactly one must win, so the derived winning
     # probabilities sum to one. The per-cause Gauss-Legendre quadrature can
-    # overshoot (sum ≈ 1.0000322 before normalisation); `probs` rescales the
+    # overshoot (sum ≈ 1.0000322 unnormalised); `probs` rescales the
     # split so the vector is a valid probability vector.
     c = compete(:death => Gamma(1.5, 1.0), :recover => Gamma(2.0, 1.5))
     p = probs(c)
@@ -218,12 +245,12 @@ end
     @test occurrence_probability(c) <= 1.0
 end
 
-@testitem "Compete: quadrature window survives a composite/heavy cause (#259, #294)" begin
+@testitem "Compete: quadrature window survives a composite/heavy cause" begin
     using Distributions
     using ConvolvedDistributions: GaussLegendre, integrate
 
     # A high-node single-window reference split for `c` over `[0, hi]`,
-    # independent of the production PANELLED path (#294): used to tell a
+    # independent of the production PANELLED path: used to tell a
     # genuinely accurate split from a wrong-but-plausible-shaped one, which
     # `isfinite`/bounds/sum checks alone cannot. Reliable when `hi` itself
     # isn't extreme (below); see `reference_probs_truncated` for when it is.
@@ -249,8 +276,8 @@ end
     # winning-probability integrand is bounded by whichever cause's own
     # survival is smallest, so once the FASTER cause has essentially resolved
     # the joint survival is already negligible, well before the heavy-tailed
-    # cause's own extreme quantiles -- independently confirmed against
-    # QuadGK's adaptive quadrature during implementation.
+    # cause's own extreme quantiles (this agrees with QuadGK's adaptive
+    # quadrature).
     function reference_probs_truncated(c, hi_trunc; n = 65536)
         return reference_probs(c, hi_trunc; n = n)
     end
@@ -274,16 +301,18 @@ end
     @test occurrence_probability(bad) ≈ 1.0 atol = 1.0e-3
     @test mean(bad) > 0
     @test var(bad) >= 0
-    ref_bad = reference_probs(bad, ComposedDistributions._hazard_quad_window(bad))
+    ref_bad = reference_probs(
+        bad, ComposedDistributions._hazard_quad_window(bad)
+    )
     @test p_bad.composite ≈ ref_bad.composite atol = 1.0e-6
     @test p_bad.b ≈ ref_bad.b atol = 1.0e-6
 
-    # A heavy-tailed cause with an extreme but finite `quantile` (#294's
-    # headline case): `quantile(Pareto(0.5, 1.0), 0.9999) ≈ 1e8`, and the
-    # OLD fixed-64-node single-window rule over a window that wide was badly
-    # wrong ((0.0, 0.0) against a converged (≈0.51, ≈0.47)). The quantile-
-    # panelled quadrature (#294) resolves this: the split is now accurate to
-    # well inside 1e-2 against an independent truncated-domain reference.
+    # A heavy-tailed cause with an extreme but finite `quantile`:
+    # `quantile(Pareto(0.5, 1.0), 0.9999) ≈ 1e8`, and a fixed-64-node
+    # single-window rule over a window that wide is badly wrong ((0.0, 0.0)
+    # against a converged (≈0.51, ≈0.47)). The quantile-panelled quadrature
+    # resolves this: the split is accurate to well inside 1e-2 against an
+    # independent truncated-domain reference.
     heavy = Pareto(0.5, 1.0)
     hnode = compete(:heavy => heavy, :b => Gamma(3.0, 2.0))
     p_heavy = probs(hnode)
@@ -295,10 +324,10 @@ end
     @test p_heavy.b ≈ ref_heavy.b atol = 1.0e-2
 
     # An ordinary (non-heavy-tailed) composite cause whose own moment-based
-    # fallback window is large (#294's second case): the panelled quadrature
-    # resolves this too, including the winner-flip the old single-window rule
-    # got wrong (`skewed` used to lose the race at 64 nodes; it wins once
-    # accurate, matching the converged split).
+    # fallback window is large: the panelled quadrature resolves this too,
+    # including the winner-flip a single-window rule gets wrong (`skewed`
+    # loses the race at 64 nodes; it wins once accurate, matching the
+    # converged split).
     skewed = observed_distribution(
         sequential(
             LogNormal(0.0, 2.5), LogNormal(0.0, 2.5)
@@ -309,12 +338,16 @@ end
     @test all(isfinite, values(p_race))
     @test all(p -> 0.0 <= p <= 1.0, values(p_race))
     @test sum(values(p_race)) <= 1.0
-    ref_race = reference_probs(race, ComposedDistributions._hazard_quad_window(race))
+    ref_race = reference_probs(
+        race, ComposedDistributions._hazard_quad_window(race)
+    )
     @test p_race.skewed ≈ ref_race.skewed atol = 1.0e-2
     @test p_race.skewed > p_race.b  # matches the converged split
 
     # A mixture of both stays finite and never throws.
-    mix = compete(:composite => composite, :heavy => heavy, :b => Gamma(3.0, 2.0))
+    mix = compete(
+        :composite => composite, :heavy => heavy, :b => Gamma(3.0, 2.0)
+    )
     p_mix = probs(mix)
     @test all(isfinite, values(p_mix))
     @test all(p -> 0.0 <= p <= 1.0, values(p_mix))
@@ -356,7 +389,7 @@ end
 
     @test_throws ArgumentError compete(
         :a => Gamma(2.0, 3.0),
-        :none => NoEvent()
+        :none => no_event()
     )
 end
 
@@ -381,7 +414,8 @@ end
         resolve(:death => (Gamma(1.5, 1.0), cfr), :disch => Gamma(2.0, 1.5))
     @test compete((death = Gamma(2.0, 3.0), recover = Gamma(3.0, 2.0))) ==
         compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
-    # `choose`'s NamedTuple form keeps `selector` a keyword (not an alternative).
+    # `choose`'s NamedTuple form keeps `selector` a keyword (not an
+    # alternative).
     @test choose(
         (index = Gamma(2.0, 1.0), sourced = Gamma(4.0, 1.5));
         selector = :kind
@@ -406,14 +440,15 @@ end
 end
 
 @testitem "Composers reject duplicate child/branch names" begin
+    using ComposedDistributions: Sequential, Parallel, Resolve, Compete
     using Distributions
 
     # Mirrors Choose's existing "alternative names must be unique" guard:
     # every composer must reject a repeated name, since the whole
-    # name-keyed API (event, update, prune, splice, params_table, shared)
+    # name-keyed API (event, update, prune, splice, composed_to_table, shared)
     # can only ever reach the first branch with a duplicate name.
     # Each composer's own message is pinned, not just the exception type, so
-    # a swapped guard or a reworded message is caught (the #217 lesson).
+    # a swapped guard or a reworded message is caught.
     @test_throws "Sequential step names must be unique" sequential(
         :a => Gamma(1.0, 1.0), :a => LogNormal(0.0, 1.0)
     )
@@ -441,6 +476,7 @@ end
 end
 
 @testitem "Zero-arg Sequential()/Parallel() give a friendly ArgumentError" begin
+    using ComposedDistributions: Sequential, Parallel
     using Distributions
 
     # sequential()/parallel() already guard the zero-child case; the bare
@@ -450,6 +486,7 @@ end
 end
 
 @testitem "compose: NamedTuple, table and matrix build equal stacks" begin
+    using ComposedDistributions: Parallel
     using Distributions, Random
 
     nt = (
@@ -477,36 +514,21 @@ end
     @test rand(Xoshiro(3), single).a == rand(Xoshiro(3), Gamma(2.0, 1.0))
 end
 
-@testitem "compose: varargs-pairs spelling matches the NamedTuple spelling" begin
+@testitem "compose takes one input: no pairs or shared-origin spelling" begin
     using Distributions
 
-    # `compose(:a => d1, ...)` is a thin convenience over the NamedTuple form
-    # (CensoredDistributions-migration compat, #145); both spellings round-trip
-    # to the identical stack, nested branches included.
-    @test compose(
-        :onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4)
-    ) ==
-        compose(
-        (
-            onset_admit = Gamma(2.0, 1.0),
-            admit_death = LogNormal(0.5, 0.4),
-        )
+    @test_throws ArgumentError compose(:a => Gamma(2.0, 1.0))
+    @test_throws MethodError compose(
+        :a => Gamma(2.0, 1.0), :b => Gamma(1.0, 1.0)
     )
-    @test compose(
-        :a => [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
-        :b => Gamma(1.0, 1.0)
-    ) ==
-        compose(
-        (
-            a = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
-            b = Gamma(1.0, 1.0),
-        )
-    )
-    @test_throws ArgumentError compose()
+    @test_throws MethodError compose(Gamma(2.0, 1.0); a = Gamma(1.0, 1.0))
+    @test_throws ArgumentError compose(Gamma(2.0, 1.0))
+    @test_throws MethodError compose()
 end
 
 @testitem "compose: table compete/prob column builds a Resolve" begin
+    using ComposedDistributions: Resolve
+    using ComposedDistributions: event
     using Distributions
 
     table = (
@@ -520,19 +542,8 @@ end
     @test probs(node) == (death = 0.3, disch = 0.7)
 end
 
-@testitem "compose: shared-origin branches front-end" begin
-    using Distributions
-
-    d = compose(
-        Gamma(2.0, 1.0); report = Gamma(1.0, 1.0),
-        death = LogNormal(0.5, 0.4)
-    )
-    @test d isa Sequential
-    @test length(d.components) == 2
-    @test d.components[2] isa Parallel
-end
-
 @testitem "Choose: data-selected disjunction" begin
+    using ComposedDistributions: event
     using Distributions
 
     d = choose(:short => Gamma(2.0, 1.0), :long => Gamma(5.0, 1.0))
@@ -609,7 +620,7 @@ end
     @test logpdf(tree, draw) ≈ logpdf(tree, collect(values(draw)))
 end
 
-@testitem "Missing-admitting scoring on Sequential/Parallel (#271)" begin
+@testitem "Missing-admitting scoring on Sequential/Parallel" begin
     using Distributions
 
     # A `missing` value scores the observed prefix and integrates out the
@@ -659,7 +670,9 @@ end
     @test_throws DimensionMismatch logpdf(s, [1.0, missing, 2.0])
 end
 
-@testitem "Introspection: params_table, event_names, event_tree, event" begin
+@testitem "Introspection: composed_to_table, event_names, event_tree, event" begin
+    using ComposedDistributions: event
+    using ComposedDistributions: _param_rows
     using Distributions
 
     tree = compose(
@@ -668,9 +681,9 @@ end
             admit_death = Gamma(2.0, 1.0),
         )
     )
-    tbl = params_table(tree)
+    tbl = _param_rows(tree)
     @test tbl.edge == [:onset_admit, :onset_admit, :admit_death, :admit_death]
-    @test tbl.param == [:mu, :sigma, :shape, :scale]
+    @test tbl.param == [:mu, :sigma, :alpha, :theta]
     @test event_names(tree) == (:onset, :admit, :death)
     nested = compose(
         (
@@ -689,6 +702,7 @@ end
 end
 
 @testitem "event: descriptive ArgumentError for an unknown child name" begin
+    using ComposedDistributions: event
     using Distributions
 
     nested = compose(
@@ -711,7 +725,7 @@ end
     @test_throws ArgumentError event(d, :nope)
 end
 
-@testitem "build_priors and default_prior" begin
+@testitem "bare uncertain(tree) marks every free parameter no_prior()" begin
     using Distributions
 
     tree = compose(
@@ -720,54 +734,41 @@ end
             admit_death = LogNormal(0.5, 0.4),
         )
     )
-    tbl = params_table(tree)
-    nested = build_priors(tbl)
-    @test nested.onset_admit.shape isa Truncated
-    @test nested.admit_death.mu isa Normal
-    # A user override wins over the default.
-    ov = build_priors(
-        tbl;
-        priors = (
-            onset_admit = (
-                shape = truncated(
-                    Normal(2, 0.5);
-                    lower = 0
-                ),
+    everything = uncertain(tree)
+    @test has_uncertain(everything)
+    tbl = composed_to_table(everything)
+    param_idx = tbl.role .== :param
+    # ComposedDistributions guesses no prior: every row fixed in `tree` is
+    # the no_prior() marker, not a real distribution.
+    @test all(==(no_prior()), tbl.prior[param_idx])
+    @test ComposedDistributions.flat_dimension(everything) ==
+        count(param_idx)
+
+    # A parameter already carrying a real prior is left untouched; only the
+    # rest is marked.
+    partial = compose(
+        (
+            onset_admit = uncertain(
+                Gamma(2.0, 1.0);
+                alpha = LogNormal(log(2.0), 0.2)
             ),
-        )
-    )
-    @test ov.onset_admit.shape == truncated(Normal(2, 0.5); lower = 0)
-    # Probability parameter default is Uniform(0, 1).
-    dp = default_prior(
-        (;
-            edge = :r, param = :death, value = 0.3,
-            support = (0.0, 1.0),
-        )
-    )
-    @test dp == Uniform(0, 1)
-end
-
-@testitem "param_priors is a thin front-door over build_priors(params_table(...))" begin
-    using Distributions
-
-    tree = compose(
-        (
-            onset_admit = Gamma(2.0, 1.0),
             admit_death = LogNormal(0.5, 0.4),
         )
     )
+    promoted = uncertain(partial)
+    ptbl = composed_to_table(promoted)
+    pparam_idx = ptbl.role .== :param
+    alpha_idx = findfirst(==(:alpha), ptbl.param[pparam_idx])
+    @test ptbl.prior[pparam_idx][alpha_idx] == LogNormal(log(2.0), 0.2)
+    @test count(==(no_prior()), ptbl.prior[pparam_idx]) == 3
 
-    @test param_priors(tree) == build_priors(params_table(tree))
-    # The keyword surface is forwarded unchanged.
-    shape_prior = Normal(2, 0.5)
-    @test param_priors(tree; priors = Dict((:onset_admit, :shape) => shape_prior)) ==
-        build_priors(
-        params_table(tree);
-        priors = Dict((:onset_admit, :shape) => shape_prior)
-    )
+    # A fully already-uncertain tree: bare uncertain(tree) is a no-op.
+    @test uncertain(promoted) == promoted
 end
 
 @testitem "Composer show is compact; inspect gives detail" begin
+    using ComposedDistributions: Parallel
+    using ComposedDistributions: inspect
     using Distributions
 
     tree = compose(
@@ -796,7 +797,7 @@ end
     @test inspect(tree) === nothing
 end
 
-@testitem "Composer show: a censored leaf labels on one line (#282)" begin
+@testitem "Composer show: a censored leaf labels on one line" begin
     using Distributions
 
     tree = compose(
@@ -808,8 +809,8 @@ end
     )
     lines = split(rstrip(sprint(show, MIME"text/plain"(), tree), '\n'), '\n')
 
-    # Upstream gives `Censored` only a multi-line struct dump, which used to
-    # break out of the tree; it now labels like its `Truncated` sibling.
+    # Upstream gives `Censored` only a multi-line struct dump, which would
+    # break out of the tree; it labels like its `Truncated` sibling instead.
     @test length(lines) == 4
     @test !any(isempty, lines)
     referral = only(filter(l -> occursin("onset_referral", l), lines))
@@ -819,7 +820,7 @@ end
     @test occursin("lower=1.0, upper=14.0)", both)
 end
 
-@testitem "Composer show: a multi-line leaf keeps the tree prefix (#282)" begin
+@testitem "Composer show: a multi-line leaf keeps the tree prefix" begin
     using Distributions
 
     # A foreign leaf whose `show(io, leaf)` spans multiple lines keeps the
@@ -827,7 +828,9 @@ end
     # tree. Use a local multi-line stub rather than relying on a specific
     # Distributions.jl type staying multi-line across releases.
     struct _MultiLineLeaf <: Distributions.ContinuousUnivariateDistribution end
-    Base.show(io::IO, ::_MultiLineLeaf) = print(io, "MultiLineLeaf(\n  a = 1,\n  b = 2\n)")
+    Base.show(io::IO, ::_MultiLineLeaf) = print(
+        io, "MultiLineLeaf(\n  a = 1,\n  b = 2\n)"
+    )
 
     tree = compose((mixed = _MultiLineLeaf(), plain = Gamma(2.0, 1.0)))
     lines = split(rstrip(sprint(show, MIME"text/plain"(), tree), '\n'), '\n')
@@ -842,6 +845,7 @@ end
 end
 
 @testitem "update: replace parameters from a nested NamedTuple" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 
@@ -853,7 +857,7 @@ end
     )
     tree2 = update(
         tree, (
-            onset_admit = (shape = 3.0, scale = 1.5),
+            onset_admit = (alpha = 3.0, theta = 1.5),
             admit_death = (mu = 0.7, sigma = 0.5),
         )
     )
@@ -861,7 +865,26 @@ end
     @test event(tree2, :admit_death) == LogNormal(0.7, 0.5)
 end
 
+@testitem "moments of a chain ending in a split with no event" begin
+    using Distributions, ForwardDiff
+
+    split = resolve(:x => (Gamma(2.0), 0.3), :none => no_event())
+    chain = sequential(:a => Gamma(3.0), :b => split)
+    # Given that the outcome occurs, as for the split alone.
+    @test mean(chain) ≈ 3.0 + mean(split) ≈ 5.0
+    @test var(chain) ≈ 3.0 + var(split) ≈ 5.0
+
+    two(θ) = parallel(:a => Gamma(θ, 1.5), :b => LogNormal(1.0, 0.5))
+    @test ForwardDiff.derivative(θ -> mean(two(θ)).a, 2.0) ≈ 1.5
+    @test ForwardDiff.derivative(θ -> var(two(θ)).a, 2.0) ≈ 2.25
+    mix(θ) = var(resolve(:a => (Gamma(θ), 0.5), :b => (Gamma(2.0), 0.5)))
+    # `θ/2 + 1 + (θ - 2)^2 / 4`
+    @test ForwardDiff.derivative(mix, 3.0) ≈ 1.0
+end
+
 @testitem "structural edits: update node, prune, splice" begin
+    using ComposedDistributions: Sequential
+    using ComposedDistributions: event, prune, splice
     using ComposedDistributions: update
     using Distributions
 
@@ -887,7 +910,33 @@ end
     @test event(sp, :admit_death) isa Sequential
 end
 
+@testitem "structural edits: prune keeps priors and rules" begin
+    using ComposedDistributions: component_names, prune
+    using Distributions
+
+    node = resolve(
+        :death => (Gamma(1.5, 1.0), 0.3),
+        :disch => (Gamma(2.0, 1.5), 0.5), :transfer => (Gamma(1.0, 1.0), 0.2)
+    )
+    node = uncertain(node; branch_probs = Dirichlet([2.0, 3.0, 4.0]))
+    pruned = prune(node, :disch)
+    @test pruned.branch_prob_prior == Dirichlet([2.0, 4.0])
+
+    byage = choose(
+        :old => (Gamma(4.0, 1.0), x -> x.age > 65),
+        :child => (Gamma(3.0, 1.0), x -> x.age < 18),
+        :other => Gamma(2.0, 1.0)
+    )
+    pruned = prune(byage, :old)
+    @test component_names(pruned) == (:child, :other)
+    @test instantiate(pruned; age = 10) == Gamma(3.0, 1.0)
+    @test instantiate(pruned; age = 70) == Gamma(2.0, 1.0)
+    @test_throws "cannot be dropped" prune(byage, :other)
+end
+
 @testitem "structural edits: prune/splice boundary guards" begin
+    using ComposedDistributions: Parallel, Resolve, Choose
+    using ComposedDistributions: prune, splice
     using Distributions
 
     # A Sequential/Parallel can't be pruned down to zero children.
@@ -897,7 +946,9 @@ end
     )
 
     # A Resolve/Choose can't be pruned below two remaining outcomes.
-    two_arm = resolve(:a => (Gamma(1.5, 1.0), 0.4), :b => (Gamma(2.0, 1.0), 0.6))
+    two_arm = resolve(
+        :a => (Gamma(1.5, 1.0), 0.4), :b => (Gamma(2.0, 1.0), 0.6)
+    )
     @test_throws "Resolve needs at least two remaining outcomes" prune(
         compose((res = two_arm,)), :res, :a
     )
@@ -929,6 +980,7 @@ end
 end
 
 @testitem "structural edits through a nested Compete: update, prune, tie" begin
+    using ComposedDistributions: event, prune, tie
     using ComposedDistributions: update
     using Distributions
 
@@ -952,7 +1004,7 @@ end
 
     # tie descends through the Compete to tag a leaf as shared.
     tied = tie(tree, (:path, :immediate), :other; name = :g)
-    @test :g in params_table(tied).edge
+    @test :g in composed_to_table(tied).edge
     @test logpdf(event(tied, :path, :immediate), 1.5) ≈
         logpdf(Gamma(2.0, 1.0), 1.5)
 end
@@ -960,7 +1012,7 @@ end
 @testitem "rand(::Resolve; outcome): resolved name and delay, or missing" begin
     using Distributions, Random
 
-    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (NoEvent(), 0.6))
+    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6))
     rng = MersenneTwister(3)
     seen = Set{Symbol}()
     for _ in 1:200
@@ -973,14 +1025,14 @@ end
     # compact pair.
     rec = rand(rng, r)
     @test rec isa NamedTuple
-    @test keys(rec) == (:event_1, :event, :none)
+    @test keys(rec) == (:origin, :event, :none)
     # The default-RNG keyword form returns the same `(name, time)` pair shape.
     pair = rand(r; outcome = true)
     @test pair isa Tuple && pair[1] isa Symbol
     @test pair[2] isa Real || pair[2] === missing
 end
 
-@testitem "one_of rand returns a named event record (#639)" begin
+@testitem "one_of rand returns a named event record" begin
     using Distributions, Random
     import ComposedDistributions: _one_of_marginal_rand, event_names, as_mixture
 
@@ -994,8 +1046,8 @@ end
     rng = MersenneTwister(1)
     rec = rand(rng, r)
     @test rec isa NamedTuple
-    @test keys(rec) == event_names(r) == (:event_1, :death, :disch)
-    @test rec.event_1 == 0.0
+    @test keys(rec) == event_names(r) == (:origin, :death, :disch)
+    @test rec.origin == 0.0
     present = filter(n -> rec[n] !== missing, (:death, :disch))
     @test length(present) == 1
     i = present[1] == :death ? 1 : 2
@@ -1014,8 +1066,8 @@ end
     # cause-resolved sub-density (no branch-prob term).
     c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     crec = rand(MersenneTwister(5), c)
-    @test keys(crec) == (:event_1, :death, :recover)
-    @test crec.event_1 == 0.0
+    @test keys(crec) == (:origin, :death, :recover)
+    @test crec.origin == 0.0
     win = filter(n -> crec[n] !== missing, (:death, :recover))[1]
     j = win == :death ? 1 : 2
     t = crec[win]
@@ -1025,11 +1077,11 @@ end
     @test _one_of_marginal_rand(MersenneTwister(6), c) isa Real
 end
 
-@testitem "one_of nested in a chain stays a scalar value slot" begin
+@testitem "one_of nested in a chain records its outcome" begin
     using Distributions, Random
 
-    # A nested one_of child occupies one scalar value slot (its marginal), not
-    # the standalone event record, so the flat value path round-trips.
+    # A nested one_of child's draw records which outcome occurred, keyed by the
+    # outcomes without the node's origin.
     seq = sequential(
         :onset_admit => Gamma(2.0, 1.0),
         :admit_out => resolve(
@@ -1039,11 +1091,13 @@ end
     )
     draw = rand(MersenneTwister(1), seq)
     @test draw isa NamedTuple
-    @test draw.admit_out isa Real
+    @test keys(draw.admit_out) == (:death, :disch)
+    @test count(!ismissing, values(draw.admit_out)) == 1
     @test isfinite(logpdf(seq, draw))
 end
 
-@testitem "nested non-terminal one_of: clear rand error, structural edits still work (#200)" begin
+@testitem "nested non-terminal one_of: clear rand error, structural edits still work" begin
+    using ComposedDistributions: event
     using Distributions, Random
     using ComposedDistributions: update
     import ComposedDistributions: _is_nonterminal
@@ -1063,7 +1117,7 @@ end
     ) == Gamma(4.0, 2.0)
 
     # But sampling the flat value vector fails with a clear, actionable error
-    # naming the limitation, not the cryptic inner `as_mixture` failure (#200).
+    # naming the limitation, not the cryptic inner `as_mixture` failure.
     err = try
         rand(Xoshiro(1), tree)
     catch e
@@ -1085,12 +1139,13 @@ end
     @test rand(Xoshiro(1), terminal) isa NamedTuple
 end
 
-@testitem "params_table is a 5-column superset with a thin hook (#96)" begin
+@testitem "the parameter-only walk is a 5-column table with a thin hook" begin
+    using ComposedDistributions: _param_rows
     using Distributions
     import ComposedDistributions: extra_leaf_params, leaf_param_names
 
     d = compose((onset = Gamma(2.0, 1.0), report = LogNormal(0.5, 0.4)))
-    tbl = params_table(d)
+    tbl = _param_rows(d)
     @test Tuple(propertynames(tbl)) == (:edge, :param, :value, :support, :prior)
     # No modifier owns an extra parameter here, so the extra-parameter hook is
     # empty and no `:thin` row appears (the table matches the plain per-param
@@ -1101,7 +1156,25 @@ end
     @test :thin ∉ tbl.param
 end
 
+@testitem "composed_to_table guards a leaf with vector parameters" begin
+    using Distributions
+
+    # A Categorical leaf's own parameter is a probability Vector, not a
+    # scalar; composing and scoring it stays fine, only the table walk (which
+    # emits one scalar row per parameter) is undefined for it.
+    tree = compose(
+        (
+            onset_admit = Categorical([0.3, 0.3, 0.4]),
+            admit_death = Gamma(2.0, 1.0),
+        )
+    )
+    @test logpdf(tree, [1, 1.5]) isa Real
+    msg = r"(?=.*Categorical)(?=.*scalar)"
+    @test_throws msg composed_to_table(tree)
+end
+
 @testitem "equality: structural for chains, name-sensitive for Resolve" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     a = Sequential((Gamma(2.0, 1.0), Normal(0.0, 1.0)), (:x, :y))
@@ -1116,6 +1189,8 @@ end
 end
 
 @testitem "type-parameterised names: accessors and runtime-Vector names" begin
+    using ComposedDistributions: Sequential, Parallel, Resolve, Compete, Choose
+    using ComposedDistributions: pool
     using Distributions
     import ComposedDistributions: component_names, shared_tag, pool_group,
         pool_noncentred, rewrap_leaf
@@ -1170,20 +1245,23 @@ end
 end
 
 @testitem "Shared / tie: one free parameter across branches" begin
+    using ComposedDistributions: tie
+    using ComposedDistributions: _param_rows
     using Distributions
 
     inc = shared(:inc, Gamma(2.0, 1.0))
-    @test ComposedDistributions._shared_tag(inc) == :inc
+    @test ComposedDistributions.shared_tag(inc) == :inc
     @test logpdf(inc, 1.5) ≈ logpdf(Gamma(2.0, 1.0), 1.5)  # transparent
     d = compose((a = Gamma(2.0, 1.0), b = Gamma(2.0, 1.0)))
     tied = tie(d, :a, :b; name = :g)
     # The tied leaves are inventoried once under the tag.
-    @test unique(params_table(tied).edge) == [:g]
+    @test unique(_param_rows(tied).edge) == [:g]
 end
 
 @testitem "observed_distribution / convolve interop" begin
+    using ComposedDistributions: Sequential, Parallel
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -1203,16 +1281,13 @@ end
     )
 end
 
-@testitem "ConvolvedDistributions surface is no longer re-exported (#228)" begin
-    # #139 re-exported these names so a downstream sat on ComposedDistributions
-    # alone; #228 dropped the re-export (own package boundary, own `using`).
-    # `Base.isexported` (not `isdefined`) is the right check: `convolve_series`/
-    # `Difference`/`Convolved`/`convolved`/`GaussLegendre`/`integrate` stay
-    # defined internally (this package extends/constructs them), just no
-    # longer exported, which is what a downstream `using ComposedDistributions`
-    # actually sees.
+@testitem "ConvolvedDistributions surface is not re-exported" begin
+    using ConvolvedDistributions: ConvolvedDistributions
+
+    # ConvolvedDistributions is its own package boundary with its own `using`.
+    # `convolve_series` is not forwarded either (timeseries convolution
+    # belongs in ComposableRecurrences.jl).
     @test !Base.isexported(ComposedDistributions, :convolved)
-    @test !Base.isexported(ComposedDistributions, :convolve_series)
     @test !Base.isexported(ComposedDistributions, :integrate)
     @test !Base.isexported(ComposedDistributions, :gl_integrate)
     @test !Base.isexported(ComposedDistributions, :GaussLegendre)
@@ -1222,13 +1297,33 @@ end
     @test !Base.isexported(ComposedDistributions, :Difference)
     # Genuinely gone (not merely unexported): dropped from the internal
     # import entirely since CD never constructs/extends them itself.
+    @test !isdefined(ComposedDistributions, :convolve_series)
     @test !isdefined(ComposedDistributions, :gl_integrate)
     @test !isdefined(ComposedDistributions, :AbstractSolverMethod)
     @test !isdefined(ComposedDistributions, :AnalyticalSolver)
     @test !isdefined(ComposedDistributions, :NumericSolver)
+    @test !isdefined(ConvolvedDistributions, :convolve_series)
+end
+
+@testitem "Compete _HazardCauseDelay direct pdf/cdf and support" begin
+    using Distributions
+
+    c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    d1 = ComposedDistributions._HazardCauseDelay(c, 1)
+    d2 = ComposedDistributions._HazardCauseDelay(c, 2)
+    @test minimum(d1) == minimum(c)
+    @test maximum(d1) == maximum(c)
+    @test insupport(d1, 1.0)
+    @test !insupport(d1, -0.5)
+    @test isfinite(logpdf(d1, 1.0))
+    @test pdf(d1, 1.0) ≈ exp(logpdf(d1, 1.0))
+    @test cdf(d1, 0.0) == 0.0
+    @test 0.0 < cdf(d1, 2.0) < 1.0
+    @test cdf(d1, 50.0) + cdf(d2, 50.0) ≈ 1.0 atol = 1.0e-6
 end
 
 @testitem "Monte-Carlo: chain rand mean matches analytic mean" begin
+    using ComposedDistributions: Sequential
     using Distributions, Random
 
     s = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
@@ -1242,15 +1337,17 @@ end
 end
 
 @testitem "leaf_ctor: a leaf whose params are not its native ctor args" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions
 
     # A moment-parameterised leaf: it reports a mean and a standard deviation as
-    # its parameters and evaluates through the LogNormal those moments imply. Its
-    # family is a type parameter, so the bare `MomentLeaf` UnionAll cannot be
-    # called positionally — this is exactly the leaf shape that the hard-coded
-    # `Base.typename(typeof(inner)).wrapper` reconstruction could not rebuild.
+    # its parameters and evaluates through the LogNormal those moments imply.
+    # Its family is a type parameter, so the bare `MomentLeaf` UnionAll cannot
+    # be called positionally — this is exactly the leaf shape that the
+    # hard-coded `Base.typename(typeof(inner)).wrapper` reconstruction could not
+    # rebuild.
     struct MomentLeaf{D} <: ContinuousUnivariateDistribution
         vals::Tuple{Float64, Float64}
     end
@@ -1284,8 +1381,9 @@ end
     leaf = MomentLeaf{LogNormal}((8.0, 2.0))
     tree = sequential(:onset_admit => leaf, :admit_death => Gamma(2.0, 1.0))
 
-    # params_table reports the moments, not the LogNormal's native (mu, sigma).
-    tbl = params_table(tree)
+    # composed_to_table reports the moments, not the LogNormal's native (mu,
+    # sigma).
+    tbl = composed_to_table(tree)
     @test :mean in tbl.param
     @test :sd in tbl.param
     @test :mu ∉ tbl.param
@@ -1297,7 +1395,7 @@ end
     bumped = update(
         tree, (
             onset_admit = (mean = 10.0, sd = 3.0),
-            admit_death = (shape = 2.0, scale = 1.0),
+            admit_death = (alpha = 2.0, theta = 1.0),
         )
     )
     @test params(bumped).onset_admit == (10.0, 3.0)
@@ -1329,7 +1427,7 @@ end
         trunc_tree,
         (
             onset_admit = (mean = 10.0, sd = 3.0),
-            admit_death = (shape = 2.0, scale = 1.0),
+            admit_death = (alpha = 2.0, theta = 1.0),
         )
     )
     # A truncated leaf reports its inner params followed by its bounds: the
@@ -1347,8 +1445,322 @@ end
     collapsed = update(
         u_tree, (
             onset_admit = (mean = 9.0, sd = 2.5),
-            admit_death = (shape = 2.0, scale = 1.0),
+            admit_death = (alpha = 2.0, theta = 1.0),
         )
     )
     @test params(collapsed).onset_admit == (9.0, 2.5)
+end
+
+@testitem "get_dist: single-layer peel drives the read-through hooks" begin
+    using Distributions, ComposedDistributions
+
+    # A plain leaf's inner is itself, so peeling is the identity.
+    gamma = Gamma(2.0, 1.0)
+    @test ComposedDistributions._peel(gamma) === gamma
+    @test ComposedDistributions.free_leaf(gamma) === gamma
+    @test ComposedDistributions.shared_tag(gamma) === nothing
+    @test ComposedDistributions.uncertain_specs(gamma) === nothing
+    @test ComposedDistributions.extra_leaf_params(gamma) == NamedTuple()
+
+    # A Truncated wrapper peels through the new hook to the (un)truncated inner.
+    trunc = truncated(Gamma(2.0, 1.0); upper = 10.0)
+    @test ComposedDistributions.free_leaf(trunc) ===
+        ComposedDistributions.free_leaf(Gamma(2.0, 1.0))
+    @test ComposedDistributions.shared_tag(trunc) === nothing
+
+    # A Shared tag survives the peel via the same generic forward.
+    sh = ComposedDistributions.shared(:inc, Gamma(2.0, 1.0))
+    @test ComposedDistributions._peel(sh) === Gamma(2.0, 1.0)
+    @test ComposedDistributions.shared_tag(sh) === :inc
+    @test ComposedDistributions.free_leaf(sh) === Gamma(2.0, 1.0)
+
+    # Nested wrappers peel through every stored layer.
+    nested = truncated(
+        ComposedDistributions.shared(:x, Gamma(2.0, 1.0));
+        upper = 10.0
+    )
+    @test ComposedDistributions.free_leaf(nested) === Gamma(2.0, 1.0)
+    @test ComposedDistributions.shared_tag(nested) === :x
+end
+
+@testitem "rebuild_leaf: reconstruction split from tie identity" begin
+    using ComposedDistributions: event, tie
+    using ComposedDistributions: update
+    using Distributions
+    using ComposedDistributions
+
+    # A family-in-a-type-parameter leaf, `leaf_ctor`'s motivating shape: the
+    # bare UnionAll cannot rebuild positionally, since `D` is not implied by
+    # the field values. `rebuild_leaf` is an ordinary method with no
+    # egal-stability contract, so overriding only it (not `leaf_ctor`) is
+    # enough to make the leaf reconstructible.
+    struct FamLeaf{D} <: ContinuousUnivariateDistribution
+        a::Float64
+        b::Float64
+    end
+
+    native(d::FamLeaf{Gamma}) = Gamma(d.a, d.b)
+
+    Distributions.params(d::FamLeaf) = (d.a, d.b)
+    Distributions.logpdf(d::FamLeaf, x::Real) = logpdf(native(d), x)
+    Distributions.cdf(d::FamLeaf, x::Real) = cdf(native(d), x)
+    Distributions.quantile(d::FamLeaf, q::Real) = quantile(native(d), q)
+    Base.minimum(::FamLeaf) = 0.0
+    Base.maximum(::FamLeaf) = Inf
+
+    function ComposedDistributions.rebuild_leaf(
+            ::FamLeaf{D},
+            vals::Tuple
+        ) where {D}
+        return FamLeaf{D}(vals[1], vals[2])
+    end
+
+    # Why the hook is needed: `D` isn't implied by the field values, so the
+    # bare UnionAll cannot be called positionally.
+    @test_throws MethodError FamLeaf(2.0, 1.0)
+
+    leaf = FamLeaf{Gamma}(2.0, 1.0)
+    tree = sequential(:onset_admit => leaf, :admit_death => Gamma(2.0, 1.0))
+
+    # `update` rebuilds through `rebuild_leaf`, not the default `leaf_ctor`
+    # (which would MethodError on the bare UnionAll).
+    bumped = update(
+        tree,
+        (
+            onset_admit = (a = 3.0, b = 1.5),
+            admit_death = (alpha = 2.0, theta = 1.0),
+        )
+    )
+    @test params(event(bumped, :onset_admit)) == (3.0, 1.5)
+
+    # `reconstruct` composes `unflatten` then `update` (this change touches
+    # nothing in codec_gen.jl), so it inherits the same split: an unrelated
+    # leaf carries the one estimated parameter, and the fixed `FamLeaf` still
+    # has to round-trip through `rebuild_leaf` on every collapse.
+    tree2 = sequential(
+        :onset_admit => leaf,
+        :admit_death => uncertain(
+            Gamma(2.0, 1.0);
+            alpha = LogNormal(log(2.0), 0.2)
+        )
+    )
+    rebuilt = ComposedDistributions.reconstruct(tree2, [3.0])
+    @test params(event(rebuilt, :onset_admit)) == params(leaf)
+    @test params(event(rebuilt, :admit_death)) == (3.0, 1.0)
+
+    # `leaf_signature` -- not `leaf_ctor` -- is what `tie` groups by; its
+    # default is `(leaf_ctor(leaf), leaf_param_names(leaf))`, so two
+    # structurally identical leaves still tie into one group.
+    twin = sequential(
+        :a => FamLeaf{Gamma}(2.0, 1.0),
+        :b => FamLeaf{Gamma}(2.0, 1.0)
+    )
+    tied = tie(twin, :a, :b; name = :g)
+    tied_table = composed_to_table(tied)
+    tied_param_edges = tied_table.edge[findall(==(:param), tied_table.role)]
+    @test unique(tied_param_edges) == [:g]
+end
+
+@testitem "rebuild_leaf and leaf_signature peel wrapper layers" begin
+    using ComposedDistributions: event, tie
+    using ComposedDistributions: update
+    using Distributions
+    using ComposedDistributions
+
+    # Same family-in-a-type-parameter shape as the sibling testitem, but
+    # exercised through `truncated`/`uncertain` wrappers. `_update_leaf` is
+    # always called with the OUTER leaf, so `rebuild_leaf`'s default must peel
+    # to the leaf that carries the override, rather than re-entering
+    # `leaf_ctor`'s (unrelated) default peeling.
+    struct WrapFamLeaf{D} <: ContinuousUnivariateDistribution
+        a::Float64
+        b::Float64
+    end
+
+    native(d::WrapFamLeaf{Gamma}) = Gamma(d.a, d.b)
+
+    Distributions.params(d::WrapFamLeaf) = (d.a, d.b)
+    Distributions.logpdf(d::WrapFamLeaf, x::Real) = logpdf(native(d), x)
+    Distributions.cdf(d::WrapFamLeaf, x::Real) = cdf(native(d), x)
+    Distributions.quantile(d::WrapFamLeaf, q::Real) = quantile(native(d), q)
+    Base.minimum(::WrapFamLeaf) = 0.0
+    Base.maximum(::WrapFamLeaf) = Inf
+
+    function ComposedDistributions.rebuild_leaf(
+            ::WrapFamLeaf{D},
+            vals::Tuple
+        ) where {D}
+        return WrapFamLeaf{D}(vals[1], vals[2])
+    end
+
+    leaf = WrapFamLeaf{Gamma}(2.0, 1.0)
+
+    # `update` through `truncated`: without peeling, `rebuild_leaf` falls
+    # back to `leaf_ctor(leaf)(vals...)`, which re-enters the default
+    # `leaf_ctor` recursion and tries to call the bare `WrapFamLeaf`
+    # positionally -- a `MethodError`, since `D` is not implied by the values.
+    trunc_tree = sequential(
+        :onset_admit => truncated(leaf; upper = 10.0),
+        :admit_death => Gamma(2.0, 1.0)
+    )
+    trunc_bumped = update(
+        trunc_tree,
+        (
+            onset_admit = (a = 3.0, b = 1.5),
+            admit_death = (alpha = 2.0, theta = 1.0),
+        )
+    )
+    @test params(
+        ComposedDistributions.free_leaf(
+            event(trunc_bumped, :onset_admit)
+        )
+    ) == (3.0, 1.5)
+
+    # `reconstruct` on an `uncertain`-wrapped leaf: the fitting path this
+    # split exists to unblock.
+    unc_tree = sequential(
+        :onset_admit => uncertain(
+            leaf;
+            a = LogNormal(log(2.0), 0.2)
+        ),
+        :admit_death => Gamma(2.0, 1.0)
+    )
+    unc_rebuilt = ComposedDistributions.reconstruct(unc_tree, [3.0])
+    @test params(event(unc_rebuilt, :onset_admit)) == (3.0, 1.0)
+
+    # `leaf_signature`'s default has the same peel-through requirement: an
+    # override on the inner leaf must still be consulted through a wrapper, so
+    # a `tie` that is rejected unwrapped is rejected the same way wrapped.
+    # The family half is routed through the inner leaf's own signature; the
+    # parameter-name half stays the OUTER leaf's `leaf_param_names`, so a
+    # modifier wrapper's `extra_leaf_params` names are not silently dropped.
+    struct SigLeaf <: ContinuousUnivariateDistribution
+        a::Float64
+        variant::Symbol
+    end
+    Distributions.params(d::SigLeaf) = (d.a,)
+    Distributions.logpdf(d::SigLeaf, x::Real) = logpdf(Normal(d.a, 1.0), x)
+    Distributions.cdf(d::SigLeaf, x::Real) = cdf(Normal(d.a, 1.0), x)
+    Distributions.quantile(d::SigLeaf, q::Real) = quantile(Normal(d.a, 1.0), q)
+    Base.minimum(::SigLeaf) = -Inf
+    Base.maximum(::SigLeaf) = Inf
+
+    # The identity half depends on `variant`, not `a`: two `SigLeaf`s of the
+    # same Julia type, with different field values, can still be
+    # parameter-incompatible, and the default `(leaf_ctor(leaf),
+    # leaf_param_names(leaf))` signature (same type, same names) could not
+    # tell them apart. This is the genuine delegation test: if `tie` stopped
+    # calling `leaf_signature` (e.g. `_tie_signature` reverted to computing
+    # `leaf_ctor`/`leaf_param_names` directly), this override would never be
+    # consulted and both calls below would wrongly succeed.
+    ComposedDistributions.leaf_signature(d::SigLeaf) = (
+        d.variant, ComposedDistributions.leaf_param_names(d),
+    )
+
+    bare_tree = sequential(
+        :a => SigLeaf(1.0, :left),
+        :b => SigLeaf(1.0, :right)
+    )
+    @test_throws ArgumentError tie(bare_tree, :a, :b; name = :g)
+
+    wrapped_tree = sequential(
+        :a => truncated(SigLeaf(1.0, :left); upper = 5.0),
+        :b => truncated(SigLeaf(1.0, :right); upper = 5.0)
+    )
+    @test_throws ArgumentError tie(wrapped_tree, :a, :b; name = :g)
+end
+
+@testitem "occurrence_probability: the shared generic on trees" begin
+    using Distributions
+    import ModifiedDistributions
+    using ConvolvedDistributions: ConvolvedDistributions
+
+    # Composed extends ConvolvedDistributions' generic, still exported here.
+    @test occurrence_probability ===
+        ConvolvedDistributions.occurrence_probability
+    @test ConvolvedDistributions.get_dist(shared(:s, Gamma(2.0, 1.0))) ==
+        Gamma(2.0, 1.0)
+    @test ConvolvedDistributions.get_dist_recursive(
+        shared(:s, truncated(Gamma(2.0, 1.0); upper = 10.0))
+    ) == Gamma(2.0, 1.0)
+
+    node = resolve(:a => (Gamma(1.0, 1.0), 0.4), :none => (no_event(), 0.6))
+    @test occurrence_probability(node) ≈ 0.4
+    @test occurrence_probability(no_event()) == 0.0
+    @test occurrence_probability(shared(:s, node)) ≈ 0.4
+    # A branch whose delay is itself defective occurs with its probability
+    # times the delay's own occurrence probability.
+    gated = ModifiedDistributions.gate(Gamma(2.0, 1.0), 0.0, 3.0)
+    q = occurrence_probability(gated)
+    @test q < 1
+    mixed = resolve(:a => (gated, 0.3), :b => (Gamma(1.0, 1.0), 0.7))
+    @test occurrence_probability(mixed) ≈ 0.3 * q + 0.7
+    # Thinned causes are defective, so a race of them may not fire.
+    thinned = compete(
+        :a => ModifiedDistributions.thin(Gamma(2.0, 1.0), 0.6),
+        :b => ModifiedDistributions.thin(Gamma(1.0, 1.0), 0.5)
+    )
+    @test occurrence_probability(thinned) ≈ 1 - 0.4 * 0.5
+    # A chain's terminal event occurs only if every step's does.
+    chain = sequential(:a_b => Gamma(2.0, 1.0), :outcome => node)
+    @test occurrence_probability(chain) ≈ 0.4
+    @test occurrence_probability(Gamma(2.0, 1.0)) == 1.0
+    @test_throws ArgumentError occurrence_probability(
+        parallel(:a => Gamma(1.0, 1.0), :b => node)
+    )
+    @test_throws ArgumentError occurrence_probability(
+        choose(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0))
+    )
+    # An uncertain leaf unwraps to its template, whose occurrence it reports.
+    unsure = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
+    @test ConvolvedDistributions.get_dist(unsure) == Gamma(2.0, 1.0)
+    @test occurrence_probability(unsure) == 1.0
+    unsure_node = uncertain(node; branch_probs = Dirichlet([1.0, 1.0]))
+    @test occurrence_probability(unsure_node) ≈ 0.4
+end
+
+@testitem "a tree built from delays of one type infers" begin
+    using Distributions
+
+    builders = (
+        θ -> sequential(:o_a => Exponential(θ[1]), :a_d => Exponential(θ[2])),
+        θ -> sequential((o_a = Exponential(θ[1]), a_d = Exponential(θ[2]))),
+        θ -> parallel(:o_a => Exponential(θ[1]), :o_d => Exponential(θ[2])),
+        θ -> compose((o_a = Exponential(θ[1]), o_d = Exponential(θ[2]))),
+        θ -> choose(:a => Exponential(θ[1]), :d => Exponential(θ[2])),
+        θ -> compete(:a => Exponential(θ[1]), :d => Exponential(θ[2])),
+    )
+    for build in builders
+        @test @inferred(build([1.0, 2.0])) == build([1.0, 2.0])
+    end
+    # So the score of a record in a function of the parameters does too.
+    record = (o = 0.0, a = 2.0, d = 5.0, interval = 1.0)
+    score(build, θ, record) = logpdf(build(θ), record)
+    for build in builders[1:4]
+        @test @inferred(score(build, [1.0, 2.0], record)) isa Float64
+    end
+end
+
+@testitem "sequential/parallel infer a concrete delay tuple" begin
+    using ComposedDistributions: Sequential, Parallel
+    using Distributions
+
+    # The steps are mapped, not collected through an untyped array, so the
+    # delay tuple's type is known to the compiler (Enzyme traces it).
+    args = typeof((:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)))
+    delays = Tuple{Gamma{Float64}, LogNormal{Float64}}
+    @test Base.infer_return_type(sequential, args) <: Sequential{<:Any, delays}
+    @test Base.infer_return_type(parallel, args) <: Parallel{<:Any, delays}
+end
+
+@testitem "a bug in a delay is not hidden" begin
+    using ComposedDistributions, Distributions, Test
+    using ComposedDistributions: _try_or
+
+    # What a delay cannot give has a stand-in; a mistake in its code does not.
+    @test _try_or(() -> std(:not_a_delay), 1.0) == 1.0
+    @test _try_or(() -> error("gave up"), 1.0) == 1.0
+    @test _try_or(() -> throw(DomainError(1)), 1.0) == 1.0
+    @test_throws UndefVarError _try_or(() -> not_defined_anywhere, 1.0)
+    @test_throws BoundsError _try_or(() -> [1.0][2], 1.0)
 end

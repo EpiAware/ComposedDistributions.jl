@@ -1,50 +1,29 @@
-# Distribution-level elapsed-distance accessors over a named chain.
-#
-# `elapsed_between` returns the LAW of the elapsed distance between two named
-# events of a `Sequential` chain as an ordinary univariate distribution (the
-# convolution of the intervening steps), the distribution-level counterpart to
-# the sample-level difference of two event positions. It is NOT `difference`:
-# two events on one chain descend from a SHARED origin, so their absolute
-# positions are not independent and a plain `difference` of the two totals would
-# double-count the shared leading steps and give the wrong law (#274). Instead
-# the elapsed distance is exactly the convolution of the steps strictly between
-# the two events.
-#
-# This reads the public `convolved` verb and the chain's `event_names`/observed
-# leaves; it does not touch the convolution-layer internals. The event ->
-# leaf-prefix mapping mirrors the cumulative-prefix logic in
-# `convolved_interop.jl` (`_event_prefix_delay`) rather than calling it, so the
-# elapsed accessor does not couple to that file; if the two later diverge, that
-# is convolution-layer migration cleanup.
+# The law of the time between two named events of a tree.
 
-@doc "
+@doc """
 
-Distribution of the elapsed distance between two named events of a chain.
+Distribution of the time between two named events of a tree.
 
-`elapsed_between(chain, from, to)` returns the LAW of the elapsed distance from
-event `from` to event `to` on a [`Sequential`](@ref) chain, as an ordinary
-univariate distribution: the convolution of the steps strictly between the two
-events. `elapsed_between(chain, to)` is the common origin-to-`to` form (the
-convolution of the chain prefix up to `to`).
+`elapsed_between(tree, from, to)` returns the law of the time from event `from`
+to event `to` as a univariate distribution.
+`elapsed_between(tree, to)` measures from the tree's first event.
 
-This is the distribution-level counterpart to the sample-level difference of two
-event positions, and is deliberately NOT [`difference`](@ref): two events on one
-chain descend from a shared origin, so their absolute positions are not
-independent and `difference(chain, chain)` would double-count the shared leading
-steps. `elapsed_between` convolves only the intervening steps, so it is the
-correct same-chain law. The result discretises and composes like any other
-univariate component, and recomputes when an upstream step's parameters change.
+When `from` comes before `to` on one path, the time is the sum of the delays
+between them.
+When they are on different branches of a [`Parallel`](@ref), it is the
+difference of the two totals from the last event the branches share, and it can
+be negative.
+Delays before that shared event cancel, so they are left out.
 
-Only a plain continuous chain (every step a delay leaf or a nested plain chain,
-no branching) has a single elapsed-distance law between two of its events; a
-chain with a branching step, or a pair whose ordering has no single scalar law,
-is rejected with a clear error. An uncertain-leaf chain must be pinned with
-[`update`](@ref) first, as the template density is not the marginal.
+It throws an `ArgumentError` when `to` is not after `from`, when either event is
+an outcome of a branching node or follows one, and when the tree has
+[`uncertain`](@ref) leaves, whose parameters should be set with [`update`](@ref)
+first.
 
 # Arguments
-- `chain`: a [`Sequential`](@ref) chain.
-- `from`: the earlier event name (origin-to-`to` form omits it).
-- `to`: the later event name.
+- `tree`: a [`Sequential`](@ref) or [`Parallel`](@ref) tree.
+- `from`: the name of the event to measure from.
+- `to`: the name of the event to measure to.
 
 # Examples
 ```jldoctest
@@ -67,96 +46,156 @@ mean(law0)
 3.7860384307500734
 ```
 
+Between two branches: the time from report to death.
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+tree = compose((
+    onset_report = Gamma(2.0, 1.0),
+    onset_death = Gamma(4.0, 2.0)))
+
+mean(elapsed_between(tree, :report, :death))
+
+# output
+
+6.0
+```
+
 # See also
-- [`convolved`](@ref): the chain-step convolution this returns.
-- [`event_names`](@ref): the chain's event names, the valid selectors.
-- [`difference`](@ref): the difference of two INDEPENDENT observed totals.
-"
+- `ConvolvedDistributions.convolved` and [`difference`](@ref): the sum and the
+  difference this returns.
+- [`event_names`](@ref): the event names of the tree.
+"""
 function elapsed_between end
 
-# origin -> `to`.
-function elapsed_between(chain::Sequential, to::Symbol)
-    return _elapsed_between(chain, nothing, to)
+const _Tree = Union{Sequential, Parallel}
+
+Base.@constprop :aggressive function elapsed_between(tree::_Tree, to::Symbol)
+    return elapsed_between(tree, first(event_names(tree)), to)
 end
 
-# `from` -> `to`.
-function elapsed_between(chain::Sequential, from::Symbol, to::Symbol)
-    return _elapsed_between(chain, from, to)
+# Which delays to add is read from the type of the tree, so with literal event
+# names the type of the result is known.
+Base.@constprop :aggressive function elapsed_between(
+        tree::_Tree, from::Symbol, to::Symbol
+    )
+    has_uncertain(tree) && throw(
+        ArgumentError(
+            "cannot read the time between events of a tree with uncertain " *
+                "leaves; set the parameters with `update(tree, params)` first"
+        )
+    )
+    has_varying(tree) && _unresolved_varying_error(tree, elapsed_between)
+    before, after = _elapsed_paths(typeof(tree), from, to)
+    before isa Tuple && after isa Tuple && !isempty(after) ||
+        _throw_no_elapsed(tree, from, to)
+    leaves = _tree_leaves(tree)
+    total = _path_total(leaves, Val(after))
+    isempty(before) && return total
+    return difference(total, _path_total(leaves, Val(before)))
 end
 
-# A non-chain operand has no per-event elapsed layout; name the way forward.
-function elapsed_between(d::Parallel, args::Symbol...)
+function elapsed_between(d, ::Symbol, ::Symbol...)
     throw(
         ArgumentError(
-            "elapsed_between needs a Sequential chain; a Parallel has several " *
-                "independent endpoints and no single elapsed-distance law between two " *
-                "events. Take the branch chain first, e.g. " *
-                "`elapsed_between(event(d, name), from, to)`"
+            "elapsed_between needs a `sequential` or `parallel` tree with " *
+                "named events; got a $(nameof(typeof(d)))"
         )
     )
 end
 
-function elapsed_between(d::Choose, args::Symbol...)
+@noinline function _throw_no_elapsed(tree, from, to)
+    enames = event_names(tree)
+    for name in (from, to)
+        path = _event_path(typeof(tree), name)
+        path === missing && throw(
+            ArgumentError(
+                "elapsed_between: $(repr(name)) is not an event of this " *
+                    "tree; the events in order are $(collect(enames))"
+            )
+        )
+        path === nothing && throw(
+            ArgumentError(
+                "elapsed_between: $(repr(name)) is an outcome of a " *
+                    "branching node, or follows one, so its time has no " *
+                    "single law; use `outcome_time` for the time of an outcome"
+            )
+        )
+    end
     throw(
         ArgumentError(
-            "elapsed_between needs a Sequential chain; a Choose's active " *
-                "alternative is data-selected, so two events on different " *
-                "alternatives have no single scalar elapsed law. Take the chosen " *
-                "alternative first, e.g. `elapsed_between(event(d, :index), from, to)`"
+            "elapsed_between: `from` ($(repr(from))) must come before `to` " *
+                "($(repr(to))), or be on another branch; the events in order " *
+                "are $(collect(enames))"
         )
     )
 end
 
-function elapsed_between(d, ::Symbol, args::Symbol...)
-    throw(
-        ArgumentError(
-            "elapsed_between needs a Sequential chain of named steps; got a " *
-                "$(nameof(typeof(d)))"
-        )
-    )
+function _path_total(leaves, ::Val{path}) where {path}
+    length(path) == 1 && return leaves[only(path)]
+    return convolved(map(i -> leaves[i], path))
 end
 
-function _elapsed_between(chain::Sequential, from, to::Symbol)
-    has_uncertain(chain) && throw(
-        ArgumentError(
-            "cannot read an elapsed-distance law on a chain with uncertain " *
-                "leaves; pin the parameters with `update(tree, params)` first"
-        )
-    )
-    leaves = _observed_leaves(chain.components)
-    enames = event_names(chain)
-    # The flat events are `(origin, target_1, ..., target_k)`, one target per
-    # observed delay leaf, so a plain chain has exactly one more event than
-    # leaves; a branching step breaks that one-to-one line-up.
-    length(enames) == length(leaves) + 1 || throw(
-        ArgumentError(
-            "elapsed_between needs a plain continuous chain (every step a delay " *
-                "leaf, no branching); this chain's events $(collect(enames)) do not " *
-                "line up one-to-one with its delay steps"
-        )
-    )
-    to_idx = _elapsed_event_index(enames, to)
-    from_idx = from === nothing ? 1 : _elapsed_event_index(enames, from)
-    from_idx < to_idx || throw(
-        ArgumentError(
-            "elapsed_between: `from` ($(repr(from === nothing ? enames[1] : from)))" *
-                " must come strictly before `to` ($(repr(to))) in the chain; the " *
-                "events in order are $(collect(enames))"
-        )
-    )
-    slice = leaves[from_idx:(to_idx - 1)]
-    return length(slice) == 1 ? only(slice) : convolved(slice)
+# The delays of a tree in the order the walk below numbers them. A branching
+# node takes one place.
+_tree_leaves(d::_Tree) = _flat_tree_leaves(d.components...)
+_tree_leaves(d) = (d,)
+_flat_tree_leaves() = ()
+function _flat_tree_leaves(c, rest...)
+    return (_tree_leaves(c)..., _flat_tree_leaves(rest...)...)
 end
 
-# The flat position of a named event, erroring clearly (with the valid events)
-# when the name is not one of the chain's events.
-function _elapsed_event_index(enames::Tuple, name::Symbol)
-    idx = findfirst(==(name), enames)
-    idx === nothing && throw(
-        ArgumentError(
-            "elapsed_between: $(repr(name)) is not an event of this chain; the " *
-                "events in order are $(collect(enames))"
-        )
-    )
-    return idx
+# The numbers of the delays from the last event two events share to each.
+Base.@assume_effects :foldable function _elapsed_paths(
+        ::Type{T}, from::Symbol, to::Symbol
+    ) where {T}
+    before, after = _event_path(T, from), _event_path(T, to)
+    before isa Tuple && after isa Tuple || return before, after
+    shared = 0
+    for (x, y) in zip(before, after)
+        x === y || break
+        shared += 1
+    end
+    return before[(shared + 1):end], after[(shared + 1):end]
+end
+
+# The numbers of the delays from the first event to `name`: `missing` when it is
+# not an event, and `nothing` when a branching node is on the way.
+Base.@assume_effects :foldable function _event_path(
+        ::Type{T}, name::Symbol
+    ) where {T}
+    i = findfirst(==(name), _event_names_of(T))
+    i === nothing && return missing
+    paths = Any[()]
+    _walk_paths!(paths, Ref(0), T, ())
+    return paths[i]
+end
+
+# Add the path of each event below a node of type `T`, in the order of
+# `event_names`, and return the path a following step continues from.
+function _walk_paths!(paths, count, ::Type{T}, path) where {T <: Sequential}
+    for C in _child_types(T)
+        path = _walk_paths!(paths, count, C, path)
+    end
+    return path
+end
+function _walk_paths!(paths, count, ::Type{T}, path) where {T <: Parallel}
+    foreach(C -> _walk_paths!(paths, count, C, path), _child_types(T))
+    return path
+end
+function _walk_paths!(
+        paths, count, ::Type{T}, path
+    ) where {T <: Union{AbstractOneOf, Choose}}
+    count[] += 1
+    names = Symbol[]
+    _walk_edge!(names, :outcome, T, :origin, Ref(0))
+    append!(paths, map(_ -> nothing, names))
+    return nothing
+end
+function _walk_paths!(paths, count, ::Type, path)
+    count[] += 1
+    here = path === nothing ? nothing : (path..., count[])
+    push!(paths, here)
+    return here
 end

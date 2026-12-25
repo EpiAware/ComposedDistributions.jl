@@ -1,144 +1,119 @@
 # # [Competing outcomes: resolve versus compete](@id competing-outcomes)
 #
-# ## Introduction
+# A patient's path often ends in one of several outcomes, such as death or recovery.
+# There are two ways to say which one happens.
 #
-# A natural history often ends in one of several mutually exclusive outcomes: a
-# case recovers or dies, an infection is detected or missed.
-# ComposedDistributions expresses this as a one_of node and offers two flavours
-# that differ in where the outcome split comes from.
-# [`resolve`](@ref) sets the split as fixed probabilities; [`compete`](@ref)
-# derives it from racing hazards, so which outcome occurs is coupled to when.
-#
-# This tutorial builds both over the same two outcomes and shows when to reach
-# for each.
-# It builds on [Composing distributions](@ref composing-distributions).
-#
-# | Modelling concept | Composed primitive |
-# |---|---|
-# | one outcome by a fixed probability | a [`resolve`](@ref) node |
-# | rival risks, which-and-when hazard-driven | a [`compete`](@ref) node |
-# | an event that only sometimes occurs | a no-event [`resolve`](@ref) branch |
-# | an outcome that continues into a further chain | a resolve outcome holding a subtree |
+# - [`resolve`](@ref): each outcome has a probability that you set, such as a case-fatality ratio.
+# - [`compete`](@ref): the outcomes race, and whichever comes first happens.
 
 using ComposedDistributions
 using Distributions
 using Random
+using AlgebraOfGraphics, CairoMakie
 
-# ## Fixed-probability resolution
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+death = Gamma(4.0, 3.0)
+recovery = Gamma(5.0, 2.0)
+
+fixed = resolve(:death => (death, 0.3), :recovery => recovery)
+
+#-
+
+racing = compete(:death => death, :recovery => recovery)
+
+# ## Simulate outcomes
 #
-# [`resolve`](@ref) sets the outcome split directly.
-# A death-versus-recovery split makes the death probability the case-fatality
-# ratio; the last outcome's probability may be omitted as the residual.
+# A draw holds the time of the outcome that happened, and `missing` for the other.
 
-cfr = 0.3
+rand(Xoshiro(1), fixed)
 
-outcome = resolve(
-    :death => (Gamma(1.5, 1.0), cfr),
-    :recover => Gamma(2.0, 1.5)
-)
+# In a race, a slow death is overtaken by recovery, so the deaths that happen are the early ones.
 
-# Its marginal is the time to resolution, whichever outcome occurs.
-
-mean(outcome)
-
-# A bare [`rand`](@ref) draws the full named event record of the outcome that
-# fired (the fired outcome's time present, the rest `missing`), which feeds
-# straight back into `logpdf`.
-
-rand(Xoshiro(1), outcome)
-
-# [`rand`](@ref)`(node; outcome = true)` is the compact `(outcome, time)` pair
-# view of the same draw, so a standalone draw tells you which outcome won.
-
-rand(Xoshiro(1), outcome; outcome = true)
-
-# Over many draws the outcome frequencies match the fixed split.
-
-rng = Xoshiro(42)
-draws = [first(rand(rng, outcome; outcome = true)) for _ in 1:5000]
-count(==(:death), draws) / length(draws)     # ≈ cfr
-
-# ## An outcome that only sometimes occurs
-#
-# A [`NoEvent`](@ref) branch carries the mass of cases that never resolve, so its
-# probability is the residual and a draw of that branch has no event time.
-
-with_survivors = resolve(
-    :death => (Gamma(1.5, 1.0), 0.2),
-    :recover => (Gamma(2.0, 1.5), 0.5), :survive => NoEvent()
-)
-
-# A no-event draw returns a `missing` time.
-
-rand(Xoshiro(4), with_survivors; outcome = true)
-
-# ## Racing hazards
-#
-# [`compete`](@ref) takes bare outcomes with no probabilities: the cause-specific
-# delays race, the first to fire wins, and the split is derived from the hazards.
-
-racing = compete(:death => Gamma(1.5, 1.0), :recover => Gamma(2.0, 1.5))
-
-# The marginal any-event time is the `min` of the racing delays, so its survival
-# is the product of the per-cause survivals.
-
-t = 3.0
-(
-    racing_ccdf = ccdf(racing, t),
-    product_ccdf = ccdf(Gamma(1.5, 1.0), t) * ccdf(Gamma(2.0, 1.5), t),
-)
-
-# Because the split follows from the delays, the death frequency is a consequence
-# of the hazards rather than a set parameter.
-
-race_rng = Xoshiro(2024)
-races = [
-    first(rand(race_rng, racing; outcome = true))
-        for _ in 1:5000
-]
-count(==(:death), races) / length(races)
-
-# ## Which to use
-#
-# Reach for `resolve` when the outcome split is a fixed probability independent
-# of timing, such as a known case-fatality ratio.
-# Reach for `compete` when rival risks act on a shared clock, so the split
-# follows from the delays.
-
-# ## Nesting a resolution in a natural history
-#
-# A one_of node is a valid step in a larger tree, so a chain can end in a
-# resolution: onset, then admission, then a death-versus-recovery outcome.
-
-history = compose(
-    (
-        path = sequential(
-            :onset_admit => LogNormal(1.5, 0.4),
-            :admit_resolve => outcome
-        ),
+function outcomes(node, label; n = 5000)
+    draws = [rand(Xoshiro(i), node; outcome = true) for i in 1:n]
+    return (
+        t = last.(draws), outcome = string.(first.(draws)),
+        node = fill(label, n),
     )
+end
+draw(
+    (
+        data(outcomes(fixed, "resolve")) + data(outcomes(racing, "compete"))
+    ) *
+        mapping(
+        :t => "Time to outcome (days)", color = :outcome => "", stack = :outcome,
+        col = :node => presorted
+    ) *
+        histogram(; bins = 0:1:35);
+    axis = (ylabel = "Patients",)
 )
 
-event_names(history)
-
-# A draw fills the origin, the admission, and the resolution.
-
-rand(Xoshiro(1), history)
-
-# ## Summary
+# ## What a treatment changes
 #
-# - [`resolve`](@ref) sets the outcome split as fixed probabilities; a
-#   [`NoEvent`](@ref) branch carries cases that never resolve.
-# - [`compete`](@ref) derives the split from racing hazards, coupling which
-#   outcome occurs to when.
-# - [`rand`](@ref)`(node; outcome = true)` reads the sampled outcome and time;
-#   the marginal `logpdf` and `mean` treat the node as one time-to-resolution
-#   distribution.
-# - A one_of node nests as a step in a larger composed tree.
+# Suppose a treatment shortens recovery.
+# With `compete` fewer patients die, because more recover first.
+# With `resolve` the share who die stays where you set it.
+
+speed = collect(0.4:0.05:1.6)
+die_if(node) = probs(node).death
+shares = (
+    mean_recovery = repeat(5 .* 2 .* speed, 2),
+    share = [
+        [die_if(compete(:death => death, :recovery => Gamma(5.0, 2s))) for s in speed];
+        [die_if(resolve(:death => (death, 0.3), :recovery => Gamma(5.0, 2s))) for s in speed]
+    ],
+    node = repeat(["compete", "resolve"]; inner = length(speed)),
+)
+draw(
+    data(shares) *
+        mapping(
+        :mean_recovery => "Mean time to recovery (days)",
+        :share => "Share who die", color = :node => ""
+    ) *
+        visual(Lines, linewidth = 2)
+)
+
+# Use `resolve` when you know the split, and `compete` when it should follow from the delays.
+
+# ## A probability to estimate
 #
+# Give the first outcome a `Beta` prior when the split is not known, and leave the second with its delay alone.
+
+unknown = resolve(:death => (death, Beta(3, 7)), :recovery => recovery)
+probs(unknown)
+
+# The probabilities shown are the means of the prior, which allows a wide range of fatality ratios.
+
+risk = 0:0.01:1
+draw(
+    data((; risk, density = pdf.(Beta(3, 7), risk))) *
+        mapping(
+        :risk => "Share who die", :density => "Prior density"
+    ) *
+        visual(Lines, linewidth = 2)
+)
+
+# With more than two outcomes, give each its delay and pass a `Dirichlet` prior.
+
+resolve(
+    :death => death, :recovery => recovery, :transfer => Gamma(2.0, 2.0);
+    branch_probs = Dirichlet([2, 6, 2])
+)
+
+# ## An outcome that may never happen
+#
+# [`no_event`](@ref) is an outcome with no time, for the patients who never have the event.
+
+with_survivors = resolve(:death => (death, 0.3), :survive => no_event())
+rand(Xoshiro(4), with_survivors)
+
+# ## At the end of a longer path
+#
+# Either kind can be the last step of a chain.
+
+sequential(:onset_admit => LogNormal(1.5, 0.4), :admit_outcome => fixed)
+
 # ## Where next
 #
-# - [Composing distributions](@ref composing-distributions) covers all five
-#   composers and the structural edits.
-# - [Delay chains, additive moments, and collapsing](@ref linear-chain) shows the
-#   conjunctive `Sequential` chain in depth.
+# - [Estimating a case fatality ratio in real time](@ref real-time-cfr) fits a `resolve` node to a line list.
+# - [Composing distributions](@ref composing-distributions) covers the other ways to join delays.

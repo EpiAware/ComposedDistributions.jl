@@ -8,7 +8,7 @@
 # hyperparameters, so a data-poor stratum shrinks towards the population while a
 # data-rich one moves freely. It is the middle of the pooling spectrum between
 # `shared`/`tie` (complete pooling, one value everywhere) and independent
-# `uncertain` specs (no pooling, K unlinked values). See issue #78.
+# `uncertain` specs (no pooling, K unlinked values).
 #
 # The population is an ordinary distribution — typically an `uncertain` one, so
 # its free parameters carry their priors through the *existing* uncertain-spec
@@ -41,7 +41,7 @@
 # The shared hyperparameters live at the top level under the group key and are
 # threaded to every member exactly like a `shared` tag's value (see `_update`).
 
-@doc raw"
+@doc raw"""
 A partial-pooling spec: a parameter drawn, across a group of leaves, from one
 shared population distribution.
 
@@ -73,8 +73,8 @@ population).
 - [`pool`](@ref): the public constructor.
 - [`shared`](@ref)/[`tie`](@ref): complete pooling (the tied extreme).
 - [`uncertain`](@ref): builds a population with hyperparameter priors.
-"
-struct Pool{group, noncentred, P <: UnivariateDistribution}
+"""
+struct Pool{group, noncentred, P}
     "The population distribution; its free parameters are the hyperparameters."
     population::P
 end
@@ -83,17 +83,18 @@ end
 # instantiates them directly from the runtime `pool(...)` call, with no
 # call-site change from the field-based constructor.
 function Pool{group, noncentred}(population::P) where {
-        group, noncentred, P <: UnivariateDistribution,
+        group, noncentred, P,
     }
     return Pool{group, noncentred, P}(population)
 end
 
-@doc "
+@doc """
 The pooling-group name (`Symbol`) of a [`Pool`](@ref) spec.
 
 # Examples
 ```jldoctest
 using ComposedDistributions
+using ComposedDistributions: pool
 
 spec = pool(:district)
 ComposedDistributions.pool_group(spec)
@@ -104,16 +105,17 @@ ComposedDistributions.pool_group(spec)
 ```
 
 See also: [`pool_noncentred`](@ref), [`pool`](@ref)
-"
+"""
 pool_group(::Pool{group}) where {group} = group
 
-@doc "
+@doc """
 Whether a [`Pool`](@ref) spec uses the non-centred (location-scale)
 parameterisation.
 
 # Examples
 ```jldoctest
 using ComposedDistributions
+using ComposedDistributions: pool
 
 spec = pool(:district)
 ComposedDistributions.pool_noncentred(spec)
@@ -124,8 +126,10 @@ true
 ```
 
 See also: [`pool_group`](@ref), [`pool`](@ref)
-"
-pool_noncentred(::Pool{group, noncentred}) where {group, noncentred} = noncentred
+"""
+pool_noncentred(::Pool{group, noncentred}) where {
+    group, noncentred,
+} = noncentred
 
 # The default population: a `LogNormal` whose location `mu` and scale `sigma`
 # are both estimated (weakly-informative priors), reparameterised non-centred.
@@ -139,7 +143,7 @@ function _default_pool_population()
     )
 end
 
-@doc raw"
+@doc raw"""
 Declare a parameter partially pooled across the leaves of a `group`, drawn from
 a shared `population` distribution.
 
@@ -148,9 +152,10 @@ a shared `population` distribution.
 
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 uncertain(Gamma(2.0, 1.0);
-    shape = pool(:district,
+    alpha = pool(:district,
         uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0),
             sigma = truncated(Normal(0.0, 1.0); lower = 0.0))))
 
@@ -159,11 +164,11 @@ uncertain(Gamma(2.0, 1.0);
 Uncertain distribution
 Parameters:
   template = Gamma(2.0, 1.0)
-  specs    = (shape = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))),)
+  specs    = (alpha = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))),)
 ```
 
-reading as: *`shape` is partially pooled across the `:district` leaves — each
-district's `shape` is drawn from one shared `LogNormal` population whose
+reading as: *`alpha` is partially pooled across the `:district` leaves — each
+district's `alpha` is drawn from one shared `LogNormal` population whose
 `(mu, sigma)` are estimated.* The `population` is an ordinary distribution;
 build it with [`uncertain`](@ref) so its free parameters carry their priors
 through the same machinery as any uncertain leaf (those become the
@@ -197,13 +202,14 @@ members) comes from sampling the flat priors and rebuilding with
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
-# Three districts' onset->death delays with a partially pooled shape, drawn
+# Three districts' onset->death delays with a partially pooled alpha, drawn
 # from a shared estimated-LogNormal population.
 model = compose((
-    north = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-    east  = uncertain(Gamma(2.0, 1.0); shape = pool(:district)),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:district))))
+    north = uncertain(Gamma(2.0, 1.0); alpha = pool(:district)),
+    east  = uncertain(Gamma(2.0, 1.0); alpha = pool(:district)),
+    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:district))))
 # 2 hyperparameters + 3 latents = 5 estimated parameters.
 ComposedDistributions.flat_dimension(model)
 
@@ -216,19 +222,20 @@ ComposedDistributions.flat_dimension(model)
 - [`Pool`](@ref): the spec type.
 - [`uncertain`](@ref): builds the population with hyperparameter priors.
 - [`shared`](@ref)/[`tie`](@ref): the complete-pooling (tied) extreme.
-"
+"""
 function pool(
         group::Symbol,
-        population::UnivariateDistribution = _default_pool_population();
+        population = _default_pool_population();
         noncentred::Union{Bool, Nothing} = nothing
     )
     ls = _is_location_scale(_population_family(population))
     nc = noncentred === nothing ? ls : noncentred
     (nc && !ls) && throw(
         ArgumentError(
-            "non-centred pooling is only available for a location-scale population " *
-                "(Normal or LogNormal); a $(nameof(_population_family(population))) " *
-                "population must use the centred parameterisation (noncentred = false)"
+            "non-centred pooling is only available for a location-scale " *
+                "population (Normal or LogNormal); a " *
+                "$(nameof(_population_family(population))) population must " *
+                "use the centred parameterisation (noncentred = false)"
         )
     )
     return Pool{group, nc}(population)
@@ -240,13 +247,13 @@ end
 #
 # This asks which family the population is, not how to rebuild it, so it reads
 # the peeled type directly rather than going through `leaf_ctor`. The two are
-# the same for a leaf whose params are its constructor arguments, but a leaf that
-# overrides `leaf_ctor` returns a callable that is not a family: routing this
-# through the hook would make `_is_location_scale` false for such a leaf and
-# silently demote a non-centred pool to a centred one.
-_population_template(pop::UnivariateDistribution) = pop
+# the same for a leaf whose params are its constructor arguments, but a leaf
+# that overrides `leaf_ctor` returns a callable that is not a family: routing
+# this through the hook would make `_is_location_scale` false for such a leaf
+# and silently demote a non-centred pool to a centred one.
+_population_template(pop) = pop
 _population_template(pop::Uncertain) = pop.template
-function _population_family(pop::UnivariateDistribution)
+function _population_family(pop)
     return Base.typename(typeof(free_leaf(_population_template(pop)))).wrapper
 end
 
@@ -278,22 +285,61 @@ _pool_seen_key(group::Symbol) = Symbol("pool.", group)
 # The population reconstructed at a draw of its hyperparameters: an `uncertain`
 # population collapsed at the drawn spec'd values (fixed parameters kept from
 # the template); a plain population is already concrete. Reused by both the
-# non-centred reconstruction (to read `(loc, scale)`) and the centred prior term.
+# non-centred reconstruction (to read `(loc, scale)`) and the centred prior
+# term.
 function _collapse_population(pop::Uncertain, hyper::NamedTuple)
     return _uncertain_leaf(pop.template, hyper)
 end
-_collapse_population(pop::UnivariateDistribution, ::NamedTuple) = pop
+_collapse_population(pop, ::NamedTuple) = pop
 
-# The pattern-match target for the fit-protocol extension's prior
-# translation was settled in issue #212.
-@doc "
+@doc """
+
+Check a composed tree's structural invariants, before fitting or reading it.
+
+Runs every gate in one call: each [`pool`](@ref) group's leaves agree on
+population and parameterisation ([`validate_pool_groups`](@ref)), and no pool
+group, [`shared`](@ref) tag, or top-level edge name collides with one from
+another of those three roles ([`validate_tree_names`](@ref)). Returns `d`, so
+it chains. This is the single entry point a caller wants —
+DistributionsInference gates a tree with it once at log-density construction,
+and `compose(table)` runs the same checks while parsing — the two finer
+verbs remaining for a caller needing one gate without the other.
+
+# Arguments
+- `d`: the composed tree to check.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+tree = compose((onset = Gamma(2.0, 1.0), admit = LogNormal(0.5, 0.4)))
+ComposedDistributions.validate_tree(tree)
+
+# output
+
+Parallel (2 branches)
+├─ onset: Gamma(2.0, 1.0)
+└─ admit: LogNormal(0.5, 0.4)
+```
+
+# See also
+- [`validate_pool_groups`](@ref), [`validate_tree_names`](@ref): the
+  individual gates.
+"""
+function validate_tree(d)
+    validate_pool_groups(d)
+    validate_tree_names(d)
+    return d
+end
+
+@doc """
 The centred latent's prior marker, carried on the `prior` column of a centred
 pooled parameter's row.
 
 It is not a fixed distribution (the population depends on the estimated
 hyperparameters), so DistributionsInference.jl's
-`distribution_to_logdensity`/`logdensity` scores it separately
-([`_pool_centred_logprior`](@ref)) and skips it in the fixed per-row prior
+`to_logdensity`/`logdensity` scores it separately
+([`pool_centred_logprior`](@ref)) and skips it in the fixed per-row prior
 sum.
 A non-`nothing` entry, so the row still counts as estimated.
 
@@ -301,9 +347,9 @@ Reached by qualified name from outside this package — DistributionsInference.j
 fit-protocol extension pattern-matches on this marker to translate a
 centred-pooled row's prior to `nothing`.
 
-See also: [`_centred_pool_rows`](@ref), [`_pool_centred_logprior`](@ref),
+See also: [`centred_pool_rows`](@ref), [`pool_centred_logprior`](@ref),
 [`pool`](@ref)
-"
+"""
 struct CentredPoolPrior{P <: Pool}
     pool::P
 end
@@ -319,7 +365,7 @@ end
 # The pooled subset of a leaf's uncertain specs (`param => Pool`), or `nothing`
 # when the leaf pools nothing. Drives the pooled reconstruction in `_update`.
 function _pool_specs(leaf)
-    specs = _uncertain_specs(leaf)
+    specs = uncertain_specs(leaf)
     specs === nothing && return nothing
     ks = filter(k -> specs[k] isa Pool, keys(specs))
     isempty(ks) && return nothing
@@ -330,30 +376,41 @@ end
 #
 # Emit the population's hyperparameter rows once per group (deduped through the
 # walk's `seen` set, so they precede every member's latent and the flat vector
-# opens with `[hyper..., ...]`), then this member's latent: a `Normal(0, 1)`
-# `z` row (non-centred) or the member's own parameter carrying the centred-pool
-# marker (centred). All ordinary scalar rows.
-function _pool_rows!(
-        edges, params_col, values, supports, priors, seen,
-        p::Pool, leaf_edge, pname, v, s
-    )
+# opens with `[hyper..., ...]`), then an `:attribute` row describing this
+# member's pooling (so a member row's pooling is recoverable from
+# `composed_to_table` without joining on `edge`), then this member's latent: a
+# `Normal(0, 1)` `z` row (non-centred) or the member's own parameter carrying
+# the centred-pool marker (centred). All ordinary scalar rows (`node = Pool`).
+#
+# The `:attribute` row carries the `Pool` spec itself and the member's own
+# template value alongside the group/centring pair, because the `:param` rows
+# alone do not determine either under the NON-CENTRED parameterisation: that
+# member's row is a `Normal(0, 1)` `z` latent (`_pool_z_prior`, a fresh
+# distribution unrelated to the spec) at a synthetic `<leaf>.<param>` edge, and
+# `_pool_hyper_rows!` below lists only the population's SPEC'D names under the
+# group edge -- so the population family, its fixed parameters and this
+# member's own value would all be unrecoverable. (Centred pooling never had the
+# gap: its `:param` row carries both the value and the whole spec, wrapped in
+# `CentredPoolPrior`.) Emitted for both parameterisations so a reader has one
+# place to look rather than two.
+function _pool_rows!(sink, seen, p::Pool, leaf_edge, pname, v, s)
     gkey = _pool_seen_key(pool_group(p))
     if !(gkey in seen)
         push!(seen, gkey)
-        _pool_hyper_rows!(edges, params_col, values, supports, priors, p)
+        _pool_hyper_rows!(sink, p)
     end
+    _push_attr!(
+        sink, leaf_edge, Pool, pname,
+        (;
+            group = pool_group(p), noncentred = pool_noncentred(p),
+            spec = p, template = v,
+        )
+    )
     if pool_noncentred(p)
-        push!(edges, _join_path((_split_edge(leaf_edge)..., pname)))
-        push!(params_col, :z)
-        push!(values, 0.0)
-        push!(supports, (-Inf, Inf))
-        push!(priors, _pool_z_prior(p))
+        edge = _join_path((_split_edge(leaf_edge)..., pname))
+        _push_param!(sink, edge, :z, Pool, 0.0, (-Inf, Inf), _pool_z_prior(p))
     else
-        push!(edges, leaf_edge)
-        push!(params_col, pname)
-        push!(values, v)
-        push!(supports, s)
-        push!(priors, CentredPoolPrior(p))
+        _push_param!(sink, leaf_edge, pname, Pool, v, s, CentredPoolPrior(p))
     end
     return nothing
 end
@@ -362,31 +419,32 @@ end
 # emitted under the `<group>` edge with the specs' priors. A population with no
 # uncertain specs (a fully fixed population) contributes no hyperparameters.
 # This is exactly the uncertain-leaf param walk restricted to the spec'd rows.
-function _pool_hyper_rows!(edges, params_col, values, supports, priors, p::Pool)
-    specs = _uncertain_specs(p.population)
+function _pool_hyper_rows!(sink, p::Pool)
+    specs = uncertain_specs(p.population)
     specs === nothing && return nothing
     tmpl = _population_template(p.population)
     inner = free_leaf(tmpl)
-    pnames = _leaf_param_names(tmpl)
+    pnames = leaf_param_names(tmpl)
     vals = params(inner)
-    sup = (minimum(inner), maximum(inner))
-    for (pname, v) in zip(pnames, vals)
-        haskey(specs, pname) || continue
-        push!(edges, pool_group(p))
-        push!(params_col, pname)
-        push!(values, v)
-        push!(supports, sup)
-        push!(priors, specs[pname])
+    for (pname, v, sup) in zip(pnames, vals, param_supports(inner))
+        # A leaf's parameter names are `Symbol`s by contract, but the element
+        # type of `leaf_param_names(tmpl)` is not inferable for a population
+        # template whose type is not concrete here. The assertion states the
+        # contract, so the row push resolves against a `Symbol` name rather
+        # than one of unknown type.
+        name = pname::Symbol
+        haskey(specs, name) || continue
+        _push_param!(sink, pool_group(p), name, Pool, v, sup, specs[name])
     end
     return nothing
 end
 
-# --- flat codec: interleaved leaf/group runtime resolution (S3 fix) --------
+# --- flat codec: interleaved leaf/group runtime resolution ----------------
 #
 # `codec_gen.jl`'s leaf case cannot compute a leaf's NATIVE parameter order at
-# generation time (S3 removed the type-level table that used to carry it),
+# generation time (no type-level table carries it),
 # yet `_pool_rows!`/`_pool_hyper_rows!` above insert a pooled group's
-# hyperparameter rows into `params_table` at the pooled parameter's OWN
+# hyperparameter rows into `composed_to_table` at the pooled parameter's OWN
 # native-order position -- not before or after the whole leaf's block, and a
 # population's own hyperparameters are walked in ITS native order, not its
 # `uncertain(...)` kwargs order. Both need `leaf_param_names` resolved on a
@@ -396,8 +454,7 @@ end
 # generator. `codec_gen.jl` only needs to know, at generation time, how many
 # `x` slots a leaf-visit occupies (`speckeys` count plus each newly-seen
 # group's population `speckeys` count, `_pool_hyper_count` below): a sum, not
-# an order, so it stays generation-time-safe without reviving the removed
-# registry.
+# an order, so it stays generation-time-safe.
 #
 # `speckeys` are this leaf's own estimated names; `materialize` (a `Val` of
 # the subset of `speckeys` whose pool group is first-seen ACROSS THE WHOLE
@@ -411,9 +468,8 @@ end
 
 # The `x`-slot count a `Pool` spec's population contributes when it is this
 # leaf-visit's first (group-materialising) occurrence: its own spec'd
-# (estimated) parameter count, `0` for a fully fixed population. A count, not
-# an order, so (unlike the removed `_pool_hyper_unflatten_expr`) it needs no
-# instance and stays safe to call from `codec_gen.jl`'s generation-time walk.
+# (estimated) parameter count, `0` for a fully fixed population. It is read
+# from the type, so `codec_gen.jl` can call it at generation time.
 function _pool_hyper_count(specT::Type{<:Pool})
     P = specT.parameters[3]
     P <: Uncertain || return 0
@@ -442,13 +498,15 @@ function _leaf_entry_grouped(
         ::Val{materialize}, slots::Tuple
     ) where {speckeys, pool_names, materialize}
     names = leaf_param_names(leaf)
-    vals = leaf_param_values(leaf)
-    specs = _uncertain_specs(leaf)
+    vals = _leaf_param_values(leaf)
+    specs = uncertain_specs(leaf)
     entry_vals, group_keys, group_vals, _ = _leaf_walk_grouped(
         names, vals, speckeys, materialize, specs, slots
     )
     entry = NamedTuple{names}(entry_vals)
-    entry = isempty(pool_names) ? entry : _wrap_pool_entries(entry, Val(pool_names))
+    entry = isempty(pool_names) ? entry : _wrap_pool_entries(
+            entry, Val(pool_names)
+        )
     return entry, NamedTuple{group_keys}(group_vals)
 end
 
@@ -485,74 +543,66 @@ end
 # names, walked in the population's NATIVE order (mirroring
 # `_pool_hyper_rows!` exactly), each consuming one `slots` value. A fully
 # fixed population contributes no names and consumes nothing.
-_pool_hyper_entry(pop::UnivariateDistribution, slots::Tuple) = NamedTuple(), slots
+_pool_hyper_entry(pop, slots::Tuple) = NamedTuple(), slots
 function _pool_hyper_entry(pop::Uncertain, slots::Tuple)
-    specs = _uncertain_specs(pop)
-    pnames = leaf_param_names(_population_template(pop))
-    ks, vs, rest = _hyper_walk(pnames, specs, slots)
-    return NamedTuple{ks}(vs), rest
+    names = leaf_param_names(_population_template(pop))
+    return _take_hypers(Val(names), uncertain_specs(pop), slots)
+end
+# The names are in a `Val`, so that which are taken is known when this compiles.
+@generated function _take_hypers(
+        ::Val{names}, ::NamedTuple{specs}, slots::Tuple
+    ) where {names, specs}
+    taken = Tuple(filter(in(specs), collect(names)))
+    n = length(taken)
+    values = [:(slots[$i]) for i in 1:n]
+    rest = [:(slots[$i]) for i in (n + 1):fieldcount(slots)]
+    return :((NamedTuple{$taken}(($(values...),)), ($(rest...),)))
 end
 
-@inline _hyper_walk(::Tuple{}, specs, slots::Tuple) = (), (), slots
-@inline function _hyper_walk(pnames::Tuple, specs, slots::Tuple)
-    pname = pnames[1]
-    if haskey(specs, pname)
-        rest_k, rest_v, rest_slots = _hyper_walk(
-            Base.tail(pnames), specs, Base.tail(slots)
-        )
-        return (pname, rest_k...), (slots[1], rest_v...), rest_slots
-    end
-    return _hyper_walk(Base.tail(pnames), specs, slots)
-end
-
-# flatten direction: the dual of `_leaf_entry_grouped`, reading `entry` (this
-# leaf's already-`unflatten`ed sub-tree) and each materialising group's hyper
-# `NamedTuple` (read off the root `nt`, where `unflatten` root-lifts it,
-# exactly like `_pool_hyper_flatten_reads!`'s removed matching read) back out
-# as a flat value sequence in the SAME interleaved order `_leaf_entry_grouped`
-# consumes, so the two stay inverse.
+# flatten direction: the dual of `_leaf_entry_grouped`. Reads `entry` (this
+# leaf's `unflatten`ed sub-tree) and each materialising group's hyper
+# `NamedTuple` (from the root `nt`, where `unflatten` puts it) back out as flat
+# values, in the order `_leaf_entry_grouped` consumes them.
+#
+# The names are walked as a `Val`, so each is a constant and the walk infers
+# even where `leaf_param_names(leaf)` does not fold.
 function _leaf_flatten_grouped(
         leaf, ::Val{speckeys}, ::Val{pool_names},
-        ::Val{materialize}, entry::NamedTuple, nt::NamedTuple
+        ::Val{materialize}, entry::NamedTuple{names},
+        nt::NamedTuple
     ) where
-    {speckeys, pool_names, materialize}
-    names = leaf_param_names(leaf)
-    specs = _uncertain_specs(leaf)
+    {speckeys, pool_names, materialize, names}
+    specs = uncertain_specs(leaf)
     return _leaf_flatten_walk_grouped(
-        names, speckeys, pool_names, materialize, specs, entry, nt
+        Val(names), Val(speckeys), Val(pool_names), Val(materialize),
+        specs, entry, nt
     )
 end
 
+@inline _leaf_flatten_walk_grouped(
+    ::Val{()}, ::Val, ::Val, ::Val,
+    specs, entry::NamedTuple, nt::NamedTuple
+) = ()
 @inline function _leaf_flatten_walk_grouped(
-        ::Tuple{}, ::Tuple, ::Tuple, ::Tuple,
-        specs, entry::NamedTuple, nt::NamedTuple
-    )
-    return ()
-end
-@inline function _leaf_flatten_walk_grouped(
-        names::Tuple, speckeys::Tuple,
-        pool_names::Tuple, materialize::Tuple, specs, entry::NamedTuple,
+        ::Val{names}, ::Val{speckeys},
+        ::Val{pool_names}, ::Val{materialize}, specs, entry::NamedTuple,
         nt::NamedTuple
+    ) where {names, speckeys, pool_names, materialize}
+    rest = _leaf_flatten_walk_grouped(
+        Val(Base.tail(names)), Val(speckeys),
+        Val(pool_names), Val(materialize), specs, entry, nt
     )
     pname = names[1]
-    hit = pname in speckeys
-    hyper_vals = if hit && pname in materialize
+    pname in speckeys || return rest
+    hyper_vals = if pname in materialize
         spec = specs[pname]
         _pool_hyper_flatten(spec.population, getproperty(nt, pool_group(spec)))
     else
         ()
     end
-    own_vals = if hit
-        raw = getproperty(entry, pname)
-        (pname in pool_names ? raw.z : raw,)
-    else
-        ()
-    end
-    rest = _leaf_flatten_walk_grouped(
-        Base.tail(names), speckeys, pool_names,
-        materialize, specs, entry, nt
-    )
-    return (hyper_vals..., own_vals..., rest...)
+    raw = getproperty(entry, pname)
+    own_val = pname in pool_names ? raw.z : raw
+    return (hyper_vals..., own_val, rest...)
 end
 
 # The dual of `_pool_hyper_entry`: the population's spec'd values read back
@@ -570,9 +620,9 @@ end
 # return type on every pooled tree. The unflatten direction has no such
 # shortcut (it is the side that constructs the names) and keeps deriving them
 # from the population template.
-_pool_hyper_flatten(pop::UnivariateDistribution, ::NamedTuple) = ()
+_pool_hyper_flatten(pop, ::NamedTuple) = ()
 function _pool_hyper_flatten(pop::Uncertain, hyper_nt::NamedTuple)
-    return _hyper_flatten_walk(_uncertain_specs(pop), hyper_nt)
+    return _hyper_flatten_walk(uncertain_specs(pop), hyper_nt)
 end
 
 @inline function _hyper_flatten_walk(
@@ -624,13 +674,14 @@ end
 # with no estimated hyperparameters carries no group entry, so an empty
 # NamedTuple (the population stays at its template) is returned.
 function _pool_hyper(shared, p::Pool)
-    _uncertain_specs(p.population) === nothing && return NamedTuple()
+    uncertain_specs(p.population) === nothing && return NamedTuple()
     group = pool_group(p)
     (shared isa NamedTuple && haskey(shared, group)) || throw(
         ArgumentError(
-            "update(...) is missing the pooled population $(repr(group)); a " *
-                "`pool($(repr(group)), ...)` leaf needs a top-level `$(group)` " *
-                "entry with the population hyperparameters"
+            "update(...) is missing the pooled population " *
+                "$(repr(group)); a `pool($(repr(group)), ...)` leaf needs a " *
+                "top-level `$(group)` entry with the population " *
+                "hyperparameters"
         )
     )
     return shared[group]
@@ -640,14 +691,15 @@ end
 function _pool_z(leaf_params::NamedTuple, pname::Symbol)
     haskey(leaf_params, pname) || throw(
         ArgumentError(
-            "pooled parameter $(repr(pname)) is missing its latent in the update"
+            "pooled parameter $(repr(pname)) is missing its latent in " *
+                "the update"
         )
     )
     entry = leaf_params[pname]
     (entry isa NamedTuple && haskey(entry, :z)) || throw(
         ArgumentError(
-            "pooled parameter $(repr(pname)) must be updated with a `(z = ...,)` " *
-                "latent; got $(entry)"
+            "pooled parameter $(repr(pname)) must be updated with a " *
+                "`(z = ...,)` latent; got $(entry)"
         )
     )
     return entry.z
@@ -661,21 +713,26 @@ end
 # the reconstructed nested `NamedTuple` rather than the fixed per-row prior
 # vector. The `(path, param, pool)` rows are collected once
 # (`centred_pool_rows`, at DistributionsInference.jl's
-# `distribution_to_logdensity` construction), so a tree with only non-centred
+# `to_logdensity` construction), so a tree with only non-centred
 # (or no) pooling adds no per-evaluation cost.
 
-# This qualified-name path for DistributionsInference.jl's fit-protocol
-# extension was settled in issue #212.
-@doc raw"
+@doc raw"""
 
-The centred pooled parameters' `(path, param, pool)` triples, in table order.
+The centred pooled parameters' `(path, param, pool)` rows, in table order,
+as a `Tuple`.
 
-Collected once per [`params_table`](@ref) walk (typically at
-`distribution_to_logdensity` construction time), so a tree with only
-non-centred (or no) pooling adds no per-evaluation cost. Reached by qualified
-name from outside this package — DistributionsInference.jl's fit-protocol
-extension calls this directly to find the rows
-[`pool_centred_logprior`](@ref) needs to score.
+Collected from one `_ParamSink` walk (typically at
+`to_logdensity` construction time) — the same zero-extra-work
+parameter-only walk [`composed_to_table`](@ref) widens, run directly rather
+than through the full table, so a tree with only non-centred (or no) pooling
+adds no per-evaluation cost. Reached by qualified name from outside this
+package — DistributionsInference.jl's fit-protocol extension calls this
+directly to find the rows [`pool_centred_logprior`](@ref) needs to score.
+
+A bare pooled leaf (no enclosing composer) has no name path, so its row's
+`path` is the single empty-`Symbol` component `(Symbol(\"\"),)` — the same
+root-row convention [`composed_to_table`](@ref) uses for a leaf at the tree
+root.
 
 # Arguments
 - the composed tree whose centred-pooled rows are collected.
@@ -683,73 +740,69 @@ extension calls this directly to find the rows
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
-ComposedDistributions.centred_pool_rows(tree)
+        alpha = pool(:region, Beta(2.0, 3.0))),
+    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
+rows = ComposedDistributions.centred_pool_rows(tree)
+foreach(println, rows)
 
 # output
 
-2-element Vector{Tuple{Tuple, Symbol, Pool}}:
- ((:north,), :shape, pool(:region, Beta(2.0, 3.0)))
- ((:south,), :shape, pool(:region, Beta(2.0, 3.0)))
+((:north,), :alpha, pool(:region, Beta(2.0, 3.0)))
+((:south,), :alpha, pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
 - [`CentredPoolPrior`](@ref), [`pool_centred_logprior`](@ref)
-"
+"""
 function centred_pool_rows(dist)
-    tbl = params_table(dist)
-    prcol = Tables.getcolumn(tbl, :prior)
-    edges = Tables.getcolumn(tbl, :edge)
-    params_col = Tables.getcolumn(tbl, :param)
-    rows = Tuple{Tuple, Symbol, Pool}[]
-    for i in eachindex(prcol)
-        prcol[i] isa CentredPoolPrior || continue
-        push!(rows, (_split_edge(edges[i]), params_col[i], prcol[i].pool))
+    s = _ParamSink()
+    _walk_rows!(s, Set{Symbol}(), dist, ())
+    rows = Any[]
+    for i in eachindex(s.prior)
+        s.prior[i] isa CentredPoolPrior || continue
+        path = _split_edge(s.edge[i])
+        push!(rows, _CentredPoolRow{path, s.param[i]}(s.prior[i].pool))
     end
-    return rows
+    return Tuple(rows)
 end
 
-# The rename away from the leading-underscore name was made in issue #212.
-@doc raw"
+# One centred row: its path and parameter live in the type, so reading the
+# member's value from the unflattened draw infers. It indexes and iterates as
+# the `(path, param, pool)` triple.
+struct _CentredPoolRow{path, param, P <: Pool}
+    pool::P
+end
+function _CentredPoolRow{path, param}(pool::P) where {path, param, P}
+    return _CentredPoolRow{path, param, P}(pool)
+end
+function _row_triple(r::_CentredPoolRow{path, param}) where {path, param}
+    return (path, param, r.pool)
+end
+Base.getindex(r::_CentredPoolRow, i::Int) = _row_triple(r)[i]
+Base.length(::_CentredPoolRow) = 3
+Base.iterate(r::_CentredPoolRow, i::Int = 1) =
+    i > 3 ? nothing : (r[i], i + 1)
+function Base.show(io::IO, r::_CentredPoolRow)
+    show(io, _row_triple(r))
+    return nothing
+end
 
-Deprecated alias for [`centred_pool_rows`](@ref); kept transitionally so a
-caller already qualifying it (`ComposedDistributions._centred_pool_rows`, or
-an explicit `using ComposedDistributions: _centred_pool_rows`) keeps working
-across the rename to a leading-underscore-free `public` name (the org's
-naming convention reserves a leading underscore for internal-only names).
-New code should call `centred_pool_rows`; this alias is removed in a future
-cleanup once DistributionsInference.jl's fit-protocol extension has moved
-off it.
+# The member's value at the row's path, read with the names known from the
+# type.
+function _read_row(nt::NamedTuple, ::_CentredPoolRow{path, param}) where {
+        path, param,
+    }
+    return _read_at(nt, Val(path), Val(param))
+end
+_read_at(node, ::Val{()}, ::Val{p}) where {p} = getproperty(node, p)
+function _read_at(node, ::Val{path}, v::Val) where {path}
+    return _read_at(getproperty(node, first(path)), Val(Base.tail(path)), v)
+end
 
-# Arguments
-- the composed tree whose centred-pooled rows are collected; see
-  [`centred_pool_rows`](@ref).
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
-ComposedDistributions._centred_pool_rows(tree)
-
-# output
-
-2-element Vector{Tuple{Tuple, Symbol, Pool}}:
- ((:north,), :shape, pool(:region, Beta(2.0, 3.0)))
- ((:south,), :shape, pool(:region, Beta(2.0, 3.0)))
-```
-
-# See also
-- [`centred_pool_rows`](@ref)
-"
-const _centred_pool_rows = centred_pool_rows
-
-@doc raw"
+@doc raw"""
 
 Sum each centred member's log-density against its population reconstructed at
 the current hyperparameters (read from the flattened draw `nt`).
@@ -765,10 +818,11 @@ population term.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
+        alpha = pool(:region, Beta(2.0, 3.0))),
+    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 rows = ComposedDistributions.centred_pool_rows(tree)
 x = fill(0.5, ComposedDistributions.flat_dimension(tree))
 nt = ComposedDistributions.unflatten(tree, x)
@@ -781,73 +835,36 @@ ComposedDistributions.pool_centred_logprior(rows, nt)
 
 # See also
 - [`centred_pool_rows`](@ref), [`CentredPoolPrior`](@ref)
-"
-function pool_centred_logprior(rows, nt)
-    isempty(rows) && return 0.0
-    return sum(rows) do (path, param, pool)
-        logpdf(
-            _collapse_population(pool.population, _pool_hyper(nt, pool)),
-            _read_path(nt, path, param)
-        )
-    end
+"""
+pool_centred_logprior(::Tuple{}, nt) = 0.0
+function pool_centred_logprior(rows::Tuple, nt)
+    return sum(r -> _centred_row_logprior(r, nt), rows)
 end
 
-# The rename away from the leading-underscore name was made in issue #212.
-@doc raw"
-
-Deprecated alias for [`pool_centred_logprior`](@ref); kept transitionally so a
-caller already qualifying it (`ComposedDistributions._pool_centred_logprior`,
-or an explicit `using ComposedDistributions: _pool_centred_logprior`) keeps
-working across the rename to a leading-underscore-free `public` name (the
-org's naming convention reserves a leading underscore for internal-only
-names). New code should call `pool_centred_logprior`; this alias is removed in
-a future cleanup once DistributionsInference.jl's fit-protocol extension has
-moved off it.
-
-# Arguments
-- `rows`: the `(path, param, pool)` triples from [`centred_pool_rows`](@ref).
-- `nt`: the nested `NamedTuple` from `unflatten` at the same draw.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
-rows = ComposedDistributions.centred_pool_rows(tree)
-x = fill(0.5, ComposedDistributions.flat_dimension(tree))
-nt = ComposedDistributions.unflatten(tree, x)
-ComposedDistributions._pool_centred_logprior(rows, nt)
-
-# output
-
-0.8109302162163292
-```
-
-# See also
-- [`pool_centred_logprior`](@ref)
-"
-const _pool_centred_logprior = pool_centred_logprior
+function _centred_row_logprior(r::_CentredPoolRow, nt)
+    hyper = _pool_hyper(nt, r.pool)
+    population = _collapse_population(r.pool.population, hyper)
+    return logpdf(population, _read_row(nt, r))
+end
 
 # --- group consistency gate --------------------------------------------------
 #
 # Every leaf of a pooling group must declare the same population and
 # parameterisation (they are one population); the params-table walk emits the
 # group's hyperparameters from the first member it meets. `validate_pool_groups`
-# (called once at DistributionsInference.jl's `distribution_to_logdensity`
+# (called once at DistributionsInference.jl's `to_logdensity`
 # construction, not per gradient evaluation) rejects a mismatch eagerly.
 
-@doc raw"
+@doc raw"""
 
 Check that every leaf of each `pool` group declares the same population
 distribution and parameterisation, throwing an `ArgumentError` on a mismatch.
 
-Called once at [`params_table`](@ref) construction time (typically at
-`distribution_to_logdensity` construction), not per gradient evaluation.
+Called once at [`composed_to_table`](@ref) construction time (typically at
+`to_logdensity` construction), not per gradient evaluation.
 Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
-gate a tree before fitting (#212).
+gate a tree before fitting.
 
 # Arguments
 - `d`: the composed tree whose pool groups are checked.
@@ -855,76 +872,41 @@ gate a tree before fitting (#212).
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
+        alpha = pool(:region, Beta(2.0, 3.0))),
+    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 ComposedDistributions.validate_pool_groups(tree)
 
 # output
 
 Parallel (2 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))
-└─ south: uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))
+├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
+└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
 ```
 
 # See also
 - [`validate_tree_names`](@ref)
-"
+"""
 function validate_pool_groups(d)
     acc = Dict{Symbol, Pool}()
     _collect_pools!(acc, d)
     return d
 end
 
-@doc raw"
-
-Deprecated alias for [`validate_pool_groups`](@ref); kept transitionally so a
-caller already qualifying it (`ComposedDistributions._validate_pool_groups`,
-or an explicit `using ComposedDistributions: _validate_pool_groups`) keeps
-working across the rename (this was declared `public` with the leading
-underscore, which the org's naming convention reserves for internal-only
-names). New code should call `validate_pool_groups`; this alias is removed in
-a future cleanup once DistributionsInference.jl's fit-protocol extension has
-moved off it.
-
-# Arguments
-- `d`: the composed tree whose pool groups are checked; see
-  [`validate_pool_groups`](@ref).
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
-ComposedDistributions._validate_pool_groups(tree)
-
-# output
-
-Parallel (2 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))
-└─ south: uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))
-```
-
-# See also
-- [`validate_pool_groups`](@ref)
-"
-const _validate_pool_groups = validate_pool_groups
-
 function _collect_pools!(
         acc::Dict,
         d::Union{Sequential, Parallel, AbstractOneOf, Choose}
     )
-    for c in _node_children(d)
+    for c in node_children(d)
         _collect_pools!(acc, c)
     end
     return nothing
 end
 
 function _collect_pools!(acc::Dict, leaf)
-    specs = _uncertain_specs(leaf)
+    specs = uncertain_specs(leaf)
     specs === nothing && return nothing
     for (k, v) in pairs(specs)
         v isa Pool || continue
@@ -939,7 +921,9 @@ function _collect_pools!(acc::Dict, leaf)
 end
 
 function _assert_pool_compatible(a::Pool, b::Pool)
-    (a.population == b.population && pool_noncentred(a) == pool_noncentred(b)) ||
+    (
+        a.population == b.population && pool_noncentred(a) == pool_noncentred(b)
+    ) ||
         throw(
         ArgumentError(
             "pool($(repr(pool_group(a)))) is declared inconsistently across " *
@@ -957,15 +941,14 @@ end
 # builds (`unflatten`'s `_root_merge_expr` in `codec_gen.jl` merges each
 # family's top-level entry alongside the tree's own names). A pool group and a
 # shared tag sharing a name silently clobber each other in that merge, and so
-# does either family sharing a name with a root edge (see #177 and the #178
-# risk list). `validate_tree_names` gates all three cross-role collisions
-# once at `distribution_to_logdensity` construction time, alongside
-# `validate_pool_groups`'s pool group consistency check, not per gradient
-# evaluation. Reusing the same tag for a deliberate tie (`shared`/`tie`, or a
-# pool group with several members) is the intended feature and is not
-# flagged; only a name crossing roles is an error.
+# does either family sharing a name with a root edge. `validate_tree_names`
+# gates all three cross-role collisions once at `to_logdensity`
+# construction time, alongside `validate_pool_groups`'s pool group
+# consistency check, not per gradient evaluation. Reusing the same tag for a
+# deliberate tie (`shared`/`tie`, or a pool group with several members) is the
+# intended feature and is not flagged; only a name crossing roles is an error.
 
-@doc raw"
+@doc raw"""
 
 Check that no `pool` group, `shared` tag, or top-level edge name in the tree
 collides with one from another of those three roles, throwing an
@@ -976,11 +959,11 @@ groups, shared tags, and root edge names into the same flat namespace; a name
 crossing roles would silently clobber another entry there. Reusing the same
 tag for a deliberate tie (`shared`/`tie`, or a pool group with several
 members) is the intended feature and is not flagged; only a name crossing
-roles is an error. Called once at [`params_table`](@ref) construction time
-(typically at `distribution_to_logdensity` construction), not per gradient
-evaluation. Reached by qualified name from outside this package —
+roles is an error. Called once at [`composed_to_table`](@ref) construction
+time (typically at `to_logdensity` construction), not per
+gradient evaluation. Reached by qualified name from outside this package —
 DistributionsInference.jl's fit-protocol extension calls this directly to
-gate a tree before fitting (#212).
+gate a tree before fitting.
 
 # Arguments
 - `d`: the composed tree whose pool/shared/root names are checked.
@@ -988,10 +971,11 @@ gate a tree before fitting (#212).
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: pool
 
 tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
+        alpha = pool(:region, Beta(2.0, 3.0))),
+    south = uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))))
 isnothing(ComposedDistributions.validate_tree_names(tree))
 
 # output
@@ -1001,7 +985,7 @@ true
 
 # See also
 - [`validate_pool_groups`](@ref)
-"
+"""
 function validate_tree_names(d)
     pools = Dict{Symbol, Pool}()
     _collect_pools!(pools, d)
@@ -1010,64 +994,30 @@ function validate_tree_names(d)
     for group in keys(pools)
         group in roots && throw(
             ArgumentError(
-                "$(repr(group)) is used as both a pool group and a top-level " *
-                    "edge name in the same tree; rename one to avoid a readback " *
-                    "namespace collision"
+                "$(repr(group)) is used as both a pool group and a " *
+                    "top-level edge name in the same tree; rename one to " *
+                    "avoid a readback namespace collision"
             )
         )
     end
     for (tag, _) in shared_tags
         haskey(pools, tag) && throw(
             ArgumentError(
-                "$(repr(tag)) is used as both a shared tag and a pool group in " *
-                    "the same tree; rename one to avoid a readback namespace " *
-                    "collision"
+                "$(repr(tag)) is used as both a shared tag and a pool " *
+                    "group in the same tree; rename one to avoid a readback " *
+                    "namespace collision"
             )
         )
         tag in roots && throw(
             ArgumentError(
-                "$(repr(tag)) is used as both a shared tag and a top-level edge " *
-                    "name in the same tree; rename one to avoid a readback " *
-                    "namespace collision"
+                "$(repr(tag)) is used as both a shared tag and a " *
+                    "top-level edge name in the same tree; rename one to " *
+                    "avoid a readback namespace collision"
             )
         )
     end
     return nothing
 end
-
-@doc raw"
-
-Deprecated alias for [`validate_tree_names`](@ref); kept transitionally so a
-caller already qualifying it (`ComposedDistributions._validate_tree_names`,
-or an explicit `using ComposedDistributions: _validate_tree_names`) keeps
-working across the rename (this was declared `public` with the leading
-underscore, which the org's naming convention reserves for internal-only
-names). New code should call `validate_tree_names`; this alias is removed in
-a future cleanup once DistributionsInference.jl's fit-protocol extension has
-moved off it.
-
-# Arguments
-- `d`: the composed tree whose pool/shared/root names are checked; see
-  [`validate_tree_names`](@ref).
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-tree = compose((north = uncertain(Gamma(2.0, 1.0);
-        shape = pool(:region, Beta(2.0, 3.0))),
-    south = uncertain(Gamma(2.0, 1.0); shape = pool(:region, Beta(2.0, 3.0)))))
-isnothing(ComposedDistributions._validate_tree_names(tree))
-
-# output
-
-true
-```
-
-# See also
-- [`validate_tree_names`](@ref)
-"
-const _validate_tree_names = validate_tree_names
 
 # The direct child names at the root of a composer tree, the level the
 # codec's root-lift merge (see `validate_tree_names` above) lifts pool/shared
@@ -1084,7 +1034,7 @@ _has_distribution_value(::Pool) = true
 
 # --- the spec surface: rand, show, equality ---------------------------------
 
-@doc "
+@doc """
 Draw the marginal of one pooled parameter: draw from the population (its own
 hyperparameters, then the parameter).
 
@@ -1094,27 +1044,27 @@ members, comes from sampling the flat priors and rebuilding with
 [`update`](@ref)`(tree, `[`unflatten`](@ref)`(tree, x))`.
 
 See also: [`Pool`](@ref), [`pool`](@ref)
-"
+"""
 Base.rand(rng::AbstractRNG, p::Pool) = rand(rng, p.population)
 
-@doc "
+@doc """
 Draw `n` independent marginal draws of one pooled parameter.
 
-Mirrors the single-draw [`rand`](@ref)`(::Pool)`: delegates to the
+Mirrors the single-draw `rand(::Pool)`: delegates to the
 population's own multi-draw `rand(rng, population, n)`. As with the
 single-draw form, this is the marginal of one pooled parameter in isolation,
 not the joint prior-predictive of a whole pooled tree.
 
 See also: [`Pool`](@ref), [`pool`](@ref)
-"
+"""
 Base.rand(rng::AbstractRNG, p::Pool, n::Int) = rand(rng, p.population, n)
 Base.rand(p::Pool, n::Int) = rand(default_rng(), p, n)
 
-@doc "
+@doc """
 Print a [`Pool`](@ref) spec as its constructor form.
 
 See also: [`pool`](@ref)
-"
+"""
 function Base.show(io::IO, p::Pool)
     print(
         io, "pool(", repr(pool_group(p)), ", ",

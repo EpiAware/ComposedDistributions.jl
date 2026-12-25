@@ -1,17 +1,18 @@
 # [Concepts: composition verbs and primitives](@id concepts)
 
 A composed distribution is a multi-state event process: named events linked by delays, wired into a tree.
-This page maps the modelling concepts to the verbs that build them, so you can find the right primitive by intent before reading the worked examples in [Composing distributions](@ref composing-distributions).
+The tables below go from a modelling concept to the verb that builds it.
+[Composing distributions](@ref composing-distributions) has worked examples.
 
 ## The layers
 
 The package has four layers, each building on the one before.
 
-- **Leaves** are any `Distributions.jl` `UnivariateDistribution`, used directly as the per-event delays.
-  A leaf can also resolve later: a [`Varying`](@ref) leaf maps an observed covariate to a distribution, and an [`Uncertain`](@ref) leaf carries distribution-valued parameters.
+- **Leaves** are any type implementing the `Distributions.jl` univariate interface, used directly as the per-event delays.
+  A leaf can also resolve later: a [`Varying`](@ref ComposedDistributions.Varying) leaf maps an observed covariate to a distribution, and an [`Uncertain`](@ref ComposedDistributions.Uncertain) leaf carries distribution-valued parameters.
 - **Composers** wire named leaves into an event tree ([`compose`](@ref) and the five composers).
 - **Combination and lowering** join or collapse whole delays (`convolved`, `difference`, [`observed_distribution`](@ref)).
-- **Parameters and edits** read and reshape an assembled tree ([`params_table`](@ref), [`build_priors`](@ref), [`update`](@ref), [`prune`](@ref), [`splice`](@ref)).
+- **Parameters and edits** read and reshape an assembled tree ([`composed_to_table`](@ref), [`update`](@ref ComposedDistributions.update), [`prune`](@ref ComposedDistributions.prune), [`splice`](@ref ComposedDistributions.splice)).
 
 ## The verb map
 
@@ -24,14 +25,14 @@ See the [Getting started](@ref getting-started) walkthrough for a side-by-side e
 | Verb | What it does | Returns |
 |---|---|---|
 | `compose` | lowers a NamedTuple, table or matrix to the stack | a composer |
-| `sequential` | a conjunctive chain, where steps add up | [`Sequential`](@ref) |
-| `parallel` | independent branches off one shared origin | [`Parallel`](@ref) |
-| `resolve` | one outcome occurs by a fixed probability | [`Resolve`](@ref) |
-| `compete` | racing hazards, the first to fire wins | [`Compete`](@ref) |
-| `choose` | a data field picks the branch | [`Choose`](@ref) |
+| `sequential` | a conjunctive chain, where steps add up | [`Sequential`](@ref ComposedDistributions.Sequential) |
+| `parallel` | independent branches off one shared origin | [`Parallel`](@ref ComposedDistributions.Parallel) |
+| `resolve` | one outcome occurs by a fixed probability | [`Resolve`](@ref ComposedDistributions.Resolve) |
+| `compete` | racing hazards, the first to fire wins | [`Compete`](@ref ComposedDistributions.Compete) |
+| `choose` | a data field picks the branch | [`Choose`](@ref ComposedDistributions.Choose) |
 | `shared` | tags a leaf as a tied parameter group at build time | a tied leaf |
 | `tie` | ties leaves at named paths into one parameter group | a tied tree |
-| `@events` | a readable `→`/`\|`/`&` operator diagram of a topology, structure only, filled later with `update` | [`EventSkeleton`](@ref) |
+| `@events` | a readable `→`/`\|`/`&` operator diagram of a topology, structure only, filled later with `fill_events` | [`@events`](@ref) |
 
 `@events` is worked through in [Event skeletons](@ref event-skeletons).
 
@@ -48,11 +49,9 @@ See the [Getting started](@ref getting-started) walkthrough for a side-by-side e
 
 | Verb | What it does | Returns |
 |---|---|---|
-| `params_table` | the flat free-parameter inventory | a Tables.jl table |
-| `build_priors` | support-derived default priors from that table | a nested prior `NamedTuple` |
-| `default_prior` | the default prior for one parameter row | a `Distribution` |
-| `param_priors` | `params_table` + `build_priors` in one call, for `uncertain(tree)` (bare) | a nested prior `NamedTuple` |
-| `uncertain(tree, ...)` | promote one or more free parameters of an existing tree; bare `uncertain(tree)` promotes all | a tree |
+| `composed_to_table` | the full node/attribute/parameter inventory; filter `role == :param` for parameters only | a Tables.jl table |
+| `uncertain(tree, ...)` | promote one or more free parameters of an existing tree; bare `uncertain(tree)` marks all `no_prior()` | a tree |
+| `no_prior()` | free, with no prior chosen — a spec value alongside a prior | a marker |
 
 See DistributionsInference.jl's [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for how these feed the estimation pipeline.
 
@@ -66,17 +65,16 @@ See DistributionsInference.jl's [composed-tree tutorial](https://distributionsin
 | `prune` / `splice` | drops or inserts a branch | an edited tree |
 
 **Deferred leaves** hold a distribution that resolves later.
-`varying` and `uncertain` are the two cases of one idea: a leaf that is a *map to
-a distribution* rather than a fixed distribution, delegating silently to a
-fallback until it is resolved.
-They differ only in what indexes the map — `varying` an **observed** covariate
-(time, stratum) resolved by `instantiate`, `uncertain` a **latent** parameter
-draw (with a prior) resolved by `rand` or collapsed by `update` — and they share
-one resolution walk, so a leaf can be both at once.
+`varying` and `uncertain` are the two cases of one idea: a leaf that is a *map to a distribution* rather than a fixed distribution.
+Scoring or summarising one before it is resolved is an error.
+They differ only in what indexes the map.
+`varying` reads an **observed** covariate (time, stratum) and is resolved by `instantiate`.
+`uncertain` reads a **latent** parameter draw (with a prior) and is resolved by `rand` or collapsed by `update`.
+They share one resolution walk, so a leaf can be both at once.
 
 | Verb | What it does | Returns |
 |---|---|---|
-| `varying` / `Context` / `instantiate` | an observed covariate picks the leaf | a resolved tree |
+| `varying` / `instantiate` | an observed covariate picks the leaf | a resolved tree |
 | `has_varying` | whether any un-instantiated leaf remains | a `Bool` |
 | `uncertain` | distribution-valued parameters that act as priors | an uncertain leaf |
 | `has_uncertain` | whether any uncertain leaf remains | a `Bool` |
@@ -87,25 +85,24 @@ The deferred-leaf verbs are worked through in [Multi-strata trees and parameter 
 
 | Modelling concept | Primitive | What it builds |
 |---|---|---|
-| Steps in series (a chain) | `sequential` / `compose` with a `Vector` value | [`Sequential`](@ref) |
-| Branches off one shared origin | `parallel` / `compose` with a `NamedTuple` | [`Parallel`](@ref) |
-| One outcome by fixed probability | `resolve` | [`Resolve`](@ref) |
-| Racing outcomes (first to fire wins) | `compete` | [`Compete`](@ref) |
-| A data field selects the sub-model | `choose` | [`Choose`](@ref) |
+| Steps in series (a chain) | `sequential` / `compose` with a `Vector` value | [`Sequential`](@ref ComposedDistributions.Sequential) |
+| Branches off one shared origin | `parallel` / `compose` with a `NamedTuple` | [`Parallel`](@ref ComposedDistributions.Parallel) |
+| One outcome by fixed probability | `resolve` | [`Resolve`](@ref ComposedDistributions.Resolve) |
+| Racing outcomes (first to fire wins) | `compete` | [`Compete`](@ref ComposedDistributions.Compete) |
+| A data field selects the sub-model | `choose` | [`Choose`](@ref ComposedDistributions.Choose) |
 | Tie a leaf across branches | `shared` / `tie` | one shared parameter group |
-| A topology reused across pathogens or settings | `@events` + `update(skeleton; ...)` | [`EventSkeleton`](@ref) |
+| A topology reused across pathogens or settings | `@events` + `fill_events(skeleton; ...)` | [`@events`](@ref) |
 | Sum of two independent delays | `convolved` | `Convolved` |
 | Difference of two delays | `difference` | `Difference` |
 | Mixture view of a one_of node | `as_mixture` | a `MixtureModel` |
 | Collapse a chain to its total | `observed_distribution` | the convolved marginal |
-| The free-parameter inventory | `params_table` | a Tables.jl table |
-| Support-derived priors | `build_priors` | a nested prior `NamedTuple` |
+| The full structural inventory (filter to parameters) | `composed_to_table` | a Tables.jl table |
 | Read a child or descend a path | `event` | a node or leaf |
 | Flat / nested event names | `event_names` / `event_tree` | the record key names |
 | Replace values or whole nodes | `update` | a same-shape tree |
 | Drop or insert a branch | `prune` / `splice` | an edited tree |
-| A leaf that varies with a covariate | `varying`, resolved by `instantiate` | [`Varying`](@ref) |
-| A leaf with parameter uncertainty | `uncertain`, collapsed by `update` | [`Uncertain`](@ref) |
-| Guard a fitting loop against unresolved leaves | `has_varying` / `has_uncertain` | a `Bool` |
+| A leaf that varies with a covariate | `varying`, resolved by `instantiate` | [`Varying`](@ref ComposedDistributions.Varying) |
+| A leaf with parameter uncertainty | `uncertain`, collapsed by `update` | [`Uncertain`](@ref ComposedDistributions.Uncertain) |
+| Check for unresolved leaves | `has_varying` / `has_uncertain` | a `Bool` |
 
 Read [Composing distributions](@ref composing-distributions) for each verb worked through end to end.

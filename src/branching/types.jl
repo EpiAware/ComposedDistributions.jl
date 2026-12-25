@@ -1,0 +1,210 @@
+# ============================================================================
+# Branching: a distribution over branching trees
+# ============================================================================
+#
+# Each individual draws a number of potential children from an offspring law,
+# and each potential child is resolved by a per-child tree whose `:birth`
+# outcome is the time from the parent's birth and whose other outcomes are
+# blockers. An individual's own course (onset, isolation, ...) is a second
+# tree, drawn once per individual, so a blocker shared by all of an
+# individual's children is drawn once. A child's trees read the parent's
+# course through covariates named `parent_<event>`.
+#
+# The composer defines the tree law only. The observation window is the
+# record's `obs_time` (right-censoring, as for every Composed record), and
+# `truncated(b; on = :birth, upper)` is the law a draw comes from.
+
+@doc """
+
+    BranchingTree
+
+The variate form of a [`Branching`](@ref) distribution: one branching tree,
+drawn and scored as `(; individuals, children, obs_time)`.
+"""
+struct BranchingTree <: VariateForm end
+
+# A tree of individuals is not the time of an event, so it is no part of one.
+is_composable(::Distribution{BranchingTree}) = false
+
+# The parent events of a law, by covariate name. Their names are values, so
+# this type does not depend on them and the type of `branching(...)` is known.
+# They are names, so they carry no derivative (see the AD extensions).
+struct _ParentEvents
+    events::NamedTuple
+end
+Base.getproperty(e::_ParentEvents, name::Symbol) =
+    getproperty(getfield(e, :events), name)
+
+@doc """
+
+    Branching{O, C, K, S}
+
+A distribution over branching trees, built with [`branching`](@ref).
+
+`rand` draws a tree as `(; individuals, children, obs_time)`, and `logpdf`
+scores an observed tree with right-censoring at its `obs_time`.
+
+# Fields
+- `offspring`: the number of potential children per individual.
+- `course`: an individual's own course from its birth, or `nothing`.
+- `child`: one potential child's resolution from its parent's birth.
+- `seeds`: how ancestors arrive: `nothing` (one at time 0), their times, or
+  the law of the gap between arrivals.
+- `parent_events`: internal; the events of the parent's course that the
+  course and the child read, found once when the law is built.
+
+# See also
+- [`branching`](@ref): the constructor.
+"""
+struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
+    "The number of potential children per individual."
+    offspring::O
+    "An individual's own course from its birth, or `nothing`."
+    course::C
+    "One potential child's resolution from its parent's birth."
+    child::K
+    "How ancestors arrive: `nothing`, their times, or the gap law."
+    seeds::S
+    "The parent events the course and the child read, found once."
+    parent_events::_ParentEvents
+    # The events depend only on the laws, so they are found here rather than
+    # for every tree scored.
+    function Branching(
+            offspring::O, course::C, child::K, seeds::S
+        ) where {O, C, K, S}
+        events = _ParentEvents(
+            (
+                course = _parent_events(course, course),
+                child = _parent_events(child, course),
+            )
+        )
+        return new{O, C, K, S}(offspring, course, child, seeds, events)
+    end
+end
+
+const _Offspring = Distributions.DiscreteUnivariateDistribution
+
+@doc """
+
+    branching(offspring, course, child; seeds = nothing)
+    branching(offspring, child; seeds = nothing)
+
+Build a [`Branching`](@ref) distribution over branching trees.
+
+The name comes from the branching process.
+Every other composer describes the events of one individual.
+`branching` repeats such trees individual by individual: each potential child
+that ends in `:birth` starts a new individual, with its own course and
+children.
+In an outbreak an individual is a case, a birth is an infection and a child's
+delay is the generation time; for dividing cells a birth is a division.
+
+Each individual draws `n ~ offspring` potential children.
+Each potential child is resolved by the `child` tree, measured from its
+parent's birth: its `:birth` outcome starts a new individual at that time, and
+any other outcome blocks it.
+A plain distribution as `child` is a child that is always born.
+Each individual's own course is one draw of the `course` tree, measured from
+its birth; the two-argument form has no course.
+
+A child's trees read its parent's course through covariates named
+`parent_<event>`, with [`varying`](@ref) leaves: the parent's event times from
+the parent's birth for `child`, and from the child's birth for `course`.
+A course that is a single delay is the event `course`.
+A parent's event that did not happen is `Inf`.
+One not seen by a record's `obs_time` is read as `Inf` only by a cut-off at
+it, `varying(Dirac; covariate = :parent_<event>, reference = Dirac(Inf))`,
+which acts the same before `obs_time` whether the event comes later or never.
+Any other read of such an event is an error when the tree is scored, as its
+score would need to average over when the event happens.
+Any other covariate is an error.
+
+Ancestors (individuals with no parent) arrive by `seeds`: one at time 0 by
+default, at given times when `seeds` is a vector, or, when `seeds` is a
+distribution, at the sums of independent gaps drawn from it, starting from
+time 0.
+A gap law with a `time` covariate (a [`varying`](@ref) leaf) is resolved at the
+previous arrival, which gives a rate that changes over time.
+`logpdf` scores the arrival gaps and the chance that no further ancestor had
+arrived by `obs_time`.
+A draw with a gap law needs a budget (`max_time`, `max_individuals` or
+`max_generations`), since arrivals do not stop on their own.
+
+The composer is the tree law only.
+Right-censoring at an observation time is the tree record's `obs_time`, and
+`truncated(b; on = :birth, upper = T)` is the law of a tree observed to `T`.
+
+# Arguments
+- `offspring`: a discrete distribution of potential children per individual.
+- `course`: a composed tree, or a plain distribution, for an individual's
+  course.
+- `child`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:birth`
+  outcome, or a plain distribution of the time from the parent's birth.
+- `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
+  gap between ancestor arrivals.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+b = branching(Poisson(0.8), Exponential(5.0))
+tree = rand(MersenneTwister(1), b)
+(length(tree.individuals) >= 1, isfinite(logpdf(b, tree)))
+
+# output
+
+(true, true)
+```
+
+# See also
+- [`Branching`](@ref): the distribution type.
+- [`open_individuals`](@ref ComposedDistributions.open_individuals):
+  individuals whose children are not fully seen.
+"""
+function branching(offspring::_Offspring, course, child; seeds = nothing)
+    return Branching(offspring, course, child, _check_seeds(seeds))
+end
+function branching(offspring::_Offspring, child; seeds = nothing)
+    return branching(offspring, nothing, child; seeds)
+end
+
+_check_seeds(::Nothing) = nothing
+_check_seeds(seeds::UnivariateDistribution) = seeds
+function _check_seeds(seeds::AbstractVector{<:Real})
+    isempty(seeds) && throw(ArgumentError("`seeds` needs at least one time"))
+    return sort(float.(seeds))
+end
+function _check_seeds(seeds)
+    throw(
+        ArgumentError(
+            "`seeds` is `nothing`, a vector of ancestor times, or the " *
+                "distribution of the gap between arrivals; got $(typeof(seeds))"
+        )
+    )
+end
+
+# The rows of a tree drawn by `rand`, which are data. They read, print and
+# convert as the vector they hold, and cannot be changed in place, so a time
+# put into a drawn tree goes into a new, ordinary table.
+struct _DataTable{R, V <: AbstractVector{R}} <: AbstractVector{R}
+    rows::V
+end
+_DataTable(rows::_DataTable) = rows
+Base.size(t::_DataTable) = size(t.rows)
+Base.IndexStyle(::Type{<:_DataTable}) = IndexLinear()
+Base.@propagate_inbounds Base.getindex(t::_DataTable, i::Int) = t.rows[i]
+Base.showarg(io::IO, t::_DataTable, top::Bool) = Base.showarg(io, t.rows, top)
+Base.setindex!(::_DataTable, v, ::Int) = _throw_data_rows()
+Base.push!(::_DataTable, x) = _throw_data_rows()
+Base.append!(::_DataTable, x) = _throw_data_rows()
+Base.resize!(::_DataTable, ::Integer) = _throw_data_rows()
+Base.deleteat!(::_DataTable, i) = _throw_data_rows()
+Base.empty!(::_DataTable) = _throw_data_rows()
+@noinline function _throw_data_rows()
+    throw(
+        ArgumentError(
+            "the rows of a drawn tree are data and cannot be changed in " *
+                "place; `collect` them first"
+        )
+    )
+end

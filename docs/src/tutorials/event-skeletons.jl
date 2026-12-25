@@ -1,346 +1,102 @@
 # # [Event skeletons: reusable topologies with `@events`](@id event-skeletons)
 #
-# ## Introduction
-#
-# The composers in [Composing distributions](@ref composing-distributions) build
-# one tree in one call: name each branch, wire it, and its distributions are
-# baked in on the spot.
-# That is fine for a single fit, but a natural-history topology is often shared:
-# the same onset-admission-outcome pathway describes several pathogens, or the
-# same reporting structure repeats across regions, each time with different
-# delay parameters.
-# Rebuilding the nested `sequential`/`resolve` calls for every variant
-# duplicates the topology and buries it inside the distribution literals.
-#
-# [`@events`](@ref) separates the two: write the topology once as a readable
-# operator diagram, an [`EventSkeleton`](@ref) with named holes and no
-# distributions, then fill the holes with [`update`](@ref) as many times as
-# there are settings.
-# This tutorial builds a hospital pathway skeleton and fills it several ways:
-# two pathogens, a racing-hazard outcome, a parallel branch, a nested outcome
-# path, a delay tied across branches, a literature-uncertain delay, and a
-# region-varying delay.
-# It then edits a filled tree and bulk-updates it from its parameter table.
-# It builds on [Composing distributions](@ref composing-distributions) and
-# [Competing outcomes](@ref competing-outcomes).
+# Several pathogens can share one pathway and differ only in their delays.
+# [`@events`](@ref) draws the pathway once, and [`fill_events`](@ref ComposedDistributions.fill_events) puts in the delays for each pathogen.
 
 using ComposedDistributions
-using ComposedDistributions: update
+using ComposedDistributions: fill_events
 using Distributions
 using Random
+using AlgebraOfGraphics, CairoMakie
 
-# ## The operator diagram
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+# ## Draw the pathway
 #
-# A hospital pathway: onset, then an admission delay, then a death-or-discharge
-# split.
-# `→` (`\to`) chains events, and `|` marks the outcome split; the whole diagram
-# is the topology, no distributions yet.
+# `→` (typed `\to`) means "then" and `|` means "or".
 
-skeleton = @events begin
+pathway = @events begin
     onset → admission → (death | discharge)
 end
 
-# `@events` lowers this straight to an [`EventSkeleton`](@ref): a bare
-# identifier becomes a named hole (the fill key), and `show` renders it back as
-# the same operator diagram.
-
-skeleton
-
-# ## Filling the skeleton
+# ## Fill in the delays
 #
-# [`update`](@ref)`(skeleton; name = fill, ...)` substitutes every hole and
-# builds the concrete tree through the ordinary composer verbs: the `→` chain
-# becomes a [`Sequential`](@ref) and the `|` group a [`Resolve`](@ref) or
-# [`Compete`](@ref), decided by the fill value type (see
-# [Competing outcomes](@ref competing-outcomes)).
-# Filling `death` with a `(dist, prob)` tuple and leaving `discharge` bare — the
-# residual form used in [Composing distributions](@ref composing-distributions)
-# — makes this a fixed-probability `Resolve`, the death probability the
-# case-fatality ratio.
+# Each name in the diagram takes a delay.
+# An outcome with a probability makes a [`resolve`](@ref) node, and the last outcome takes what is left.
 
-cfr = 0.12
-
-pathogen_a = update(
-    skeleton;
+pathogen_a = fill_events(
+    pathway;
     onset = Gamma(2.0, 1.0),
-    admission = LogNormal(0.5, 0.4),
-    death = (Gamma(1.5, 1.0), cfr),
-    discharge = Gamma(2.0, 1.5)
+    admission = LogNormal(1.5, 0.4),
+    death = (Gamma(4.0, 2.0), 0.12),
+    discharge = Gamma(3.0, 3.0)
 )
 
-# The tree prints as the sequential-of-resolve it built; the nested one_of step
-# is auto-named from its branches (`death_or_discharge`), so a fill names only
-# the branch holes, never the group.
+# The second pathogen uses the same diagram.
 
-pathogen_a
-
-# It is a distribution like any composed tree: `rand` simulates a record, and
-# `logpdf` scores one straight back.
-
-record = rand(Xoshiro(1), pathogen_a)
-
-logpdf(pathogen_a, record)
-
-# [`event`](@ref) reaches the resolve node by its auto-name to read the outcome
-# split directly.
-
-outcome = event(pathogen_a, :death_or_discharge)
-
-probs(outcome)
-
-# ## Reusing the skeleton across settings
-#
-# The point of separating topology from fill: the same `skeleton` builds a
-# second pathogen's tree with no change to the diagram, only the numbers.
-
-pathogen_b = update(
-    skeleton;
-    onset = Gamma(2.3, 0.9),
-    admission = LogNormal(0.7, 0.3),
-    death = (Gamma(1.7, 1.1), 0.28),
-    discharge = Gamma(2.2, 1.3)
+pathogen_b = fill_events(
+    pathway;
+    onset = Gamma(4.0, 2.0),
+    admission = LogNormal(1.0, 0.4),
+    death = (Gamma(3.0, 1.5), 0.4),
+    discharge = Gamma(5.0, 3.0)
 )
 
-(pathogen_a = mean(pathogen_a), pathogen_b = mean(pathogen_b))
+# Patients with the second pathogen fall ill later and die more often.
 
-# Every fill still goes through the same validation: an unfilled hole is
-# rejected and named in the error, so a copy-pasted fill missing a branch fails
-# loudly rather than silently building a half-specified tree.
-
-incomplete = try
-    update(skeleton; onset = Gamma(2.0, 1.0), admission = LogNormal(0.5, 0.4))
-    nothing
-catch err
-    err
+function patients(tree, label; n = 4000)
+    draws = rand(Xoshiro(1), tree, n)
+    ending = draws.death_or_discharge
+    return (
+        t = draws.onset .+ draws.admission .+
+            [coalesce(e.death, e.discharge) for e in ending],
+        outcome = [ismissing(e.death) ? "discharge" : "death" for e in ending],
+        pathogen = fill(label, n),
+    )
 end
-
-sprint(showerror, incomplete)
-
-# ## A racing-hazard fill
-#
-# The same `|` group becomes a [`Compete`](@ref) instead when every branch is
-# filled with a bare distribution, no probabilities: the split then follows
-# from which cause-specific delay fires first, not a fixed rate.
-
-racing = update(
-    skeleton;
-    onset = Gamma(2.0, 1.0),
-    admission = LogNormal(0.5, 0.4),
-    death = Gamma(1.5, 1.0),
-    discharge = Gamma(2.0, 1.5)
+draw(
+    (
+        data(patients(pathogen_a, "pathogen A")) +
+            data(patients(pathogen_b, "pathogen B"))
+    ) *
+        mapping(
+        :t => "Infection to outcome (days)", color = :outcome => "",
+        stack = :outcome, col = :pathogen
+    ) *
+        histogram(; bins = 0:2:60);
+    axis = (ylabel = "Patients",)
 )
 
-event(racing, :death_or_discharge)
-
-# ## Parallel branches
+# ## Other pathways
 #
-# `&` runs branches off one shared origin instead of chaining them; a
-# notification delay alongside the admission delay is one more hole, not a
-# nested tree written by hand.
+# With no probabilities the outcomes race, as in [`compete`](@ref).
 
-parallel_skeleton = @events begin
-    onset → (admission & notification)
-end
+fill_events(
+    pathway;
+    onset = Gamma(2.0, 1.0), admission = LogNormal(1.5, 0.4),
+    death = Gamma(4.0, 2.0), discharge = Gamma(3.0, 3.0)
+)
 
-parallel_tree = update(
-    parallel_skeleton;
-    onset = Gamma(2.0, 1.0),
-    admission = LogNormal(0.5, 0.4),
+# `&` runs two branches from the same event.
+
+fill_events(
+    @events(onset → (admission & notification));
+    onset = Gamma(2.0, 1.0), admission = LogNormal(1.5, 0.4),
     notification = Gamma(1.0, 1.0)
 )
 
-parallel_tree
+# An outcome can be a path of its own.
+# Its outcomes always race, because a path has no single probability.
 
-# The parallel group is auto-named the same way, joining its branch names with
-# `_and_`, so `event` reaches into it by that name.
-
-event(parallel_tree, :admission_and_notification, :notification)
-
-# ## Nesting a chain inside an outcome
-#
-# An outcome is not always a single leaf: a death arm might itself run through
-# an intensive-care step first.
-# A parenthesised `→` chain nests straight inside a `|` branch, so the topology
-# stays one diagram.
-
-nested_skeleton = @events begin
-    onset → admission → ((icu → death) | discharge)
-end
-
-# A branch that is itself a multi-step chain has no single probability to carry,
-# so the fill can only read it as a racing hazard: a `|` group with any nested
-# chain builds a [`Compete`](@ref), and the death arm contributes its own icu
-# and death steps.
-
-nested_tree = update(
-    nested_skeleton;
-    onset = Gamma(2.0, 1.0),
-    admission = LogNormal(0.5, 0.4),
-    icu = Gamma(1.2, 1.0),
-    death = Gamma(1.5, 1.0),
-    discharge = Gamma(2.0, 1.5)
+fill_events(
+    @events(onset → admission → ((icu → death) | discharge));
+    onset = Gamma(2.0, 1.0), admission = LogNormal(1.5, 0.4),
+    icu = Gamma(1.2, 1.0), death = Gamma(4.0, 2.0),
+    discharge = Gamma(3.0, 3.0)
 )
 
-event(nested_tree, :death_or_discharge, :death)
+# A name also takes anything else that works as a delay in a tree: a [`shared`](@ref), [`uncertain`](@ref) or [`varying`](@ref) one, or a whole tree.
 
-# ## Tying a delay across branches
-#
-# When two branches share one delay parameter, fill both holes with a
-# [`shared`](@ref) leaf carrying the same tag.
-# The two occurrences are then treated as one free parameter:
-# [`params_table`](@ref) lists the `delay` group once rather than once per
-# branch.
-
-tied = update(
-    parallel_skeleton;
-    onset = Gamma(2.0, 1.0),
-    admission = shared(:delay, Gamma(1.0, 1.0)),
-    notification = shared(:delay, Gamma(1.0, 1.0))
-)
-
-params_table(tied)
-
-# ## An uncertain fill
-#
-# A fill value is any valid leaf, not only a plain distribution: an
-# [`@uncertain`](@ref) leaf carries literature uncertainty on a parameter, and
-# it fills a hole exactly like a bare distribution.
-# Here the onset delay's shape is uncertain rather than fixed at `2.0`.
-
-uncertain_tree = update(
-    skeleton;
-    onset = (@uncertain Gamma(Normal(2.0, 0.3), 1.0)),
-    admission = LogNormal(0.5, 0.4),
-    death = (Gamma(1.5, 1.0), cfr),
-    discharge = Gamma(2.0, 1.5)
-)
-
-has_uncertain(uncertain_tree)
-
-# [`params_table`](@ref) carries the attached prior on its `prior` column, same
-# as any other uncertain leaf; nothing about `@events` changes how the
-# estimation surface reads it.
-
-params_table(uncertain_tree)
-
-# ## A region-varying fill
-#
-# A delay that changes with a covariate fills a hole with a [`varying`](@ref)
-# leaf: a map from the covariate level to a distribution, plus a reference used
-# until the tree is resolved.
-
-regional = varying(
-    region -> region == :south ? Gamma(2.4, 1.0) : Gamma(2.0, 1.0);
-    covariate = :region, reference = Gamma(2.0, 1.0)
-)
-
-varying_tree = update(
-    skeleton;
-    onset = regional,
-    admission = LogNormal(0.5, 0.4),
-    death = (Gamma(1.5, 1.0), cfr),
-    discharge = Gamma(2.0, 1.5)
-)
-
-has_varying(varying_tree)
-
-# [`instantiate`](@ref) resolves the tree against a [`Context`](@ref), looking
-# the covariate up and swapping in the level's distribution.
-
-south = instantiate(varying_tree, Context(region = :south))
-
-event(south, :onset)
-
-# ## Editing a filled tree
-#
-# A filled skeleton is an ordinary composed tree, so the topology edits apply to
-# it directly: reuse a skeleton for the common case, then adjust the one tree
-# that differs rather than writing a new diagram.
-# [`splice`](@ref) inserts a step around a node, here a reporting delay after
-# admission.
-
-with_report = splice(
-    pathogen_a, :admission;
-    after = :admission_report => Gamma(1.0, 2.0)
-)
-
-event(with_report, :admission, :admission_report)
-
-# [`update`](@ref)`(tree, path => node)` replaces a node in place, keeping the
-# shape; here it retunes the admission delay.
-
-retuned = update(pathogen_a, :admission => LogNormal(0.7, 0.3))
-
-event(retuned, :admission)
-
-# [`prune`](@ref) drops an outcome and renormalises the remaining branch
-# probabilities.
-# A `Resolve` keeps at least two outcomes, so pruning needs a three-way split to
-# drop from.
-
-triage_skeleton = @events begin
-    onset → admission → (death | discharge | transfer)
-end
-
-triage = update(
-    triage_skeleton;
-    onset = Gamma(2.0, 1.0),
-    admission = LogNormal(0.5, 0.4),
-    death = (Gamma(1.5, 1.0), 0.12),
-    discharge = (Gamma(2.0, 1.5), 0.68),
-    transfer = (Gamma(1.0, 1.0), 0.2)
-)
-
-dropped = prune(triage, :death_or_discharge_or_transfer, :transfer)
-
-probs(event(dropped, :death_or_discharge_or_transfer))
-
-# ## Bulk edits through the parameter table
-#
-# [`params_table`](@ref) is a Tables.jl table, and
-# [`update`](@ref)`(tree, table)` folds one back in, so the table is a
-# round-trip edit surface: read it, change a `value` (or a whole column, in a
-# `DataFrame` or a spreadsheet), and apply it in one call.
-# Re-applying the unchanged table is a no-op.
-
-tbl = params_table(pathogen_a)
-
-update(pathogen_a, tbl) == pathogen_a
-
-# Editing the `value` column and folding the table back sets the matching
-# parameters, here bumping the onset shape to `3.0`.
-
-tbl.value[1] = 3.0
-
-bumped = update(pathogen_a, tbl)
-
-event(bumped, :onset)
-
-# ## Summary
-#
-# - [`@events`](@ref) lowers a `→`/`|`/`&` operator diagram to an
-#   [`EventSkeleton`](@ref): names and structure, no distributions.
-# - [`update`](@ref)`(skeleton; name = fill, ...)` fills every hole and builds
-#   the concrete tree through the ordinary composer verbs, validating that every
-#   hole is filled and every fill key names a hole.
-# - The `|` group becomes a [`Resolve`](@ref) or a [`Compete`](@ref) depending
-#   on whether the fill values carry probabilities; a branch that is itself a
-#   nested chain has no probability to carry, so it forces a `Compete`.
-# - A fill value is any valid leaf — a plain distribution, a [`shared`](@ref)
-#   leaf, an [`@uncertain`](@ref) leaf, a [`varying`](@ref) leaf, or a pre-built
-#   subtree — so one skeleton reuses across pathogens, regions or scenarios by
-#   filling it differently each time.
-# - A filled skeleton is an ordinary composed tree, so [`splice`](@ref),
-#   [`prune`](@ref) and [`update`](@ref) edit it, and [`params_table`](@ref)
-#   with `update(tree, table)` is a round-trip bulk-edit surface.
-# - A group's auto-name (`_or_` for one_of, `_and_` for parallel) is
-#   structural; a fill names only the branch holes, never the group.
-#
 # ## Where next
 #
-# - [Composing distributions](@ref composing-distributions) is the full verb
-#   walkthrough behind the tree `update` builds.
-# - [Competing outcomes](@ref competing-outcomes) works through `resolve` versus
-#   `compete` in depth.
-# - [Concepts](@ref concepts) maps every verb, including `update`, to the layer
-#   it belongs to.
+# - [Composing distributions](@ref composing-distributions) shows how to change a tree once it is built.
+# - [Competing outcomes](@ref competing-outcomes) compares `resolve` and `compete`.

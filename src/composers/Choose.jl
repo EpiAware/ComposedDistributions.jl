@@ -1,4 +1,4 @@
-@doc raw"
+@doc raw"""
 
 A data-selected disjunction over independent named alternatives.
 
@@ -28,14 +28,13 @@ An alternative may itself be any distribution or a nested composer
 ([`Sequential`](@ref), [`Parallel`](@ref), [`Resolve`](@ref), or another
 `Choose`), so a composed tree nests inside a data-selected split. A `Choose`
 may also nest the other way, as a child of a `Sequential` / `Parallel` /
-[`compose`](@ref) composer: the flat, data-free value path (`logpdf`/`rand`
-without a `kind`) commits to its first alternative, so the node's flat width is
-that alternative's leaf count; every alternative must share that leaf count for
-the nested `Choose` to occupy one fixed flat slot, or the parent's width query
-errors.
+[`compose`](@ref) composer. Such a tree is scored and drawn once an alternative
+is picked, with [`instantiate`](@ref)`(tree; kind = :name)`, and is an error
+before that. Every alternative must have the same number of leaves, so that the
+nested `Choose` takes one fixed place in the tree.
 
-For prior introspection ([`params_table`](@ref), [`build_priors`](@ref),
-[`update`](@ref)) the alternatives' parameters are namespaced per alternative:
+For parameter introspection ([`composed_to_table`](@ref), [`update`](@ref)) the
+alternatives' parameters are namespaced per alternative:
 independent per-branch params live under their alternative name (`index.…` /
 `sourced.…`), so each branch's parameters are inventoried and sampled separately.
 A parameter tied across alternatives via [`shared`](@ref)`(:tag, ...)` is keyed
@@ -47,22 +46,27 @@ shared by every alternative that uses it.
   with [`component_names`](@ref)).
 - `alternatives`: tuple of the alternative distributions, one per name.
 - `selector`: the row field name (`Symbol`) whose value selects an alternative.
+- `rules`: `nothing`, or one predicate per alternative (the last `nothing`,
+  the fallback) that picks an alternative from the covariates when no
+  `selector` value is given.
 
 # See also
 - [`choose`](@ref): friendly constructor over `name => dist` pairs
 - [`Resolve`](@ref): exactly one of several shared-origin outcomes (mixture)
 - [`Parallel`](@ref): independent shared-origin branches (product)
-"
-struct Choose{names, A <: Tuple} <:
+"""
+struct Choose{names, A <: Tuple, R} <:
     AbstractComposedDistribution{Multivariate, Continuous}
     "Tuple of the alternative distributions, one per name."
     alternatives::A
     "The row field name (`Symbol`) whose value selects an alternative."
     selector::Symbol
+    "`nothing`, or one predicate per alternative, the last the fallback."
+    rules::R
 
-    function Choose{names}(alternatives::A, selector::Symbol) where {
-            names, A <: Tuple,
-        }
+    function Choose{names}(
+            alternatives::A, selector::Symbol, rules::R = nothing
+        ) where {names, A <: Tuple, R}
         N = length(names)
         N >= 2 ||
             throw(ArgumentError("Choose needs at least two alternatives"))
@@ -75,29 +79,56 @@ struct Choose{names, A <: Tuple} <:
         )
         allunique(names) ||
             throw(ArgumentError("Choose alternative names must be unique"))
-        all(_is_composable, alternatives) ||
+        all(is_composable, alternatives) ||
             throw(
             ArgumentError(
-                "every Choose alternative must be a UnivariateDistribution " *
-                    "or a nested composer"
+                "every Choose alternative must be a distribution-like leaf " *
+                    "or a nested composer; got $(map(typeof, alternatives))"
             )
         )
-        return new{names, A}(alternatives, selector)
+        _check_rules(rules, N)
+        return new{names, A, R}(alternatives, selector, rules)
     end
+end
+
+_check_rules(::Nothing, n) = nothing
+function _check_rules(rules::Tuple, n)
+    length(rules) == n && last(rules) === nothing &&
+        all(r -> r !== nothing, Base.front(rules)) || throw(
+        ArgumentError(
+            "a predicate-driven choose needs a predicate on every " *
+                "alternative but the last, which is the bare fallback"
+        )
+    )
+    return nothing
 end
 
 # The names live in the `names` type parameter (like `NamedTuple{names}`); this
 # instantiates it directly from the runtime tuple `choose`/`compose` pass, with
 # no call-site change from the field-based constructor.
-function Choose(names::K, alternatives::A, selector::Symbol) where {
-        N, K <: NTuple{N, Symbol}, A <: Tuple,
-    }
-    return Choose{names}(alternatives, selector)
+Base.@constprop :aggressive function Choose(
+        names::K, alternatives::A, selector::Symbol, rules = nothing
+    ) where {N, K <: NTuple{N, Symbol}, A <: Tuple}
+    return Choose{names}(alternatives, selector, rules)
 end
 
-component_names(::Choose{names}) where {names} = names
+# The selector field name and the predicates are fixed structure, not free
+# parameters, so they ride `composed_to_table`'s `:attribute` rows rather than
+# the `:param` rows.
+node_attributes(d::Choose) = _choose_attributes(d.selector, d.rules)
+_choose_attributes(selector, ::Nothing) = (; selector)
+_choose_attributes(selector, rules) = (; selector, rules)
 
-@doc "
+# The reverse: a `Choose` takes its names first and its selector last, not the
+# `(children, names)` the default `from_table` calls.
+function from_table(
+        ::Type{<:Choose}, names::Tuple, children::Tuple,
+        attrs::NamedTuple
+    )
+    return Choose(names, children, attrs.selector, get(attrs, :rules, nothing))
+end
+
+@doc """
 
 Build a [`Choose`](@ref) data-selected disjunction from `name => dist`
 alternatives.
@@ -112,7 +143,10 @@ alternatives are required and their names must be unique.
   (a `UnivariateDistribution` or a nested composer). A single named tuple
   `(name = dist, …)` is the equivalent positional spelling for hand-written
   alternatives, kept separate from the `selector` keyword; use Pairs for
-  data-driven or computed names.
+  data-driven or computed names. An alternative may instead be
+  `name => (dist, predicate)`, a predicate of the covariates (a `NamedTuple`)
+  returning `true` when it applies; such alternatives are tried in order, and
+  the last alternative is then a bare `name => dist` fallback.
 
 # Keyword Arguments
 - `selector`: the row field name (`Symbol`) whose value picks an alternative
@@ -138,6 +172,22 @@ logpdf(d, 3.0; kind = :index)
 ```jldoctest
 using ComposedDistributions, Distributions
 
+# Severe for over-65s in the north, mild otherwise: the rule stays in the
+# model, and a draw records the alternative it picked.
+d = choose(
+    :severe => (Gamma(4.0, 1.5), x -> x.age > 65 && x.region === :north),
+    :mild => Gamma(2.0, 1.0); selector = :severity
+)
+instantiate(d; age = 72, region = :north) == Gamma(4.0, 1.5)
+
+# output
+
+true
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
+
 # The equivalent named tuple spelling; `selector` stays a keyword.
 d = choose((index = Gamma(2.0, 1.0), sourced = Gamma(4.0, 1.5)); selector = :kind)
 logpdf(d, 3.0; kind = :index)
@@ -149,8 +199,10 @@ logpdf(d, 3.0; kind = :index)
 
 # See also
 - [`Choose`](@ref): the disjunction type
-"
-function choose(alternatives::Pair...; selector::Symbol = :kind)
+"""
+Base.@constprop :aggressive function choose(
+        alternatives::Pair...; selector::Symbol = :kind
+    )
     length(alternatives) >= 2 ||
         throw(
         ArgumentError(
@@ -163,8 +215,26 @@ function choose(alternatives::Pair...; selector::Symbol = :kind)
     names = map(a -> a.first, alternatives)
     all(n -> n isa Symbol, names) ||
         throw(ArgumentError("each Choose alternative name must be a Symbol"))
-    dists = map(a -> a.second, alternatives)
-    return Choose(names, dists, selector)
+    payloads = map(a -> a.second, alternatives)
+    any(_is_rule_payload, payloads) || return Choose(names, payloads, selector)
+    dists = map(p -> _is_rule_payload(p) ? first(p) : p, payloads)
+    rules = map(p -> _is_rule_payload(p) ? last(p) : nothing, payloads)
+    return Choose(names, dists, selector, rules)
+end
+
+# A `(delay, predicate)` alternative: picked when the predicate holds.
+_is_rule_payload(::Tuple{Any, Function}) = true
+_is_rule_payload(::Any) = false
+
+# The alternative a covariate set picks: the first whose predicate holds, or
+# the fallback.
+function _select(d::Choose, covariates::NamedTuple)
+    names = component_names(d)
+    for (name, rule) in zip(names, d.rules)
+        rule === nothing && return name
+        rule(covariates) === true && return name
+    end
+    return last(names)
 end
 
 # Positional NamedTuple spelling: `(a = d1, …)` lowers to `:a => d1, …` Pairs,
@@ -187,7 +257,18 @@ _n_alternatives(d::Choose) = length(component_names(d))
 # runtime `Dict`/type lookup: no boxing, and a `kind` known at the call boundary
 # keeps the hot path inferable.
 @inline function _pick(d::Choose, kind::Symbol)
-    return _pick_recurse(component_names(d), d.alternatives, kind)
+    names = component_names(d)
+    kind in names || _throw_no_alternative(kind, names)
+    return _pick_recurse(names, d.alternatives, kind)
+end
+
+@noinline function _throw_no_alternative(kind, names)
+    throw(
+        ArgumentError(
+            "Choose has no alternative named $(repr(kind)); its " *
+                "alternatives are $(collect(names))"
+        )
+    )
 end
 
 @inline function _pick_recurse(
@@ -197,11 +278,9 @@ end
         _pick_recurse(Base.tail(names), Base.tail(alternatives), kind)
 end
 
-# Base case: the name was not found in any alternative.
-@inline _pick_recurse(
-    ::Tuple{}, ::Tuple{},
-    kind::Symbol
-) = throw(ArgumentError("Choose has no alternative named $(repr(kind))"))
+# Base case: unreachable once `_pick` has checked the name.
+@inline _pick_recurse(::Tuple{}, ::Tuple{}, kind::Symbol) =
+    _throw_no_alternative(kind, ())
 
 # The length of a realisation is the selected alternative's length. Without a
 # selection there is no single length; `length(d)` errors to flag that a
@@ -209,21 +288,23 @@ end
 function Base.length(::Choose)
     throw(
         ArgumentError(
-            "length(::Choose) needs a selection; the realisation length is the " *
-                "selected alternative's. Use `length(ComposedDistributions._pick(" *
-                "d, kind))` or pass `kind` to `logpdf`/`rand`."
+            "length(::Choose) needs a selection; the realisation length " *
+                "is the selected alternative's. Use " *
+                "`length(ComposedDistributions._pick(d, kind))` or pass " *
+                "`kind` to `logpdf`/`rand`."
         )
     )
 end
 
 # The public `params(::Choose)` is positional, mirroring `params(::Resolve)`: a
-# tuple of each alternative's `params` in alternative order. The name-keyed nested
-# params tree (what prior introspection threads when a `Choose` is a child) goes
-# through `_select_params`/`_child_params` in `introspection.jl`, keyed by the
-# alternative names so a nested `Choose` yields a name-keyed subtree.
+# tuple of each alternative's `params` in alternative order. The name-keyed
+# nested params tree (what prior introspection threads when a `Choose` is a
+# child) goes through `_select_params`/`_child_params` in `introspection.jl`,
+# keyed by the alternative names so a nested `Choose` yields a name-keyed
+# subtree.
 params(d::Choose) = map(params, d.alternatives)
 
-@doc "
+@doc """
 
 Log probability density of the selected alternative at `x`.
 
@@ -258,13 +339,14 @@ round(logpdf(d, 3.0; kind = :short); digits = 6)
 ```
 
 See also: [`Choose`](@ref)
-"
+"""
 # A scalar `x` scores a univariate selected alternative; a vector `x` scores a
 # (possibly composer) selected alternative whose realisation is a flat vector.
 # Both route through the type-stable `_pick`. Typing `x` keeps these methods
-# distinct from the generic multivariate `logpdf(::Distribution, ::AbstractArray)`
-# batch methods (the Aqua ambiguity check), since a `Choose`'s active dimension
-# is the selected alternative's, not fixed.
+# distinct from the generic multivariate
+# `logpdf(::Distribution, ::AbstractArray)` batch methods (the Aqua ambiguity
+# check), since a `Choose`'s active dimension is the selected alternative's, not
+# fixed.
 function logpdf(
         d::Choose, x::Real; kind::Union{Symbol, Nothing} = nothing
     )
@@ -289,18 +371,22 @@ function _no_kind_error()
     )
 end
 
-# Resolve what a flat vector means under the named alternative. A univariate
-# alternative realises a scalar, so the vector is a batch of independent draws
-# and the batch score is their sum — without this it would forward whole to the
-# leaf's element-wise `logpdf` and return a vector, not a density. Every other
-# alternative realises a flat vector, so the vector is a single record.
-# Dispatching on the picked alternative keeps this inferable.
-function _alternative_vector_logpdf(alt::UnivariateDistribution, x)
-    return sum(logpdf(alt, xi) for xi in x)
+# Resolve what a flat vector means under the named alternative. A multivariate
+# composer alternative realises a flat vector, so the vector is a single record.
+# Every other alternative — a leaf, a duck-typed leaf, or a univariate one_of
+# node — realises a scalar, so the vector is a batch of independent draws and
+# the batch score is their sum; without the split it would forward whole to the
+# leaf's element-wise `logpdf` and return a vector, not a density. The composer
+# case is the annotated one and the leaf case the fallback, so a leaf needs no
+# method here. Dispatching on the picked alternative keeps this inferable.
+function _alternative_vector_logpdf(
+        alt::AbstractComposedDistribution{Multivariate}, x
+    )
+    return logpdf(alt, x)
 end
-_alternative_vector_logpdf(alt, x) = logpdf(alt, x)
+_alternative_vector_logpdf(alt, x) = sum(logpdf(alt, xi) for xi in x)
 
-@doc "
+@doc """
 
 Score a self-describing [`Choose`](@ref) record (the shape a bare `rand(d)`
 returns).
@@ -337,8 +423,8 @@ logpdf(d, rand(Xoshiro(1), d, 4; kind = :path); kind = :path)
 -15.267397363791588
 ```
 
-See also: [`Choose`](@ref), [`rand`](@ref)
-"
+See also: [`Choose`](@ref), `rand`
+"""
 function logpdf(
         d::Choose, x::NamedTuple;
         kind::Union{Symbol, Nothing} = nothing
@@ -348,19 +434,20 @@ function logpdf(
     kind === nothing || return logpdf(_pick(d, kind), x)
     # A column table (a `NamedTuple` of vectors) is a multi-record source: sum
     # the per-record scorer over its rows. A single tagged record scores below.
-    Tables.istable(x) &&
-        return sum(logpdf(d, r) for r in Tables.namedtupleiterator(x))
+    Tables.istable(x) && return _sum_rows(d, x)
+    haskey(x, :count) && return _counted_logpdf(d, x)
     haskey(x, d.selector) || throw(
         ArgumentError(
-            "logpdf(::Choose, record) needs the selector field $(repr(d.selector)) " *
-                "to name the drawn alternative; pass `kind` for a bare value instead"
+            "logpdf(::Choose, record) needs the selector field " *
+                "$(repr(d.selector)) to name the drawn alternative; pass " *
+                "`kind` for a bare value instead"
         )
     )
     kind = x[d.selector]
     kind isa Symbol || throw(
         ArgumentError(
-            "the Choose selector field $(repr(d.selector)) must hold a Symbol " *
-                "naming the alternative; got $(typeof(kind))"
+            "the Choose selector field $(repr(d.selector)) must hold a " *
+                "Symbol naming the alternative; got $(typeof(kind))"
         )
     )
     inner = _drop_named_field(x, d.selector)
@@ -369,18 +456,30 @@ end
 
 # Score the chosen alternative on its slice of the record (the selector field
 # dropped), through the alternative's own `logpdf` so the same shape its `rand`
-# produced round-trips: a leaf alternative scores its single `:value` field; a
-# composer alternative scores its labelled record.
-function _choose_record_logpdf(d::UnivariateDistribution, inner::NamedTuple)
+# produced round-trips: a multivariate composer alternative scores its labelled
+# record; every other alternative is a leaf and scores its single `:value`
+# field. The composer case is the annotated one and the leaf case the fallback,
+# so a duck-typed leaf needs no method here.
+function _choose_record_logpdf(
+        d::AbstractComposedDistribution{Multivariate}, inner::NamedTuple
+    )
+    return logpdf(d, inner)
+end
+function _choose_record_logpdf(d, inner::NamedTuple)
     haskey(inner, :value) || throw(
         ArgumentError(
-            "a leaf Choose alternative record needs a `value` field; got fields " *
-                "$(collect(keys(inner)))"
+            "a leaf Choose alternative record needs a `value` field; got " *
+                "fields $(collect(keys(inner)))"
+        )
+    )
+    length(inner) == 1 || throw(
+        ArgumentError(
+            "a leaf Choose alternative is scored from its `value` alone; got " *
+                "fields $(collect(keys(inner)))"
         )
     )
     return logpdf(d, inner.value)
 end
-_choose_record_logpdf(d, inner::NamedTuple) = logpdf(d, inner)
 
 # Drop a single named field from a NamedTuple, preserving the order of the
 # rest.
@@ -389,12 +488,12 @@ function _drop_named_field(row::NamedTuple, field::Symbol)
     return NamedTuple{ks}(map(k -> row[k], ks))
 end
 
-@doc "
+@doc """
 
 Probability density of the selected alternative at `x`.
 
 See also: [`logpdf`](@ref)
-"
+"""
 function pdf(d::Choose, x::Real; kind::Union{Symbol, Nothing} = nothing)
     return exp(logpdf(d, x; kind = kind))
 end
@@ -405,7 +504,7 @@ function pdf(
     return exp(logpdf(d, x; kind = kind))
 end
 
-@doc "
+@doc """
 
 Sample a [`Choose`](@ref), returning a self-describing record tagging which
 alternative was drawn.
@@ -425,7 +524,7 @@ alternative, so this is the in-tree / committed-selection path
 (`logpdf(d, draw; kind)` scores it).
 
 See also: [`Choose`](@ref), [`logpdf`](@ref)
-"
+"""
 function Base.rand(
         rng::AbstractRNG, d::Choose; kind::Union{Symbol, Nothing} = nothing
     )
@@ -444,7 +543,7 @@ function Base.rand(d::Choose; kind::Union{Symbol, Nothing} = nothing)
     return rand(default_rng(), d; kind = kind)
 end
 
-@doc "
+@doc """
 
 Draw `n` independent [`Choose`](@ref) realisations.
 
@@ -479,8 +578,8 @@ logpdf(d, xs; kind = :short)
 -9.058565201849696
 ```
 
-See also: [`rand`](@ref)`(::Choose)`, [`logpdf`](@ref)
-"
+See also: `rand(::Choose)`, [`logpdf`](@ref)
+"""
 function Base.rand(
         rng::AbstractRNG, d::Choose, n::Int;
         kind::Union{Symbol, Nothing} = nothing
@@ -504,12 +603,12 @@ end
 _choose_draw_fields(draw::NamedTuple) = draw
 _choose_draw_fields(draw) = (; value = draw)
 
-@doc "
+@doc """
 
 Print a [`Choose`](@ref) node as its selector and named alternatives.
 
 See also: [`Choose`](@ref)
-"
+"""
 function Base.show(io::IO, ::MIME"text/plain", d::Choose)
     n = _n_alternatives(d)
     names = component_names(d)

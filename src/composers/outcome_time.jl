@@ -1,0 +1,207 @@
+# The law of a one-of node's outcome time, given that a named outcome happens.
+
+# The time to outcome `cause` of a Resolve or Compete, given that this outcome
+# happens. `law` is the outcome's sub-density on the node's time axis (its mass
+# is `mass`, the probability that the outcome happens), so the conditional law
+# is `law` divided by `mass`.
+struct _OutcomeTime{N <: AbstractOneOf, L, P <: Real} <:
+    UnivariateDistribution{Continuous}
+    node::N
+    cause::Int
+    law::L
+    mass::P
+end
+
+@doc """
+
+The law of a one-of node's outcome time, given that a named outcome happens.
+
+For a [`Compete`](@ref) race this is the law of the winning time given that
+cause `name` wins: the cause's sub-density `f_name(t) ∏_{k ≠ name} S_k(t)`
+divided by its winning probability `probs(node)[name]`. In a transmission
+model racing transmission against isolation, it is the realised generation
+time: the transmission times that happen before isolation.
+
+For a [`Resolve`](@ref) node it is the outcome's own delay, given that the
+outcome happens: a defective delay (one that may not occur) is divided by its
+occurrence probability.
+
+The result is a `UnivariateDistribution` with `pdf`, `logpdf`, `cdf`, `ccdf`,
+`quantile` and `rand`. A draw from a race resolves the race until `name` wins.
+A [`NoEvent`](@ref) outcome has no time, so asking for it is an error.
+
+# Arguments
+- `node`: a [`Compete`](@ref) or [`Resolve`](@ref) node.
+- `name`: the outcome's name.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+race = compete(:transmit => Gamma(2.5, 2.0), :isolate => Gamma(3.0, 1.0))
+gt = outcome_time(race, :transmit)
+round(cdf(gt, Inf); digits = 6)
+
+# output
+
+1.0
+```
+
+# See also
+- `Distributions.probs`: the probability of each outcome.
+- [`event`](@ref): an outcome's latent delay, before the race.
+"""
+function outcome_time(node::AbstractOneOf, name::Symbol)
+    k = findfirst(==(name), component_names(node))
+    k === nothing && throw(
+        ArgumentError(
+            "$(repr(name)) is not an outcome of this node; its outcomes are " *
+                "$(collect(component_names(node)))"
+        )
+    )
+    return _outcome_time(node, k)
+end
+
+function _outcome_time(c::Compete, k::Int)
+    _check_no_discrete_cause(c, "`outcome_time`")
+    law = _HazardCauseDelay(c, k)
+    return _OutcomeTime(c, k, law, occurrence_probability(law))
+end
+
+function _outcome_time(c::Resolve, k::Int)
+    d = c.delays[k]
+    _is_no_event(d) && throw(
+        ArgumentError(
+            "outcome $(repr(component_names(c)[k])) is a NoEvent, which " *
+                "has no time"
+        )
+    )
+    return _OutcomeTime(c, k, d, occurrence_probability(d))
+end
+
+pdf(d::_OutcomeTime, x::Real) = pdf(d.law, x) / d.mass
+logpdf(d::_OutcomeTime, x::Real) = logpdf(d.law, x) - log(d.mass)
+cdf(d::_OutcomeTime, x::Real) = min(cdf_ad_safe(d.law, x) / d.mass, one(d.mass))
+logcdf(d::_OutcomeTime, x::Real) = log(cdf(d, x))
+ccdf(d::_OutcomeTime, x::Real) = exp(logccdf(d, x))
+function logccdf(d::_OutcomeTime{<:Resolve}, x::Real)
+    return _log_happens_after(d.law, x) - log(d.mass)
+end
+# The cause's sub-density over the times after `x`, on a window as wide as the
+# race's own.
+logccdf(d::_OutcomeTime{<:Compete}, x::Real) =
+    _chosen_again(_outcome_logccdf, d, x)
+function _outcome_logccdf(d::_OutcomeTime{<:Compete}, x::Real)
+    c, k = d.node, d.cause
+    cdf(d, x) < 0.5 && return log1p(-cdf(d, x))
+    _point_mass(c.delays[k]) === nothing || return oftype(log(d.mass), -Inf)
+    lo, hi = _hazard_window(c)
+    top = min(max(hi, x + (hi - lo)), _hazard_support_ceiling(c))
+    x < top || return oftype(log(d.mass), -Inf)
+    after = _hazard_panelled_integrate(
+        u -> exp(_hazard_cause_logpdf(c, k, u)), float(x), top, c,
+        _hazard_starts(c)[k]
+    )
+    return log(after) - log(d.mass)
+end
+occurrence_probability(::_OutcomeTime) = 1.0
+minimum(d::_OutcomeTime) = minimum(d.law)
+maximum(d::_OutcomeTime) = maximum(d.law)
+insupport(d::_OutcomeTime, x::Real) = minimum(d) <= x <= maximum(d)
+
+# The mean time to the outcome, given that it happens. A race integrates the
+# cause's sub-density over the race's quadrature window; a point-mass cause
+# wins only at its point.
+mean(d::_OutcomeTime{<:Compete}) = _chosen_again(_outcome_mean, d)
+function _outcome_mean(d::_OutcomeTime{<:Compete})
+    c, k = d.node, d.cause
+    point = _point_mass(c.delays[k])
+    point === nothing || return float(point)
+    lo, hi = _hazard_window(c)
+    first_moment = _hazard_panelled_integrate(
+        u -> u * exp(_hazard_cause_logpdf(c, k, u)), lo, hi, c,
+        _hazard_starts(c)[k]
+    )
+    return first_moment / d.mass
+end
+# A Resolve outcome's delay that always happens keeps its own mean.
+function mean(d::_OutcomeTime{<:Resolve})
+    occurrence_probability(d.law) == 1 && return mean(d.law)
+    return _chosen_again(_survival_mean, d)
+end
+
+# The mean of a law on `[lo, ∞)` from its survival: `lo + ∫ S(t) dt`, over
+# doubling panels until the survival is negligible.
+function _survival_mean(d)
+    lo = float(minimum(d))
+    isfinite(lo) || throw(
+        ArgumentError("the mean of $(d) needs a finite lower support bound")
+    )
+    # The first panel is on the scale of the law, so short delays are resolved.
+    width = one(lo)
+    while ccdf(d, lo + width) < 0.5 && lo + width / 2 > lo
+        width /= 2
+    end
+    total, a = zero(lo), lo
+    for _ in 1:60
+        total += integrate(_HAZARD_PANEL_GL, t -> ccdf(d, t), a, a + width)
+        ccdf(d, a + width) < 1.0e-12 && break
+        a, width = a + width, 2 * width
+    end
+    return lo + total
+end
+
+# The quantile by bisection on the cdf: the upper bracket doubles until it holds
+# the level, and so does the lower one for a law with no earliest time.
+quantile(d::_OutcomeTime, p::Real) =
+    _chosen_again(_searched_quantile, d, _outcome_quantile, p)
+_mass_points(d::_OutcomeTime) = _mass_points(d.node)
+function _outcome_quantile(d::_OutcomeTime, p::Real)
+    0 <= p <= 1 || throw(DomainError(p, "a quantile level is in [0, 1]"))
+    lo = float(minimum(d))
+    p == 0 && return lo
+    if !isfinite(lo)
+        lo = -1.0
+        while cdf(d, lo) > p && isfinite(lo)
+            lo *= 2
+        end
+    end
+    hi = lo + 1.0
+    n = 0
+    while cdf(d, hi) < p && n < 200
+        hi = lo + 2 * (hi - lo)
+        n += 1
+    end
+    for _ in 1:200
+        mid = (lo + hi) / 2
+        cdf(d, mid) < p ? (lo = mid) : (hi = mid)
+        hi - lo <= 1.0e-10 * max(abs(lo), abs(hi)) && break
+    end
+    return (lo + hi) / 2
+end
+
+# A draw resolves the race until the named cause wins.
+function Base.rand(rng::AbstractRNG, d::_OutcomeTime{<:Compete})
+    name = component_names(d.node)[d.cause]
+    while true
+        won, t = _rand_outcome(rng, d.node)
+        (won === name && t !== missing) && return t
+    end
+    return
+end
+
+# A draw of a Resolve outcome's delay, redrawn when a defective delay does not
+# occur.
+function Base.rand(rng::AbstractRNG, d::_OutcomeTime{<:Resolve})
+    while true
+        t = rand(rng, d.law)
+        t === missing || return t
+    end
+    return
+end
+
+function Base.show(io::IO, d::_OutcomeTime)
+    name = component_names(d.node)[d.cause]
+    print(io, "outcome_time(", d.node, ", ", repr(name), ")")
+    return nothing
+end

@@ -3,273 +3,59 @@
 # testitem is one matrix cell (works / errors informatively / see-through
 # component fitting). Censoring-free: this package composes any
 # `UnivariateDistribution`.
-#
-# ConvolvedDistributions pinned via [sources] (main, unreleased, for
-# quantile_by_optimization — #337): main's #130 dropped the dedicated
-# continuous-delay error-gate method (closing #95/#126), so
-# `convolve_series` on a continuous delay now hits plain dispatch and
-# throws `MethodError` rather than the hand-thrown `ArgumentError` 0.3.1
-# raised. Revisit the `MethodError` expectations below once the pin moves
-# to a released version.
 
-@testitem "convolve_series(chain, series): vector convolution" setup = [DelayMasses] begin
+@testitem "observed_distribution: Parallel / Choose error informatively" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-        Difference, difference, product, Product,
-        Convolved, AnalyticalSolver, NumericSolver,
-        GaussLegendre, integrate, gl_integrate,
-        AbstractSolverMethod
-
-    chain = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-    series = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
-
-    # The chain collapses to a continuous observed total, and
-    # ConvolvedDistributions is discrete-only: both the collapse-then-
-    # convolve convenience and the bare collapsed total are rejected the same
-    # way (#226) — CD does not pick a discretisation scheme on the caller's
-    # behalf.
-    obs = observed_distribution(chain)
-    @test_throws MethodError convolve_series(chain, series)
-    @test_throws MethodError convolve_series(obs, series)
-
-    # Discretise explicitly, then convolve.
-    out = convolve_series(delay_masses(obs, length(series) - 1), series)
-    @test length(out) == length(series)
-    # First step ties directly to the observed-total CDF over the first grid
-    # bin (the lag-0 interval mass times the first series value).
-    lag0 = cdf(obs, 1.0) - cdf(obs, 0.0)
-    @test out[1] ≈ lag0 * series[1]
-    # A nested chain collapses through to the same flat total.
-    nested = Sequential(
-        Sequential(Gamma(2.0, 1.0), Gamma(1.0, 1.0)),
-        LogNormal(0.5, 0.4)
-    )
-    @test_throws MethodError convolve_series(nested, series)
-    @test convolve_series(
-        delay_masses(observed_distribution(nested), length(series) - 1),
-        series
-    ) isa AbstractVector
-end
-
-@testitem "convolve_series(chain, series; events): per-event series" setup = [DelayMasses] begin
-    using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-        Difference, difference, product, Product,
-        Convolved, AnalyticalSolver, NumericSolver,
-        GaussLegendre, integrate, gl_integrate,
-        AbstractSolverMethod
-
-    g1 = Gamma(2.0, 1.0)
-    g2 = LogNormal(0.5, 0.4)
-    g3 = Gamma(1.5, 1.0)
-    chain = sequential(
-        :onset_admit => g1, :admit_death => g2,
-        :death_report => g3
-    )
-    series = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
-
-    # Every step here is continuous, so an interim event's cumulative prefix
-    # delay is continuous too and hits the same discretise-first error as the
-    # whole chain (#226) — for a single name, a tuple, and a vector alike.
-    @test_throws MethodError convolve_series(chain, series; events = :admit)
-    @test_throws MethodError convolve_series(chain, series; events = :death)
-    @test_throws MethodError convolve_series(
-        chain, series; events = (:admit, :report)
-    )
-    @test_throws MethodError convolve_series(
-        chain, series; events = [:admit, :death]
-    )
-
-    # The prefix collapse itself is still correct: discretise each interim
-    # event's cumulative delay by hand and convolve, matching the equivalent
-    # hand-built prefix.
-    admit = convolve_series(delay_masses(g1, length(series) - 1), series)
-    death = convolve_series(
-        delay_masses(convolved([g1, g2]), length(series) - 1), series
-    )
-    report = convolve_series(
-        delay_masses(convolved([g1, g2, g3]), length(series) - 1), series
-    )
-    admit_prefix = ComposedDistributions._event_prefix_delay(chain, :admit)
-    death_prefix = ComposedDistributions._event_prefix_delay(chain, :death)
-    report_prefix = ComposedDistributions._event_prefix_delay(chain, :report)
-    @test convolve_series(
-        delay_masses(admit_prefix, length(series) - 1),
-        series
-    ) ≈ admit
-    @test convolve_series(
-        delay_masses(death_prefix, length(series) - 1),
-        series
-    ) ≈ death
-    @test convolve_series(
-        delay_masses(report_prefix, length(series) - 1),
-        series
-    ) ≈ report
-end
-
-@testitem "convolve_series(chain, series; events): endpoint == whole" setup = [DelayMasses] begin
-    using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-        Difference, difference, product, Product,
-        Convolved, AnalyticalSolver, NumericSolver,
-        GaussLegendre, integrate, gl_integrate,
-        AbstractSolverMethod
-
-    chain = sequential(
-        :onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4)
-    )
-    series = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
-
-    # Selecting the terminal event and the plain whole-chain call both hit the
-    # same continuous-delay error, and — once discretised by hand — the same
-    # result: the terminal event's cumulative prefix delay is the whole-chain
-    # observed total.
-    @test_throws MethodError convolve_series(chain, series; events = :death)
-    @test_throws MethodError convolve_series(chain, series)
-    death_prefix = ComposedDistributions._event_prefix_delay(chain, :death)
-    @test cdf(death_prefix, 5.0) ≈ cdf(observed_distribution(chain), 5.0)
-    @test convolve_series(
-        delay_masses(death_prefix, length(series) - 1),
-        series
-    ) ≈ convolve_series(
-        delay_masses(observed_distribution(chain), length(series) - 1), series
-    )
-
-    # A positional-default chain names its events :event_i; the endpoint matches.
-    pos = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-    @test_throws MethodError convolve_series(
-        pos, series; events = event_names(pos)[end]
-    )
-    pos_prefix = ComposedDistributions._event_prefix_delay(
-        pos, event_names(pos)[end]
-    )
-    @test cdf(pos_prefix, 5.0) ≈ cdf(observed_distribution(pos), 5.0)
-end
-
-@testitem "convolve_series(chain, series; events): errors" begin
-    using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-        Difference, difference, product, Product,
-        Convolved, AnalyticalSolver, NumericSolver,
-        GaussLegendre, integrate, gl_integrate,
-        AbstractSolverMethod
-
-    chain = sequential(
-        :onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4)
-    )
-    series = [0.0, 1.0, 2.0]
-
-    # An unknown event name lists the valid events.
-    @test_throws r"(?=.*valid events)(?=.*admit)(?=.*death)" convolve_series(
-        chain, series; events = :nope
-    )
-
-    # The origin has no elapsed delay, so it is not a convolvable event.
-    @test_throws ArgumentError convolve_series(
-        chain, series; events = :onset
-    )
-
-    # A branching step (a Parallel inside the chain) is rejected: its flat
-    # events do not line up one-to-one with delay steps.
-    branched = sequential(
-        :onset_admit => Gamma(2.0, 1.0),
-        :split => parallel(:a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0))
-    )
-    @test_throws ArgumentError convolve_series(
-        branched, series; events = :admit
-    )
-end
-
-@testitem "convolve_series: univariate one_of marginal drives a series" setup = [DelayMasses] begin
-    using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-        Difference, difference, product, Product,
-        Convolved, AnalyticalSolver, NumericSolver,
-        GaussLegendre, integrate, gl_integrate,
-        AbstractSolverMethod
-
-    # A Resolve / Compete marginal is a continuous univariate delay, so the
-    # one_of bridge hits the same discretise-first error convolving through a
-    # chain does (#226) — it collapses and delegates, nothing more.
-    r = resolve(
-        :recover => (Gamma(2.0, 1.0), 0.7),
-        :die => (Gamma(1.5, 2.0), 0.3)
-    )
-    series = [0.0, 1.0, 2.0, 4.0, 3.0]
-    @test_throws MethodError convolve_series(r, series)
-    out = convolve_series(
-        delay_masses(observed_distribution(r), length(series) - 1), series
-    )
-    @test length(out) == length(series)
-end
-
-@testitem "convolve_series: Compete marginal drives a series" setup = [DelayMasses] begin
-    using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-        Difference, difference, product, Product,
-        Convolved, AnalyticalSolver, NumericSolver,
-        GaussLegendre, integrate, gl_integrate,
-        AbstractSolverMethod
-
-    series = [0.0, 1.0, 2.0, 4.0, 3.0]
-
-    # A Compete's observed quantity is its marginal any-event (first-event)
-    # time, a continuous univariate delay, so it hits the same discretise-
-    # first error; `observed_distribution` returns it unchanged.
-    c = Compete(:recover => Gamma(2.0, 1.0), :die => Gamma(1.5, 2.0))
-    @test observed_distribution(c) === c
-    @test_throws MethodError convolve_series(c, series)
-    out = convolve_series(
-        delay_masses(observed_distribution(c), length(series) - 1), series
-    )
-    @test length(out) == length(series)
-    @test all(>=(0), out)
-    # A finite window recovers only the mass that lands within it: the delayed
-    # counts never exceed the input mass pushed through them.
-    @test sum(out) <= sum(series)
-
-    # Staggered per-cause support floors (truncated causes) push the any-event
-    # time later, so fewer events land inside the window than the unfloored
-    # racing pair — a cross-check on the Compete marginal's discretised PMF. The
-    # exact per-lag values depend on `minimum(::Compete)` (the support floor the
-    # quadrature window keys off), which the concurrent Compete correctness fix
-    # revises; if that changes these outputs, reconcile at the update-branch.
-    cf = Compete(
-        :recover => truncated(Gamma(2.0, 1.0); lower = 1.0),
-        :die => truncated(Gamma(1.5, 2.0); lower = 2.0)
-    )
-    @test_throws MethodError convolve_series(cf, series)
-    outf = convolve_series(
-        delay_masses(observed_distribution(cf), length(series) - 1), series
-    )
-    @test length(outf) == length(series)
-    @test all(>=(0), outf)
-    @test sum(outf) < sum(out)
-end
-
-@testitem "convolve_series: Parallel / Choose error informatively" begin
-    using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-        Difference, difference, product, Product,
-        Convolved, AnalyticalSolver, NumericSolver,
-        GaussLegendre, integrate, gl_integrate,
-        AbstractSolverMethod
 
     p = parallel(:admit => Gamma(2.0, 1.0), :notif => LogNormal(1.0, 0.5))
-    series = [0.0, 1.0, 2.0]
-    @test_throws ArgumentError convolve_series(p, series)
     @test_throws ArgumentError observed_distribution(p)
 
     ch = choose(:a => Gamma(2.0, 1.0), :b => Gamma(1.0, 2.0))
-    @test_throws ArgumentError convolve_series(ch, series)
     @test_throws ArgumentError observed_distribution(ch)
 end
 
+@testitem "observed_distribution: a chain with defective steps" begin
+    using ComposedDistributions: no_event
+    using ConvolvedDistributions: convolved
+    using Distributions, Random
+
+    fire = resolve(:fire => (Gamma(2.0, 1.0), 0.7), :none => (no_event(), 0.3))
+    stop = resolve(:go => (Gamma(1.0, 1.0), 0.5), :none => (no_event(), 0.5))
+    chain = sequential(:a => LogNormal(0.5, 0.4), :b => fire, :c => stop)
+    # Whether the collapse is defective is known before collapsing.
+    p = occurrence_probability(chain)
+    @test p ≈ 0.35
+
+    total = observed_distribution(chain)
+    proper = convolved(LogNormal(0.5, 0.4), Gamma(2.0, 1.0), Gamma(1.0, 1.0))
+    @test occurrence_probability(total) ≈ p
+    @test cdf(total, Inf) ≈ p
+    @test ccdf(total, Inf) ≈ 1 - p
+    for x in (1.0, 4.0, 10.0)
+        @test cdf(total, x) ≈ p * cdf(proper, x) rtol = 1.0e-6
+        @test pdf(total, x) ≈ p * pdf(proper, x) rtol = 1.0e-6
+    end
+
+    # The collapsed survival matches the chain's simulated terminal time, with
+    # a step that never fires leaving the terminal event unreached.
+    rng = MersenneTwister(1)
+    n = 20_000
+    terminal = map(1:n) do _
+        t = rand(rng, LogNormal(0.5, 0.4))
+        rand(rng) < 0.7 || return Inf
+        t += rand(rng, Gamma(2.0, 1.0))
+        rand(rng) < 0.5 || return Inf
+        return t + rand(rng, Gamma(1.0, 1.0))
+    end
+    for x in (2.0, 5.0)
+        @test isapprox(ccdf(total, x), count(>(x), terminal) / n; atol = 0.015)
+    end
+end
+
 @testitem "difference(chain, chain): difference of observed totals" begin
+    using ComposedDistributions: Sequential
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -290,20 +76,18 @@ end
         mean(g) - mean(observed_distribution(onset))
 end
 
-@testitem "product / Product: no longer re-exported via ComposedDistributions (#228)" begin
+@testitem "product / Product: not re-exported via ComposedDistributions" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
         AbstractSolverMethod
 
-    # #139 re-exported ConvolvedDistributions' surface through this package;
-    # #228 dropped that (a downstream now sits on ConvolvedDistributions
-    # directly for its own verbs — this package extends `convolve_series`/
-    # `difference` for composed tree types, but does not re-export the base
-    # names). Regression guard: `product`/`Product` are not reachable off
-    # `ComposedDistributions` any more, only off `ConvolvedDistributions`.
+    # A downstream uses ConvolvedDistributions directly for its own verbs —
+    # this package extends `difference` for composed tree types, but does not
+    # re-export the base names. `product`/`Product` are reachable only off
+    # `ConvolvedDistributions`, not off `ComposedDistributions`.
     @test !isdefined(ComposedDistributions, :product)
     @test !isdefined(ComposedDistributions, :Product)
     d = product(Gamma(3.0, 1.0), LogNormal(0.0, 0.3))
@@ -313,7 +97,7 @@ end
 
 @testitem "Convolved leaf in a tree: rand / logpdf / moments" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -341,7 +125,7 @@ end
 
 @testitem "Difference leaf in a tree: logpdf flows through" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -355,7 +139,7 @@ end
 
 @testitem "free_leaf / rewrap_leaf: a composite leaf is its own free leaf" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -369,19 +153,19 @@ end
     @test rewrap_leaf(conv, Gamma(3.0, 1.5)) == Gamma(3.0, 1.5)
 end
 
-@testitem "Convolved leaf: params_table sees through to component params" begin
+@testitem "Convolved leaf: composed_to_table sees through to component params" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
         AbstractSolverMethod
-    using ComposedDistributions: Tables
+    using ComposedDistributions: Tables, _param_rows
 
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
     seq = sequential(:total => conv, :report => LogNormal(0.5, 0.4))
 
-    tbl = params_table(seq)
+    tbl = _param_rows(seq)
     rows = collect(Tables.rows(tbl))
     # One row per scalar component parameter (two Gammas) plus the LogNormal's.
     @test length(rows) == 6
@@ -392,31 +176,36 @@ end
     @test Set(r.edge for r in comp_rows) ==
         Set((Symbol("total.component_1"), Symbol("total.component_2")))
     c1 = filter(r -> r.edge == Symbol("total.component_1"), comp_rows)
-    @test [(r.param, r.value) for r in c1] == [(:shape, 2.0), (:scale, 1.0)]
+    @test [(r.param, r.value) for r in c1] == [(:alpha, 2.0), (:theta, 1.0)]
     c2 = filter(r -> r.edge == Symbol("total.component_2"), comp_rows)
-    @test [(r.param, r.value) for r in c2] == [(:shape, 1.0), (:scale, 1.5)]
+    @test [(r.param, r.value) for r in c2] == [(:alpha, 1.0), (:theta, 1.5)]
 
-    # build_priors assembles the nested prior tree down to the components.
-    pr = build_priors(tbl)
-    @test pr isa NamedTuple
-    @test haskey(pr, :report)
-    @test haskey(pr.total.component_1, :shape)
-    @test haskey(pr.total.component_2, :scale)
+    # Bare uncertain(tree) marks every component's parameters, down through
+    # the composite leaf.
+    promoted = uncertain(seq)
+    ptbl = composed_to_table(promoted)
+    prow = Dict(
+        (r.edge, r.param) => r.prior
+            for r in Tables.rows(ptbl) if r.role == :param
+    )
+    @test prow[(:report, :mu)] == no_prior()
+    @test prow[(Symbol("total.component_1"), :alpha)] == no_prior()
+    @test prow[(Symbol("total.component_2"), :theta)] == no_prior()
 end
 
-@testitem "Difference leaf: params_table sees through to (x, y) params" begin
+@testitem "Difference leaf: composed_to_table sees through to (x, y) params" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
         AbstractSolverMethod
-    using ComposedDistributions: Tables
+    using ComposedDistributions: Tables, _param_rows
 
     diff = difference(Gamma(2.0, 1.0), Normal(1.0, 0.5))
     par = parallel(:gap => diff, :other => LogNormal(0.5, 0.4))
 
-    tbl = params_table(par)
+    tbl = _param_rows(par)
     rows = collect(Tables.rows(tbl))
     comp_rows = filter(r -> r.edge != :other, rows)
     @test Set(r.edge for r in comp_rows) ==
@@ -424,16 +213,21 @@ end
     # component_1 is the minuend (Gamma), component_2 the subtrahend (Normal).
     @test Set((r.edge, r.param) for r in comp_rows) == Set(
         [
-            (Symbol("gap.component_1"), :shape), (Symbol("gap.component_1"), :scale),
-            (Symbol("gap.component_2"), :mu), (Symbol("gap.component_2"), :sigma),
+            (Symbol("gap.component_1"), :alpha), (
+                Symbol("gap.component_1"), :theta,
+            ),
+            (Symbol("gap.component_2"), :mu), (
+                Symbol("gap.component_2"), :sigma,
+            ),
         ]
     )
 end
 
 @testitem "update round-trips a Convolved leaf's component params" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -448,8 +242,8 @@ end
         seq,
         (
             total = (
-                component_1 = (shape = 3.0, scale = 2.0),
-                component_2 = (shape = 1.2, scale = 0.8),
+                component_1 = (alpha = 3.0, theta = 2.0),
+                component_2 = (alpha = 1.2, theta = 0.8),
             ),
             report = (mu = 0.8, sigma = 0.6),
         )
@@ -464,9 +258,10 @@ end
 end
 
 @testitem "update makes a Convolved component uncertain (partial merge)" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -479,7 +274,7 @@ end
     # untouched components and siblings keep their values.
     est = update(
         seq,
-        (total = (component_1 = (shape = LogNormal(log(2.0), 0.2),),),)
+        (total = (component_1 = (alpha = LogNormal(log(2.0), 0.2),),),)
     )
     @test has_uncertain(est)
     @test has_uncertain(event(est, :total))
@@ -489,9 +284,10 @@ end
 end
 
 @testitem "update round-trips a Difference leaf's (x, y) params" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -504,7 +300,7 @@ end
         par,
         (
             gap = (
-                component_1 = (shape = 3.0, scale = 2.0),
+                component_1 = (alpha = 3.0, theta = 2.0),
                 component_2 = (mu = 0.5, sigma = 1.0),
             ),
             other = (mu = 0.8, sigma = 0.6),
@@ -518,8 +314,9 @@ end
 end
 
 @testitem "deferred-leaf see-through: a Convolved with a varying component" begin
+    using ComposedDistributions: event
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -539,7 +336,7 @@ end
 
     @test has_varying(vc)
     @test has_varying(seq)
-    resolved = instantiate(seq, Context(time = 10.0))
+    resolved = instantiate(seq; time = 10.0)
     @test !has_varying(resolved)
     total = event(resolved, :total)
     @test total isa Convolved
@@ -550,13 +347,14 @@ end
     # identity up to reconstruction (== the same component-identical composite).
     conv = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
     @test !has_varying(conv)
-    @test instantiate(conv, Context(time = 3.0)) == conv
+    @test instantiate(conv; time = 3.0) == conv
 end
 
 @testitem "codec: a spec'd Convolved component counts one estimated dim" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -567,16 +365,16 @@ end
     seq = sequential(:total => conv, :report => LogNormal(0.5, 0.4))
     est = update(
         seq,
-        (total = (component_1 = (shape = LogNormal(log(2.0), 0.2),),),)
+        (total = (component_1 = (alpha = LogNormal(log(2.0), 0.2),),),)
     )
 
-    # Exactly one estimated parameter: total.component_1.shape.
+    # Exactly one estimated parameter: total.component_1.alpha.
     @test flat_dimension(est) == 1
     # unflatten places the draw at the spec'd component parameter and holds the
     # rest at the template; update then collapses the composite to concrete.
     nt = unflatten(est, [3.0])
-    @test nt.total.component_1.shape == 3.0
-    @test nt.total.component_2.shape == 1.0
+    @test nt.total.component_1.alpha == 3.0
+    @test nt.total.component_2.alpha == 1.0
     collapsed = update(est, nt)
     @test !has_uncertain(collapsed)
     @test event(collapsed, :total).components[1] == Gamma(3.0, 1.0)
@@ -585,8 +383,9 @@ end
 end
 
 @testitem "structural edits around a Convolved leaf: prune / splice" begin
+    using ComposedDistributions: event, prune, splice
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -614,9 +413,10 @@ end
 end
 
 @testitem "Convolved leaf under the codec: fixed components add no estimated dim" begin
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -635,13 +435,13 @@ end
     nt = unflatten(seq, [0.9])
     @test nt.report.mu == 0.9 && nt.report.sigma == 0.4
     # The fixed component parameters ride the full NamedTuple at their template
-    # values (see-through), unlike the old fixed-composite contract where the
-    # composite had no key at all. (Read by field, not by NamedTuple equality:
-    # `unflatten`'s generated, compile-time walk fixes its NamedTuple's key
-    # order from the tree's TYPE, not necessarily params_table's row order —
-    # see #192 — so a field-by-field read is the order-agnostic check.)
-    @test nt.total.component_1.shape == 2.0 && nt.total.component_1.scale == 1.0
-    @test nt.total.component_2.shape == 1.0 && nt.total.component_2.scale == 1.0
+    # values (see-through), so the composite has its own key. (Read by field,
+    # not by NamedTuple equality: `unflatten`'s generated, compile-time walk
+    # fixes its NamedTuple's key order from the tree's TYPE, not necessarily
+    # the parameter walk's row order, so a field-by-field read is the
+    # order-agnostic check.)
+    @test nt.total.component_1.alpha == 2.0 && nt.total.component_1.theta == 1.0
+    @test nt.total.component_2.alpha == 1.0 && nt.total.component_2.theta == 1.0
     @test flatten(seq, nt) == [0.9]
     @test flatten(seq, unflatten(seq, [1.3])) == [1.3]
 
@@ -654,7 +454,7 @@ end
 
 @testitem "uncertain(...) wrapping a Convolved/Difference template errors informatively" begin
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -673,8 +473,10 @@ end
 end
 
 @testitem "Varying leaf mapping to Convolved distributions: instantiate then fixed" begin
+    using ComposedDistributions: event
+    using ComposedDistributions: _param_rows
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -689,14 +491,15 @@ end
     seq = sequential(:total => v, :report => LogNormal(0.5, 0.4))
 
     @test has_varying(seq)
-    resolved = instantiate(seq, Context(time = 10.0))
+    resolved = instantiate(seq; time = 10.0)
     @test !has_varying(resolved)
     @test event(resolved, :total) == conv_late
 
     # Resolved, the Convolved leaf is seen through like a plain Convolved leaf:
-    # its two components' four scalar params are inventoried (four rows) plus the
-    # LogNormal's two, and none is spec'd, so the estimated dimension is zero.
-    tbl = params_table(resolved)
+    # its two components' four scalar params are inventoried (four rows) plus
+    # the LogNormal's two, and none is spec'd, so the estimated dimension is
+    # zero.
+    tbl = _param_rows(resolved)
     @test length(collect(ComposedDistributions.Tables.rows(tbl))) == 6
     @test ComposedDistributions.flat_dimension(resolved) == 0
     x = [2.3, 0.9]
@@ -707,7 +510,7 @@ end
 @testitem "update at a composite leaf's own level errors informatively" begin
     using ComposedDistributions: update
     using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -722,16 +525,17 @@ end
     # for a distribution (a mis-aimed bid to make it uncertain) ...
     @test_throws r"(?=.*component_1)(?=.*component_2)" update(
         seq, (
-            total = (shape = Normal(1.0, 2.0),),
+            total = (alpha = Normal(1.0, 2.0),),
             report = (mu = 0.1, sigma = 0.2),
         )
     )
 
     # ... and for a `Real` re-pin (no no-op survives: a Real at a valid
     # component path pins that component, see the round-trip testitem, but a
-    # Real at the composite level with no component segment errors just the same).
+    # Real at the composite level with no component segment errors just the
+    # same).
     @test_throws r"(?=.*component_1)(?=.*component_2)" update(
-        seq, (total = (shape = 9.0,), report = (mu = 0.1, sigma = 0.2))
+        seq, (total = (alpha = 9.0,), report = (mu = 0.1, sigma = 0.2))
     )
 
     # Same contract for a Difference composite.
@@ -739,6 +543,55 @@ end
     par = parallel(:gap => diff, :other => LogNormal(0.5, 0.4))
     @test_throws ArgumentError update(
         par,
-        (gap = (shape = Normal(1.0, 2.0),), other = (mu = 0.1, sigma = 0.2))
+        (gap = (alpha = Normal(1.0, 2.0),), other = (mu = 0.1, sigma = 0.2))
     )
+end
+
+@testitem "observed_distribution infers a concrete law" begin
+    using ComposedDistributions, ConvolvedDistributions, Distributions, Test
+    chain = sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    @test @inferred(observed_distribution(chain)) isa
+        ConvolvedDistributions.Convolved
+    nested = sequential(
+        :a => Gamma(2.0, 1.0),
+        :b => sequential(:c => LogNormal(0.5, 0.4), :d => Gamma(1.0, 1.0))
+    )
+    @test length(@inferred(observed_distribution(nested)).components) == 3
+    one = sequential(:a => Gamma(2.0, 1.0))
+    @test @inferred(observed_distribution(one)) == Gamma(2.0, 1.0)
+end
+
+@testitem "a convolved sum with a shared component has moments" begin
+    using ComposedDistributions, Distributions
+    using ConvolvedDistributions: convolved
+
+    inc = Gamma(2.0, 1.0)
+    s = shared(:inc, inc)
+    @test mean(s) == mean(inc)
+    @test var(s) == var(inc)
+    @test std(s) == std(inc)
+
+    tied = convolved(s, LogNormal(0.5, 0.4))
+    plain = convolved(inc, LogNormal(0.5, 0.4))
+    @test mean(tied) ≈ mean(plain)
+    @test var(tied) ≈ var(plain)
+    @test cdf(tied, 4.0) ≈ cdf(plain, 4.0) rtol = 1.0e-6
+end
+
+@testitem "product and ratio leaves: parameters are seen through" begin
+    using ComposedDistributions, ConvolvedDistributions, Distributions, Test
+    using ComposedDistributions: flat_dimension, unflatten, update
+    using ConvolvedDistributions: product, ratio
+
+    known = LogNormal(0.2, 0.3)
+    free = uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0))
+    for combine in (product, ratio)
+        tree = sequential(:scaled => combine(free, known), :next => Gamma())
+        @test flat_dimension(tree) == 1
+        fitted = unflatten(tree, [0.7])
+        fixed = update(tree, fitted)
+        same = combine(LogNormal(0.7, 1.0), known)
+        @test cdf(fixed.components[1], 1.3) ≈ cdf(same, 1.3)
+        @test compose(composed_to_table(fixed)) == fixed
+    end
 end

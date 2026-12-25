@@ -1,14 +1,12 @@
 # [Frequently asked questions](@id faq)
 
-Short answers to the questions this package tends to raise.
-For a full walkthrough see [Composing distributions](@ref composing-distributions), and for the verb map see the [Concepts](@ref concepts) page.
+For a worked example see [Composing distributions](@ref composing-distributions), and for the verb map see the [Concepts](@ref concepts) page.
 
-## Where did censoring go?
+## How do I censor or truncate events?
 
-ComposedDistributions is the generic composition layer, split out from [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl).
-It composes any `Distributions.jl` `UnivariateDistribution` and adds no censoring of its own.
-If you need primary-event censoring, interval censoring, or truncation of the observation process, use CensoredDistributions.jl, which builds its censored leaves on top of this composition algebra.
-Right-truncation of a plain leaf is still available through `truncated()` from Distributions.jl, since any leaf is an ordinary distribution.
+Give the events as windows in the record: see [Censoring every event of a tree](@ref censoring-every-event).
+For a delay that is itself censored, such as one with a primary event window, use a [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl) distribution as the leaf.
+Right-truncation of a plain leaf is available through `truncated()` from Distributions.jl, for a leaf that subtypes `UnivariateDistribution`; a duck-typed leaf that only implements the interface cannot be wrapped this way (see the [extending guide](@ref extending)).
 
 ## What does `rand` of a `Resolve` or `Compete` node return?
 
@@ -22,41 +20,72 @@ node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => Gamma(2.0, 1.5))
 rand(Xoshiro(1), node)
 ```
 
-For the compact `(outcome, time)` pair pass [`rand`](@ref)`(node; outcome = true)`; for the marginal time to resolution alone (discarding which outcome fired) sample [`as_mixture`](@ref)`(node)`.
+For the compact `(outcome, time)` pair pass `rand(node; outcome = true)`; for the marginal time to resolution alone (discarding which outcome fired) sample [`as_mixture`](@ref)`(node)`.
 
 ```@example faq
 rand(Xoshiro(1), node; outcome = true),
 rand(Xoshiro(1), as_mixture(node))
 ```
 
-## I'm migrating from CensoredDistributions' `compose`: what changed?
+The first form keeps which outcome fired; the second keeps only the time.
 
-CensoredDistributions' `compose` took varargs pairs, `compose(:a => d1, :b => d2)`.
-This package's `compose` takes a `NamedTuple`, `compose((a = d1, b = d2))`, as its primary spelling, because a `NamedTuple` also carries recursively-nested branch names for tables and matrices, where a flat pairs list cannot.
-The varargs-pairs spelling still works: `compose(:a => d1, :b => d2, ...)` is a thin convenience method that lowers to the `NamedTuple` form and returns the identical stack, so existing CensoredDistributions-style call sites keep working unmodified.
-Prefer the `NamedTuple` form in new code.
+## How do I compose names computed at run time?
+
+[`compose`](@ref) takes a `NamedTuple`, so build one from the pairs first: `compose(NamedTuple(pairs))`.
 
 ## How do I get the total-delay distribution of a chain?
 
-A [`Sequential`](@ref) chain models each step separately; to collapse it to the single distribution of its origin-to-final gap, use [`observed_distribution`](@ref), which convolves the steps into one delay.
+A [`Sequential`](@ref ComposedDistributions.Sequential) chain models each step separately; to collapse it to the single distribution of its origin-to-final gap, use [`observed_distribution`](@ref), which convolves the steps into one delay.
 For two standalone delays that are not part of a tree, ConvolvedDistributions.jl's `convolved` gives their sum `X + Y` directly.
 See [Delay chains, additive moments, and collapsing](@ref linear-chain) for a worked example.
 
+## How do I push a time series through a tree?
+
+Load ComposableRecurrences and LoweredDistributions and call `lower(tree, Expectation)`, from the [LoweredDistributions extension](@ref extension-lowered-distributions).
+It returns one `Convolution` operator per output event, keyed by event name, and each applies to a series of origin events:
+
+```julia
+using ComposedDistributions, ComposableRecurrences, CensoredDistributions
+using Distributions
+using LoweredDistributions: lower, Expectation
+
+tree = sequential(
+    :onset_admit => Gamma(2.0, 1.5),
+    :outcome => resolve(
+        :death => (LogNormal(1.0, 0.5), 0.2),
+        :discharge => (Gamma(3.0, 1.0), 0.8)
+    )
+)
+ops = lower(tree, Expectation; max_delay = 40)
+onsets = fill(10.0, 40)
+expected = map(op -> op(onsets), ops)   # admit, death and discharge series
+```
+
+Each link of a chain is censored on the grid and the links are convolved, so loading CensoredDistributions supplies the default double interval censoring.
+Each delay's kernel reaches its 0.999 quantile by default (set `cutoff` to change the share left out), and a truncated delay uses its upper bound.
+`max_delay` gives every kernel the lags from 0 to `max_delay`, whatever the parameters, which a model fitted to counts by day needs.
+An event that puts more than `cutoff` of its mass past `max_delay` is an error; pass `cutoff = nothing` to leave that mass out on purpose.
+A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay.
+A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly.
+Resolve uncertain or varying leaves first with [`update`](@ref ComposedDistributions.update) or [`instantiate`](@ref).
+
 ## How do I fix a parameter across branches?
 
-Use [`shared`](@ref) or [`tie`](@ref) to make several leaves one free parameter: `shared` tags a leaf where it is built, `tie` walks an assembled tree to named leaves and ties them.
-Either way [`params_table`](@ref) then inventories the tied occurrences once under the shared tag rather than as separate parameters.
+Use [`shared`](@ref) or [`tie`](@ref ComposedDistributions.tie) to make several leaves one free parameter: `shared` tags a leaf where it is built, `tie` walks an assembled tree to named leaves and ties them.
+Either way [`composed_to_table`](@ref) then inventories the tied occurrences once under the shared tag rather than as separate parameters.
 See [Composing distributions](@ref composing-distributions) for a worked example.
 
 ## Why is my `logpdf` `-Inf`?
 
 A composed `logpdf` is `-Inf` when a value falls outside a leaf's support.
 The commonest cause is a negative or zero value scored against a positive-support delay, such as a `Gamma` or `LogNormal`.
-When scoring a whole record, check that every value sits in its own leaf's support and that the record is laid out in the tree's event order (see [`event_names`](@ref)); a value in the wrong slot can land outside the leaf that scores it.
+When scoring a whole record, check that every value sits in its own leaf's support and that the record is laid out in the tree's event order (see [`event_names`](@ref)).
+A value in the wrong slot can land outside the leaf that scores it.
 
 ## How do I fit a composed distribution to data?
 
-Mark the parameters to estimate by building a leaf with [`uncertain`](@ref), or promote a leaf/subtree/whole tree already in place with [`uncertain`](@ref)`(tree, ...)` / `uncertain(tree)`, then hand the tree and data to DistributionsInference.jl's `distribution_to_logdensity` for a `LogDensityProblems`-conformant posterior, or its `distribution_to_turing` to wrap it as a `DynamicPPL` model for direct sampling with Turing.jl.
+Mark the parameters to estimate by building a leaf with [`uncertain`](@ref), or promote a leaf/subtree/whole tree already in place with [`uncertain`](@ref)`(tree, ...)` / `uncertain(tree)`.
+Then hand the tree and data to DistributionsInference.jl's `to_logdensity` for a `LogDensityProblems`-conformant posterior, or its `to_turing` to wrap it as a `DynamicPPL` model for direct sampling with Turing.jl.
 Its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) covers the full pipeline, including reading a fitted chain back onto the tree.
 
 ## Is a composed distribution really a `Distribution`?

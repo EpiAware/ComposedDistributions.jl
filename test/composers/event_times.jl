@@ -2,7 +2,7 @@
 # positions measured from the tree's origin; `event_increments` is the inverse
 # back to the per-step representation the scorer consumes. Chain steps
 # accumulate, parallel branches anchor on their shared parent (the origin), and
-# a resolved/racing node stamps only the outcome that fired. See #269.
+# a resolved/racing node stamps only the outcome that fired.
 
 @testitem "event_times: pure chain accumulates" begin
     using ComposedDistributions: event_times, event_increments,
@@ -119,6 +119,44 @@ end
     @test event_increments(tree, event_times(tree, rec)) == rec
 end
 
+@testitem "event_times: one_of slots time each outcome from the parent" begin
+    using ComposedDistributions: event_times, event_increments
+    using ComposedDistributions, Distributions, Random
+
+    tree = sequential(
+        :onset_admit => Gamma(2.0, 1.0),
+        :admit_out => compete(
+            :death => Gamma(2.0, 3.0), :recover => Gamma(4.0, 2.0)
+        ),
+    )
+    draw = (onset_admit = 2.0, admit_out = (death = missing, recover = 3.5))
+    times = event_times(tree, draw)
+    @test times.onset_admit == 2.0
+    @test ismissing(times.admit_out.death)
+    @test times.admit_out.recover == 5.5
+    @test isequal(event_increments(tree, times), draw)
+
+    # A chain goes on from the outcome that occurred.
+    longer = sequential(tree.components..., Gamma(1.0, 1.0))
+    draw = (step_1 = 2.0, step_2 = draw.admit_out, step_3 = 1.0)
+    times = event_times(longer, draw)
+    @test times.step_3 == 6.5
+    @test isequal(event_increments(longer, times), draw)
+    @inferred event_times(longer, draw)
+
+    side = compose(
+        (
+            infection_onset = LogNormal(1.5, 0.5),
+            isolation = compete(
+                :self => Exponential(2.0), :traced => Gamma(4.0, 2.0)
+            ),
+        )
+    )
+    r = rand(Xoshiro(1), side)
+    @test isequal(event_increments(side, event_times(side, r)), r)
+    @test isequal(event_times(side, r).isolation, r.isolation)
+end
+
 @testitem "event_times: a bare leaf or one_of errors clearly" begin
     using ComposedDistributions: event_times, event_increments, resolve
     using Distributions
@@ -126,5 +164,5 @@ end
     @test_throws ArgumentError event_times(Gamma(2.0, 1.0), (a = 1.0,))
     @test_throws ArgumentError event_increments(Gamma(2.0, 1.0), (a = 1.0,))
     bare = resolve(:left => (Gamma(1.5, 1.0), 0.3), :right => Gamma(2.0, 1.5))
-    @test_throws ArgumentError event_times(bare, (event_1 = 1.0,))
+    @test_throws ArgumentError event_times(bare, (origin = 1.0,))
 end

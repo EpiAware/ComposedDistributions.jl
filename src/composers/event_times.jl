@@ -12,62 +12,74 @@
 # through its steps (chain accumulation), a `Parallel`'s branches each anchor on
 # their shared parent position (the origin), and a chain continuing past a
 # nested `Parallel` resumes from that parent, matching `_nested_terminal_name`.
-# A `Resolve`/`Compete`/`Choose` is a single value slot (the fired outcome), so
-# it is one increment from its parent like any leaf. Positions are unitless
-# distance from the origin; calendar mapping belongs to the model layer (#269).
+# A `Choose` is a single value slot, one increment from its parent like any
+# leaf. A `Resolve`/`Compete` slot holds one value per outcome (`missing` for
+# those that did not occur), each from the node's parent, and a chain continues
+# from the outcome that occurred. Positions are unitless distance from the
+# origin; calendar mapping belongs to the model layer.
 
-# Promote the record's value types to one element type (AD `Dual`s flow too).
-_record_valtype(rec::NamedTuple) = promote_type(map(typeof, values(rec))...)
-
-# Accumulate absolute positions. `_accum_time!` pushes each leaf's absolute
-# position into `vals` in `_value_names` (depth-first) order and returns the
-# subtree's terminal position; `_deaccum_time!` is the inverse, pushing each
-# leaf's increment (absolute minus its parent position).
-
-function _accum_time!(vals, rec, base, path, child::Union{Sequential, Parallel})
-    cn = component_names(child)
-    running = base
-    for i in eachindex(child.components)
-        pos = _accum_time!(
-            vals, rec, running, (path..., cn[i]),
-            child.components[i]
-        )
-        # A chain threads the running position; parallel branches all share
-        # `base`, and the node's terminal is `base` (resume-from-origin).
-        child isa Sequential && (running = pos)
-    end
-    return child isa Sequential ? running : base
+# The record's time type: its numeric values promoted to one type (AD `Dual`s
+# flow too), reading through a one_of slot's outcomes and past `missing`.
+function _record_valtype(rec::NamedTuple)
+    return promote_type(Float64, map(_value_type, values(rec))...)
 end
-function _accum_time!(vals, rec, base, path, ::Any)
-    name = _join_value_path(path)
-    t = base + rec[name]
-    push!(vals, t)
-    return t
+_value_type(x) = nonmissingtype(typeof(x))
+function _value_type(x::NamedTuple)
+    return promote_type(Float64, map(_value_type, values(x))...)
 end
 
-function _deaccum_time!(
-        vals, rec, base, path,
-        child::Union{Sequential, Parallel}
+# Walk the tree over its record's values `vals`, one per name of `_value_names`,
+# from `base`, the time of the parent. `to` turns a value into what is kept, and
+# `at` gives the position of the event it is for. The result is what was kept,
+# the position the next step of a chain starts from, and the values left over.
+# By recursion over tuples, so that it infers.
+function _walk_times(to::F, at::G, d::Sequential, vals, base) where {F, G}
+    return _walk_steps(to, at, d.components, vals, base)
+end
+_walk_steps(to, at, ::Tuple{}, vals, base) = (), base, vals
+function _walk_steps(to::F, at::G, steps::Tuple, vals, base) where {F, G}
+    kept, stop, rest = _walk_times(to, at, first(steps), vals, base)
+    later, last_stop, left = _walk_steps(
+        to, at, Base.tail(steps), rest, stop
     )
-    cn = component_names(child)
-    running = base
-    for i in eachindex(child.components)
-        pos = _deaccum_time!(
-            vals, rec, running, (path..., cn[i]),
-            child.components[i]
-        )
-        child isa Sequential && (running = pos)
-    end
-    return child isa Sequential ? running : base
+    return (kept..., later...), last_stop, left
 end
-function _deaccum_time!(vals, rec, base, path, ::Any)
-    name = _join_value_path(path)
-    t = rec[name]
-    push!(vals, t - base)
-    return t
+# Parallel branches all start from `base`, and so does a step after them.
+function _walk_times(to::F, at::G, d::Parallel, vals, base) where {F, G}
+    kept, left = _walk_branches(to, at, d.components, vals, base)
+    return kept, base, left
+end
+_walk_branches(to, at, ::Tuple{}, vals, base) = (), vals
+function _walk_branches(to::F, at::G, branches::Tuple, vals, base) where {F, G}
+    kept, _, rest = _walk_times(to, at, first(branches), vals, base)
+    others, left = _walk_branches(to, at, Base.tail(branches), rest, base)
+    return (kept..., others...), left
+end
+function _walk_times(
+        to::F, at::G, ::AbstractOneOf, vals::Tuple{NamedTuple, Vararg}, base
+    ) where {F, G}
+    outcomes = first(vals)
+    stop = at(base, _occurred(values(outcomes)))
+    return (map(v -> to(base, v), outcomes),), stop, Base.tail(vals)
+end
+function _walk_times(to::F, at::G, ::Any, vals, base) where {F, G}
+    v = first(vals)
+    return (to(base, v),), at(base, v), Base.tail(vals)
+end
+# The value of the outcome that occurred, or `missing` when none did.
+_occurred(::Tuple{}) = missing
+_occurred(vals::Tuple) = _occurred(first(vals), Base.tail(vals))
+_occurred(::Missing, later::Tuple) = _occurred(later)
+_occurred(v, ::Tuple) = v
+
+function _walk_record(to::F, at::G, d, rec) where {F, G}
+    names = _value_names(d)
+    vals = values(NamedTuple{names}(rec))
+    kept, _, _ = _walk_times(to, at, d, vals, zero(_record_valtype(rec)))
+    return NamedTuple{names}(kept)
 end
 
-@doc "
+@doc """
 Convert a drawn record of per-step increments into absolute positions measured
 from the composed tree's origin.
 
@@ -75,8 +87,10 @@ A draw from `d` (`rand(d)`) records each event as an increment from its
 predecessor. `event_times` accumulates these into absolute positions: chain
 steps sum along the chain, parallel branches each measure from the shared
 origin, and a resolved/racing node reports the position of the outcome that
-fired. The result is keyed exactly like the input record and stays in unitless
-distance from the origin. [`event_increments`](@ref) is the inverse.
+fired, which the next step of a chain starts from.
+The result is keyed exactly like the input record and stays in unitless
+distance from the origin.
+[`event_increments`](@ref) is the inverse.
 
 Pass a `Vector` of records for a batch; each row is transformed independently.
 
@@ -104,11 +118,9 @@ event_times(tree, (path_step_a = 1.0, path_step_b = 2.0, side = 3.0))
 # See also
 - [`event_increments`](@ref): the inverse transform.
 - [`event_names`](@ref): the flat event layout this reuses.
-"
+"""
 function event_times(d::Union{Sequential, Parallel}, rec::NamedTuple)
-    vals = _record_valtype(rec)[]
-    _accum_time!(vals, rec, zero(_record_valtype(rec)), (), d)
-    return NamedTuple{_value_names(d)}(Tuple(vals))
+    return _walk_record(+, +, d, rec)
 end
 function event_times(d::Union{Sequential, Parallel}, table::AbstractVector)
     return [event_times(d, row) for row in table]
@@ -117,7 +129,7 @@ function event_times(d::UnivariateDistribution, ::Any)
     _throw_bare_record("event_times", d)
 end
 
-@doc "
+@doc """
 Invert [`event_times`](@ref): convert a record of absolute positions back into
 the per-step increments the scorer (`logpdf`) consumes.
 
@@ -144,11 +156,9 @@ event_increments(tree, (a = 1.0, b = 3.0))
 
 # See also
 - [`event_times`](@ref): the forward transform.
-"
+"""
 function event_increments(d::Union{Sequential, Parallel}, rec::NamedTuple)
-    vals = _record_valtype(rec)[]
-    _deaccum_time!(vals, rec, zero(_record_valtype(rec)), (), d)
-    return NamedTuple{_value_names(d)}(Tuple(vals))
+    return _walk_record((base, t) -> t - base, (base, t) -> t, d, rec)
 end
 function event_increments(d::Union{Sequential, Parallel}, table::AbstractVector)
     return [event_increments(d, row) for row in table]
@@ -162,9 +172,9 @@ end
 @noinline function _throw_bare_record(fn, d)
     throw(
         ArgumentError(
-            "$(fn) needs a composed tree (a Sequential or Parallel); a bare " *
-                "$(nameof(typeof(d))) leaf/one_of node has no per-step record to " *
-                "transform"
+            "$(fn) needs a composed tree (a Sequential or Parallel); a " *
+                "bare $(nameof(typeof(d))) leaf/one_of node has no per-step " *
+                "record to transform"
         )
     )
 end

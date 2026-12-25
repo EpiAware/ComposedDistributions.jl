@@ -10,6 +10,8 @@
 # bug (a wrong distribution, an unnormalised weight, a dropped step) fails.
 
 @testitem "Scenario: onset→admission→death continuous chain" tags = [:scenarios] begin
+    using ComposedDistributions: event
+    using ComposedDistributions: _param_rows
     using ComposedDistributions: update
     using Distributions, Random, Statistics
     using ForwardDiff
@@ -63,24 +65,21 @@
     @test var(od) ≈ var(chain)
     @test cdf(od, 5.0) ≈ count(<=(5.0), total) / N atol = 0.01
 
-    # params_table row count and labels.
-    tbl = params_table(chain)
+    # Parameter row count and labels.
+    tbl = _param_rows(chain)
     @test tbl.edge == [:onset_admit, :onset_admit, :admit_death, :admit_death]
-    @test tbl.param == [:shape, :scale, :mu, :sigma]
+    @test tbl.param == [:alpha, :theta, :mu, :sigma]
 
-    # build_priors produces a prior per free parameter (four params, four
-    # priors; no Resolve simplex to fold here).
-    priors = build_priors(tbl)
-    @test priors.onset_admit.shape isa Distribution
-    @test priors.onset_admit.scale isa Distribution
-    @test priors.admit_death.mu isa Distribution
-    @test priors.admit_death.sigma isa Distribution
-    @test param_priors(chain) == priors
+    # Bare uncertain(tree) marks every free parameter no_prior() (four params;
+    # no Resolve simplex to fold here).
+    promoted = uncertain(chain)
+    ptbl = _param_rows(promoted)
+    @test all(==(no_prior()), ptbl.prior)
 
     # update replaces the values; rand/logpdf reflect the change.
     tuned = update(
         chain, (
-            onset_admit = (shape = 3.0, scale = 1.5),
+            onset_admit = (alpha = 3.0, theta = 1.5),
             admit_death = (mu = 0.7, sigma = 0.5),
         )
     )
@@ -94,6 +93,7 @@
 end
 
 @testitem "Scenario: independent parallel reporting branches" tags = [:scenarios] begin
+    using ComposedDistributions: _param_rows
     using Distributions, Random, Statistics
     using ForwardDiff
 
@@ -144,17 +144,17 @@ end
     @test mean(notify) ≈ m.notify atol = 0.05  # m.notify == 1.5
     @test var(hosp) ≈ v.hosp rtol = 0.06
 
-    # params_table names each branch with a dotted edge path; build_priors gives
-    # a prior per free parameter.
-    tbl = params_table(par)
+    # The parameter walk names each branch with a dotted edge path; bare
+    # uncertain(tree) marks every free parameter no_prior().
+    tbl = _param_rows(par)
     @test tbl.edge == [
         Symbol("hosp.onset_admit"), Symbol("hosp.onset_admit"),
         Symbol("hosp.admit_disch"), Symbol("hosp.admit_disch"),
         :notify, :notify,
     ]
-    priors = param_priors(par)
-    @test priors.hosp.onset_admit.shape isa Distribution
-    @test priors.notify.shape isa Distribution
+    promoted = uncertain(par)
+    ptbl = _param_rows(promoted)
+    @test all(==(no_prior()), ptbl.prior)
 
     # One ForwardDiff gradient over the three-value observation, finite.
     g = ForwardDiff.gradient(v -> logpdf(par, v), collect(values(draw)))
@@ -162,7 +162,8 @@ end
 end
 
 @testitem "Scenario: death-vs-discharge case-fatality Resolve" tags = [:scenarios] begin
-    using ComposedDistributions: update
+    using ComposedDistributions: event, prune
+    using ComposedDistributions: update, _param_rows
     using Distributions, Random, Statistics
     using ForwardDiff
 
@@ -193,7 +194,7 @@ end
     # rand returns the named event record; logpdf round-trips it.
     rng = MersenneTwister(20240303)
     rec = rand(rng, res)
-    @test keys(rec) == (:event_1, :death, :disch)
+    @test keys(rec) == (:origin, :death, :disch)
     @test isfinite(logpdf(res, rec))
     # The count form draws a vector of records scoring as the row sum.
     recs = rand(rng, res, 8)
@@ -229,17 +230,19 @@ end
     reweighted = update(
         res,
         (
-            death = (shape = 1.5, scale = 1.0),
-            disch = (shape = 2.0, scale = 1.5),
+            death = (alpha = 1.5, theta = 1.0),
+            disch = (alpha = 2.0, theta = 1.5),
             branch_probs = (death = 0.6, disch = 0.4),
         )
     )
     @test probs(reweighted) == (death = 0.6, disch = 0.4)
 
-    # param_priors: a prior per delay parameter and a Dirichlet over the simplex.
-    priors = param_priors(res)
-    @test priors.death.shape isa Distribution
-    @test priors.branch_probs isa Dirichlet
+    # Bare uncertain(tree) marks every delay parameter and the simplex
+    # no_prior() (free, no prior guessed).
+    promoted = uncertain(res)
+    ptbl = _param_rows(promoted)
+    @test all(==(no_prior()), ptbl.prior)
+    @test any(==(:stick_1), ptbl.param)
 
     # One ForwardDiff derivative of the marginal logpdf w.r.t. the time, finite.
     g = ForwardDiff.derivative(t -> logpdf(res, t), 2.0)
@@ -247,6 +250,7 @@ end
 end
 
 @testitem "Scenario: competing causes racing hazard (Compete)" tags = [:scenarios] begin
+    using ComposedDistributions: _param_rows
     using Distributions, Random, Statistics
     using ForwardDiff
 
@@ -267,7 +271,7 @@ end
     # rand returns the winning cause's record; logpdf round-trips it.
     rng = MersenneTwister(20240404)
     rec = rand(rng, comp)
-    @test keys(rec) == (:event_1, :death, :recover)
+    @test keys(rec) == (:origin, :death, :recover)
     @test isfinite(logpdf(comp, rec))
 
     # Monte-Carlo the race: the empirical winner frequency matches the DERIVED
@@ -280,8 +284,9 @@ end
     @test mean(mins) ≈ mean(comp) atol = 0.1       # mean(comp) ≈ 3.926
     @test var(mins) ≈ var(comp) rtol = 0.06        # var(comp) ≈ 5.458
 
-    # params_table lists only the cause-delay parameters (no free simplex).
-    tbl = params_table(comp)
+    # The parameter walk lists only the cause-delay parameters (no free
+    # simplex).
+    tbl = _param_rows(comp)
     @test tbl.edge == [:death, :death, :recover, :recover]
 
     # One ForwardDiff derivative of the marginal logpdf, finite.
@@ -290,6 +295,8 @@ end
 end
 
 @testitem "Scenario: chain resolving to a death-or-discharge outcome" tags = [:scenarios] begin
+    using ComposedDistributions: Resolve
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Random, Statistics
     using ForwardDiff
@@ -307,28 +314,30 @@ end
 
     @test event(stack, :admit_out) isa Resolve
 
-    # rand/logpdf round-trip through the nested one_of (a scalar value slot).
+    # rand/logpdf round-trip through the nested one_of: its slot records the
+    # outcome, and its time alone is the marginal value slot.
     rng = MersenneTwister(20240505)
     draw = rand(rng, stack)
     @test keys(draw) == (:onset_admit, :admit_out)
-    @test draw.admit_out isa Real
+    @test keys(draw.admit_out) == (:death, :disch)
     @test isfinite(logpdf(stack, draw))
-    @test logpdf(stack, draw) ≈ logpdf(stack, collect(values(draw)))
+    marginal = merge(draw, (admit_out = coalesce(values(draw.admit_out)...),))
+    @test logpdf(stack, marginal) ≈ logpdf(stack, collect(values(marginal)))
 
-    # Monte-Carlo the observed total (onset gap plus resolution time) against the
-    # additive analytic mean (leaf mean plus the mixture marginal mean).
+    # Monte-Carlo the observed total (onset gap plus resolution time) against
+    # the additive analytic mean (leaf mean plus the mixture marginal mean).
     N = 40000
     total = Vector{Float64}(undef, N)
     for i in 1:N
         d = rand(rng, stack)
-        total[i] = d.onset_admit + d.admit_out
+        total[i] = d.onset_admit + coalesce(values(d.admit_out)...)
     end
     @test mean(total) ≈ mean(stack) atol = 0.08
     @test var(total) ≈ var(stack) rtol = 0.06
 
-    # params_table descends into the nested Resolve (delay params plus the
+    # composed_to_table descends into the nested Resolve (delay params plus the
     # branch-probability rows).
-    tbl = params_table(stack)
+    tbl = composed_to_table(stack)
     @test :onset_admit in tbl.edge
     @test Symbol("admit_out.death") in tbl.edge
     @test Symbol("admit_out.branch_probs") in tbl.edge
@@ -339,11 +348,13 @@ end
     @test event(edited, :admit_out, :death) == Gamma(3.0, 2.0)
 
     # One ForwardDiff gradient over the observation, finite.
-    g = ForwardDiff.gradient(v -> logpdf(stack, v), collect(values(draw)))
+    g = ForwardDiff.gradient(v -> logpdf(stack, v), collect(values(marginal)))
     @test length(g) == 2 && all(isfinite, g)
 end
 
 @testitem "Scenario: competing-risks arm beside a reporting arm" tags = [:scenarios] begin
+    using ComposedDistributions: Sequential, Compete
+    using ComposedDistributions: event
     using Distributions, Random, Statistics
     using ForwardDiff
 
@@ -351,7 +362,9 @@ end
     # and recovery race (Compete) and a separate reporting chain (onset→notify→
     # confirm). Mixes a racing one_of and a continuous chain under one Parallel.
     mix = parallel(
-        :fate => compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0)),
+        :fate => compete(
+            :death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0)
+        ),
         :report => sequential(
             :onset_notify => Gamma(1.5, 1.0),
             :notify_confirm => Gamma(1.0, 1.5)
@@ -361,12 +374,15 @@ end
     @test event(mix, :fate) isa Compete
     @test event(mix, :report) isa Sequential
 
-    # rand/logpdf round-trip (the Compete arm is one scalar value slot).
+    # rand/logpdf round-trip: the Compete arm's slot records the winning cause,
+    # and its time alone is the marginal value slot.
     rng = MersenneTwister(20240606)
     draw = rand(rng, mix)
     @test keys(draw) == (:fate, :report_onset_notify, :report_notify_confirm)
+    @test keys(draw.fate) == (:death, :recover)
     @test isfinite(logpdf(mix, draw))
-    @test logpdf(mix, draw) ≈ logpdf(mix, collect(values(draw)))
+    marginal = merge(draw, (fate = coalesce(values(draw.fate)...),))
+    @test logpdf(mix, marginal) ≈ logpdf(mix, collect(values(marginal)))
 
     # Per-endpoint moments: the fate endpoint is the racing marginal, the report
     # endpoint the reporting chain's total. Monte-Carlo both.
@@ -379,7 +395,7 @@ end
     report = Vector{Float64}(undef, N)
     for i in 1:N
         d = rand(rng, mix)
-        fate[i] = d.fate
+        fate[i] = coalesce(values(d.fate)...)
         report[i] = d.report_onset_notify + d.report_notify_confirm
     end
     @test mean(fate) ≈ m.fate atol = 0.1
@@ -389,11 +405,13 @@ end
     @test sum(values(probs(event(mix, :fate)))) ≈ 1.0 atol = 1.0e-3
 
     # One ForwardDiff gradient over the observation, finite.
-    g = ForwardDiff.gradient(v -> logpdf(mix, v), collect(values(draw)))
+    g = ForwardDiff.gradient(v -> logpdf(mix, v), collect(values(marginal)))
     @test length(g) == 3 && all(isfinite, g)
 end
 
 @testitem "Scenario: deep compose of chain, parallel and Resolve" tags = [:scenarios] begin
+    using ComposedDistributions: Parallel
+    using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions, Random, Statistics
     using ForwardDiff
@@ -420,11 +438,15 @@ end
     draw = rand(rng, deep)
     @test keys(draw) ==
         (:incubation, :branches_hosp_admit_disch, :branches_fatal)
+    @test keys(draw.branches_fatal) == (:death, :disch)
     @test isfinite(logpdf(deep, draw))
-    @test logpdf(deep, draw) ≈ logpdf(deep, collect(values(draw)))
+    marginal = merge(
+        draw, (branches_fatal = coalesce(values(draw.branches_fatal)...),)
+    )
+    @test logpdf(deep, marginal) ≈ logpdf(deep, collect(values(marginal)))
 
-    # params_table walks the full tree with dotted edge paths.
-    edges = params_table(deep).edge
+    # composed_to_table walks the full tree with dotted edge paths.
+    edges = composed_to_table(deep).edge
     @test :incubation in edges
     @test Symbol("branches.hosp.admit_disch") in edges
     @test Symbol("branches.fatal.death") in edges
@@ -435,80 +457,13 @@ end
     @test event(edited, :incubation) == Gamma(3.0, 0.7)
 
     # One ForwardDiff gradient over the observation, finite.
-    g = ForwardDiff.gradient(v -> logpdf(deep, v), collect(values(draw)))
+    g = ForwardDiff.gradient(v -> logpdf(deep, v), collect(values(marginal)))
     @test length(g) == 3 && all(isfinite, g)
 end
 
-@testitem "Scenario: renewal convolution through a delay chain" tags = [:scenarios] begin
-    using Distributions
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
-        Difference, difference, product, Product,
-        Convolved, AnalyticalSolver, NumericSolver,
-        GaussLegendre, integrate, gl_integrate,
-        AbstractSolverMethod
-
-    # Story: an infection incidence series pushed through the onset→admission→
-    # death delay chain to expected downstream counts — the EpiNow2-style latent
-    # observation layer, driven by a composed chain rather than a bare delay.
-    chain = sequential(
-        :onset_admit => Gamma(2.0, 1.0),
-        :admit_death => LogNormal(0.5, 0.4)
-    )
-    infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
-
-    # The CDF-difference masses `ConvolvedDistributions.discretise_pmf` used to
-    # build (dropped in 0.3). Spelled out here rather than taken from the shared
-    # `DelayMasses` snippet: JuliaFormatter reflows a `@testitem` body when the
-    # item carries a second keyword.
-    delay_masses(d, maxlag) = max.(
-        cdf.(d, 1.0:(maxlag + 1)) .- cdf.(d, 0.0:maxlag), 0.0
-    )
-
-    # The chain's observed total is continuous, and ConvolvedDistributions is
-    # discrete-only: convolving through the chain directly delegates to
-    # ConvolvedDistributions' own "discretise first" error (#226) rather than
-    # CD picking a scheme silently. Pinned to their main (unreleased, for
-    # #337): main's #130 dropped the dedicated error-gate method, so this
-    # now surfaces as plain dispatch's `MethodError`, not the 0.3.1
-    # `ArgumentError` — revisit once the pin moves to a release.
-    @test_throws MethodError convolve_series(chain, infections)
-
-    # Discretise explicitly, then convolve: unchanged from the pre-#226 output.
-    counts = convolve_series(
-        delay_masses(observed_distribution(chain), length(infections) - 1),
-        infections
-    )
-    @test length(counts) == length(infections)
-
-    # Selecting the chain's interim events collapses to that event's cumulative
-    # delay, which is also continuous here, so it throws the same way (the
-    # events dispatch routes through the same discretise-first-required path).
-    @test_throws MethodError convolve_series(
-        chain, infections; events = (:admit, :death)
-    )
-
-    # The prefix collapse itself is still correct: the terminal event's
-    # cumulative delay is the whole-chain observed total, and the first
-    # event's is just the first step, one-to-one with the chain's own steps
-    # (`_event_prefix_delay`, exercised indirectly here via its distribution).
-    death_prefix = ComposedDistributions._event_prefix_delay(chain, :death)
-    admit_prefix = ComposedDistributions._event_prefix_delay(chain, :admit)
-    @test cdf(death_prefix, 5.0) ≈ cdf(observed_distribution(chain), 5.0)
-    @test cdf(admit_prefix, 5.0) ≈ cdf(Gamma(2.0, 1.0), 5.0)
-    @test convolve_series(
-        delay_masses(death_prefix, length(infections) - 1),
-        infections
-    ) ≈ counts
-    @test convolve_series(
-        delay_masses(admit_prefix, length(infections) - 1),
-        infections
-    ) ≈ convolve_series(
-        delay_masses(Gamma(2.0, 1.0), length(infections) - 1), infections
-    )
-end
-
 @testitem "Scenario: shared incubation tied across two branches" tags = [:scenarios] begin
-    using ComposedDistributions: update
+    using ComposedDistributions: event, tie
+    using ComposedDistributions: update, _param_rows
     using Distributions, Random
 
     # Story: two reporting branches that share ONE incubation period — tie makes
@@ -517,16 +472,17 @@ end
     d = compose((primary = Gamma(2.0, 1.0), secondary = Gamma(2.0, 1.0)))
     tied = tie(d, :primary, :secondary; name = :incubation)
 
-    # params_table dedups the tied leaves to one row-group under the tag.
-    @test unique(params_table(tied).edge) == [:incubation]
+    # The parameter walk dedups the tied leaves to one row-group under the tag.
+    @test unique(_param_rows(tied).edge) == [:incubation]
 
-    # build_priors produces a single prior for the tied group.
-    priors = param_priors(tied)
-    @test keys(priors) == (:incubation,)
-    @test priors.incubation.shape isa Distribution
+    # Bare uncertain(tree) marks a single no_prior() for the tied group.
+    promoted = uncertain(tied)
+    ptbl = _param_rows(promoted)
+    @test unique(ptbl.edge) == [:incubation]
+    @test all(==(no_prior()), ptbl.prior)
 
     # update propagates the shared value to both leaves.
-    updated = update(tied, (incubation = (shape = 4.0, scale = 0.5),))
+    updated = update(tied, (incubation = (alpha = 4.0, theta = 0.5),))
     @test event(updated, :primary) == shared(:incubation, Gamma(4.0, 0.5))
     @test event(updated, :secondary) == shared(:incubation, Gamma(4.0, 0.5))
 
@@ -537,7 +493,7 @@ end
 
 @testitem "Scenario: difference of two observed reporting totals" tags = [:scenarios] begin
     using Distributions, Random
-    using ConvolvedDistributions: ConvolvedDistributions, convolved, convolve_series,
+    using ConvolvedDistributions: ConvolvedDistributions, convolved,
         Difference, difference, product, Product,
         Convolved, AnalyticalSolver, NumericSolver,
         GaussLegendre, integrate, gl_integrate,
@@ -565,11 +521,8 @@ end
     # The difference mean is the difference of the observed-total means.
     @test mean(gap) ≈ mean(onset) - mean(report)
 
-    # A cdf point on the Difference of two composite (Convolved) totals. This is
-    # the path ConvolvedDistributions #45 fixed: cdf on a Difference whose
-    # members are themselves composites previously threw a _primal(::Tuple)
-    # MethodError, so #122 asserted an additive-variance relation as a stand-in.
-    # With 0.2 pinned the real cdf point holds; cross-check it against the
+    # A cdf point on the Difference of two composite (Convolved) totals, whose
+    # members are themselves composites; cross-check it against the
     # Monte-Carlo empirical cdf of the sampled gap.
     rng = MersenneTwister(20240201)
     N = 40000

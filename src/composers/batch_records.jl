@@ -25,7 +25,7 @@ function Base.rand(d::Union{Sequential, Parallel}, n::Int)
     return rand(default_rng(), d, n)
 end
 
-@doc "
+@doc """
 
 Log density of a batch of labelled records, summed over the batch.
 
@@ -36,19 +36,19 @@ the flat single-record `logpdf(d, ::AbstractVector{<:Real})` method, so a
 scalar-valued record vector is never mistaken for a batch (and vice versa). The
 concrete `Sequential`/`Parallel` methods (rather than a `Union`) keep this
 strictly more specific than the flat per-type methods, so dispatch is
-unambiguous. A column table (as [`rand`](@ref)`(d, n)` returns) is scored by the
+unambiguous. A column table (as `rand(d, n)` returns) is scored by the
 `NamedTuple` method's table branch.
 
-See also: [`rand`](@ref), [`event_names`](@ref)
-"
+See also: `rand`, [`event_names`](@ref)
+"""
 function logpdf(d::Sequential, x::AbstractVector{<:NamedTuple})
-    return sum(logpdf(d, r) for r in x)
+    return _sum_records(d, x)
 end
 function logpdf(d::Parallel, x::AbstractVector{<:NamedTuple})
-    return sum(logpdf(d, r) for r in x)
+    return _sum_records(d, x)
 end
 
-@doc "
+@doc """
 
 Log density of a batch of [`Choose`](@ref) records, summed over the batch.
 
@@ -76,14 +76,14 @@ logpdf(d, rand(Xoshiro(1), d, 4))
 -7.008792454665993
 ```
 
-See also: [`rand`](@ref), [`Choose`](@ref)
-"
+See also: `rand`, [`Choose`](@ref)
+"""
 function logpdf(
         d::Choose, x::AbstractVector{<:NamedTuple};
         kind::Union{Symbol, Nothing} = nothing
     )
     kind === nothing || return logpdf(_pick(d, kind), x)
-    return sum(logpdf(d, r) for r in x)
+    return _sum_records(d, x)
 end
 
 # Independent count draw of a standalone one_of node (`Resolve`/`Compete`): a

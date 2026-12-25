@@ -1,6 +1,6 @@
 # --- path-walk core ---------------------------------------------------------
 
-"""
+@doc raw"""
     _edit_at(node, path, op)
 
 The path-walk core shared by [`update`](@ref), [`prune`](@ref) and
@@ -23,7 +23,7 @@ function _edit_step(d::Union{Sequential, Parallel}, path::Tuple, op)
         i == idx ? _edit_at(d.components[i], Base.tail(path), op) :
             d.components[i]
     end
-    return _rebuild(d, parts)
+    return node_rebuild(d, parts)
 end
 
 function _edit_step(c::Resolve, path::Tuple, op)
@@ -32,7 +32,7 @@ function _edit_step(c::Resolve, path::Tuple, op)
     delays = ntuple(length(names)) do i
         i == idx ? _edit_at(c.delays[i], Base.tail(path), op) : c.delays[i]
     end
-    return _rebuild(c, delays)
+    return node_rebuild(c, delays)
 end
 
 function _edit_step(c::Compete, path::Tuple, op)
@@ -51,7 +51,7 @@ function _edit_step(d::Choose, path::Tuple, op)
         i == idx ? _edit_at(d.alternatives[i], Base.tail(path), op) :
             d.alternatives[i]
     end
-    return _rebuild(d, alts)
+    return node_rebuild(d, alts)
 end
 
 # A leaf has no children: a non-empty path into it is an error.
@@ -111,13 +111,14 @@ end
 
 # --- prune: drop a Resolve arm / Choose alternative / step ----------------
 
-@doc "
+@doc """
 
 Drop a branch from a composed distribution (a topology edit).
 
 `prune(d, path)` removes the node addressed by `path` from its parent, changing
 the tree shape. A [`Resolve`](@ref) arm is removed and the remaining branch
-probabilities are renormalised to sum to one; a [`Choose`](@ref) alternative or
+probabilities are renormalised to sum to one, and a `Dirichlet` prior on them
+keeps the weights that are left; a [`Choose`](@ref) alternative (and its rule) or
 a [`Sequential`](@ref)/[`Parallel`](@ref) step is removed. The parent must keep
 at least the minimum number of children (two for `Resolve`/`Choose`, one for
 `Sequential`/`Parallel`). The result is a valid composed distribution that
@@ -135,6 +136,7 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: event, prune
 
 node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
     :disch => (Gamma(2.0, 1.5), 0.5),
@@ -145,13 +147,13 @@ event_names(event(tree2, :resolution))
 
 # output
 
-(:event_1, :death, :disch)
+(:origin, :death, :disch)
 ```
 
 # See also
 - [`splice`](@ref): insert a before/after step at a node (the other topology edit)
 - [`update`](@ref): replace a node or its values (keeps the shape)
-"
+"""
 function prune(d::Union{Sequential, Parallel, Resolve, Choose}, path::Symbol)
     # A single `Symbol` goes through `_as_path` (so a dotted `:a.b` splits); two
     # or more `Symbol`s are the literal varargs path.
@@ -210,7 +212,23 @@ function _drop_child(c::Resolve, name::Symbol)
     probs = map(p -> p / total, kept_probs)
     return Resolve(
         Tuple(names[i] for i in keep),
-        Tuple(c.delays[i] for i in keep), probs
+        Tuple(c.delays[i] for i in keep), probs,
+        _keep_prior(c.branch_prob_prior, keep)
+    )
+end
+
+# The prior of the outcomes that are kept, given that none of the others
+# happens: a `Dirichlet` with the weights that are left.
+_keep_prior(prior::Union{Nothing, NoPrior}, keep) = prior
+_keep_prior(prior::Distributions.Dirichlet, keep) =
+    Distributions.Dirichlet(prior.alpha[keep])
+function _keep_prior(prior, keep)
+    throw(
+        ArgumentError(
+            "prune: the branch probabilities of this Resolve have a " *
+                "$(nameof(typeof(prior))) prior, which cannot be cut down to " *
+                "the outcomes left; build the smaller node with its own prior"
+        )
     )
 end
 
@@ -222,10 +240,17 @@ function _drop_child(d::Choose, name::Symbol)
             "prune: Choose needs at least two remaining alternatives"
         )
     )
+    d.rules !== nothing && idx == length(names) && throw(
+        ArgumentError(
+            "prune: $(repr(name)) is what this Choose falls back to when no " *
+                "rule picks another alternative, so it cannot be dropped"
+        )
+    )
     keep = filter(!=(idx), 1:length(names))
+    rules = d.rules === nothing ? nothing : Tuple(d.rules[i] for i in keep)
     return Choose(
         Tuple(names[i] for i in keep),
-        Tuple(d.alternatives[i] for i in keep), d.selector
+        Tuple(d.alternatives[i] for i in keep), d.selector, rules
     )
 end
 
@@ -237,7 +262,7 @@ function _drop_child(leaf, name::Symbol)
     )
 end
 
-# `_rebuild` taking explicit names (a dropped child changes the name set).
+# `node_rebuild` taking explicit names (a dropped child changes the name set).
 function _rebuild_named(::Sequential, parts::Tuple, names::Tuple)
     return Sequential(parts, names)
 end
@@ -247,7 +272,7 @@ end
 
 # --- splice: insert a before/after step at a node ---------------------------
 
-@doc "
+@doc """
 
 Splice before/after steps around a node in a composed distribution (a topology
 edit).
@@ -276,6 +301,7 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+using ComposedDistributions: event, splice
 
 tree = compose((onset_admit = Gamma(2.0, 1.0),
     admit_death = LogNormal(0.5, 0.4)))
@@ -290,7 +316,7 @@ event_names(event(tree2, :admit_death))
 # See also
 - [`prune`](@ref): drop a branch (the other topology edit)
 - [`update`](@ref): replace a node or its values (keeps the shape)
-"
+"""
 function splice(
         d::Union{Sequential, Parallel, Resolve, Choose},
         path::Symbol; before = nothing, after = nothing
@@ -329,7 +355,7 @@ function _spliced(node, name::Symbol, before, after)
     pre = before === nothing ? () : (before,)
     post = after === nothing ? () : (after,)
     steps = (pre..., name => node, post...)
-    dists = Tuple(s.second for s in steps)
-    names = Tuple(s.first for s in steps)
+    dists = map(s -> s.second, steps)
+    names = map(s -> s.first, steps)
     return Sequential(dists, names)
 end

@@ -2,7 +2,7 @@
 # a leaf varies with a covariate, and resolving a tree against a `Context`
 # yields a concrete stationary tree that scores/samples/convolves unchanged.
 
-@testitem "Varying: constructor and reference delegation" begin
+@testitem "Varying: constructor" begin
     using Distributions
 
     f = t -> Gamma(2.0, 1.0 + 0.1 * t)
@@ -13,15 +13,7 @@
     @test d.covariate === :time
     @test d.reference == Gamma(2.0, 1.0)
 
-    # A Varying leaf delegates every scalar query to its reference.
-    @test mean(d) == mean(Gamma(2.0, 1.0))
-    @test var(d) == var(Gamma(2.0, 1.0))
-    @test logpdf(d, 1.5) == logpdf(Gamma(2.0, 1.0), 1.5)
-    @test cdf(d, 2.0) == cdf(Gamma(2.0, 1.0), 2.0)
-    @test quantile(d, 0.5) == quantile(Gamma(2.0, 1.0), 0.5)
     @test params(d) == params(Gamma(2.0, 1.0))
-    @test minimum(d) == minimum(Gamma(2.0, 1.0))
-    @test insupport(d, 1.0) == insupport(Gamma(2.0, 1.0), 1.0)
 
     # An explicit reference wins (needed for a non-numeric covariate where
     # `f(0.0)` is not meaningful).
@@ -32,10 +24,81 @@
     )
     @test d2.covariate === :region
     @test d2.reference == ref
-    @test mean(d2) == mean(ref)
 
     # A non-distribution reference is rejected.
     @test_throws ArgumentError varying(t -> Gamma(2.0, 1.0); reference = 3.0)
+end
+
+@testitem "Varying: no answer until the covariate is given" begin
+    using ConvolvedDistributions, Distributions, Random
+
+    leaf = varying(t -> Gamma(2.0, 1.0 + 0.1 * t))
+    cut = varying(Dirac; covariate = :cut, reference = Dirac(Inf))
+    fixed = LogNormal(0.5, 0.4)
+    chain = sequential(:a_b => leaf, :b_c => fixed)
+    laws = (
+        leaf, truncated(leaf; upper = 5.0), censored(leaf; upper = 5.0),
+        ComposedDistributions.shared(:tie, leaf),
+        resolve(:x => (leaf, 0.3), :y => fixed),
+        compete(:x => leaf, :y => fixed), compete(:x => fixed, :y => cut),
+        truncated(chain; upper = 10.0),
+    )
+    for d in laws
+        for f in (logpdf, cdf, ccdf, quantile)
+            @test_throws "needs its covariate" f(d, 0.5)
+        end
+        @test_throws "needs its covariate" rand(Xoshiro(1), d)
+        d isa Distributions.Censored && continue
+        @test_throws "needs its covariate" mean(d)
+    end
+
+    # A sum with a varying part names the part.
+    total = ConvolvedDistributions.convolved(leaf, fixed)
+    @test ComposedDistributions.required_covariates(total) ==
+        Dict(:time => [:component_1])
+    @test_throws "needs its covariate" logpdf(total, 2.0)
+    @test_throws "needs its covariate" ComposedDistributions.leaf_mean(total)
+
+    @test_throws "`instantiate(tree; time = value)`" mean(chain)
+    @test_throws "needs its covariate" quantile(chain, 0.5)
+    @test_throws "needs its covariate" rand(chain)
+    @test_throws "needs its covariate" observed_distribution(chain)
+    @test_throws "needs its covariate" logpdf(chain, [1.0, 2.0])
+    @test_throws "needs its covariate" logpdf(
+        chain, (a = 0.0, b = 1.0, c = 3.0)
+    )
+    @test_throws "needs its covariate" ComposedDistributions.elapsed_between(
+        chain, :a, :c
+    )
+
+    # A race whose fixed cut-off is not known yet, before that cut-off.
+    race = compete(:recover => fixed, :cut => cut)
+    seen = (origin = 0.0, recover = 1.0, cut = missing)
+    @test_throws "needs its covariate" logpdf(race, seen)
+    @test logpdf(instantiate(race; cut = 2.0), seen) ≈ logpdf(fixed, 1.0)
+    @test logpdf(instantiate(race; cut = 0.5), seen) == -Inf
+end
+
+@testitem "instantiate: a truncated or censored varying leaf" begin
+    using Distributions
+
+    leaf = varying(t -> Gamma(2.0, 1.0 + 0.1 * t))
+    for wrap in (
+            d -> truncated(d; upper = 3.0), d -> truncated(d; lower = 1.0),
+            d -> truncated(d, 1.0, 3.0), d -> censored(d; upper = 3.0),
+            d -> censored(ComposedDistributions.shared(:tie, d); upper = 3.0),
+        )
+        d = wrap(leaf)
+        @test has_varying(d)
+        @test haskey(ComposedDistributions.required_covariates(d), :time)
+        at = @inferred instantiate(d; time = 5.0)
+        @test !has_varying(at)
+        @test logpdf(at, 2.0) == logpdf(wrap(Gamma(2.0, 1.5)), 2.0)
+    end
+    @test truncated(leaf, nothing, nothing) === leaf
+
+    cut = varying(Dirac; covariate = :cut, reference = Dirac(1.0))
+    @inferred instantiate(truncated(cut; upper = 3.0); cut = 2.0)
 end
 
 @testitem "instantiate: leaf resolution and identity defaults" begin
@@ -44,12 +107,12 @@ end
     d = varying(t -> Gamma(2.0, 1.0 + 0.1 * t))
 
     # A Varying leaf resolves to its map at the context covariate.
-    @test instantiate(d, Context(time = 5.0)) == Gamma(2.0, 1.5)
-    @test instantiate(d, Context(time = 0.0)) == Gamma(2.0, 1.0)
+    @test instantiate(d; time = 5.0) == Gamma(2.0, 1.5)
+    @test instantiate(d; time = 0.0) == Gamma(2.0, 1.0)
 
     # A fixed leaf is the identity under any context.
     fixed = LogNormal(0.5, 0.4)
-    @test instantiate(fixed, Context(time = 5.0)) === fixed
+    @test instantiate(fixed; time = 5.0) === fixed
 
     # `nothing` context is always a no-op.
     @test instantiate(d, nothing) === d
@@ -60,11 +123,11 @@ end
         k -> k === :north ? Gamma(2.0, 1.0) : Gamma(4.0, 1.0);
         covariate = :region, reference = Gamma(2.0, 1.0)
     )
-    @test instantiate(strat, Context(region = :north)) == Gamma(2.0, 1.0)
-    @test instantiate(strat, Context(region = :south)) == Gamma(4.0, 1.0)
+    @test instantiate(strat; region = :north) == Gamma(2.0, 1.0)
+    @test instantiate(strat; region = :south) == Gamma(4.0, 1.0)
 
     # A missing covariate is a clear error.
-    @test_throws ArgumentError instantiate(d, Context(region = :north))
+    @test_throws ArgumentError instantiate(d; region = :north)
 end
 
 @testitem "instantiate: resolves a tree to a concrete stationary tree" begin
@@ -78,7 +141,7 @@ end
         )
     )
 
-    resolved = instantiate(tree, Context(time = 5.0))
+    resolved = instantiate(tree; time = 5.0)
 
     # The resolved tree equals the hand-built stationary tree at t = 5, so it
     # scores / samples / convolves identically. Structure and names are kept.
@@ -92,7 +155,7 @@ end
     @test event_names(resolved) == event_names(tree)
 
     # Resolving at the origin reproduces the reference tree.
-    @test instantiate(tree, Context(time = 0.0)) ==
+    @test instantiate(tree; time = 0.0) ==
         compose(
         (
             onset_admit = Gamma(2.0, 1.0),
@@ -102,25 +165,26 @@ end
 
     # A stationary tree is untouched.
     stat = compose((a = Gamma(2.0, 1.0), b = LogNormal(0.5, 0.4)))
-    @test instantiate(stat, Context(time = 5.0)) == stat
+    @test instantiate(stat; time = 5.0) == stat
 end
 
 @testitem "instantiate: through Sequential / Parallel / Resolve / Choose" begin
+    using ComposedDistributions: Sequential, Parallel
     using Distributions
 
     v(a) = varying(t -> Gamma(a, 1.0 + 0.1 * t))
 
     seq = Sequential(v(2.0), LogNormal(0.5, 0.4))
-    @test instantiate(seq, Context(time = 10.0)) ==
+    @test instantiate(seq; time = 10.0) ==
         Sequential(Gamma(2.0, 2.0), LogNormal(0.5, 0.4))
 
     par = Parallel((v(1.0), v(3.0)), (:a, :b))
-    @test instantiate(par, Context(time = 10.0)) ==
+    @test instantiate(par; time = 10.0) ==
         Parallel((Gamma(1.0, 2.0), Gamma(3.0, 2.0)), (:a, :b))
 
     # A Resolve node: its varying delays resolve, branch probs preserved.
     res = resolve(:death => (v(1.5), 0.3), :disch => Gamma(2.0, 1.5))
-    rres = instantiate(res, Context(time = 10.0))
+    rres = instantiate(res; time = 10.0)
     @test rres isa ComposedDistributions.Resolve
     @test rres == resolve(
         :death => (Gamma(1.5, 2.0), 0.3),
@@ -129,14 +193,16 @@ end
 
     # A Choose node: the selected alternative resolves.
     ch = choose(:index => v(2.0), :sourced => Gamma(4.0, 1.5))
-    rch = instantiate(ch, Context(time = 10.0))
+    rch = instantiate(ch; time = 10.0)
     @test logpdf(rch, 3.0; kind = :index) == logpdf(Gamma(2.0, 2.0), 3.0)
 
     # A Compete racing-hazard node: its varying delays resolve in place.
     cmp = compete(:death => v(1.5), :recover => Gamma(3.0, 2.0))
-    rcmp = instantiate(cmp, Context(time = 10.0))
+    rcmp = instantiate(cmp; time = 10.0)
     @test rcmp isa ComposedDistributions.Compete
-    @test rcmp == compete(:death => Gamma(1.5, 2.0), :recover => Gamma(3.0, 2.0))
+    @test rcmp == compete(
+        :death => Gamma(1.5, 2.0), :recover => Gamma(3.0, 2.0)
+    )
 end
 
 @testitem "has_varying: flags an un-instantiated tree" begin
@@ -149,10 +215,12 @@ end
 
     # A raw tree with a Varying leaf is flagged; the resolved tree is clean.
     @test has_varying(chain)
-    @test !has_varying(instantiate(chain, Context(time = 3.0)))
+    @test !has_varying(instantiate(chain; time = 3.0))
 
     # A stationary tree and a plain leaf are never flagged; a bare Varying is.
-    @test !has_varying(sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)))
+    @test !has_varying(
+        sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
+    )
     @test !has_varying(Gamma(2.0, 1.0))
     @test has_varying(varying(t -> Gamma(2.0, 1.0 + 0.1 * t)))
 
@@ -165,7 +233,8 @@ end
     )
 end
 
-@testitem "required_covariates / required_parameters / missing_covariates (#266)" begin
+@testitem "required_covariates / required_parameters / missing_covariates" begin
+    using ComposedDistributions: Context
     using Distributions
 
     # A stationary, fully-concrete tree needs neither covariates nor parameters.
@@ -199,7 +268,7 @@ end
     @test required_covariates(nested) == Dict(:time => [:death])
 
     # A data-selected `Choose` reads its own `selector` covariate, labelled
-    # with a `:selector` suffix (mirroring how `params_table` labels a
+    # with a `:selector` suffix (mirroring how `composed_to_table` labels a
     # `Resolve`'s own `branch_probs` row), in addition to whatever its
     # alternatives read.
     ch = choose(:index => Gamma(2.0, 1.0), :sourced => Gamma(4.0, 1.5))
@@ -219,11 +288,17 @@ end
     utree = sequential(
         :onset => uncertain(
             Gamma(2.0, 1.0);
-            shape = LogNormal(0.0, 0.3)
+            alpha = LogNormal(0.0, 0.3)
         ),
         :admit => LogNormal(0.5, 0.4)
     )
-    @test required_parameters(utree) == [(edge = :onset, param = :shape)]
+    @test required_parameters(utree) == [(edge = :onset, param = :alpha)]
+
+    # A bare uncertain leaf (no enclosing composer) has no name path, so its
+    # edge is the empty `Symbol` — the same root-row convention
+    # `composed_to_table` uses for a leaf at the tree root.
+    bare = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 0.3))
+    @test required_parameters(bare) == [(edge = Symbol(""), param = :alpha)]
 end
 
 @testitem "instantiate: the convolution kernel varies with the context" begin
@@ -237,8 +312,8 @@ end
         :admit_death => LogNormal(0.5, 0.4)
     )
 
-    k0 = observed_distribution(instantiate(chain, Context(time = 0.0)))
-    k5 = observed_distribution(instantiate(chain, Context(time = 5.0)))
+    k0 = observed_distribution(instantiate(chain; time = 0.0))
+    k5 = observed_distribution(instantiate(chain; time = 5.0))
 
     # Different contexts give different kernels; each equals the stationary
     # collapse of the chain resolved at that context.
@@ -258,10 +333,12 @@ end
 end
 
 @testitem "Varying: introspection is transparent to the reference" begin
+    using ComposedDistributions: _param_rows
     using Distributions
 
-    # The varying map is fixed structure; params_table shows the reference's
-    # free parameters and a Varying leaf peels/rewraps like any wrapper.
+    # The varying map is fixed structure; the parameter-only walk shows the
+    # reference's free parameters and a Varying leaf peels/rewraps like any
+    # wrapper.
     inner = Gamma(2.0, 1.0)
     d = varying(t -> Gamma(2.0, 1.0 + 0.1 * t))
     @test ComposedDistributions.free_leaf(d) == inner
@@ -276,14 +353,17 @@ end
         t -> Gamma(2.0, 1.0 + 0.1 * t);
         reference = ComposedDistributions.shared(:inc, Gamma(2.0, 1.0))
     )
-    @test ComposedDistributions._shared_tag(tagged) == :inc
+    @test ComposedDistributions.shared_tag(tagged) == :inc
 
-    # params_table over a tree with a varying leaf matches the same tree built
-    # from the leaf's reference: the varying map is fixed structure, so only the
-    # reference's free parameters are inventoried. Compare the columns (a
-    # ParamsTable has no value-`==`), reached via the forwarded property access.
-    tbl = params_table(compose((onset_admit = d, admit_death = LogNormal(0.5, 0.4))))
-    ref = params_table(
+    # The parameter-only walk over a tree with a varying leaf matches the same
+    # tree built from the leaf's reference: the varying map is fixed
+    # structure, so only the reference's free parameters are inventoried.
+    # Compare the columns (a _ComposedTable has no value-`==`), reached via the
+    # forwarded property access.
+    tbl = _param_rows(
+        compose((onset_admit = d, admit_death = LogNormal(0.5, 0.4)))
+    )
+    ref = _param_rows(
         compose(
             (
                 onset_admit = Gamma(2.0, 1.0),
@@ -297,7 +377,7 @@ end
     @test tbl.support == ref.support
 end
 
-@testitem "Varying prints as its constructor form (#282)" begin
+@testitem "Varying prints as its constructor form" begin
     using Distributions
 
     # Constructor form, matching `uncertain` / `shared` / `pool`.
@@ -312,6 +392,7 @@ end
 end
 
 @testitem "instantiate: node-level variation (a time-varying Resolve CFR)" begin
+    using ComposedDistributions: Sequential
     using Distributions
 
     # A whole Resolve node varies with the context: the death-branch probability
@@ -333,12 +414,12 @@ end
     )
 
     # Resolving at t = 10 gives the concrete Resolve with CFR 0.4.
-    @test instantiate(node, Context(time = 10.0)) ==
+    @test instantiate(node; time = 10.0) ==
         resolve(:death => (Gamma(1.5, 1.0), 0.4), :disch => Gamma(2.0, 1.5))
 
     # It nests as a univariate child of a chain and resolves in place.
     chain = Sequential(Gamma(2.0, 1.0), node)
-    @test instantiate(chain, Context(time = 10.0)) ==
+    @test instantiate(chain; time = 10.0) ==
         Sequential(
         Gamma(2.0, 1.0),
         resolve(:death => (Gamma(1.5, 1.0), 0.4), :disch => Gamma(2.0, 1.5))
@@ -346,6 +427,7 @@ end
 end
 
 @testitem "instantiate: a latent (sampled) parameter is just a covariate" begin
+    using ComposedDistributions: Context, with_covariates, rebind_covariates
     using Distributions
 
     # An uncertain leaf: its shape is a parameter the sampler draws, named as a
@@ -356,18 +438,33 @@ end
         θ -> Gamma(θ, 1.0); covariate = :inc_shape,
         reference = Gamma(2.0, 1.0)
     )
-    @test instantiate(leaf, Context(inc_shape = 3.0)) == Gamma(3.0, 1.0)
+    @test instantiate(leaf; inc_shape = 3.0) == Gamma(3.0, 1.0)
 
     # `with_covariates` threads a sampled parameter onto an observed context, so
-    # observed covariates (time) and latent parameters (inc_shape) share one bag.
+    # observed covariates (time) and latent parameters (inc_shape) share one
+    # bag.
     obs = Context(time = 4.0)
     full = with_covariates(obs; inc_shape = 2.5)
     @test full.covariates.time == 4.0
     @test full.covariates.inc_shape == 2.5
     @test instantiate(leaf, full) == Gamma(2.5, 1.0)
 
-    # Later keys win over earlier ones.
-    @test with_covariates(Context(a = 1); a = 9).covariates.a == 9
+    # Adding a covariate the context already carries is refused: two
+    # components picking the same name must not overwrite each other silently.
+    @test_throws "already carries covariate :a" with_covariates(
+        Context(a = 1); a = 9
+    )
+    # An existing covariate is re-bound explicitly instead.
+    @test rebind_covariates(Context(a = 1, b = 2); a = 9).covariates ==
+        (a = 9, b = 2)
+    # Re-binding a name the context does not carry is refused, naming the
+    # closest covariate it does carry.
+    @test_throws "Did you mean :time?" rebind_covariates(
+        Context(time = 4.0); tmie = 5.0
+    )
+    @test_throws "Did you mean :inc_shap?" instantiate(
+        leaf; inc_shap = 3.0
+    )
 end
 
 @testitem "instantiate: Choose selects on the seam when the selector is present" begin
@@ -380,19 +477,23 @@ end
 
     # No selector in the context: every alternative is resolved, the Choose kept
     # (the forward-simulation form, where no data has named the branch).
-    resolved_all = instantiate(ch, Context(time = 10.0))
+    resolved_all = instantiate(ch; time = 10.0)
     @test resolved_all isa ComposedDistributions.Choose
-    @test logpdf(resolved_all, 3.0; kind = :index) == logpdf(Gamma(2.0, 2.0), 3.0)
+    @test logpdf(resolved_all, 3.0; kind = :index) == logpdf(
+        Gamma(2.0, 2.0), 3.0
+    )
 
     # Selector present: collapse to the chosen alternative, resolved at the
     # context — the categorical selection unified with covariate indexing.
-    @test instantiate(ch, Context(kind = :index, time = 10.0)) == Gamma(2.0, 2.0)
+    @test instantiate(ch; kind = :index, time = 10.0) == Gamma(
+        2.0, 2.0
+    )
 
     # A stationary alternative selects with no other covariate needed.
-    @test instantiate(ch, Context(kind = :sourced)) == Gamma(4.0, 1.5)
+    @test instantiate(ch; kind = :sourced) == Gamma(4.0, 1.5)
 end
 
-@testitem "Varying wrapping a Resolve: node-aware, stable BEFORE resolution (#257)" begin
+@testitem "Varying wrapping a Resolve: node-aware, stable BEFORE resolution" begin
     using Distributions, Random
 
     node_v = varying(
@@ -403,39 +504,26 @@ end
     )
     ref_node = node_v.reference
 
-    # The node interface (component_names/event_names/event_tree/probs) sees
+    # The node interface (component_names/event_names/event_tree) sees
     # through the wrapper to the reference's own outcome shape, stable BEFORE
     # any `instantiate` call — not a single flat leaf slot.
     @test ComposedDistributions.component_names(node_v) ==
         ComposedDistributions.component_names(ref_node)
     @test event_names(node_v) == event_names(ref_node)
     @test event_tree(node_v) == event_tree(ref_node)
-    @test probs(node_v) == probs(ref_node)
 
-    # A bare draw is usable at the reference, no throw, matching the
-    # reference's own record shape exactly. `isequal` (not `==`) since a
-    # one_of record can carry `missing` in its un-fired outcome slots, and
-    # `==` over `missing` propagates to `missing` rather than a Bool.
-    rng = Xoshiro(1)
-    rng_ref = Xoshiro(1)
-    @test isequal(rand(rng, node_v), rand(rng_ref, ref_node))
-
-    # The `outcome = true` keyword forwards to the reference too.
-    rng2 = Xoshiro(2)
-    rng2_ref = Xoshiro(2)
-    @test rand(rng2, node_v; outcome = true) == rand(rng2_ref, ref_node; outcome = true)
-
-    # A standalone record round-trips through logpdf at the reference.
-    rec = rand(Xoshiro(3), node_v)
-    @test logpdf(node_v, rec) == logpdf(ref_node, rec)
+    @test_throws ArgumentError probs(node_v)
+    @test_throws ArgumentError rand(Xoshiro(1), node_v; outcome = true)
+    @test_throws ArgumentError logpdf(node_v, rand(Xoshiro(3), ref_node))
 
     # After instantiate the event-name set is unchanged in shape (stable
     # across resolution, per the wrapper's documented contract).
-    resolved = instantiate(node_v, Context(time = 10.0))
+    resolved = instantiate(node_v; time = 10.0)
     @test event_names(resolved) == event_names(node_v)
 end
 
-@testitem "Varying wrapping a Resolve nested as a Sequential child (#257)" begin
+@testitem "Varying wrapping a Resolve nested as a Sequential child" begin
+    using ComposedDistributions: Sequential
     using Distributions, Random
 
     v_node = varying(
@@ -454,14 +542,11 @@ end
     @test ComposedDistributions.child_nleaves(seq_v) ==
         ComposedDistributions.child_nleaves(seq_bare)
 
-    # Sampling and scoring the flat value vector work identically (this used
-    # to throw: rand tried to write the one_of's full labelled record into a
-    # single numeric flat slot).
-    rng = Xoshiro(1)
-    rng_ref = Xoshiro(1)
-    @test rand(rng, seq_v) == rand(rng_ref, seq_bare)
-    draw = collect(values(rand(Xoshiro(2), seq_bare)))
-    @test logpdf(seq_v, draw) == logpdf(seq_bare, draw)
+    # Neither a record with its outcome nor a vector of times has a score yet.
+    rec = rand(Xoshiro(2), seq_bare)
+    @test_throws ArgumentError logpdf(seq_v, rec)
+    @test_throws ArgumentError logpdf(seq_v, [1.0, 2.0])
+    @test_throws ArgumentError rand(Xoshiro(1), seq_v)
 
     # The flat event-NAME tree expands per outcome (:death/:disch), not a
     # single positional slot, matching the bare-Resolve-child layout exactly.
@@ -469,7 +554,8 @@ end
     @test event_tree(seq_v) == event_tree(seq_bare)
 end
 
-@testitem "instantiate on a Varying fully resolves a nested Varying too (#257)" begin
+@testitem "instantiate on a Varying fully resolves a nested Varying too" begin
+    using ComposedDistributions: Context, with_covariates
     using Distributions
 
     # `f` produces a Resolve whose `:death` outcome is ITSELF a further
@@ -492,7 +578,7 @@ end
     @test !has_varying(resolved)
 end
 
-@testitem "threshold: the below/above activation shape (#257)" begin
+@testitem "threshold: the below/above activation shape" begin
     using Distributions
 
     below = Gamma(2.0, 1.0)
@@ -504,14 +590,16 @@ end
     # The reference defaults to `below` (the pre-threshold regime).
     @test sw.reference == below
 
-    @test instantiate(sw, Context(x = 5.0)) == below
+    @test instantiate(sw; x = 5.0) == below
     # Right-continuous at the cutoff: the cutoff value itself uses `above`,
     # matching the ecosystem's step-function convention.
-    @test instantiate(sw, Context(x = 10.0)) == above
-    @test instantiate(sw, Context(x = 15.0)) == above
+    @test instantiate(sw; x = 10.0) == above
+    @test instantiate(sw; x = 15.0) == above
 
     # An explicit reference overrides the default.
-    sw2 = ComposedDistributions.threshold(:x, 10.0; below, above, reference = above)
+    sw2 = ComposedDistributions.threshold(
+        :x, 10.0; below, above, reference = above
+    )
     @test sw2.reference == above
 
     # A composite node works as either regime too (threshold builds on
@@ -521,48 +609,11 @@ end
         below = resolve(:a => (Gamma(1.0, 1.0), 0.5), :b => Gamma(2.0, 1.0)),
         above = Gamma(3.0, 1.0)
     )
-    @test instantiate(swc, Context(x = 0.0)) isa ComposedDistributions.Resolve
-    @test instantiate(swc, Context(x = 20.0)) == Gamma(3.0, 1.0)
+    @test instantiate(swc; x = 0.0) isa ComposedDistributions.Resolve
+    @test instantiate(swc; x = 20.0) == Gamma(3.0, 1.0)
 end
 
-@testitem "Varying: the rng-less and count draw forms delegate too (#257)" begin
-    using Distributions, Random
-
-    leaf_v = varying(t -> Gamma(2.0, 1.0 + 0.1 * t))
-    node_v = varying(
-        t -> resolve(
-            :death => (Gamma(1.5, 1.0), 0.2 + 0.02 * t),
-            :disch => Gamma(2.0, 1.5)
-        )
-    )
-
-    # The rng-less bare draw threads the default RNG into the reference, so the
-    # same seed gives the same draw as sampling the reference directly.
-    Random.seed!(20260726)
-    wrapped = rand(leaf_v)
-    Random.seed!(20260726)
-    @test wrapped == rand(leaf_v.reference)
-
-    # ... and carries the reference's own keyword surface with it, so a
-    # one_of reference keeps its `outcome` keyword through the wrapper.
-    Random.seed!(11)
-    wrapped_pair = rand(node_v; outcome = true)
-    Random.seed!(11)
-    @test isequal(wrapped_pair, rand(node_v.reference; outcome = true))
-
-    # The count forms delegate as well: a leaf reference gives the plain
-    # Distributions vector, a one_of reference its vector of records.
-    @test rand(Xoshiro(4), leaf_v, 3) == rand(Xoshiro(4), leaf_v.reference, 3)
-    @test isequal(rand(Xoshiro(5), node_v, 3), rand(Xoshiro(5), node_v.reference, 3))
-
-    Random.seed!(3)
-    counted = rand(leaf_v, 3)
-    Random.seed!(3)
-    @test counted == rand(leaf_v.reference, 3)
-    @test length(counted) == 3
-end
-
-@testitem "Varying as a one_of outcome and as a chain's first edge (#257)" begin
+@testitem "Varying as a one_of outcome and as a chain's first edge" begin
     using Distributions, Random
 
     v_leaf = varying(t -> Gamma(1.5, 1.0 + 0.05 * t))
@@ -572,23 +623,27 @@ end
 
     # A `Varying` OUTCOME wrapping a plain leaf is a TERMINAL outcome occupying
     # one event slot, exactly as the bare reference is — not a composer outcome
-    # spanning a subtree — so the standalone record layout is unchanged and the
-    # node keeps its marginal `rand`.
+    # spanning a subtree.
     @test !ComposedDistributions._is_composer_outcome(v_leaf)
     @test ComposedDistributions._one_of_outcome_slots(v_leaf) ==
         ComposedDistributions._one_of_outcome_slots(bare)
-    @test keys(rand(Xoshiro(1), res_v)) == keys(rand(Xoshiro(1), res_bare))
 
     # Nested in a chain, the wrapped outcome contributes its own name to the
     # flat event walk rather than falling to the composer-outcome branch.
     chain_v = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => res_v)
-    chain_bare = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => res_bare)
+    chain_bare = sequential(
+        :onset_admit => Gamma(2.0, 1.0), :admit_out => res_bare
+    )
     @test event_names(chain_v) == event_names(chain_bare)
 
     # As the FIRST edge of a chain the wrapper must still yield the edge-name
     # split that anchors the root origin event (`:onset` out of `:onset_admit`).
-    first_v = sequential(:onset_admit => v_leaf, :admit_death => Gamma(2.0, 1.5))
-    first_bare = sequential(:onset_admit => bare, :admit_death => Gamma(2.0, 1.5))
+    first_v = sequential(
+        :onset_admit => v_leaf, :admit_death => Gamma(2.0, 1.5)
+    )
+    first_bare = sequential(
+        :onset_admit => bare, :admit_death => Gamma(2.0, 1.5)
+    )
     @test event_names(first_v) == event_names(first_bare)
     @test event_names(first_v) == (:onset, :admit, :death)
 
@@ -600,7 +655,7 @@ end
         ComposedDistributions._event_child_nleaves(first_bare)
 end
 
-@testitem "Varying wrapping a composite as a one_of outcome (#257)" begin
+@testitem "Varying wrapping a composite as a one_of outcome" begin
     using Distributions, Random
 
     node_v = varying(
@@ -637,23 +692,79 @@ end
     @test_throws ArgumentError rand(Xoshiro(1), res_bare)
 end
 
-@testitem "Varying child: a missing flat slot is integrated out (#257)" begin
+@testitem "varying: a tree with fixed varying leaves still encodes" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: reconstruct, flat_dimension
+
+    # The varying leaf has nothing estimated, so the codec can rebuild the
+    # tree and a likelihood can instantiate it per record.
+    leaf = varying(t -> Gamma(2.0, 1.0 + t); covariate = :time)
+    prior = LogNormal(0.7, 0.2)
+    tree = sequential(
+        :onset_admit => uncertain(Gamma(2.0, 1.0); alpha = prior),
+        :admit_death => leaf,
+    )
+    @test flat_dimension(tree) == 1
+    fitted = reconstruct(tree, [2.5])
+    rec = (onset_admit = 1.0, admit_death = 2.0)
+    ref = logpdf(Gamma(2.5, 1.0), 1.0) + logpdf(Gamma(2.0, 4.0), 2.0)
+    @test logpdf(instantiate(fitted; time = 3.0), rec) ≈ ref
+
+    # A varying leaf with estimated parameters is still refused: the map
+    # ignores them.
+    estimated = sequential(
+        :onset_admit => uncertain(Gamma(2.0, 1.0); alpha = prior),
+        :admit_death => varying(
+            t -> Gamma(2.0, 1.0 + t);
+            reference = uncertain(Gamma(2.0, 1.0); alpha = prior)
+        ),
+    )
+    @test_throws ArgumentError reconstruct(estimated, [1.0, 2.0])
+end
+
+@testitem "instantiate takes covariates as keywords" begin
     using Distributions
+    using ComposedDistributions: Context
 
-    v_leaf = varying(t -> Gamma(1.5, 1.0 + 0.05 * t))
-    seq_v = Sequential(Gamma(2.0, 1.0), v_leaf)
-    seq_bare = Sequential(Gamma(2.0, 1.0), v_leaf.reference)
+    tree = compose(
+        (
+            onset = varying(t -> Gamma(2.0, 1.0 + 0.1t)),
+            admit = varying(
+                r -> r == :north ? Gamma(1.0, 1.0) :
+                    Gamma(3.0, 1.0); covariate = :region,
+                reference = Gamma(1.0, 1.0)
+            ),
+        )
+    )
+    @test instantiate(tree; time = 5.0, region = :south) ==
+        instantiate(tree, Context(time = 5.0, region = :south))
+    @test missing_covariates(tree, (:region,)) == [:time]
+    @test isempty(missing_covariates(tree, [:time, :region]))
+    @test resolve(:a => (Gamma(2.0, 1.0), 0.4), :b => no_event()).delays[2] ===
+        no_event()
+end
 
-    # A flat record whose element type admits `Missing` selects the wrapper's
-    # own missing-aware `child_logpdf` (the method disambiguating against the
-    # `UnivariateDistribution` one `Varying` also matches). An unobserved
-    # Varying slot integrates out to zero, exactly as the bare reference does.
-    unobserved = Union{Missing, Float64}[3.2, missing]
-    @test logpdf(seq_v, unobserved) == logpdf(seq_bare, unobserved)
-    @test logpdf(seq_v, unobserved) ≈ logpdf(Gamma(2.0, 1.0), 3.2)
+@testitem "varying: an uncertain leaf needs an uncertain reference" begin
+    using ComposedDistributions, Distributions, Test
 
-    # An observed slot scores at the reference through the same method.
-    observed = Union{Missing, Float64}[3.2, 1.7]
-    @test logpdf(seq_v, observed) ≈ logpdf(seq_bare, observed)
-    @test logpdf(seq_v, observed) ≈ logpdf(seq_v, [3.2, 1.7])
+    free(t) = uncertain(Gamma(2.0, 1.0 + t); alpha = LogNormal(0.7, 0.2))
+    tree(; kw...) = sequential(:a => varying(free; kw...), :b => Gamma())
+    resolved = instantiate(tree(); time = 1.0)
+    @test has_uncertain(resolved)
+    @test_throws "reference" instantiate(tree(reference = Gamma()); time = 1.0)
+end
+
+@testitem "Context: a covariate is found by its name without allocating" begin
+    using ComposedDistributions
+    using ComposedDistributions: Context, _covariate
+
+    ctx = Context(time = 4.0, region = :north, age = 3)
+    @test _covariate(ctx, :time) == 4.0
+    @test _covariate(ctx, :age) == 3
+    lookup(c, n) = @allocated _covariate(c, n)
+    name = Ref(:time)
+    lookup(ctx, name[])
+    @test lookup(ctx, name[]) == 0
+    @test_throws ArgumentError _covariate(ctx, :height)
+    @test_throws ArgumentError _covariate(Context(), :time)
 end

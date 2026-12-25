@@ -1,7 +1,7 @@
 # `rand(d, n)` draws a Tables.jl column table of value-name records that scores
 # straight back through `logpdf(d, table)`, closing the simulate/score round
 # trip for the multi-child composers. The batch `logpdf` dispatch must not
-# shadow the flat single-record method for scalar-valued trees. See #276.
+# shadow the flat single-record method for scalar-valued trees.
 
 @testitem "rand(d, n): column table round-trips through logpdf" begin
     using ComposedDistributions: compose, sequential
@@ -193,13 +193,14 @@ end
 
 @testitem "rand(p, n): Pool batches from the population" begin
     using ComposedDistributions: pool
+    using ComposedDistributions: pool
     using Distributions, Random
 
     p = pool(:district)
     xs = rand(Xoshiro(3), p, 5)
     @test xs isa Vector{Float64}
     @test length(xs) == 5
-    @test all(x -> isfinite(logpdf(p.population, x)), xs)
+    @test all(x -> insupport(p.population, x), xs)
 
     # A fixed (non-uncertain) population batches too.
     q = pool(:g, LogNormal(0.5, 0.3))
@@ -233,4 +234,50 @@ end
         logpdf(tree, (a = 1.0, b = 2.0)) + logpdf(tree, (a = 1.5, b = 2.5))
     # a one-row batch equals the single record
     @test logpdf(tree, [(a = 1.0, b = 2.0)]) ≈ logpdf(tree, (a = 1.0, b = 2.0))
+end
+
+@testitem "one_of batches score as the sum of their records" begin
+    using ComposedDistributions, Distributions, Random
+
+    res = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => Gamma(3.0, 2.0))
+    cmp = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
+    rng = Xoshiro(3)
+    drawn = [rand(rng, res) for _ in 1:20]
+    followed = [
+        (origin = 0.0, death = 4.0, recover = missing, obs_time = 10.0),
+        (origin = 1.0, death = missing, recover = missing, obs_time = 6.0),
+    ]
+    windowed = [
+        (origin = 0.0, death = 5.0, recover = missing, interval = 1.0),
+        (origin = 2.0, death = missing, recover = 4.0, interval = 1.0),
+    ]
+    for node in (res, cmp), rows in (drawn, followed, windowed)
+        by_row = sum(r -> logpdf(node, r), rows)
+        @test logpdf(node, rows) ≈ by_row
+        cols = NamedTuple{keys(rows[1])}(
+            Tuple([r[k] for r in rows] for k in keys(rows[1]))
+        )
+        @test logpdf(node, cols) ≈ by_row
+    end
+end
+
+@testitem "records that differ in what is missing add up" begin
+    using ComposedDistributions, Distributions, Test
+
+    tree = sequential(
+        :onset_admit => LogNormal(1.2, 0.6),
+        :admit_out => resolve(
+            :death => (LogNormal(1.8, 0.5), 0.3), :leave => LogNormal(2.2, 0.4)
+        )
+    )
+    rows = [
+        (onset = 0.0, admit = 4.0, death = 9.0, leave = missing),
+        (onset = 0.0, admit = 2.0, death = missing, leave = 7.0),
+        (onset = 0.0, admit = missing, death = 6.0, leave = missing),
+    ]
+    by_row = sum(r -> logpdf(tree, r), Tuple(rows))
+    @test logpdf(tree, rows) ≈ by_row
+    @test logpdf(parallel(:path => tree), rows) ≈ by_row
+    total(t, r) = @inferred logpdf(t, r)
+    @test total(tree, rows) ≈ by_row
 end

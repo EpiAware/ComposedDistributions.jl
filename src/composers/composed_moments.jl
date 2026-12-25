@@ -6,15 +6,22 @@
 
 # --- per-leaf moment (free-delay transparent) ------------------------------
 
-@doc raw"
+const _Bounded = Union{Truncated, Distributions.Censored}
+
+@doc raw"""
 Mean of a (possibly wrapped) leaf, seen through its fixed wrapper structure.
 
 The default is that of the inner free delay (`mean(free_leaf(leaf))`): a plain
 leaf is its own free leaf, a `Convolved` free-leafs to itself and reuses its
 additive `mean`, and an `Uncertain` leaf free-leafs to its template (so a tree
 containing one reports the template moment; guard with [`has_uncertain`](@ref)
-first if that matters). A modifier whose transform changes the moment (an
-`Affine` scale/shift) overrides this to report its own analytic moment.
+first if that matters).
+
+A wrapper whose fixed structure changes the moment has its own method.
+`Truncated` and `Distributions.Censored` report the moment of the delay as
+wrapped, and so does a modifier's `Affine` scale and shift.
+The mean of `truncated(Normal(0, 1); lower = 0.0)` is `0.7979`, for example,
+not the `0.0` of the delay inside.
 
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution whose mean is read.
@@ -32,15 +39,21 @@ ComposedDistributions.leaf_mean(Gamma(2.0, 1.0))
 
 # See also
 - [`leaf_var`](@ref): the matching per-leaf variance.
-"
-leaf_mean(leaf) = mean(free_leaf(leaf))
+"""
+function leaf_mean(leaf)
+    _check_resolved(leaf, mean)
+    return mean(free_leaf(leaf))
+end
+function leaf_mean(leaf::_Bounded)
+    _check_resolved(leaf, mean)
+    return _bounded_moment(mean, leaf)
+end
 
-@doc raw"
+@doc raw"""
 Variance of a (possibly wrapped) leaf, seen through its fixed wrapper structure.
 
-The variance dual of [`leaf_mean`](@ref): the inner free delay's variance by
-default (`var(free_leaf(leaf))`), overridden by a modifier whose transform
-changes the moment (an `Affine`).
+The variance dual of [`leaf_mean`](@ref): that of the inner free delay by
+default, and that of the delay as wrapped for a wrapper that changes it.
 
 # Arguments
 - `leaf`: the (possibly wrapped) leaf distribution whose variance is read.
@@ -58,16 +71,45 @@ ComposedDistributions.leaf_var(Gamma(2.0, 1.0))
 
 # See also
 - [`leaf_mean`](@ref): the matching per-leaf mean.
-"
-leaf_var(leaf) = var(free_leaf(leaf))
-# The underscored aliases retained for internal callers and the modifier
-# extension's overrides; `const` makes each the same function object.
-const _leaf_mean = leaf_mean
-const _leaf_var = leaf_var
+"""
+function leaf_var(leaf)
+    _check_resolved(leaf, var)
+    return var(free_leaf(leaf))
+end
+function leaf_var(leaf::_Bounded)
+    _check_resolved(leaf, var)
+    return _bounded_moment(var, leaf)
+end
+
+# A truncated or censored delay has a closed form for few families, so its
+# moments come from its survival, by the quadrature a race uses: a race against
+# a cause that never happens has the delay as its first event.
+function _bounded_moment(moment::F, leaf) where {F}
+    support = Distributions.value_support(typeof(leaf))
+    return _bounded_moment(moment, leaf, support)
+end
+function _bounded_moment(moment::F, leaf, ::Type{Continuous}) where {F}
+    return moment(compete(:leaf => leaf, :never => Distributions.Dirac(Inf)))
+end
+
+# A count is summed instead, from its smallest value until nothing is left.
+function _bounded_moment(moment::F, leaf, ::Type{Discrete}) where {F}
+    lo = Int(minimum(leaf))
+    first_moment = second_moment = zero(float(pdf(leaf, lo)))
+    k = 0
+    while ccdf(leaf, lo + k) > 1.0e-16
+        k += 1
+        mass = pdf(leaf, lo + k)
+        first_moment += k * mass
+        second_moment += k^2 * mass
+    end
+    moment === mean && return lo + first_moment
+    return second_moment - first_moment^2
+end
 
 # --- overall observed-level moments on the composer itself ------------------
 
-@doc "
+@doc """
 
 Overall mean of a composed distribution (the simple \"mean delay\").
 
@@ -93,7 +135,7 @@ and take its mean directly, e.g. `mean(event(d, :onset_admit))`.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+seq = sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 mean(seq)                 # overall mean delay (a scalar)
 
 # output
@@ -106,10 +148,10 @@ mean(seq)                 # overall mean delay (a scalar)
 - [`event`](@ref): fetch an edge/event's own distribution
 - [`event_names`](@ref): the flat per-event labels
 - [`observed_distribution`](@ref): collapse a chain to its terminal scalar
-"
-mean(d::Sequential) = _overall_moment(d, _leaf_mean)
+"""
+mean(d::Sequential) = _overall_moment(d, leaf_mean)
 
-@doc "
+@doc """
 
 Overall variance of a composed distribution.
 
@@ -121,10 +163,10 @@ delay for a univariate-collapsible composer (the variance of
 
 # See also
 - [`mean`](@ref), [`std`](@ref), [`event`](@ref)
-"
-var(d::Sequential) = _overall_moment(d, _leaf_var)
+"""
+var(d::Sequential) = _overall_moment(d, leaf_var)
 
-@doc "
+@doc """
 
 Overall standard deviation of a composed distribution.
 
@@ -133,7 +175,7 @@ For a single event's own std, use `std(event(d, name))`.
 
 # See also
 - [`mean`](@ref), [`var`](@ref), [`event`](@ref)
-"
+"""
 std(d::Sequential) = sqrt(var(d))
 
 # A `Parallel` is genuinely multivariate: its overall moment is the per-endpoint
@@ -142,17 +184,17 @@ std(d::Sequential) = sqrt(var(d))
 # events are not included; fetch a branch's own distribution via
 # `event(d, name)` for its moment.
 function mean(d::Parallel)
-    return _as_named(_endpoint_names(d), _endpoint_moment_vector(d, _leaf_mean))
+    return _as_named(_endpoint_names(d), _endpoint_moment_vector(d, leaf_mean))
 end
 function var(d::Parallel)
-    return _as_named(_endpoint_names(d), _endpoint_moment_vector(d, _leaf_var))
+    return _as_named(_endpoint_names(d), _endpoint_moment_vector(d, leaf_var))
 end
 std(d::Parallel) = map(sqrt, var(d))
 
 # `minimum`/`maximum` of a `Parallel` are per-endpoint too, mirroring `mean`:
-# one support bound per branch endpoint keyed by `_endpoint_names`. A leaf branch
-# contributes its own bound; a `Sequential` branch contributes the summed bound
-# of its steps (the support of the convolved total); a nested `Parallel`
+# one support bound per branch endpoint keyed by `_endpoint_names`. A leaf
+# branch contributes its own bound; a `Sequential` branch contributes the summed
+# bound of its steps (the support of the convolved total); a nested `Parallel`
 # flattens its endpoints in. Reusing `_endpoint_moment_vector` keeps the layout
 # identical to `mean(d::Parallel)`.
 function Base.minimum(d::Parallel)
@@ -171,18 +213,20 @@ end
 function Base.minimum(d::AbstractComposedDistribution)
     throw(
         ArgumentError(
-            "minimum(::$(nameof(typeof(d)))) is not defined for this composed " *
-                "distribution; take it per-branch (`minimum(event(d, name))`), " *
-                "per-step, or on the collapsed `observed_distribution(d)`"
+            "minimum(::$(nameof(typeof(d)))) is not defined for this " *
+                "composed distribution; take it per-branch " *
+                "(`minimum(event(d, name))`), per-step, or on the collapsed " *
+                "`observed_distribution(d)`"
         )
     )
 end
 function Base.maximum(d::AbstractComposedDistribution)
     throw(
         ArgumentError(
-            "maximum(::$(nameof(typeof(d)))) is not defined for this composed " *
-                "distribution; take it per-branch (`maximum(event(d, name))`), " *
-                "per-step, or on the collapsed `observed_distribution(d)`"
+            "maximum(::$(nameof(typeof(d)))) is not defined for this " *
+                "composed distribution; take it per-branch " *
+                "(`maximum(event(d, name))`), per-step, or on the collapsed " *
+                "`observed_distribution(d)`"
         )
     )
 end
@@ -191,8 +235,9 @@ end
 # time-to-resolution, `mean(as_mixture(c))`) in `Resolve.jl`, matching the
 # overall semantics; no override needed here.
 
-# A `Choose` has no single layout (the active alternative is data-selected), so a
-# whole-tree moment is ill-defined; direct the caller to the chosen alternative.
+# A `Choose` has no single layout (the active alternative is data-selected), so
+# a whole-tree moment is ill-defined; direct the caller to the chosen
+# alternative.
 function mean(::Choose)
     throw(
         ArgumentError(
@@ -221,27 +266,29 @@ end
 # --- the overall scalar moment of a univariate-collapsible node -------------
 #
 # `_overall_moment(d, f)` is the scalar overall moment of a node that collapses
-# to a single observed univariate quantity. For independent steps the mean of the
-# sum is the sum of means and the variance of the sum is the sum of variances, so
-# a `Sequential` is the additive total over its free-delay leaf steps (the moment
-# of `observed_distribution(d)`, computed free-delay-transparently). `f` is
-# `_leaf_mean` or `_leaf_var`.
+# to a single observed univariate quantity. For independent steps the mean of
+# the sum is the sum of means and the variance of the sum is the sum of
+# variances, so a `Sequential` is the additive total over its free-delay leaf
+# steps (the moment of `observed_distribution(d)`, computed
+# free-delay-transparently). `f` is `leaf_mean` or `leaf_var`.
 function _overall_moment(d::Sequential, f::F) where {F}
     return sum(_overall_moment(c, f) for c in d.components)
 end
-_overall_moment(c::Resolve, ::typeof(_leaf_mean)) = _one_of_mix_mean(c)
-_overall_moment(c::Resolve, ::typeof(_leaf_var)) = _one_of_mix_var(c)
+_overall_moment(c::Resolve, ::typeof(leaf_mean)) = _one_of_mix_mean(c)
+_overall_moment(c::Resolve, ::typeof(leaf_var)) = _one_of_mix_var(c)
 # A racing-hazard node collapses to its marginal any-event (min) moment.
-_overall_moment(c::Compete, ::typeof(_leaf_mean)) = mean(c)
-_overall_moment(c::Compete, ::typeof(_leaf_var)) = var(c)
-# A `Parallel` step inside a chain has several independent endpoints, so the chain
-# has no single observed scalar to collapse to (mirroring `observed_distribution`,
-# which rejects a `Sequential` whose step is a `Parallel`).
+_overall_moment(c::Compete, ::typeof(leaf_mean)) = mean(c)
+_overall_moment(c::Compete, ::typeof(leaf_var)) = var(c)
+# A `Parallel` step inside a chain has several independent endpoints, so the
+# chain has no single observed scalar to collapse to (mirroring
+# `observed_distribution`, which rejects a `Sequential` whose step is a
+# `Parallel`).
 function _overall_moment(::Parallel, ::F) where {F}
     throw(
         ArgumentError(
-            "cannot collapse a composer with a Parallel branch to a single overall " *
-                "moment; take the moment of each `event(d, name)` branch instead"
+            "cannot collapse a composer with a Parallel branch to a " *
+                "single overall moment; take the moment of each " *
+                "`event(d, name)` branch instead"
         )
     )
 end
@@ -253,23 +300,14 @@ _overall_moment(leaf, f::F) where {F} = float(f(leaf))
 # independent observed endpoints. A `Sequential`/`Resolve`/leaf branch collapses
 # to its single overall scalar via `_overall_moment`.
 function _endpoint_moment_vector(d::Parallel, f::F) where {F}
-    out = Float64[]
-    for branch in d.components
-        _append_endpoint_moments!(out, branch, f)
-    end
-    return out
+    return collect(promote(_endpoint_moments(d, f)...))
 end
-
-function _append_endpoint_moments!(out, branch::Parallel, f::F) where {F}
-    (
-        for b in branch.components
-            _append_endpoint_moments!(out, b, f)
-        end; out
-    )
+_endpoint_moments(branch, f::F) where {F} = (_overall_moment(branch, f),)
+function _endpoint_moments(d::Parallel, f::F) where {F}
+    return _join(map(b -> _endpoint_moments(b, f), d.components)...)
 end
-function _append_endpoint_moments!(out, branch, f::F) where {F}
-    return push!(out, _overall_moment(branch, f))
-end
+_join() = ()
+_join(x::Tuple, rest::Tuple...) = (x..., _join(rest...)...)
 
 # --- scalar marginal moment of an outcome / value child ---------------------
 
@@ -277,31 +315,27 @@ end
 # moment; a `Resolve`'s branch-prob-weighted mixture moment (over its free
 # per-outcome moments, seeing through censored leaves, not the censored
 # `mean`/`var(Resolve)`); a `Compete`'s marginal any-event moment.
-_outcome_scalar_moment(leaf, ::typeof(_leaf_mean)) = _leaf_mean(leaf)
-_outcome_scalar_moment(leaf, ::typeof(_leaf_var)) = _leaf_var(leaf)
-function _outcome_scalar_moment(c::Resolve, ::typeof(_leaf_mean))
+_outcome_scalar_moment(leaf, ::typeof(leaf_mean)) = leaf_mean(leaf)
+_outcome_scalar_moment(leaf, ::typeof(leaf_var)) = leaf_var(leaf)
+function _outcome_scalar_moment(c::Resolve, ::typeof(leaf_mean))
     return _one_of_mix_mean(c)
 end
-function _outcome_scalar_moment(c::Resolve, ::typeof(_leaf_var))
+function _outcome_scalar_moment(c::Resolve, ::typeof(leaf_var))
     return _one_of_mix_var(c)
 end
-# A racing-hazard outcome's scalar moment is the node's marginal any-event moment.
-_outcome_scalar_moment(c::Compete, ::typeof(_leaf_mean)) = mean(c)
-_outcome_scalar_moment(c::Compete, ::typeof(_leaf_var)) = var(c)
+# A racing-hazard outcome's scalar moment is the node's marginal any-event
+# moment.
+_outcome_scalar_moment(c::Compete, ::typeof(leaf_mean)) = mean(c)
+_outcome_scalar_moment(c::Compete, ::typeof(leaf_var)) = var(c)
 
-# A `Resolve`'s branch-prob-weighted mixture mean / variance, built from the
-# free per-outcome moments so it sees through censored leaves (not the censored
-# `mean(Resolve)`/`var(Resolve)`, which lower through `as_mixture` and have
-# no analytic moment for a censored leaf).
+# A `Resolve`'s mean and variance from the free moments of its outcomes, so they
+# see through censored leaves, which have no analytic moment of their own.
 function _one_of_mix_mean(c::Resolve)
-    scalar_means = map(d -> _outcome_scalar_moment(d, _leaf_mean), c.delays)
-    return sum(c.branch_probs .* scalar_means)
+    return _split_mean(c, d -> _outcome_scalar_moment(d, leaf_mean))
 end
-
 function _one_of_mix_var(c::Resolve)
-    scalar_means = map(d -> _outcome_scalar_moment(d, _leaf_mean), c.delays)
-    scalar_vars = map(d -> _outcome_scalar_moment(d, _leaf_var), c.delays)
-    mix_mean = sum(c.branch_probs .* scalar_means)
-    second = sum(c.branch_probs .* (scalar_vars .+ scalar_means .^ 2))
-    return second - mix_mean^2
+    return _split_var(
+        c, d -> _outcome_scalar_moment(d, leaf_mean),
+        d -> _outcome_scalar_moment(d, leaf_var)
+    )
 end
