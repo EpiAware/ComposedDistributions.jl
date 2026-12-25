@@ -17,7 +17,7 @@ through the picked branch's own `logpdf`), a `Censored` leaf
 `shared` tag's gradient accumulation, and a `Truncated`-wrapped uncertain
 leaf's wrapper registry).
 
-Scenarios that differentiate the `distribution_to_logdensity`/`logdensity`
+Scenarios that differentiate the `to_logdensity`/`logdensity`
 layer itself, including the `:latent` category, live in
 DistributionsInference.jl with the rest of the inference layer. The two codec
 scenarios live here: they test this package's own `unflatten`/`update`.
@@ -293,6 +293,44 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), tree
         ),
         [3.0, 5.0, 1.5], (Constant(transmission_tree),)
+    )
+
+    # An outbreak seen to its end, so with an infinite follow-up.
+    ended = (; open = false, course = (onset = 1.0, isolation = 2.0))
+    finished_tree = (
+        individuals = [
+            (;
+                id = 1, parent = missing, generation = 0, birth_time = 0.0,
+                n_children = 2, ended...,
+            ),
+            (;
+                id = 2, parent = 1, generation = 1, birth_time = 1.7,
+                n_children = 0, ended...,
+            ),
+            (;
+                id = 3, parent = 1, generation = 1, birth_time = 2.4,
+                n_children = 0, ended...,
+            ),
+        ],
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = 1.7),
+            (parent = 1, child = 3, outcome = :birth, time = 2.4),
+        ],
+        obs_time = Inf,
+    )
+    _push!(
+        "Branching tree of a finished outbreak logpdf",
+        (θ, tree) -> begin
+            stay = sequential(
+                :onset => LogNormal(θ[1], 0.5), :isolation => Exponential(θ[2])
+            )
+            leaving = compete(
+                :birth => Exponential(θ[3]), :cured => Gamma(2.0, 4.0)
+            )
+            return logpdf(branching(Poisson(2.0), stay, leaving), tree) +
+                logpdf(branching(Poisson(2.0), stay, Exponential(θ[3])), tree)
+        end,
+        [1.5, 2.0, 5.0], (Constant(finished_tree),)
     )
 
     # The same outbreak when only infections are seen: each case's count of
@@ -837,7 +875,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # The reverse-mode gradient of that one parameter must accumulate from both
     # occurrences' likelihoods, the AD-critical path for tag dedup. Driven
     # through `unflatten`/`update` with a hand-written likelihood rather than
-    # the DistributionsInference-owned `distribution_to_logdensity`/`logdensity`
+    # the DistributionsInference-owned `to_logdensity`/`logdensity`
     # layer.
     shared_u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
     shared_tree = compose((a = shared(:g, shared_u), b = shared(:g, shared_u)))

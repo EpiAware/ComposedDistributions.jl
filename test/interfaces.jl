@@ -771,15 +771,17 @@ end
     tu = truncated(unpinned; upper = 10.0)
     @test has_uncertain(tu)
     @test all(x -> 0 <= x <= 10, [rand(tu) for _ in 1:50])
-    @test_throws "no density until the leaf is resolved" logpdf(tu, 3.0)
+    @test_throws "no logpdf until the leaf is resolved" logpdf(tu, 3.0)
+    @test_throws "no mean until the leaf is resolved" mean(tu)
 
-    # A varying tree scores at its reference and lowers at a context.
+    # A varying tree lowers at a context.
     v = Sequential(
         varying(t -> Gamma(1.0 + t, 1.0); reference = Gamma(1.0, 1.0)),
         Gamma(1.0, 1.0)
     )
     tv = truncated(v; upper = 10.0)
     @test has_varying(tv)
+    @test_throws "needs its covariate" logpdf(tv, 3.0)
     ctx = Context(time = 2.0)
     @test logpdf(instantiate(tv, ctx), 3.0) ≈
         logpdf(truncated(instantiate(v, ctx); upper = 10.0), 3.0)

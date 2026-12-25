@@ -40,8 +40,14 @@ ComposedDistributions.leaf_mean(Gamma(2.0, 1.0))
 # See also
 - [`leaf_var`](@ref): the matching per-leaf variance.
 """
-leaf_mean(leaf) = mean(free_leaf(leaf))
-leaf_mean(leaf::_Bounded) = _bounded_moment(mean, leaf)
+function leaf_mean(leaf)
+    _check_resolved(leaf, mean)
+    return mean(free_leaf(leaf))
+end
+function leaf_mean(leaf::_Bounded)
+    _check_resolved(leaf, mean)
+    return _bounded_moment(mean, leaf)
+end
 
 @doc raw"""
 Variance of a (possibly wrapped) leaf, seen through its fixed wrapper structure.
@@ -66,8 +72,14 @@ ComposedDistributions.leaf_var(Gamma(2.0, 1.0))
 # See also
 - [`leaf_mean`](@ref): the matching per-leaf mean.
 """
-leaf_var(leaf) = var(free_leaf(leaf))
-leaf_var(leaf::_Bounded) = _bounded_moment(var, leaf)
+function leaf_var(leaf)
+    _check_resolved(leaf, var)
+    return var(free_leaf(leaf))
+end
+function leaf_var(leaf::_Bounded)
+    _check_resolved(leaf, var)
+    return _bounded_moment(var, leaf)
+end
 
 # A truncated or censored delay has a closed form for few families, so its
 # moments come from its survival, by the quadrature a race uses: a race against

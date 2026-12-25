@@ -65,7 +65,8 @@ See DistributionsInference.jl's [composed-tree tutorial](https://distributionsin
 | `prune` / `splice` | drops or inserts a branch | an edited tree |
 
 **Deferred leaves** hold a distribution that resolves later.
-`varying` and `uncertain` are the two cases of one idea: a leaf that is a *map to a distribution* rather than a fixed distribution, delegating silently to a fallback until it is resolved.
+`varying` and `uncertain` are the two cases of one idea: a leaf that is a *map to a distribution* rather than a fixed distribution.
+Scoring or summarising one before it is resolved is an error.
 They differ only in what indexes the map.
 `varying` reads an **observed** covariate (time, stratum) and is resolved by `instantiate`.
 `uncertain` reads a **latent** parameter draw (with a prior) and is resolved by `rand` or collapsed by `update`.
@@ -102,6 +103,6 @@ The deferred-leaf verbs are worked through in [Multi-strata trees and parameter 
 | Drop or insert a branch | `prune` / `splice` | an edited tree |
 | A leaf that varies with a covariate | `varying`, resolved by `instantiate` | [`Varying`](@ref ComposedDistributions.Varying) |
 | A leaf with parameter uncertainty | `uncertain`, collapsed by `update` | [`Uncertain`](@ref ComposedDistributions.Uncertain) |
-| Guard a fitting loop against unresolved leaves | `has_varying` / `has_uncertain` | a `Bool` |
+| Check for unresolved leaves | `has_varying` / `has_uncertain` | a `Bool` |
 
 Read [Composing distributions](@ref composing-distributions) for each verb worked through end to end.

@@ -354,10 +354,20 @@ end
 # outcome by `horizon`, each from its parent's birth.
 @inline function _child_logpdf(c::AbstractOneOf, k::Int, time, horizon)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
-    return _one_of_times_logpdf(c, k, 0.0, time, horizon)
+    return k == 0 ? _unresolved_logpdf(c, horizon) :
+        _one_of_times_logpdf(c, k, 0.0, time, horizon)
 end
 @inline function _child_logpdf(c, k::Int, time, horizon)
-    return k == 0 ? logccdf_ad_safe(c, horizon) : logpdf(c, time)
+    return k == 0 ? _unresolved_logpdf(c, horizon) : logpdf(c, time)
+end
+# Calls of their own, which the compiler cannot run ahead of the test above.
+# With no end of follow-up their derivative can be infinite, and Enzyme would
+# multiply it by the zero of the score that is not used.
+@noinline function _unresolved_logpdf(c, horizon)
+    return logccdf_ad_safe(c, horizon)
+end
+@noinline function _unresolved_logpdf(c::AbstractOneOf, horizon)
+    return _one_of_times_logpdf(c, 0, 0.0, NaN, horizon)
 end
 
 # --- reading a tree's data ----------------------------------------------------
