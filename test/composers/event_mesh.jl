@@ -350,3 +350,32 @@ end
             log(total) atol = 1.0e-6
     end
 end
+
+@testitem "a hidden event beside a mixture with a narrow part" begin
+    using ComposedDistributions, Distributions, ModifiedDistributions, Test
+
+    # One date in ten is five days after the onset, to within a few hours.
+    first = MixtureModel(
+        [LogNormal(1.5, 0.5), LogNormal(log(5.0), 0.02)], [0.9, 0.1]
+    )
+    death = LogNormal(2.0, 0.45)
+    mass(d, a, b) = cdf(d, b) - cdf(d, a)
+    # Over the time `w` of the admission, by the midpoints of short steps.
+    function direct(law)
+        step = 1.0e-3
+        return log(
+            sum((step / 2):step:15) do w
+                mass(law, w - 1, w) * mass(death, 14 - w, 15 - w) * step
+            end
+        )
+    end
+    row = (onset = 0.0, admit = missing, death = 14.0, interval = 1.0)
+    laws = (
+        first, truncated(first; upper = 30.0), thin(first, 0.5),
+        affine(first; scale = 1.5), shared(:tie, first),
+    )
+    for law in laws
+        tree = sequential(:onset_admit => law, :admit_death => death)
+        @test logpdf(tree, row) ≈ direct(law) atol = 1.0e-6
+    end
+end

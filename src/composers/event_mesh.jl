@@ -99,12 +99,25 @@ function _is_steep(c::AbstractOneOf)
 end
 
 # The width over which a delay's density changes. It is well below the standard
-# deviation for a skewed delay, whose mass sits near its start.
-@noinline function _law_scale(d)
+# deviation for a skewed delay, whose mass sits near its start, and for a
+# mixture with a narrow part.
+@noinline _law_scale(d) = _whole_scale(d) * _narrow_share(d)
+function _whole_scale(d)
     s = _try_or(() -> _break_value(std(d)), NaN)
     isfinite(s) && s > 0 || return _spread(d)
     m = _try_or(() -> _break_value(mean(d) - minimum(d)), NaN)
     return isfinite(m) && m > 0 ? s * m / (s + m) : s
+end
+# The scale of the narrowest part of a mixture over that of the whole, also for
+# a mixture inside another law.
+function _narrow_share(d)
+    inner = get_dist(d)
+    wraps = inner isa UnivariateDistribution && inner !== d
+    return wraps ? _narrow_share(inner) : 1.0
+end
+function _narrow_share(d::MixtureModel)
+    share = minimum(_law_scale, components(d)) / _whole_scale(d)
+    return share < 1 ? share : 1.0
 end
 _law_scale(d::_OutcomeLaw) = _law_scale(d.dist)
 _law_scale(d::_HazardCauseDelay) = _law_scale(d.node)
