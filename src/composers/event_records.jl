@@ -763,8 +763,11 @@ end
 # branches, is scored by event times here; any other nested node is not.
 # Both checks take the steps one by one, so that they are settled by the types
 # and a gradient does not pay for them.
-_check_event_tree(d::Sequential, origin) = _check_flat_chain(d)
-_check_event_tree(d::Parallel, origin) = _check_parallel_branches(d, origin)
+function _check_event_tree(d, origin)
+    d isa Sequential && return _check_flat_chain(d)
+    d isa Parallel && return _check_parallel_branches(d, origin)
+    return nothing
+end
 function _check_flat_chain(d::Sequential)
     steps = Tuple(d.components)
     last(steps) isa Parallel && length(steps) > 1 ||
@@ -883,14 +886,12 @@ end
 
 # What the events after the first say about when it was.
 _first_reach(::Tuple{}, obs::Tuple, D, fork) = _no_reach(Float64)
-function _first_reach(steps::Tuple, obs::Tuple, D, ::Nothing)
-    reach = first(_reach_back(_reach_type(steps, obs, D), obs, steps, D))
-    return _with_jumps(reach, first(steps), -1)
-end
 function _first_reach(steps::Tuple, obs::Tuple, D, fork)
-    ends = _branch_reaches(fork.branches, last(obs), fork.rest, D)
+    ends = fork === nothing ? () :
+        _branch_reaches(fork.branches, last(obs), fork.rest, D)
     T = promote_type(_reach_type(steps, obs, D), map(_reach_number, ends)...)
-    reach = first(_reach_back(T, obs, steps, D, _nearest_reach(T, ends)))
+    ending = _nearest_reach(T, ends)
+    reach = first(_reach_back(T, obs, steps, D, ending))
     return _with_jumps(reach, first(steps), -1)
 end
 

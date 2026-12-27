@@ -304,6 +304,7 @@ end
 _reach_number(::_Reach{T}) where {T} = T
 # Of what several branches say about when they started, the one that needs it to
 # be earliest.
+_nearest_reach(::Type, ::Tuple{}) = nothing
 function _nearest_reach(::Type{T}, ends::Tuple) where {T}
     latest(r) = isnan(r.hi) ? Inf : _break_value(r.hi)
     r = argmin(latest, ends)
