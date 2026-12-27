@@ -290,7 +290,16 @@ function _on_mesh(f::F, steps::Tuple, obs::Tuple, D, fork) where {F}
         (nothing, Base.front(steps)...), steps
     )
     reaches = (_with_jumps(last(before), last(steps), 1), ends...)
-    return f((placed..., _with_panels(node, reaches)))
+    meshed = _with_panels(node, reaches)
+    return f((placed..., last(obs) isa _Unseen ? _closed(meshed) : meshed))
+end
+# A window with no ends of its own, given those of its panels, as what follows
+# is timed from them.
+function _closed(o)
+    us, ws = o.mesh
+    x, w = first(_PANEL_RULE.nodes), first(_PANEL_RULE.weights)
+    lo = first(us) - (1 + x) * first(ws) / w
+    return _Window(lo, last(us) + (1 + x) * last(ws) / w, o.mesh)
 end
 _reach_number(::_Reach{T}) where {T} = T
 # Of what several branches say about when they started, the one that needs it to

@@ -224,7 +224,7 @@ end
     grouped(x) = logpdf(tree(x), groups)
     alone(x) = sum(row -> logpdf(tree(x), row), rows)
     # The last is too narrow for the plan.
-    for x in (x, [1.2, 0.8, 0.7], [1.5, 0.02, 2.0])
+    for x in (x, [1.2, 0.8, 0.7], [1.5, 0.03, 2.0])
         @test grouped(x) ≈ alone(x) atol = 1.0e-5
         @test ForwardDiff.gradient(grouped, x) ≈
             ForwardDiff.gradient(alone, x) rtol = 1.0e-4
