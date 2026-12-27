@@ -153,10 +153,10 @@ function _event_times(g)
     at = _point_mass(g)
     at === nothing || return _on_points([at], [1 - never], never)
     if _takes_points(g)
-        days = _event_days(g)
+        days = _own_numbers(_event_days(g))
         return _on_points(days, map(k -> pdf_ad_safe(g, k), days), never)
     end
-    breaks = _event_breaks(g)
+    breaks = _own_numbers(_event_breaks(g))
     xs = _PANEL_POINTS.nodes
     times = [
         breaks[p] + (breaks[p + 1] - breaks[p]) * (xs[i] + 1) / 2
@@ -172,6 +172,9 @@ function _on_points(times, masses, never)
         Float64[], reshape(times, :, 1), reshape(T.(masses), :, 1), T(never)
     )
 end
+# A copy of what the functions below return. Enzyme takes that for constant
+# memory, which cannot be kept beside numbers that are fitted.
+_own_numbers(xs) = Float64[_break_value(x) for x in xs]
 # These choose where to look, and carry no derivative.
 @noinline function _event_days(g)
     grid, plain = _grid(g), _plain(g)
@@ -215,13 +218,13 @@ function _event_times_after(g, from::Real)
     never = 1 - occurrence_probability(g)
     at = _point_mass(g)
     if at !== nothing || _takes_points(g)
-        points = at === nothing ? _event_days(g) : [at]
+        points = at === nothing ? _own_numbers(_event_days(g)) : [at]
         kept = filter(c -> _break_value(c) > _break_value(from), points)
         masses = at === nothing ? map(c -> pdf_ad_safe(g, c), kept) :
             fill(1 - never, length(kept))
         return _EventsAfter(from, g, _on_points(kept, masses, never))
     end
-    breaks = _event_breaks_after(g, _break_value(from))
+    breaks = _own_numbers(_event_breaks_after(g, _break_value(from)))
     xs = _PANEL_POINTS.nodes
     lows = [
         p == 1 ? from + zero(breaks[1]) : oftype(from + 0.0, breaks[p])
