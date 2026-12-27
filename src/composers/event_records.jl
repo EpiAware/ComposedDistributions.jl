@@ -482,9 +482,8 @@ function _own_points(L, nxt::_Window, m::_Series)
     _, ws = nxt.mesh
     N, w = length(_PANEL_RULE.nodes), first(_PANEL_RULE.weights)
     widest = maximum(i -> _break_value(ws[i]), 1:N:length(ws)) * 2 / w
-    plain = _plain(L)
-    narrow = widest > 4 * _PANEL_SCALES * _law_scale(plain)
-    return narrow ? _law_points(plain, 5) : Float64[]
+    narrow = widest > 4 * _PANEL_SCALES * _law_scale(L)
+    return narrow ? _law_points(L, 5) : Float64[]
 end
 # The message at `u`, with a rule between each two of the delay's points, at
 # `times`. The later message is a series on a panel.
@@ -529,7 +528,7 @@ function _between(L, series, start, half, from, to)
     )
 end
 
-# Where a delay ends at an exact time and its density starts like a root, the
+# Where a delay ends at an exact time and its density starts as a power, the
 # values on the panel before that time are those whose weighted sum with any
 # smooth function is right.
 _smooth_end!(values, L, us, ws, nxt) = nothing
@@ -541,7 +540,7 @@ function _smooth_end!(values, L, us, ws, nxt::_Exact)
         stop = us[first] + half * (1 - x[1])
         abs(_break_value(stop - nxt.t + shortest)) <=
             1.0e-9 * _break_value(half) || continue
-        _starts_like_root(_plain(L), _break_value(half)) || return nothing
+        _starts_as_power(L, _break_value(half)) || return nothing
         for n in 1:N
             values[first + n - 1] = zero(values[first])
         end

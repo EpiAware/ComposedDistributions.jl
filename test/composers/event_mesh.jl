@@ -418,9 +418,57 @@ end
     end
 end
 
-@testitem "a hidden event before a density that starts like a root" setup = [
+@testitem "a hidden event beside a truncated delay" setup = [
     HiddenAdmission,
 ] begin
+    # Distributions has no mean for these. The bounds leave nothing out.
+    weibull(s) = Weibull(5.76 / s, 4.5)
+    gamma(s) = Gamma((4.5 / s)^2, s^2 / 4.5)
+    for s in (0.1, 0.01), law in (delay(4.5, s), gamma(s), weibull(s)),
+            upper in (50.0, 6.0), row in (exact, daily)
+        cut = truncated(law; upper)
+        @test logpdf(chain(cut), row) ≈ logpdf(chain(law), row) atol = 1.0e-6
+    end
+    wide = truncated(LogNormal(1.5, 0.5); upper = 365.0)
+    far = (; exact..., death = 300.0)
+    slow = chain(wide, Gamma(3.0, 60.0))
+    @test logpdf(slow, far) ≈ -6.517847399 atol = 1.0e-6
+    window = (; far..., interval = 1.0)
+    @test logpdf(slow, window) ≈ -6.517841177 atol = 1.0e-6
+end
+
+# A law of a user's own with no mean, quantile or standard deviation.
+@testmodule BareLaw begin
+    using Distributions
+    struct Bare{D} <: ContinuousUnivariateDistribution
+        dist::D
+    end
+    for f in (:minimum, :maximum)
+        @eval Distributions.$f(d::Bare) = $f(d.dist)
+    end
+    for f in (:pdf, :logpdf, :cdf, :ccdf, :logcdf, :logccdf)
+        @eval Distributions.$f(d::Bare, x::Real) = $f(d.dist, x)
+    end
+    Distributions.params(d::Bare) = params(d.dist)
+end
+
+@testitem "a hidden event beside a law with no moments" setup = [
+    HiddenAdmission, BareLaw,
+] begin
+    law = LogNormal(1.5, 0.5)
+    bare = BareLaw.Bare(law)
+    for row in (exact, daily)
+        @test logpdf(chain(bare), row) ≈ logpdf(chain(law), row) atol = 1.0e-6
+        both = logpdf(chain(law, law), row)
+        @test logpdf(chain(law, bare), row) ≈ both atol = 1.0e-6
+    end
+end
+
+@testitem "a hidden event before a density that starts as a power" setup = [
+    HiddenAdmission,
+] begin
+    using ForwardDiff
+
     first = Gamma(4.0, 1.0)
     row = (onset = 0.0, admit = missing, death = 5.2)
     scores = [
@@ -430,6 +478,7 @@ end
         Weibull(0.6, 2.0) => (-2.028919007, -4.136307728),
         Gamma(1.1, 2.0) => (-1.864802605, NaN),
         Gamma(1.7, 2.0) => (-2.023725773, NaN),
+        Weibull(1.5, 2.0) => (-1.716753144, NaN),
     ]
     for (last, (alone, both)) in scores
         @test logpdf(chain(first, last), row) ≈ alone atol = 1.0e-6
@@ -438,6 +487,15 @@ end
         # A start after zero moves the end with it.
         later = (; row..., death = 6.2)
         @test logpdf(chain(first, 1.0 + last), later) ≈ alone atol = 1.0e-6
+    end
+
+    # The derivative in a shape has a logarithm in it, also at a whole number.
+    for law in (Gamma, Weibull), shape in (1.0, 2.0)
+        score(k) = logpdf(chain(first, law(k, 2.0)), row)
+        h = 1.0e-2
+        rise(h) = score(shape + h) - score(shape - h)
+        slope = (8rise(h) - rise(2h)) / 12h
+        @test ForwardDiff.derivative(score, shape) ≈ slope atol = 1.0e-5
     end
 end
 

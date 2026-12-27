@@ -72,10 +72,10 @@ function _add_cuts!(cuts, r)
     beside = r.beside
     beside === nothing && return r.scale
     (; law, from, to, sign) = beside
-    plain = _plain(law)
     # Wider than its delay, a reach has other missing events within it.
-    r.scale <= 1.001 * _law_scale(plain) || return r.scale
-    points = sign .* _law_points(plain)
+    r.scale <= 1.001 * _law_scale(law) || return r.scale
+    points = sign .* _law_points(law)
+    isempty(points) && return r.scale
     for t in unique((_break_value(from), _break_value(to)))
         isfinite(t) && append!(cuts, t .+ points)
     end
@@ -128,13 +128,13 @@ function _pdf_after_start(d::Distributions.AffineDistribution, z)
     d.σ > 0 || return pdf_ad_safe(d, _shortest(d) + z)
     return _pdf_after_start(d.ρ, z / d.σ) / d.σ
 end
-# Whether a density goes as a power of the time since its start that is not a
-# whole number, as for a `Gamma` with a shape of 0.5 or 1.3, so that no
-# polynomial follows it over a panel of about `size`.
-@noinline function _starts_like_root(d, size)
-    h = 1.0e-6 * size
-    power = log2(pdf(d, _shortest(d) + 2h) / pdf(d, _shortest(d) + h))
-    return power < 6 && abs(power - round(power)) > 1.0e-4
+# Whether a density goes as a low power of the time since its start, as for a
+# `Gamma` or a `Weibull`, over a panel of about `size`. No polynomial follows
+# one such as 0.3, nor its derivative in the power at a whole number.
+@noinline function _starts_as_power(d, size)
+    start, h = _shortest(d), 1.0e-6 * size
+    density(z) = _break_value(pdf_ad_safe(d, start + z))
+    return log2(density(2h) / density(h)) < 6
 end
 _starts_infinite(d) = isinf(pdf(d, minimum(d)))
 _is_steep(d::_OutcomeLaw) = _is_steep(d.dist)
@@ -160,7 +160,12 @@ function _whole_scale(d)
     m = _try_or(() -> _break_value(mean(d) - minimum(d)), NaN)
     return isfinite(m) && m > 0 ? s * m / (s + m) : s
 end
-_centre(d) = _try_or(() -> _break_value(mean(d)), NaN)
+# Distributions has no mean for some laws, such as a truncated `Gamma`.
+function _centre(d)
+    m = _try_or(() -> _break_value(mean(d)), NaN)
+    isfinite(m) && return m
+    return _try_or(() -> _break_value(quantile(d, _mass_level(d, 0.5))), NaN)
+end
 
 # Where the parts of a delay are, and the scale of each: one part, or those of
 # a mixture, which can be inside another law.
@@ -205,7 +210,8 @@ end
 @noinline function _law_points(d, steps = 13)
     points = Float64[]
     for (centre, scale) in _law_parts(d)
-        isfinite(centre) && isfinite(scale) || continue
+        # Without a place for every part, there are no points.
+        isfinite(centre) && isfinite(scale) || return Float64[]
         push!(points, centre)
         for k in 1:steps
             append!(points, (centre - 2.0^k * scale, centre + 2.0^k * scale))
@@ -278,6 +284,16 @@ end
 # How many times the scale of the narrowest delay beside it a panel may be.
 const _PANEL_SCALES = 4.0
 const _MAX_PANELS = 64
+# Whether the delay after an event ends at an exact time and starts as a power,
+# so that `_smooth_end!` changes the last panel. It cannot be the first too,
+# whose rule needs a smooth later message.
+function _ends_as_power(r::_Reach, size)
+    beside = r.beside
+    beside === nothing && return false
+    (; law, from, to, sign) = beside
+    exact = sign == -1 && from == to && r.scale > 0
+    return exact && _starts_as_power(law, size)
+end
 # With more even panels than this, a narrow delay has its own.
 const _MANY_PANELS = 16
 
@@ -343,7 +359,8 @@ function _with_panels(o::_Window{<:Any, Nothing}, reaches::Tuple)
         cuts, others = _narrow_cuts(reaches)
         _panel_edges(a, b, (kinks..., cuts), others, steep)
     else
-        _panel_edges(a, b, kinks, scale, steep)
+        middle = any(r -> _ends_as_power(r, b - a), reaches) ? (a + b) / 2 : NaN
+        _panel_edges(a, b, (kinks..., (middle,)), scale, steep)
     end
     return _Window(o.lo, o.hi, _panel_nodes(edges, moving))
 end

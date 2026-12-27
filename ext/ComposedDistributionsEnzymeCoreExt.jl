@@ -12,7 +12,7 @@ module ComposedDistributionsEnzymeCoreExt
 using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep,
     _cut_window, _panel_edges, _narrow_cuts, _own_points,
-    _starts_like_root, _deep_quantile, _deep_start,
+    _starts_as_power, _ends_as_power, _deep_quantile, _deep_start,
     _peak,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _settle, _fitted, _tree_index, _parent_events, _data_table,
@@ -39,7 +39,8 @@ EnzymeRules.inactive(::typeof(_cut_window), args...) = nothing
 EnzymeRules.inactive(::typeof(_panel_edges), args...) = nothing
 EnzymeRules.inactive(::typeof(_narrow_cuts), args...) = nothing
 EnzymeRules.inactive(::typeof(_own_points), args...) = nothing
-EnzymeRules.inactive(::typeof(_starts_like_root), args...) = nothing
+EnzymeRules.inactive(::typeof(_starts_as_power), args...) = nothing
+EnzymeRules.inactive(::typeof(_ends_as_power), args...) = nothing
 EnzymeRules.inactive(::typeof(_deep_quantile), args...) = nothing
 EnzymeRules.inactive(::typeof(_deep_start), args...) = nothing
 # The largest value of a message only scales it.
