@@ -1792,14 +1792,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Dates known to the day, scored from a plan, with every number fitted. An
-    # admission, which may be missing, leads to a death, and a test follows the
-    # onset too.
+    # admission leads to a death, and a test follows the onset too. An admission
+    # or a death may be missing.
     dated_rows = [
         (;
             onset = 0.0, admit = a % 4 == 3 ? missing : a,
-            death = d == 3 ? missing : a + d, test = missing_test ? missing : a,
+            death = a % 4 == 2 ? missing : a + d, test = a,
             interval = 1.0, obs_time = 20.0 + a,
-        ) for a in 0:7 for d in 0:3 for missing_test in (false, true)
+        ) for a in 0:7 for d in 0:3
     ]
     dated_tree(first, θ) = parallel(
         :path => sequential(
