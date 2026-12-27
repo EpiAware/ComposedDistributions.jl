@@ -331,7 +331,6 @@ function _log_share_sum(logs, shares)
     return top + log(sum(map(part, logs, shares)))
 end
 _is_steep(d::_Mixed) = any(map(_is_steep, d.parts))
-_law_scale(d::_Mixed) = minimum(map(_law_scale, d.parts))
 
 # --- a step's matrices -------------------------------------------------------
 
@@ -754,27 +753,68 @@ function _add_laws!(
     return nothing
 end
 
+@doc raw"""
+    density_scale(law)
+
+The width over which the density of `law` changes, or `0.0` when it is not
+known.
+
+Grouped records of dates are scored faster when every delay has one (see
+[`group_records`](@ref)).
+It is known for a `Gamma`, `Exponential`, `Weibull`, `LogNormal`, `Normal` and
+`Uniform`, for one of these that is truncated, shifted or scaled, and for a
+mixture of any of them.
+Any other law gives `0.0`, and its records are scored one at a time.
+
+Add a method for a law of your own whose density is smooth between its ends and
+its `density_breaks`, and is not infinite except at zero.
+Its standard deviation will do for a law with one peak and no sharp start.
+
+# Arguments
+- `law`: the delay.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.density_scale(Normal(5.0, 2.0)),
+ComposedDistributions.density_scale(Beta(2.0, 3.0))
+
+# output
+
+(2.0, 0.0)
+```
+
+See also: [`group_records`](@ref)
+"""
+density_scale(law) = 0.0
+const _SmoothLaw = Union{Exponential, Gamma, LogNormal, Uniform, Weibull}
+density_scale(law::_SmoothLaw) = _law_scale(law)
+density_scale(law::Normal) = _break_value(std(law))
+density_scale(law::Truncated) = density_scale(law.untruncated)
+# A density that is infinite at zero would be so at another time.
+density_scale(law::Distributions.AffineDistribution) =
+    iszero(law.μ) && law.σ > 0 || !_is_steep(law.ρ) ?
+    _break_value(abs(law.σ)) * density_scale(law.ρ) : 0.0
+density_scale(law::_Mixed) = minimum(map(density_scale, law.parts))
+
 # Whether a plan is right for a law's step. The points in a day see a density
 # that changes over `_RESOLVED` of a day or more, and they crowd to the ends of
 # a day, so they see a jump after a whole number of days and a density that is
 # infinite at zero.
 function _is_resolved(law, width)
-    law isa Union{Uncertain, Varying} && return false
+    density_scale(law) >= _RESOLVED * width || return false
     plain = _plain(law)
-    _has_density(plain) && _shortest(plain) >= 0 || return false
-    steep = _is_steep(plain)
-    all(p -> !_is_steep(p) || _shortest(p) == 0, _parts(plain)) || return false
+    _shortest(plain) >= 0 || return false
     # A density that is infinite at zero is not smooth on the next day either.
+    first_jump = _is_steep(plain) ? 1.5 : 0.5
     whole = _over_jumps(true, plain) do so_far, edge
         n = edge / width
-        so_far && _is_whole(n) && n > (steep ? 1.5 : 0.5)
+        so_far && _is_whole(n) && n > first_jump
     end
     # A shape close to zero has much of its mass right after the start.
-    return whole && _law_scale(plain) >= _RESOLVED * width &&
-        cdf(plain, _SAME_DAY * width) < _AT_ONCE
+    return whole && cdf(plain, _SAME_DAY * width) < _AT_ONCE
 end
-_parts(law) = (law,)
-_parts(law::_Mixed) = law.parts
 const _RESOLVED = 0.15
 const _AT_ONCE = 0.15
 
