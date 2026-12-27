@@ -10,8 +10,8 @@
 # and by the longest (`lo_far`, `hi_far`) that the delays in between can be, the
 # scale of those delays, whether a density is infinite where one of them starts,
 # and where between its ends the density of the last one jumps. `NaN` when no
-# event on that side is observed. `beside` is the delay, when the event next to
-# this one is observed.
+# event on that side is observed. `beside` is the delay next to the event, with
+# the times and the side it is on.
 struct _Reach{T, J <: Tuple, B}
     lo::T
     hi::T
@@ -63,25 +63,24 @@ end
 # The times that cut a window where a narrow delay from an observed event ends,
 # and the scale the panels between them need for the other delays.
 @noinline function _narrow_cuts(reaches::Tuple)
-    cuts, scale = Float64[], Inf
-    foreach(reaches) do r
-        isnan(r.scale) && return nothing
-        if _is_beside(r)
-            (; law, from, to, sign) = r.beside
-            points = sign .* _law_points(_plain(law))
-            for t in unique((_break_value(from), _break_value(to)))
-                isfinite(t) && append!(cuts, t .+ points)
-            end
-        else
-            scale = min(scale, r.scale)
-        end
-        return nothing
-    end
-    return cuts, scale
+    cuts = Float64[]
+    scales = map(r -> _add_cuts!(cuts, r), reaches)
+    return cuts, minimum(scales)
 end
-# Whether nothing but its delay is between a reach's event and an observed one.
-_is_beside(r::_Reach{<:Any, <:Any, Nothing}) = false
-_is_beside(r::_Reach) = r.scale <= 1.001 * _law_scale(_plain(r.beside.law))
+function _add_cuts!(cuts, r)
+    isnan(r.scale) && return Inf
+    beside = r.beside
+    beside === nothing && return r.scale
+    (; law, from, to, sign) = beside
+    plain = _plain(law)
+    # Wider than its delay, a reach has other missing events within it.
+    r.scale <= 1.001 * _law_scale(plain) || return r.scale
+    points = sign .* _law_points(plain)
+    for t in unique((_break_value(from), _break_value(to)))
+        isfinite(t) && append!(cuts, t .+ points)
+    end
+    return Inf
+end
 _as_edge(::Type{T}, e::Real) where {T} = T(e)
 _as_edge(::Type{T}, e::AbstractVector) where {T} = convert(Vector{T}, e)
 _shortest(d) = _has_edge(minimum, d) ? float(minimum(d)) : -Inf
@@ -118,14 +117,14 @@ _inner_edges(c::AbstractOneOf) = _density_edges(c)
     return _try_or(() -> _starts_infinite(_plain(d)), false)
 end
 _plain(d) = EpiAwareADTools.primal_distribution(d)
-# The density at a time `z` after a delay's start. A small `z` is lost when it is
-# added to a start other than zero, so a shifted law is asked without its shift.
-# Where it is lost all the same, an infinite density is left out.
+# The density at a time `z` after a delay's start. A small `z` is lost when it
+# is added to a start other than zero, so a shifted law is asked without its
+# shift. Where it is lost all the same, an infinite density is left out.
 function _pdf_after_start(d, z)
     density = pdf_ad_safe(d, _shortest(d) + z)
     return isinf(density) ? zero(density) : density
 end
-function _pdf_after_start(d::AffineDistribution, z)
+function _pdf_after_start(d::Distributions.AffineDistribution, z)
     d.σ > 0 || return pdf_ad_safe(d, _shortest(d) + z)
     return _pdf_after_start(d.ρ, z / d.σ) / d.σ
 end
@@ -194,7 +193,7 @@ function _add_parts!(parts, d)
     return parts
 end
 _inner_law(d) = get_dist(d)
-_inner_law(d::AffineDistribution) = d.ρ
+_inner_law(d::Distributions.AffineDistribution) = d.ρ
 _holds_mixture(d::MixtureModel) = true
 function _holds_mixture(d)
     inner = _inner_law(d)
