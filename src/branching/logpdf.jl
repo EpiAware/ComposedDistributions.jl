@@ -771,11 +771,13 @@ function _average_step(law, course, e::Symbol, id)
     law isa Sequential || law isa Union{Parallel, AbstractOneOf} &&
         _throw_average_shape(id, e)
     law isa Sequential || return 1
-    position = findfirst(==(e), events)
-    for n in events[1:(position - 1)]
+    # `events` is not sliced: on Julia 1.12 Enzyme can crash as it compiles a
+    # range of a constant tuple.
+    for n in events
+        n === e && break
         getfield(course, n) isa Missing && _throw_average_shape(id, e)
     end
-    return position
+    return findfirst(==(e), events)
 end
 @noinline function _throw_two_unseen(id, read)
     throw(
