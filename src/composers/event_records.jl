@@ -486,36 +486,36 @@ function _own_points(L, nxt::_Window, m::_Series)
     narrow = widest > 4 * _PANEL_SCALES * _law_scale(plain)
     return narrow ? _law_points(plain, 5) : Float64[]
 end
-# The message at `u`, with a rule between each two of the delay's `points`. The
-# later message is a series on a panel.
+# The message at `u`, with a rule between each two of the delay's points, at
+# `times`. The later message is a series on a panel.
 function _value_by_points(L, u, nxt, m, times)
     vs, ws = nxt.mesh
-    N, shortest = length(_PANEL_RULE.nodes), _shortest(L)
-    total = zero(ws[1] * pdf_ad_safe(L, vs[1] - u) * m.values[1])
-    for i in 1:N:length(vs)
-        half = ws[i] / _PANEL_RULE.weights[1]
-        start = vs[i] - half * (1 + _PANEL_RULE.nodes[1]) - u
-        stop = start + 2 * half
-        # A panel far from the delay sees no more than its smooth tail.
-        if stop < first(times) || start > last(times)
-            total += _far_panel(L, u, vs, ws, m.values, i)
-            continue
-        end
-        from = start < shortest ? oftype(stop, shortest) : start
-        for k in searchsortedfirst(times, _break_value(from)):length(times)
-            times[k] < stop || break
-            to = oftype(stop, times[k])
-            total += _between(L, _series_at(m, i), start, half, from, to)
-            from = to
-        end
-        total += _between(L, _series_at(m, i), start, half, from, stop)
+    N = length(_PANEL_RULE.nodes)
+    total = _panel_by_points(L, u, vs, ws, m, times, 1)
+    for i in (N + 1):N:length(vs)
+        total += _panel_by_points(L, u, vs, ws, m, times, i)
+    end
+    return total
+end
+function _panel_by_points(L, u, vs, ws, m, times, i)
+    half = ws[i] / _PANEL_RULE.weights[1]
+    start = vs[i] - half * (1 + _PANEL_RULE.nodes[1]) - u
+    stop, series = start + 2 * half, _series_at(m, i)
+    # A panel far from the delay sees no more than its smooth tail.
+    (stop < first(times) || start > last(times)) &&
+        return _far_panel(L, u, vs, ws, m.values, i)
+    from = max(start, oftype(start, _shortest(L)))
+    total = zero(half * pdf_ad_safe(L, stop) * m.values[i])
+    for k in 0:length(times)
+        a = k == 0 ? from : max(from, oftype(from, times[k]))
+        b = k == length(times) ? stop : min(stop, oftype(stop, times[k + 1]))
+        b > a && (total += _between(L, series, start, half, a, b))
     end
     return total
 end
 # The integral over delays between two times, on the panel that a start puts at
 # `start` to `start + 2 * half`.
 function _between(L, series, start, half, from, to)
-    to > from || return zero(half * pdf_ad_safe(L, to) * series[1][1])
     shortest = _shortest(L)
     if from > shortest
         term(x) = pdf_ad_safe(L, x) *
