@@ -1107,17 +1107,23 @@ end
     using LoweredDistributions: lower, Expectation
     using ForwardDiff, ReverseDiff, Mooncake, Enzyme
 
-    function around_onset(θ)
-        course = Gamma(θ[3], θ[4])
+    function expected(course, delay)
         child = varying(
-            t -> truncated(Normal(t - θ[1], θ[2]); lower = 0.0);
-            covariate = :parent_course, reference = course
+            delay; covariate = :parent_course, reference = course
         )
         ops = lower(
             branching(Poisson(1.5), course, child), Expectation;
             max_delay = 25, cutoff = nothing
         )
         return sum(ops.birth(ones(20); add = ops.seeds(20)))
+    end
+    # Births that can come before the event, and births that start with it, over
+    # a time that is narrow beside the event's.
+    function around_onset(θ)
+        course = Gamma(θ[3], θ[4])
+        before = t -> truncated(Normal(t - θ[1], θ[2]); lower = 0.0)
+        after = t -> Gamma(0.5, θ[1]) + t
+        return expected(course, before) + expected(course, after)
     end
     θ_onset = [1.0, 2.0, 3.0, 1.5]
     function right_on(name)

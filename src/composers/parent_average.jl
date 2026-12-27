@@ -486,8 +486,10 @@ end
 # How far the points of a birth's law are from the event's time, when the law
 # moves with the event and is narrow beside the event's.
 @noinline function _moving_points(low, high, c, d, event)
-    2 * _law_scale(low) < _law_scale(event) || return Float64[]
-    before, after = _law_points(low, 5), _law_points(high, 5)
+    # From plain numbers, as in `_factor_scale`.
+    first, second = _plain(low), _plain(high)
+    2 * _law_scale(first) < _law_scale(_plain(event)) || return Float64[]
+    before, after = _law_points(first, 5), _law_points(second, 5)
     length(before) == length(after) || return Float64[]
     moves(a, b) = abs((b - a) - (d - c)) <= 1.0e-9 * max(1.0, abs(d))
     return Float64[a - c for (a, b) in zip(before, after) if moves(a, b)]
@@ -523,7 +525,11 @@ function _cause_panels(Y::_ParentAverage)
     births = _birth_law((low..., fixed...))
     later = _birth_law((high..., fixed...))
     offsets = _all_offsets(low, high, c, d)
-    narrow = _moving_points(births, later, c, d, Y.event)
+    # Copied, as Enzyme takes the points for constant memory, which cannot be
+    # kept beside numbers that are fitted.
+    narrow = Float64[
+        _break_value(o) for o in _moving_points(births, later, c, d, Y.event)
+    ]
     lag = _offset(_shortest, births, later, c, d)
     first_event = _shortest(Y.event)
     missed = _missed_start(Y, reading, fixed, event)

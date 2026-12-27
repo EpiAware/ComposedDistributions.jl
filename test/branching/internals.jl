@@ -19,8 +19,8 @@
     @test setdiff(called, defined) == Set(
         [
             "_break_value", "_data_float", "_event_times_after", "_fitted",
-            "_is_nonterminal", "_log_average", "_nonterminal_marginal_error",
-            "_offset", "_one_of_times_logpdf", "_outcome_sublaw",
+            "_is_nonterminal", "_log_average", "_moving_points",
+            "_nonterminal_marginal_error", "_offset", "_one_of_times_logpdf", "_outcome_sublaw",
             "_score_term", "_score_type", "_settle", "_value_names",
             "_walk_times",
         ]
