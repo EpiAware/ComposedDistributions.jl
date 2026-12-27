@@ -49,10 +49,20 @@ function logpdf(b::Branching, record::NamedTuple)
     births = Val(_observed(record) === :births)
     # A tree with an average over an event not seen builds its own table, so
     # that the table of every other tree never meets the law elsewhere and
-    # Enzyme keeps it as data.
-    _has_families(index) && return _score_term(
-        T, _averaged_record_logpdf(T, b, record, index, births, fitted)
-    )
+    # Enzyme keeps it as data. The record itself is not passed on, as Enzyme
+    # would take its rows as stored beside the law.
+    if _has_families(index)
+        iszero(fitted) && return _score_term(
+            T, _averaged_tree_logpdf(
+                T, b, _data_table(b, record, index), index, births, true
+            )
+        )
+        return _score_term(
+            T, _averaged_tree_logpdf(
+                T, b, _tree_table(b, record, index), index, births, true
+            )
+        )
+    end
     # Two calls rather than one on either table, so that Enzyme knows whether
     # the table is data.
     score = iszero(fitted) ?
@@ -73,7 +83,12 @@ function _read_tree(b::Branching, tree::NamedTuple)
     )
     index = _tree_index(b, tree)
     table = _data_table(b, tree, index)
-    return (; table, index, births = Val(_observed(tree) === :births))
+    # Whether the tree has an average is in its type, so that it is grouped
+    # apart and a group without one is scored as before.
+    return (;
+        table, index, births = Val(_observed(tree) === :births),
+        averaged = Val(_has_families(index)),
+    )
 end
 @noinline function _throw_read_fitted()
     throw(
@@ -158,7 +173,7 @@ function _sum_tree_group(b::Branching, group)
     for k in eachindex(rows)
         r = rows[k]
         total += counts[k] *
-            _score_tree(T, b, r.table, r.index, r.births, false)
+            _score_read_tree(T, b, r.table, r.index, r.births, r.averaged)
     end
     return total
 end
@@ -240,27 +255,18 @@ function _courses_logpdf(::Type{T}, law, table, ::Val{g}, total) where {T, g}
     return _courses_logpdf(T, law, table, Val(g + 1), total)
 end
 
-# A tree with an average over an event not seen is scored apart, so that the
-# scorer of every other tree is as it was: a reverse pass then records no more
-# for it. A group's tables are data by their type.
-@inline function _score_tree(
-        ::Type{T}, b::Branching, table, index, births::Val,
-        each_count::Bool = true
+# A tree read once is scored by its own scorer, chosen by its type: one with no
+# average by the scorer of every tree, so that a reverse pass records no more
+# for it than before.
+function _score_read_tree(
+        ::Type{T}, b::Branching, table, index, births::Val, ::Val{false}
     ) where {T}
-    _has_families(index) && return _averaged_tree_logpdf(
-        T, b, table, index, births, each_count
-    )
-    return _tree_logpdf(T, b, table, index, births, each_count)
+    return _tree_logpdf(T, b, table, index, births, false)
 end
-@noinline function _averaged_record_logpdf(
-        ::Type{T}, b::Branching, record, index, births::Val, fitted
+function _score_read_tree(
+        ::Type{T}, b::Branching, table, index, births::Val, ::Val{true}
     ) where {T}
-    iszero(fitted) && return _averaged_tree_logpdf(
-        T, b, _data_table(b, record, index), index, births, true
-    )
-    return _averaged_tree_logpdf(
-        T, b, _tree_table(b, record, index), index, births, true
-    )
+    return _averaged_tree_logpdf(T, b, table, index, births, false)
 end
 @noinline function _averaged_tree_logpdf(
         ::Type{T}, b::Branching, table, index, births::Val, each_count::Bool
@@ -354,10 +360,20 @@ end
 # outcome by `horizon`, each from its parent's birth.
 @inline function _child_logpdf(c::AbstractOneOf, k::Int, time, horizon)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
-    return _one_of_times_logpdf(c, k, 0.0, time, horizon)
+    return k == 0 ? _unresolved_logpdf(c, horizon) :
+        _one_of_times_logpdf(c, k, 0.0, time, horizon)
 end
 @inline function _child_logpdf(c, k::Int, time, horizon)
-    return k == 0 ? logccdf_ad_safe(c, horizon) : logpdf(c, time)
+    return k == 0 ? _unresolved_logpdf(c, horizon) : logpdf(c, time)
+end
+# Calls of their own, which the compiler cannot run ahead of the test above.
+# With no end of follow-up their derivative can be infinite, and Enzyme would
+# multiply it by the zero of the score that is not used.
+@noinline function _unresolved_logpdf(c, horizon)
+    return logccdf_ad_safe(c, horizon)
+end
+@noinline function _unresolved_logpdf(c::AbstractOneOf, horizon)
+    return _one_of_times_logpdf(c, 0, 0.0, NaN, horizon)
 end
 
 # --- reading a tree's data ----------------------------------------------------

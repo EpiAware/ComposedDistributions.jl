@@ -32,7 +32,7 @@ wrong gradient.
 module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
-    _check_parallel_branches, Sequential, Parallel, Compete,
+    _check_flat_chain, _check_parallel_branches, Sequential, Parallel, Compete,
     _hazard_bounds, _hazard_panel_breaks, _hazard_starts, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep,
     _cut_window, _panel_edges, _deep_quantile, _deep_start,
@@ -52,7 +52,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     AbstractOneOf,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
-    _throw_logpdf_dimmismatch, _count_cutoff
+    _throw_logpdf_dimmismatch, _count_cutoff,
+    _is_resolved, _run_plan, _plan_gradient, _DatePlan
 using Distributions: DiscreteUnivariateDistribution
 using Mooncake: Mooncake
 
@@ -228,6 +229,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_parallel_branches), Parallel, Symbol,
 }
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_flat_chain), Sequential,
+}
 
 # Which delays lie between two events is found by their names.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
@@ -262,5 +266,33 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_throw_logpdf_dimmismatch), Any, Any, Any,
 }
+
+# Whether a law is scored from a plan is read from its support.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_is_resolved), Any, Any,
+}
+
+# The score of a plan, whose gradient is worked out by `_plan_gradient`.
+const _StepValues = Tuple{Vararg{Vector{Float64}}}
+Mooncake.@is_primitive(
+    Mooncake.DefaultCtx, Mooncake.ReverseMode,
+    Tuple{typeof(_run_plan), _StepValues, _DatePlan}
+)
+function Mooncake.rrule!!(
+        ::Mooncake.CoDual{typeof(_run_plan)},
+        values::Mooncake.CoDual{<:_StepValues},
+        plan::Mooncake.CoDual{_DatePlan}
+    )
+    total, slopes = _plan_gradient(
+        Mooncake.primal(values), Mooncake.primal(plan)
+    )
+    back = Mooncake.tangent(values)
+    no_change = Mooncake.zero_rdata(Mooncake.primal(plan))
+    function run_plan_pullback(dy::Float64)
+        foreach((b, slope) -> b .+= dy .* slope, back, slopes)
+        return Mooncake.NoRData(), Mooncake.NoRData(), no_change
+    end
+    return Mooncake.zero_fcodual(total), run_plan_pullback
+end
 
 end # module

@@ -402,7 +402,7 @@ end
 
 # Merge the root node's own NamedTuple with the root-lifted tag/group entries
 # (each keyed by tag/group name) into one flat top-level namespace.
-# `validate_tree_names` (called once at `distribution_to_logdensity`
+# `validate_tree_names` (called once at `to_logdensity`
 # construction, not here) is what actually guards against a name collision
 # across the three namespaces; a collision here just silently prefers the
 # later `merge` argument.
@@ -861,8 +861,8 @@ Rebuild a composed distribution straight from its estimated flat vector.
 each fixed parameter at its template value. It is
 `update(d, `[`unflatten`](@ref)`(d, x))` named as one verb, and is the
 flat-vector primary a per-gradient hot path routes through
-(DistributionsInference.jl's `distribution_to_logdensity` and
-`distribution_to_turing`).
+(DistributionsInference.jl's `to_logdensity` and
+`to_turing`).
 
 The type of the result follows from the types of `d` and `x`, so a fitting loop
 that calls it on every evaluation stays type-stable.

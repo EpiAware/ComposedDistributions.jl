@@ -136,7 +136,7 @@ end
 # intrinsic), so the messages must stay off the differentiated path. This tree
 # has no shared/pooled parameters, so it does not touch pooled
 # reconstructions. Drives `unflatten`/`update` directly rather than through
-# the DistributionsInference-owned `distribution_to_logdensity`/`logdensity`
+# the DistributionsInference-owned `to_logdensity`/`logdensity`
 # log-density layer.
 @testsnippet UnflattenAD begin
     using ADTypes: AutoForwardDiff
@@ -474,12 +474,12 @@ end
 @testitem "Enzyme reverse: outcome rows as data and as parameters" setup = [
     OutcomeRowsAD,
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    # Before Julia 1.13 Enzyme refuses with a message of its own.
+    refusal = VERSION < v"1.13" ? Exception : "may also be `missing`"
     for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
         @test data_match(mode)
         for f in fitted
-            @test_throws "may also be `missing`" gradient(
-                f, AutoEnzyme(; mode), [3.0]
-            )
+            @test_throws refusal gradient(f, AutoEnzyme(; mode), [3.0])
         end
     end
 end

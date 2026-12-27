@@ -60,6 +60,19 @@ Branches that start together, such as a report beside an admission that ends in 
 Its time must be observed, exactly or by a window, and is integrated over once for all of them.
 Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end in one.
 
+Branches can also start at the last event of a chain, as when an admission leads to a test and to a death.
+That event can be missing if one before it was seen.
+
+```@example branches
+using ComposedDistributions, Distributions
+
+tree = sequential(
+    :onset_admit => LogNormal(1.5, 0.5),
+    :after => parallel(:test => LogNormal(0.2, 0.6), :death => Gamma(3.0, 2.5))
+)
+logpdf(tree, (onset = 0.0, admit = missing, test = 3.2, death = 9.1))
+```
+
 ## Many records
 
 `logpdf(tree, records)` adds up the scores of a vector of records or of a column table, whose rows may differ in what is missing.
@@ -73,6 +86,9 @@ It sorts the records by what is missing and counts repeats, so each score and gr
 groups = ComposedDistributions.group_records(tree, records)
 logpdf(tree, groups)    # as often as the sampler asks
 ```
+
+Dates known to the day gain most, as records share the work for steps that take the same number of days.
+Seven thousand people take a few milliseconds.
 
 ## [Follow-up: `obs_time`](@id follow-up)
 

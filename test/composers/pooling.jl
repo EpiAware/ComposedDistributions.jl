@@ -4,7 +4,7 @@
 # (tie / independent / pool), the CD-aligned flat layout, the codec round-trip
 # and collapse, and a prior-predictive shrinkage check.
 #
-# The distribution_to_logdensity/logdensity-dependent scoring/gradient tests
+# The to_logdensity/logdensity-dependent scoring/gradient tests
 # live in DistributionsInference.jl with the rest of the inference layer.
 
 @testitem "pool: constructor and validation" begin

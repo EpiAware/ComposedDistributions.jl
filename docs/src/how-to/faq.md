@@ -85,10 +85,14 @@ A value in the wrong slot can land outside the leaf that scores it.
 ## How do I fit a composed distribution to data?
 
 Mark the parameters to estimate by building a leaf with [`uncertain`](@ref), or promote a leaf/subtree/whole tree already in place with [`uncertain`](@ref)`(tree, ...)` / `uncertain(tree)`.
-Then hand the tree and data to DistributionsInference.jl's `distribution_to_logdensity` for a `LogDensityProblems`-conformant posterior, or its `distribution_to_turing` to wrap it as a `DynamicPPL` model for direct sampling with Turing.jl.
+Then hand the tree and data to DistributionsInference.jl's `to_logdensity` for a `LogDensityProblems`-conformant posterior, or its `to_turing` to wrap it as a `DynamicPPL` model for direct sampling with Turing.jl.
 Its [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) covers the full pipeline, including reading a fitted chain back onto the tree.
 
 ## Is a composed distribution really a `Distribution`?
 
 Yes.
 Every composer subtypes `Distributions.Distribution`, so `logpdf`, `rand`, `mean`, `var`, `cdf` (where defined) and the rest of the interface work unchanged, and a composed object drops into any code that expects a distribution.
+
+## Why is my Enzyme forward gradient wrong?
+
+An ordinary global in the model can cause that with no error: see [the EpiAwareADTools FAQ](https://epiawareadtools.epiaware.org/dev/how-to/faq#enzyme-globals).
