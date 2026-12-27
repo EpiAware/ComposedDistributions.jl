@@ -136,6 +136,15 @@ end
     @test logpdf(truncated(tree; on = :test), row) - logpdf(tree, row) ≈
         logpdf(truncated(path; on = :test), alone) - logpdf(path, alone)
 
+    # A step timed from an event other than its own.
+    timed = sequential(
+        :onset_admit => first,
+        :after => parallel(:test => test, :death => from_event(:onset, icu))
+    )
+    row = (onset = 0.5, admit = 3.0, test = 4.0, death = 5.0)
+    @test logpdf(timed, row) ≈
+        logpdf(first, 2.5) + logpdf(test, 1.0) + logpdf(icu, 4.5)
+
     # A draw becomes a record of the same score.
     draw = rand(Xoshiro(1), tree)
     @test logpdf(tree, event_record(tree, draw; origin = 2.0)) ≈

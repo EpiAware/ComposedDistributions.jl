@@ -1126,8 +1126,8 @@ later event at its absolute time. It is the record shape that
 `logpdf(tree, record)` scores by event time, where an event may also be
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
-The branches of a [`Parallel`](@ref) tree all start at the same event: the origin, or the last
-event of the chain that the tree ends.
+The branches of a [`Parallel`](@ref) tree all start at the same event: the
+origin, or the last event of a chain that ends in them.
 A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
 a nested record for that node; each of its outcomes becomes an event, at its
 time if it occurred and `missing` otherwise.
