@@ -811,7 +811,7 @@ density_scale(law::_Mixed) = minimum(map(density_scale, law.parts))
 # that changes over `_RESOLVED` of a day or more, and they crowd to the ends of
 # a day, so they see a jump after a whole number of days and a density that is
 # infinite at zero.
-function _is_resolved(law, width)
+function _is_resolved(law, width)::Bool
     density_scale(law) >= _RESOLVED * width || return false
     plain = _plain(law)
     _shortest(plain) >= 0 || return false
