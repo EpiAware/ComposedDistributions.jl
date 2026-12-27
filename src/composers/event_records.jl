@@ -542,11 +542,14 @@ function _smooth_end!(values, L, us, ws, nxt::_Exact)
         abs(_break_value(stop - nxt.t + shortest)) <=
             1.0e-9 * _break_value(half) || continue
         _starts_like_root(_plain(L), _break_value(half)) || return nothing
-        densities = map(z -> _pdf_after_start(L, half * z), _END_GAPS)
         for n in 1:N
-            values[first + n - 1] = sum(
-                _END_SHARES[q, n] * densities[q] for q in eachindex(densities)
-            )
+            values[first + n - 1] = zero(values[first])
+        end
+        for (gap, shares) in zip(_END_GAPS, _END_SHARES)
+            density = _pdf_after_start(L, half * gap)
+            for n in 1:N
+                values[first + n - 1] += shares[n] * density
+            end
         end
     end
     return nothing
@@ -647,17 +650,19 @@ end
 # Times before the end of a panel of half-width one, crowded to it, and what the
 # density at each adds to the value at each of the panel's nodes.
 const _END_GAPS, _END_SHARES = let N = length(_PANEL_RULE.nodes)
-    rules = [
-        _near_nodes(0.0, 1 / 32, true);
-        [_on_rule(a, 4a, _PANEL_RULE) for a in (1 / 32, 1 / 8, 1 / 2)]
-    ]
-    gaps = reduce(vcat, collect(rule[1]) for rule in rules)
-    parts = reduce(vcat, collect(rule[2]) for rule in rules)
-    shares = [
-        parts[q] / _PANEL_RULE.weights[n] *
-            _series_value((map(row -> row[n], _TO_SERIES), 1), 1 - gaps[q])
-            for q in eachindex(gaps), n in 1:N
-    ]
+    rules = (
+        _near_nodes(0.0, 1 / 32, true),
+        map(a -> _on_rule(a, 4a, _PANEL_RULE), (1 / 32, 1 / 8, 1 / 2))...,
+    )
+    gaps = _flatten_edges(map(first, rules)...)
+    parts = _flatten_edges(map(last, rules)...)
+    shares = ntuple(length(gaps)) do q
+        ntuple(N) do n
+            alone = map(row -> row[n], _TO_SERIES)
+            parts[q] / _PANEL_RULE.weights[n] *
+                _series_value((alone, 1), 1 - gaps[q])
+        end
+    end
     gaps, shares
 end
 

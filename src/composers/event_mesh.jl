@@ -147,7 +147,14 @@ end
 # The width over which a delay's density changes. It is well below the standard
 # deviation for a skewed delay, whose mass sits near its start, and for a
 # mixture with a narrow part.
-@noinline _law_scale(d) = minimum(last, _law_parts(d))
+@noinline _law_scale(d) =
+    _holds_mixture(d) ? minimum(last, _law_parts(d)) : _whole_scale(d)
+_law_scale(d::_OutcomeLaw) = _law_scale(d.dist)
+_law_scale(d::_HazardCauseDelay) = _law_scale(d.node)
+function _law_scale(c::AbstractOneOf)
+    scales = map(d -> _is_no_event(d) ? Inf : _law_scale(d), c.delays)
+    return minimum(scales)
+end
 function _whole_scale(d)
     s = _try_or(() -> _break_value(std(d)), NaN)
     isfinite(s) && s > 0 || return _spread(d)
