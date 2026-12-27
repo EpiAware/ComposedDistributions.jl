@@ -746,8 +746,9 @@ end
 end
 
 # A tree with a parent's isolation not yet seen: a child that reads it as a
-# cut-off is scored, with its gradient, and one that reads it otherwise is an
-# error on every backend, never a number.
+# cut-off is scored as it is, and one that reads it otherwise is averaged over
+# when the isolation comes. A fitted birth time moves the start of that
+# average, which the backends that follow fitted times must follow too.
 @testsnippet UnseenEventAD begin
     using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake
     using ADTypes: AutoMooncakeForward, AutoReverseDiff
@@ -787,79 +788,132 @@ end
         children = [(parent = 1, child = 2, outcome = :birth, time = 1.5)],
         obs_time = 3.0,
     )
+    # The second case, born at `t`, has a child of its own, so its average
+    # starts at a time that moves with `t`.
+    fitted_tree(t) = (
+        individuals = [
+            case(1, missing, 0.0, 1.0, 1), case(2, 1, t, 0.3, 1),
+            case(3, 2, t + 0.8, missing, missing),
+        ],
+        children = [
+            (parent = 1, child = 2, outcome = :birth, time = t),
+            (parent = 2, child = 3, outcome = :birth, time = 0.8),
+        ],
+        obs_time = 3.0,
+    )
     θ_unseen = [2.0]
+    θ_fitted = [2.0, 1.2]
     cut_score(θ) = logpdf(cut_law(θ[1]), unseen_tree)
     open_score(θ) = logpdf(open_law(θ[1]), unseen_tree)
-    function cut_gradient_matches(backend)
+    fitted_score(θ) = logpdf(open_law(θ[1]), fitted_tree(θ[2]))
+    function slopes(f, θ)
         h = 1.0e-6
-        exact = (cut_score(θ_unseen .+ h) - cut_score(θ_unseen .- h)) / 2h
-        g = gradient(cut_score, backend, θ_unseen)
-        return isapprox(only(g), exact; rtol = 1.0e-6)
-    end
-    function refuses_unseen(backend)
-        try
-            gradient(open_score, backend, θ_unseen)
-        catch e
-            return occursin("varying(Dirac", sprint(showerror, e))
+        return map(eachindex(θ)) do i
+            e = zeros(length(θ))
+            e[i] = h
+            (f(θ + e) - f(θ - e)) / 2h
         end
-        return false
     end
+    gradient_matches(f, backend, θ; rtol = 1.0e-6) =
+        isapprox(gradient(f, backend, θ), slopes(f, θ); rtol)
 end
 
 @testitem "ForwardDiff: a parent's event not seen" setup = [
     UnseenEventAD,
 ] tags = [:ad, :forwarddiff] begin
     using ForwardDiff
-    @test cut_gradient_matches(AutoForwardDiff())
-    @test refuses_unseen(AutoForwardDiff())
+    backend = AutoForwardDiff()
+    @test gradient_matches(cut_score, backend, θ_unseen)
+    @test gradient_matches(
+        open_score, backend, θ_unseen; rtol = 1.0e-5
+    )
+    @test_throws "a fitted time in a branching tree" gradient(
+        fitted_score, backend, θ_fitted
+    )
 end
 
 @testitem "ReverseDiff: a parent's event not seen" setup = [
     UnseenEventAD,
 ] tags = [:ad, :reversediff] begin
     using ReverseDiff
-    @test cut_gradient_matches(AutoReverseDiff())
-    @test refuses_unseen(AutoReverseDiff())
+    backend = AutoReverseDiff()
+    @test gradient_matches(cut_score, backend, θ_unseen)
+    @test gradient_matches(
+        open_score, backend, θ_unseen; rtol = 1.0e-5
+    )
+    @test_throws "a fitted time in a branching tree" gradient(
+        fitted_score, backend, θ_fitted
+    )
 end
 
 @testitem "ReverseDiff compiled: a parent's event not seen" setup = [
     UnseenEventAD,
 ] tags = [:ad, :reversediff_compiled] begin
     using ReverseDiff
-    @test cut_gradient_matches(AutoReverseDiff(; compile = true))
-    @test refuses_unseen(AutoReverseDiff(; compile = true))
+    backend = AutoReverseDiff(; compile = true)
+    @test gradient_matches(cut_score, backend, θ_unseen)
+    @test gradient_matches(
+        open_score, backend, θ_unseen; rtol = 1.0e-5
+    )
+    @test_throws "a fitted time in a branching tree" gradient(
+        fitted_score, backend, θ_fitted
+    )
 end
 
 @testitem "Enzyme reverse: a parent's event not seen" setup = [
     UnseenEventAD,
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
     using Enzyme
-    @test cut_gradient_matches(AutoEnzyme(mode = Enzyme.Reverse))
-    @test refuses_unseen(AutoEnzyme(mode = Enzyme.Reverse))
+    backend = AutoEnzyme(mode = Enzyme.Reverse)
+    @test gradient_matches(cut_score, backend, θ_unseen)
+    @test gradient_matches(
+        open_score, backend, θ_unseen; rtol = 1.0e-5
+    )
+    @test gradient_matches(
+        fitted_score, backend, θ_fitted; rtol = 1.0e-5
+    )
 end
 
 @testitem "Enzyme forward: a parent's event not seen" setup = [
     UnseenEventAD,
 ] tags = [:ad, :enzyme, :enzyme_forward] begin
     using Enzyme
-    @test cut_gradient_matches(AutoEnzyme(mode = Enzyme.Forward))
-    @test refuses_unseen(AutoEnzyme(mode = Enzyme.Forward))
+    backend = AutoEnzyme(mode = Enzyme.Forward)
+    @test gradient_matches(cut_score, backend, θ_unseen)
+    @test gradient_matches(
+        open_score, backend, θ_unseen; rtol = 1.0e-5
+    )
+    @test gradient_matches(
+        fitted_score, backend, θ_fitted; rtol = 1.0e-5
+    )
 end
 
 @testitem "Mooncake reverse: a parent's event not seen" setup = [
     UnseenEventAD,
 ] tags = [:ad, :mooncake, :mooncake_reverse] begin
     using Mooncake
-    @test cut_gradient_matches(AutoMooncake(config = nothing))
-    @test refuses_unseen(AutoMooncake(config = nothing))
+    backend = AutoMooncake(config = nothing)
+    @test gradient_matches(cut_score, backend, θ_unseen)
+    @test gradient_matches(
+        open_score, backend, θ_unseen; rtol = 1.0e-5
+    )
+    @test gradient_matches(
+        fitted_score, backend, θ_fitted; rtol = 1.0e-5
+    )
 end
 
 @testitem "Mooncake forward: a parent's event not seen" setup = [
     UnseenEventAD,
 ] tags = [:ad, :mooncake, :mooncake_forward] begin
     using Mooncake
-    @test cut_gradient_matches(AutoMooncakeForward())
-    @test refuses_unseen(AutoMooncakeForward())
+    backend = AutoMooncakeForward()
+    @test gradient_matches(cut_score, backend, θ_unseen)
+    @test gradient_matches(
+        open_score, backend, θ_unseen; rtol = 1.0e-5
+    )
+    @test gradient_matches(
+        fitted_score, backend, θ_fitted; rtol = 1.0e-5
+    )
 end
 
 @testitem "ForwardDiff: a fitted time put into a drawn tree" setup = [
