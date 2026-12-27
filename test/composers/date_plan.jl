@@ -1,5 +1,5 @@
 @testitem "dates scored from a plan match a direct integral" begin
-    using ComposedDistributions, Distributions, ModifiedDistributions, Test
+    using ComposedDistributions, Distributions, Test
     using ComposedDistributions: RecordGroups, _day_records, _planned_records
 
     # The five-point Gauss rule on `[0, 1]`, on pieces that shrink towards both
@@ -53,8 +53,7 @@
         (Gamma(0.5, 4.0), plain...) => Float64[],
         (Gamma(2.0, 2.0), Gamma(0.7, 3.0), plain[2]) => Float64[],
         (peaks, plain...) => Float64[],
-        # A date that may go unrecorded, and one that may be wrong.
-        (thin(LogNormal(1.5, 0.5), 0.4), plain...) => Float64[],
+        # A date that may be wrong.
         (wide, plain...) => [7.0],
         (truncated(LogNormal(1.5, 0.5); upper = 8.0), plain...) => [8.0],
         (2.0 + Gamma(1.3, 2.0), plain...) => [2.0],
@@ -244,7 +243,8 @@ end
 end
 
 @testitem "a chain is scored from a plan only where its points see" begin
-    using ComposedDistributions, Distributions, Random, Test
+    using ComposedDistributions, Distributions, ModifiedDistributions
+    using Random, Test
     using ComposedDistributions: _is_resolved, group_records
 
     # Distinct records of dates known to `width`, with the admission `day` days
@@ -284,16 +284,30 @@ end
         end
     end
 
-    # Laws whose values are whole, can be negative, are still to be set, are
-    # partly narrow, have most of their mass at once, or start steeply later.
+    # Laws that are whole-valued, can be negative, are still to be set, have a
+    # narrow part, have most of their mass at once, or are infinite after zero.
+    narrow = MixtureModel([LogNormal(1.0, 0.5), LogNormal(1.0, 0.01)])
     others = (
         Poisson(3.0), Normal(3.0, 1.0),
         uncertain(Gamma(2.0, 2.0); alpha = LogNormal(0.7, 0.2)),
-        MixtureModel([LogNormal(1.0, 0.5), LogNormal(1.0, 0.01)]),
-        Gamma(0.03, 9.0), 1.0 + Gamma(0.2, 2.0),
+        narrow, truncated(narrow; upper = 30.0), affine(narrow; scale = 2.0),
+        thin(narrow, 0.5), Gamma(0.03, 9.0), 1.0 + Gamma(0.2, 2.0),
+        10 * Beta(2.0, 0.3), truncated(Laplace(4.5, 0.3); lower = 0.0),
     )
     laws = map(ComposedDistributions._as_numbers, others)
     @test !any(law -> _is_resolved(law, 1.0), laws)
+    # They score as they do one at a time, with no `NaN`.
+    daily = dated(1.0, 2)
+    for law in others[4:end]
+        tree = chain(law, 1.0)
+        @test logpdf(tree, group_records(tree, daily)) ≈
+            sum(r -> logpdf(tree, r), daily) rtol = 1.0e-12
+    end
+    # A user's own law can be one that a plan takes.
+    beta = 10 * Beta(2.0, 3.0)
+    @test !_is_resolved(beta, 1.0)
+    ComposedDistributions.density_scale(d::typeof(beta)) = std(d)
+    @test _is_resolved(beta, 1.0)
 
     # A shift of a whole week and a cut after two, in weekly dates.
     for (law, day) in (
