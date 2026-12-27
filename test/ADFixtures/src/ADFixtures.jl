@@ -36,7 +36,7 @@ using ComposedDistributions
 using ComposedDistributions: centred_pool_rows, event, group_records,
     pool_centred_logprior, pool, reconstruct, unflatten, update
 using Distributions: Dirac, Dirichlet, Exponential, Gamma, LogNormal,
-    NegativeBinomial, Normal, Poisson, Weibull, Uniform,
+    MixtureModel, NegativeBinomial, Normal, Poisson, Weibull, Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
 using ModifiedDistributions: gate
@@ -1791,6 +1791,49 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
     )
 
+    # Dates known to the day, scored from a plan, with every number fitted. An
+    # admission leads to a death, and a test follows the onset too. An admission
+    # may be missing in the first of these: Enzyme compiles the other way of
+    # scoring the records for each pattern of missing dates, which is slow.
+    dated_rows = [
+        (;
+            onset = 0.0, admit = a, death = a + d, test = a, interval = 1.0,
+            obs_time = 20.0 + a,
+        ) for a in 0:7 for d in 0:3
+    ]
+    some_missing = [dated_rows; [(; r..., admit = missing) for r in dated_rows]]
+    dated_tree(first, θ) = parallel(
+        :path => sequential(
+            :onset_admit => first, :admit_death => Gamma(θ[3], θ[4])
+        ),
+        :onset_test => LogNormal(θ[5], θ[6])
+    )
+    plain_dates(θ) = dated_tree(LogNormal(θ[1], θ[2]), θ)
+    # Its density jumps at a fitted time, on a whole day.
+    cut_dates(θ) =
+        dated_tree(truncated(LogNormal(θ[1], θ[2]); upper = θ[7]), θ)
+    # A date that may be wrong.
+    mixed_dates(θ) = dated_tree(
+        MixtureModel(
+            [LogNormal(θ[1], θ[2]), LogNormal(θ[7], 1.0)], [1 - θ[8], θ[8]]
+        ), θ
+    )
+    delays = [1.5, 0.5, 1.5, 1.0, 1.6, 0.5]
+    for (name, tree, θ, rows) in (
+            ("two branches", plain_dates, delays, some_missing),
+            (
+                "a step cut at a fitted time", cut_dates, [delays; 8.0],
+                dated_rows,
+            ),
+            ("a mixture", mixed_dates, [delays; 2.0; 0.2], dated_rows),
+        )
+        planned = ComposedDistributions.group_records(tree(θ), rows)
+        _push!(
+            "Dates scored from a plan logpdf, $name",
+            (θ, planned) -> logpdf(tree(θ), planned), θ, (Constant(planned),)
+        )
+    end
+
     return out
 end
 
@@ -1805,6 +1848,19 @@ function replay_points()
     return Dict(
         "Reconstructed branch probabilities logpdf" => [
             [0.6, 3.0, 0.1], [3.0, 0.7, 0.9], [8.0, 1.0, 0.5],
+        ],
+        # The cut has to stay on a whole day, after the last admission.
+        "Dates scored from a plan logpdf, a step cut at a fitted time" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 9.0],
+            [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 30.0],
+        ],
+        # Too narrow for the plan, which scores one record at a time then.
+        "Dates scored from a plan logpdf, two branches" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9], [1.4, 0.05, 1.5, 1.0, 1.6, 0.5],
+        ],
+        "Dates scored from a plan logpdf, a mixture" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 1.0, 0.5],
+            [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 2.5, 0.05],
         ],
         "Moments of truncated and censored steps" => [
             [-1.0, 0.1, 0.5], [1.5, 1.2, 4.0], [0.0, 0.8, 1.0],

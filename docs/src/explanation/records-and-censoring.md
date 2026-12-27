@@ -74,6 +74,9 @@ groups = ComposedDistributions.group_records(tree, records)
 logpdf(tree, groups)    # as often as the sampler asks
 ```
 
+Dates known to the day gain most, as records share the work for steps that take the same number of days.
+Seven thousand people take a few milliseconds.
+
 ## [Follow-up: `obs_time`](@id follow-up)
 
 `obs_time` is the date the record was assembled: its follow-up time `D`.
