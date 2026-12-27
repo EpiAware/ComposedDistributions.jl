@@ -510,7 +510,12 @@ function _panel_by_points(L, u, vs, ws, m, times, i)
         b = k == length(times) ? stop : min(stop, oftype(stop, times[k + 1]))
         b > a && (total += _between(L, series, start, half, a, b))
     end
-    return total
+    # As in `_panel_value`, with the chance of the step only where it matters.
+    miss = _last_terms(m, i)
+    _break_value(total) >= miss && return total
+    size = _break_value(cdf_ad_safe(L, stop) - cdf_ad_safe(L, from))
+    return _break_value(total) >= size * miss ? total :
+        _far_panel(L, u, vs, ws, m.values, i)
 end
 # The integral over delays between two times, on the panel that a start puts at
 # `start` to `start + 2 * half`.
@@ -573,29 +578,54 @@ end
 function _panel_value(L, u, shortest, vs, ws, m, first)
     half = ws[first] / _PANEL_RULE.weights[1]
     start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
-    -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START &&
-        return _near_panel(L, shortest, start, half, _series_at(m, first))
+    if -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START
+        total, size = _near_panel(
+            L, shortest, start, half, _series_at(m, first)
+        )
+        # The series misses the values by about its last terms. Where the step
+        # mostly ends where the values are far below their highest, that hides
+        # what the panel adds, and the nodes' own values are used.
+        _break_value(total) >= size * _last_terms(m, first) &&
+            return total
+    end
     return _far_panel(L, u, vs, ws, m.values, first)
 end
 function _far_panel(L, u, vs, ws, values, first)
-    total = ws[first] * pdf_ad_safe(L, vs[first] - u) * values[first]
+    total = _node_term(L, u, vs, ws, values, first)
     for n in (first + 1):(first + length(_PANEL_RULE.nodes) - 1)
-        total += ws[n] * pdf_ad_safe(L, vs[n] - u) * values[n]
+        total += _node_term(L, u, vs, ws, values, n)
     end
     return total
+end
+# Without the point at which the step's density is infinite.
+function _node_term(L, u, vs, ws, values, n)
+    density = pdf_ad_safe(L, vs[n] - u)
+    return isinf(density) ? zero(density) : ws[n] * density * values[n]
 end
 
 # A panel that the step can end in after close to its shortest time, as when two
 # events share a day. The later message, which is smooth on a panel, is taken as
 # a series at the nodes the step's density needs. The panel runs from `start` to
-# `start + 2 * half` past the shortest time.
+# `start + 2 * half` past the shortest time. With it comes the chance of the step
+# ending in the panel.
 function _near_panel(L, shortest, start, half, series)
     xs, ws = _near_nodes(start, start + 2 * half, _is_steep(L))
-    total = _near_term(L, start, half, series, xs[1], ws[1])
+    density = ws[1] * _pdf_after_start(L, xs[1])
+    total = density * _series_value(series, (xs[1] - start) / half - 1)
+    size = _break_value(density)
     for k in 2:length(xs)
-        total += _near_term(L, start, half, series, xs[k], ws[k])
+        density = ws[k] * _pdf_after_start(L, xs[k])
+        total += density * _series_value(series, (xs[k] - start) / half - 1)
+        size += _break_value(density)
     end
-    return total
+    return total, size
+end
+# How far the series of a panel is from the values it goes through: its last two
+# terms, or its rounding.
+function _last_terms(m::_Series, first)
+    N = length(_PANEL_RULE.nodes)
+    size(k) = abs(_break_value(m.series[first + k - 1]))
+    return size(N - 1) + size(N) + 1.0e-14 * size(1)
 end
 function _near_term(L, start, half, series, x, w)
     return w * _pdf_after_start(L, x) *
