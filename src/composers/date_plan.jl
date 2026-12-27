@@ -12,8 +12,26 @@
 # seen by the follow-up time is the step's survival.
 #
 # The plan holds only what the records say, so nothing in it is differentiated.
+#
+# The points are fixed, so a plan is only for delays that they resolve.
+# `_plan_gap` is the rule for that.
+#
+# For example, take an onset, then an admission, then a test and a death, with
+# the records
+#
+#     onset 0, admission 2, test 3, death 9
+#     onset 4, admission 6, test 7, death 13
+#     onset 0, admission 1, test 2, death missing
+#
+# The admission has two states: "test 1 day later and death 7 later", which the
+# first two records share, and "test 1 day later and no death by follow-up".
+# Each has a factor for the test and one for the death. The onset has two states
+# as well, each with one factor of one term: 2 days to the first state of the
+# admission, or 1 day to the second. Two people are in the first state of the
+# onset and one is in the second. A missing admission would give its factor a
+# term for each day the admission could be.
 
-# The points in a day. With 24 a score is within 5e-7, also when all of
+# The points in a day. With 24 a score is within 1e-6 a record, also when all of
 # a record's dates are on one day; 12 take half the time, and are not.
 const _DAY_POINTS = 24
 
@@ -113,15 +131,14 @@ function _count_of(@nospecialize(record))
     return _checked_count(getfield(record, :count))
 end
 
-# `record` in whole days, and the width of a day, or `nothing` when its dates
-# are not all known to the same width, a whole number of them apart.
+# `record` in whole days, and the width of a day, or why a plan cannot hold it.
 function _day_record(
         tree::Union{Sequential, Parallel}, @nospecialize(record)
     )
     names = _flat_event_names(tree)
     row = _loose(record)
     _is_event_record(Val(names), Val(_value_names(tree)), typeof(row)) ||
-        return nothing
+        return "it does not hold the dates of the tree's events"
     size = get(row, :interval, missing)
     seen = Any[
         _event_obs(
@@ -130,18 +147,26 @@ function _day_record(
         ) for e in names
     ]
     D = _follow_up(row)
-    D isa Union{Nothing, Float64} || return nothing
-    first(seen) isa _Window{Float64} || return nothing
+    D isa Union{Nothing, Float64} || return "its `obs_time` is not a number"
+    first(seen) isa _Unseen && return "its first date is missing"
+    uneven = "its dates are not all windows of one width, a whole number of " *
+        "them apart"
+    first(seen) isa _Window{Float64} || return uneven
     start, width = first(seen).lo, first(seen).hi - first(seen).lo
-    isfinite(start) && isfinite(width) || return nothing
+    isfinite(start) && isfinite(width) || return uneven
     follow_up = D === nothing ? NaN : (D - start) / width
-    isinf(follow_up) && return nothing
+    isinf(follow_up) && return "its `obs_time` is infinite; leave it out"
     days = Int[]
-    for o in seen
+    for (e, o) in zip(names, seen)
         day = _whole_days(o, start, width)
-        day === nothing && return nothing
-        day == _NO_DAY || _check_follow_up((o,), D)
+        day === nothing && return uneven
         push!(days, day)
+        day == _NO_DAY && continue
+        _check_follow_up((o,), D)
+        # What follows then has a corner between the points of the day.
+        day + _SAME_DAY < follow_up < day + 1 - _SAME_DAY &&
+            return "its `obs_time` is part of the way through the window of " *
+            "$(repr(e))"
     end
     return width, _DayRecord(days, follow_up)
 end
@@ -150,10 +175,12 @@ _whole_days(o, start, width) = nothing
 function _whole_days(o::_Window{Float64}, start, width)
     n = (o.lo - start) / width
     isfinite(n) && isfinite(o.hi) || return nothing
-    near(a, b) = isapprox(a, b; atol = 1.0e-9)
-    near(n, round(n)) && near((o.hi - o.lo) / width, 1.0) || return nothing
-    return round(Int, n)
+    same = isapprox((o.hi - o.lo) / width, 1.0; atol = _SAME_DAY)
+    return same && _is_whole(n) ? round(Int, n) : nothing
 end
+# Dates are divided by the width of a day, which rounds.
+const _SAME_DAY = 1.0e-9
+_is_whole(n) = isapprox(n, round(n); atol = _SAME_DAY)
 
 # The plan of `records`, `counts[i]` people having record `i`.
 function _date_plan(before, records, counts, width)
@@ -316,11 +343,12 @@ _share_sum(f::F, d::_Mixed) where {F} =
     sum(map((c, p) -> p * f(c), d.parts, d.shares))
 pdf(d::_Mixed, x::Real) = _share_sum(c -> pdf_ad_safe(c, x), d)
 cdf(d::_Mixed, x::Real) = _share_sum(c -> cdf_ad_safe(c, x), d)
-for f in (:logpdf, :logcdf, :logccdf)
-    safe = Symbol(f, :_ad_safe)
-    @eval $f(d::_Mixed, x::Real) =
-        _log_share_sum(map(c -> $safe(c, x), d.parts), d.shares)
-end
+logpdf(d::_Mixed, x::Real) =
+    _log_share_sum(map(c -> logpdf_ad_safe(c, x), d.parts), d.shares)
+logcdf(d::_Mixed, x::Real) =
+    _log_share_sum(map(c -> logcdf_ad_safe(c, x), d.parts), d.shares)
+logccdf(d::_Mixed, x::Real) =
+    _log_share_sum(map(c -> logccdf_ad_safe(c, x), d.parts), d.shares)
 function _log_share_sum(logs, shares)
     top = maximum(map(_break_value, logs))
     top == -Inf && return oftype(first(shares) * first(logs), -Inf)
@@ -329,6 +357,7 @@ function _log_share_sum(logs, shares)
     return top + log(sum(map(part, logs, shares)))
 end
 _is_steep(d::_Mixed) = any(map(_is_steep, d.parts))
+_law_scale(d::_Mixed) = minimum(map(_law_scale, d.parts))
 
 # --- a step's matrices -------------------------------------------------------
 
@@ -336,6 +365,9 @@ _is_steep(d::_Mixed) = any(map(_is_steep, d.parts))
 # `days`, a column for each of its `last_days` and `waits`, and then the log of
 # the scale of each of those. The scales keep far tails from underflowing.
 function _step_values(law, width, step::_StepDays)
+    # A compiled tape comes here again with other parameters.
+    gap = _plan_gap(law, width)
+    gap === nothing || _throw_no_plan(gap)
     N, points = _DAY_POINTS, _DAY_RULE.points
     (; days, last_days, waits) = step
     log_density(x) = logpdf_ad_safe(law, width * x) + log(width)
@@ -344,9 +376,9 @@ function _step_values(law, width, step::_StepDays)
     near, steep = _near_days(_plain(law), width)
     for (s, day) in enumerate(days)
         cells = view(out, (N * N * (s - 1) + 1):(N * N * s))
-        from, to = width * (day - 1), width * (day + 1)
-        out[scales + s] = if _next_jump(_plain(law), from, to) < to
-            _cut_cells!(cells, law, width, log_density, day)
+        jump = _jump_on(eltype(out), law, width, day)
+        out[scales + s] = if !isnan(_break_value(jump))
+            _cut_cells!(cells, jump, log_density, day)
         elseif 0 <= day < near
             _near_cells!(cells, log_density, day, steep)
         else
@@ -358,7 +390,7 @@ function _step_values(law, width, step::_StepDays)
         cells = view(out, (from + N * (s - 1) + 1):(from + N * s))
         for i in 1:N
             start = day - points[i]
-            cells[i] = _log_mass(law, width * start, width * (start + 1))
+            cells[i] = logmass(law, width * start, width * (start + 1))
         end
         out[scales + length(days) + s] = _over_peak!(cells)
     end
@@ -445,67 +477,42 @@ end
 _over_jumps(f::F, x, law::_Mixed) where {F} = _over_jumps(f, x, law.parts...)
 _over_jumps(f::F, x, law, others...) where {F} =
     _over_jumps(f, _over_jumps(f, x, law), others...)
-# The first jump between `from` and `to`, or `to`. It is the law's own number,
-# so it carries the law's derivative.
-function _next_jump(law, from, to::T) where {T}
-    return _over_jumps(to, law) do next, edge
-        from < edge < next ? T(edge) : next
+# The jump `day` days after the start, in days, or `NaN` without one. It is made
+# from the law's own number, so it carries the law's derivative.
+function _jump_on(::Type{T}, law, width, day) where {T}
+    return _over_jumps(T(NaN), law) do found, edge
+        on = isapprox(_break_value(edge) / width, day; atol = _SAME_DAY)
+        on ? T(edge / width) : found
     end
 end
 
-# A day in which the density jumps, cut at each jump.
-function _cut_cells!(out, law, width, log_density::F, day) where {F}
-    N = _DAY_POINTS
-    largest = Ref(-Inf)
-    _over_cuts(eltype(out), law, width, day) do i, x, w
-        largest[] = max(largest[], _break_value(log_density(x)))
-        return nothing
+# A day in which the density jumps, on the day's own distance, so each point's
+# times are cut in two there. They crowd to the start of the second part, where
+# the density may begin.
+function _cut_cells!(out, jump::T, log_density::F, day) where {T, F}
+    N, (; points, weights) = _DAY_POINTS, _DAY_RULE
+    cuts = map(points) do u
+        half = (day + 1 - u - jump) / 2
+        xs, ws = _near_nodes(zero(T), half, false)
+        before = jump - (day - u)
+        times = (
+            map(x -> day - u + before * x, points)...,
+            map(x -> jump + x, xs)...,
+            map(x -> jump + half * (1 + x), points)...,
+        )
+        times, (before .* weights..., ws..., half .* weights...)
     end
-    peak = largest[]
+    logs = map(((times, _),) -> map(log_density, times), cuts)
+    peak = maximum(l -> maximum(_break_value, l), logs)
     peak == -Inf && return peak
-    _over_cuts(eltype(out), law, width, day) do i, x, w
-        density = w * exp(log_density(x) - peak)
-        t = _day_place(x + _DAY_RULE.points[i] - day)
+    for (i, (times, adds)) in enumerate(cuts), q in eachindex(times)
+        density = adds[q] * exp(logs[i][q] - peak)
+        t = _day_place(times[q] + points[i] - day)
         for j in 1:N
             out[i + N * (j - 1)] += density * _through_points(j, t)
         end
-        return nothing
     end
     return peak
-end
-# `f(i, x, w)` for each time `x` and weight `w` of a step from point `i` to the
-# day. The times crowd to both ends of each piece between two jumps, and closer
-# to a start at zero, where the density begins.
-function _over_cuts(f::F, ::Type{T}, law, width, day) where {F, T}
-    (; points, weights) = _DAY_RULE
-    steep = _is_steep(_plain(law))
-    for (i, u) in enumerate(points)
-        lo, stop = T(max(day - u, 0)), T(day - u + 1)
-        while lo < stop
-            hi = _next_jump(law, lo * width, stop * width) / width
-            next = hi
-            if _break_value(lo) == 0
-                hi = (lo + hi) / 2
-                foreach((x, w) -> f(i, x, w), _near_nodes(lo, hi, steep)...)
-                lo, hi = hi, next
-            end
-            for (x, w) in zip(points, weights)
-                f(i, lo + (hi - lo) * x, (hi - lo) * w)
-            end
-            lo = next
-        end
-    end
-    return nothing
-end
-
-# The log of a law's mass on `(a, b]`, from whichever tail is the smaller.
-function _log_mass(law, a, b)
-    late = a > 0 && _break_value(cdf_ad_safe(law, a)) > 0.5
-    # The larger and the smaller of the two tails that differ by the mass.
-    large = late ? logccdf_ad_safe(law, a) : logcdf_ad_safe(law, max(b, 0))
-    (a <= 0 || _break_value(large) == -Inf) && return large
-    small = late ? logccdf_ad_safe(law, b) : logcdf_ad_safe(law, a)
-    return large + log(-expm1(small - large))
 end
 
 # --- the score ---------------------------------------------------------------
@@ -572,17 +579,11 @@ function _state_values(plan::_DatePlan, values)
 end
 function _factor!(out, values, at, event, f, later, scales)
     N = _DAY_POINTS
-    terms = event.term_from[f]:(event.term_from[f + 1] - 1)
     top = -Inf
-    for t in terms
+    for t in _term_range(event, f)
         top = max(top, _term_scale(values, at, event, t, scales))
     end
-    top == -Inf && return top
-    for t in terms
-        next = event.next[t]
-        part = exp(_term_scale(values, at, event, t, scales) - top)
-        part > 0 || continue
-        from, _ = _cells(at, event.distance[t], next)
+    _over_terms(values, at, event, f, top, scales) do from, part, next
         if next > 0
             for j in 1:N
                 x = part * later[j, next]
@@ -595,8 +596,22 @@ function _factor!(out, values, at, event, f, later, scales)
                 out[i] += part * values[from + i]
             end
         end
+        return nothing
     end
     return top
+end
+_term_range(event, f) = event.term_from[f]:(event.term_from[f + 1] - 1)
+# `g(from, part, next)` for each term of factor `f` that adds to it: its first
+# cell, less one, what its cells are multiplied by, and the state it leads to.
+function _over_terms(g::G, values, at, event, f, top, scales) where {G}
+    top == -Inf && return nothing
+    for t in _term_range(event, f)
+        next = event.next[t]
+        part = exp(_term_scale(values, at, event, t, scales) - top)
+        from, _ = _cells(at, event.distance[t], next)
+        part > 0 && g(from, part, next)
+    end
+    return nothing
 end
 function _term_scale(values, at, event, t, scales)
     next = event.next[t]
@@ -678,11 +693,7 @@ function _factor_back!(
         slopes, back, slope, values, at, event, f, top, later, scales
     )
     N = _DAY_POINTS
-    for t in event.term_from[f]:(event.term_from[f + 1] - 1)
-        next = event.next[t]
-        part = exp(_term_scale(values, at, event, t, scales) - top)
-        part > 0 || continue
-        from, _ = _cells(at, event.distance[t], next)
+    _over_terms(values, at, event, f, top, scales) do from, part, next
         if next > 0
             for j in 1:N
                 x = part * later[j, next]
@@ -699,6 +710,7 @@ function _factor_back!(
                 slopes[from + i] += part * slope[i]
             end
         end
+        return nothing
     end
     return nothing
 end
@@ -717,35 +729,41 @@ struct _DayRecords{later, G <: Tuple}
     n_patterns::Int
 end
 
-# The distinct records of dates in whole days among `records`, how many people
-# have each, and which of `records` they are; or `nothing` when there are none.
+# The distinct records of dates in whole days among `records`, and how many
+# people have each. `gaps` says why a record is not one of them, or is `nothing`
+# for one that is. A table can mix widths of a day, and the commonest is taken.
 _day_records(tree, records, counts) = nothing
 function _day_records(
         tree::Union{Sequential, Parallel}, records, counts
     )
-    _events_before(typeof(tree)) === nothing && return nothing
+    before = _events_before(typeof(tree))
+    before === nothing && return nothing
     found = Any[_day_record(tree, record) for record in records]
-    first_found = findfirst(!isnothing, found)
-    first_found === nothing && return nothing
-    width = first(found[first_found])
-    held = Bool[d !== nothing && first(d) ≈ width for d in found]
+    widths = Float64[first(f) for f in found if !(f isa String)]
+    width = isempty(widths) ? NaN : _commonest(widths)
+    gaps = Union{Nothing, String}[
+        f isa String ? f : first(f) ≈ width ? nothing :
+            "its dates are known to $(first(f)), and others to $width"
+            for f in found
+    ]
     people = Dict{Tuple{Vector{Int}, Float64}, Int}()
-    for i in findall(held)
+    for i in findall(isnothing, gaps)
         (; days, follow_up) = last(found[i])
         key = (days, follow_up)
         people[key] = get(people, key, 0) + counts[i]
     end
     distinct = sort!(collect(keys(people)); lt = isless)
     return (;
-        held, width, records = [_DayRecord(d...) for d in distinct],
+        gaps, before, width, records = [_DayRecord(d...) for d in distinct],
         counts = [people[d] for d in distinct],
     )
 end
+_commonest(widths) = argmax(w -> count(≈(w), widths), unique(widths))
 
 # The plan of those records. `groups` are the same ones, scored one at a time.
 function _planned_records(tree, found, groups)
-    (; records, counts, width) = found
-    plan = _date_plan(_events_before(typeof(tree)), records, counts, width)
+    (; before, records, counts, width) = found
+    plan = _date_plan(before, records, counts, width)
     patterns = length(unique(map(r -> r.days .== _NO_DAY, records)))
     return _DayRecords{_splits_later(typeof(tree)), typeof(groups)}(
         plan, groups, sum(counts), length(records), patterns
@@ -774,40 +792,64 @@ function _add_laws!(
     return nothing
 end
 
-# Whether a plan holds a law's step at all: it has a density, and cannot end
-# before it starts.
-function _has_plan(law)
-    law isa Union{Uncertain, Varying} && return false
-    return _has_density(law) && _break_value(_shortest(law)) >= 0
-end
-# Whether it is as right for it as the route that scores one record at a time.
-# It is when the density changes smoothly within a day, so jumps only after a
-# whole number of them.
-function _is_planned(law, width)
-    _has_plan(law) || return false
-    return _over_jumps(true, law) do whole, edge
-        n = _break_value(edge) / width
-        whole && isapprox(n, round(n); atol = 1.0e-9)
+# Why a plan is not right for a law's step, or `nothing` when it is. The points
+# in a day see a density that changes over `_RESOLVED` of a day or more, and
+# they crowd to the ends of a day, so they see a jump after a whole number of
+# days and a density that is infinite at zero.
+function _plan_gap(law, width)
+    law isa Union{Uncertain, Varying} &&
+        return "has a parameter or covariate still to be set"
+    _has_density(law) || return "takes whole values"
+    plain = _plain(law)
+    _shortest(plain) >= 0 || return "can be negative"
+    steep = _is_steep(plain)
+    # A density that is infinite at zero is not smooth on the next day either.
+    _all_parts(plain) do part
+        !_is_steep(part) || _shortest(part) == 0
+    end || return "has a density that is infinite at a time other than zero"
+    whole = _over_jumps(true, plain) do so_far, edge
+        n = edge / width
+        so_far && _is_whole(n) && n > (steep ? 1.5 : 0.5)
     end
+    whole || return "has a density that jumps part of the way " *
+        "through a window"
+    # A shape close to zero has much of its mass right after the start.
+    resolved = _law_scale(plain) >= _RESOLVED * width &&
+        cdf(plain, _SAME_DAY * width) < _AT_ONCE
+    return resolved ? nothing :
+        "is too narrow for the windows of its dates"
 end
+_all_parts(f::F, law) where {F} = f(law)
+_all_parts(f::F, law::_Mixed) where {F} = all(map(f, law.parts))
+const _RESOLVED = 0.15
+const _AT_ONCE = 0.15
 
 function _sum_days(tree, days::_DayRecords{later}) where {later}
     laws = _step_laws(tree)
-    if later
-        all(map(_has_plan, laws)) || _throw_no_plan()
-        return _score_plan(laws, days.plan)
+    gaps = map(law -> _plan_gap(law, days.plan.width), laws)
+    if all(isnothing, gaps)
+        # How many parts a mixture has is not in its type, so the type of its
+        # score is given.
+        T = _score_type(typeof(tree))
+        return convert(T, _score_plan(laws, days.plan))::T
     end
-    planned = all(map(law -> _is_planned(law, days.plan.width), laws))
-    planned && return _score_plan(laws, days.plan)
+    later && _throw_no_plan(first(filter(!isnothing, gaps)))
     return _sum_groups(tree, days.groups)
 end
-@noinline function _throw_no_plan()
+@noinline function _throw_no_plan(gap)
     throw(
         ArgumentError(
-            "records of dates for a tree that splits after a later event are " *
-                "scored for delays that have a density and are never " *
-                "negative; a step here takes whole values, can be negative, " *
-                "or has a parameter or covariate still to be set"
+            "these records are scored from points within the window of " *
+                "each date, and a step of the tree $gap"
+        )
+    )
+end
+@noinline function _throw_not_held(row, gap)
+    throw(
+        ArgumentError(
+            "a tree that splits after a later event is scored for dates " *
+                "known to one width, with the first of them seen; record " *
+                "$row cannot be, as $gap"
         )
     )
 end

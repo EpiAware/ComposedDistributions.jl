@@ -142,12 +142,6 @@ end
         @test logpdf(tree(laws), plan) ≈ direct(laws..., days, jumps) atol =
             2.0e-6
     end
-    # A jump part of the way through a day is right to about 0.001.
-    laws = (truncated(LogNormal(1.5, 0.5); upper = 8.3), plain...)
-    row = (onset = 0.0, admit = 8, test = 9, death = 12, interval = 1.0)
-    plan = group_records(tree(laws), [(; row..., obs_time = 60.0)])
-    @test logpdf(tree(laws), plan) ≈ direct(laws..., (8, 9, 12), [8.3]) atol =
-        1.0e-3
 end
 
 @testitem "both ways of scoring a chain's dates agree" begin
@@ -242,7 +236,7 @@ end
             @test (groups.days === nothing) == (steps == 1 || n < 20)
             steps == 1 && @test only(groups.groups).windows !== nothing
             found = _day_records(tree(x), rows, ones(Int, n))
-            @test all(found.held)
+            @test all(isnothing, found.gaps)
             plan = _planned_records(tree(x), found, ()).plan
             chosen(y) = logpdf(tree(y), groups)
             planned(y) = _score_plan(_step_laws(tree(y)), plan)
@@ -281,25 +275,111 @@ end
     )
     row = (onset = 0.0, admit = 3.0, test = 4.0, death = 9.0, interval = 1.0)
     good = tree(Gamma(2.0, 2.0))
-    # One record alone, and exact times.
+    # One record alone.
     @test_throws "group_records" logpdf(good, row)
+    # Each record that cannot be scored is named, with why.
     exact = Base.structdiff(row, (; interval = 1.0))
-    @test_throws "group_records" logpdf(good, group_records(good, [exact]))
-    # A step that takes whole values, can be negative or is still to be set.
+    others = [
+        exact => "record 2 cannot be, as its dates are not all windows",
+        (; row..., admit = 3.5) => "a whole number of them apart",
+        (; row..., onset = missing) => "its first date is missing",
+        (; row..., death = missing, obs_time = Inf) => "is infinite",
+        (; row..., death = missing, obs_time = 4.5) => "the window of :test",
+        (; row..., interval = 0.5) => "known to 0.5, and others to 1.0",
+    ]
+    for (other, why) in others
+        @test_throws why group_records(good, [row, other, row])
+    end
+    # The commonest width is the one the others are held to.
+    weekly = (; map(x -> 7x, row)..., interval = 7.0)
+    @test_throws "record 1 cannot be, as its dates are known to 7.0" begin
+        group_records(good, [weekly, row, row])
+    end
+    # A step that the points in a day do not see.
     unset = uncertain(Gamma(2.0, 2.0); alpha = LogNormal(0.7, 0.2))
-    for first in (Poisson(3.0), Normal(3.0, 1.0), unset)
+    steps = [
+        Poisson(3.0) => "takes whole values", Normal(3.0, 1.0) => "negative",
+        unset => "still to be set", LogNormal(1.0, 0.03) => "too narrow",
+        MixtureModel([Gamma(2.0), LogNormal(1.0, 0.01)]) => "too narrow",
+        Gamma(0.03, 9.0) => "too narrow",
+        truncated(Gamma(2.0); upper = 8.3) => "through a window",
+        1.0 + Gamma(0.2, 2.0) => "infinite at a time other than zero",
+    ]
+    for (first, why) in steps
         groups = group_records(tree(first), [row])
-        @test_throws "a tree that splits after a later" logpdf(
-            tree(first), groups
-        )
+        @test_throws why logpdf(tree(first), groups)
         # Records can be grouped by a tree still to be fitted.
         @test logpdf(good, groups) == logpdf(good, group_records(good, [row]))
     end
+    @test logpdf(good, group_records(good, [row][1:0])) == 0
     # A date that is being fitted.
     fitted(day) = logpdf(good, group_records(good, [(; row..., admit = day)]))
-    @test_throws "group_records" ForwardDiff.derivative(fitted, 3.0)
+    @test_throws "windows of one width" ForwardDiff.derivative(fitted, 3.0)
     # An event before the one it follows cannot happen.
     early = (; row..., test = 1.0)
     @test logpdf(good, group_records(good, [early])) == -Inf
     @test_throws "obs_time" group_records(good, [(; row..., obs_time = 5.0)])
+end
+
+@testitem "a chain is scored from a plan only where its points see" begin
+    using ComposedDistributions, Distributions, Random, Test
+    using ComposedDistributions: _plan_gap, group_records
+
+    # Distinct records of dates known to `width`, with the admission `day` days
+    # after onset or one more.
+    function dated(width, day)
+        rng = Xoshiro(2)
+        rows = map(1:200) do i
+            admit = day + rand(rng, 0:1)
+            death = i % 3 == 0 ? missing : width * (admit + rand(rng, 0:5))
+            follow_up = width * (admit + rand(rng, 6:12))
+            (
+                onset = 0.0, admit = width * admit, death,
+                interval = width, obs_time = follow_up,
+            )
+        end
+        return unique(rows)[1:24]
+    end
+    # A mean of `m` and a standard deviation of `s`.
+    delay(m, s) = Gamma((m / s)^2, s^2 / m)
+    chain(first, width) = sequential(
+        :onset_admit => first, :admit_death => LogNormal(log(2width), 0.5)
+    )
+    for width in (0.1, 1.0, 3.0, 7.0), sd in (0.01, 0.05, 0.3, 1.0, 5.0)
+        s, mean, cut = sd * width, 2.4width, 6width
+        laws = [
+            delay(mean, s) => 0.15, truncated(delay(mean, s); upper = cut) =>
+                0.15, truncated(delay(mean, s); upper = 1.07cut) => Inf,
+        ]
+        rows = dated(width, 2)
+        for (law, least) in laws
+            tree = chain(law, width)
+            groups = group_records(tree, rows)
+            @test groups.days !== nothing
+            @test (_plan_gap(law, width) === nothing) == (sd > least)
+            alone = sum(r -> logpdf(tree, r), rows)
+            @test logpdf(tree, groups) ≈ alone atol = 1.0e-6 * length(rows)
+        end
+    end
+
+    # A shift of a whole week and a cut after two, in weekly dates.
+    for (law, day) in (
+            7.0 + Gamma(2.0, 4.0) => 1,
+            truncated(LogNormal(2.0, 0.5); upper = 14.0) => 1,
+        )
+        rows, tree = dated(7.0, day), chain(law, 7.0)
+        @test _plan_gap(law, 7.0) === nothing
+        @test logpdf(tree, group_records(tree, rows)) ≈
+            sum(r -> logpdf(tree, r), rows) atol = 1.0e-6 * length(rows)
+    end
+
+    # A follow-up that ends within the day of the last event is scored beside
+    # the plan.
+    rows = dated(1.0, 2)
+    ends = (onset = 0.0, admit = 2.0, death = missing, interval = 1.0)
+    rows = [rows; (; ends..., obs_time = 2.3)]
+    tree = chain(delay(2.4, 1.0), 1.0)
+    groups = group_records(tree, rows)
+    @test sum(g -> sum(g.counts), groups.groups) == 1
+    @test logpdf(tree, groups) ≈ sum(r -> logpdf(tree, r), rows) atol = 1.0e-5
 end

@@ -96,10 +96,21 @@ records = [
 logpdf(tree, ComposedDistributions.group_records(tree, records))
 ```
 
-The steps of a tree that splits later need a density and cannot be negative.
-A step that takes whole days, such as a `Poisson`, is refused.
-All of its dates need windows of one width, a whole number of them apart.
-The score is right to within `5e-7` a record, or about `1e-3` for a step whose density jumps part of the way through a day, as a delay cut off at 8.3 days does.
+A tree that splits later is scored for:
+
+- Dates in windows of one width, a whole number of them apart, with the first date seen.
+- An `obs_time` that is not part of the way through the window of a date.
+- Steps that are single delays with a density, not a `Resolve`, a `Compete` or a delay that takes whole days, such as a `Poisson`.
+- Delays that are not negative and not much narrower than a window.
+  A standard deviation of 0.2 days or more is enough for a step of a day or longer, with dates known to the day.
+- Delays cut off or shifted by a whole number of windows, as at 8 days but not at 8.3.
+
+Anything else is an error that names the record or the reason.
+`truncated(tree; on = ...)` cannot be used with such a tree.
+Other trees have none of these limits.
+
+The score is right to within `1e-6` a record.
+For a delay with a density that is very steep at zero, such as a `Gamma` with a shape of 0.1, it is right to within `5e-6`.
 
 ## [Follow-up: `obs_time`](@id follow-up)
 

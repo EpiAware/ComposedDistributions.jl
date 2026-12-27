@@ -72,7 +72,7 @@ using PrecompileTools: @compile_workload, @setup_workload
 
 # The convolution and quadrature names this package extends or uses. They are
 # not re-exported: a user loads ConvolvedDistributions for them.
-using ConvolvedDistributions: ConvolvedDistributions, convolved,
+using ConvolvedDistributions: ConvolvedDistributions, convolved, logmass,
     Difference, difference,
     GaussLegendre, integrate, Convolved
 
