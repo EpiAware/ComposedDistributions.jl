@@ -340,7 +340,7 @@ end
     )
     for k in 1:n
         j = _child_row(index, i, k)
-        total += _score_term(T, logpdf(law, _child_time(table, j)))
+        total += _score_term(T, logpdf_ad_safe(law, _child_time(table, j)))
     end
     return total
 end
@@ -364,7 +364,7 @@ end
         _one_of_times_logpdf(c, k, 0.0, time, horizon)
 end
 @inline function _child_logpdf(c, k::Int, time, horizon)
-    return k == 0 ? _unresolved_logpdf(c, horizon) : logpdf(c, time)
+    return k == 0 ? _unresolved_logpdf(c, horizon) : logpdf_ad_safe(c, time)
 end
 # Calls of their own, which the compiler cannot run ahead of the test above.
 # With no end of follow-up their derivative can be infinite, and Enzyme would
@@ -590,7 +590,7 @@ _seen_terms(::Tuple{}, ::Tuple{}, seen::Int, D, spent) = false
 @inline function _seen_terms(steps::Tuple, times::Tuple, seen::Int, D, spent)
     seen == 0 && return logccdf_ad_safe(first(steps), D - spent)
     t = first(times)
-    return logpdf(first(steps), t) + _seen_terms(
+    return logpdf_ad_safe(first(steps), t) + _seen_terms(
         Base.tail(steps), Base.tail(times), seen - 1, D, spent + t
     )
 end
@@ -1086,7 +1086,7 @@ end
     t isa Missing && _throw_average_order()
     return _seen_steps_then(
         f, T, Base.tail(steps), Base.tail(times), step - 1,
-        seen + _score_term(T, logpdf(first(steps), t)), spent + t, args...
+        seen + _score_term(T, logpdf_ad_safe(first(steps), t)), spent + t, args...
     )
 end
 @inline function _seen_steps_then(
@@ -1158,7 +1158,7 @@ function _family_cuts(b, table, index, births, k, e, spent, after)
     )
     narrow = _moving_points(low, high, c, d, after.law)
     horizon = _break_value(_horizon(table, k))
-    for o in (map(_break_value, offsets)..., narrow...)
+    for o in map(_break_value, (offsets..., narrow...))
         isfinite(o) || continue
         push!(cuts, horizon - o - _break_value(spent))
         for r in 1:_n_child_rows(index, k)

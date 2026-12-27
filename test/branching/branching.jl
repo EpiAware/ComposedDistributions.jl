@@ -926,6 +926,21 @@ end
         @test close_births(s) ≈ onset_factor atol = 2.0e-4 + s^2
     end
 
+    # Infections whose density is infinite at their start, 3 days before the
+    # onset, against a substitution that takes the infinity out.
+    for (shape, score) in (
+            0.05 => -2.8540367468532133, 0.1 => -2.8492064257293896,
+            0.5 => -2.865904013156357,
+        )
+        child = varying(
+            o -> isinf(o) ? Dirac(Inf) :
+                truncated(Gamma(shape, 1.5) + (o - 3.0); lower = 0.0);
+            covariate = :parent_course, reference = Dirac(Inf)
+        )
+        b = branching(Poisson(1.0), INC, child)
+        @test logpdf(b, tree(missing)) ≈ score atol = 1.0e-5
+    end
+
     # An onset that 30% never have, who infect half as many: -3.91809.
     onset = sequential(:onset => ComposedDistributions._OutcomeLaw(INC, 0.7))
     half = varying(

@@ -857,7 +857,7 @@ end
 # `delay` is optionally pre-censored/truncated by the caller (the same delay the
 # top-level path scores), so this is purely the conditioned-branch arithmetic.
 function _one_of_condition_logpdf(probs, delay, gap, i::Int)
-    return log(probs[i]) + logpdf(delay, gap)
+    return log(probs[i]) + logpdf_ad_safe(delay, gap)
 end
 
 # Marginalise an unknown outcome at a resolution time `t`: the branch-prob-

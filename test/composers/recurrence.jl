@@ -993,6 +993,11 @@ end
         total = masses(Gamma(shape + 0.4, 1.5), n)
         @test maximum(abs, found .- total) < 2.0e-5
     end
+    # Up to 3e-4 out when nearly all of the event or the births is at its start.
+    for a in (0.02, 0.1, 1.0), b in (0.03, 0.1)
+        found = births(Gamma(a, 1.5), from(Gamma(b, 1.5)))
+        @test maximum(abs, found .- masses(Gamma(a + b, 1.5), n)) < 4.0e-4
+    end
     # The derivative in the event's shape, against that of the exact masses.
     after(shape) = births(Gamma(shape, 1.5), from(Gamma(0.5, 1.5)))
     exact(shape) = masses(Gamma(shape + 0.5, 1.5), n)
@@ -1011,12 +1016,6 @@ end
         near = births(event, from(close(0.001)))
         @test agree(near, births(event, two_later))
     end
-    @test_throws "parent's event is next to" births(
-        Gamma(0.02, 1.5), at(:parent_course)
-    )
-    @test_throws "birth's delay is next to" births(
-        H, from(Gamma(0.1, 1.5))
-    )
     @test agree(
         births(Poisson(3.0), at(:parent_course)),
         masses(Poisson(3.0), n)

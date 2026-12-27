@@ -456,6 +456,38 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (Constant(cut_tree),)
     )
 
+    # A birth before the parent's onset, which is not seen. Its density starts
+    # at a time that moves with the onset, and is infinite there.
+    early_law(θ) = branching(
+        Poisson(1.0), LogNormal(θ[1], θ[2]),
+        compete(
+            :birth => varying(
+                onset -> Gamma(θ[3], θ[4]) + (onset - 3.0);
+                covariate = :parent_course, reference = Dirac(Inf)
+            ),
+            :stop => Exponential(9.0)
+        )
+    )
+    early_tree = (;
+        individuals = [
+            (;
+                id = 1, parent = missing, birth_time = 0.0, course = missing,
+                n_children = 1,
+            ),
+            (;
+                id = 2, parent = 1, birth_time = 2.0, course = missing,
+                n_children = missing,
+            ),
+        ],
+        children = [(; parent = 1, child = 2, outcome = :birth, time = 2.0)],
+        obs_time = 3.0,
+    )
+    _push!(
+        "Branching birth before an unseen onset logpdf",
+        (θ, tree) -> logpdf(early_law(θ), tree), [1.5, 0.5, 0.2, 1.5],
+        (Constant(early_tree),)
+    )
+
     # A finished outbreak where only infections are seen, and one whose second
     # generation was not followed for contacts, with delays that reach each
     # backend through their AD-safe tails.
@@ -1945,6 +1977,11 @@ function replay_points()
         "Dates scored from a plan logpdf, a mixture" => [
             [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 1.0, 0.5],
             [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 2.5, 0.05],
+        ],
+        # The onset is not far out in its tail, and the birth's density is
+        # infinite at its start at each point, as it is where a tape is made.
+        "Branching birth before an unseen onset logpdf" => [
+            [1.9, 0.9, 0.6, 1.9], [3.0, 0.5, 0.2, 1.5], [1.5, 0.2, 0.7, 1.2],
         ],
         "Moments of truncated and censored steps" => [
             [-1.0, 0.1, 0.5], [1.5, 1.2, 4.0], [0.0, 0.8, 1.0],

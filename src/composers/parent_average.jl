@@ -150,7 +150,6 @@ const _NEAR_START = ntuple(k -> 0.2^k, 8)
 const _EVENT_LEVELS = (0.002, 0.05, 0.25, 0.5, 0.75, 0.95, 0.995, 0.9999)
 
 function _event_times(g)
-    _check_event(g)
     never = 1 - occurrence_probability(g)
     at = _point_mass(g)
     at === nothing || return _on_points([at], [1 - never], never)
@@ -176,39 +175,23 @@ end
 # points it takes the place of.
 function _steep_start!(times, masses, g, breaks)
     start, width = breaks[1], breaks[2] - breaks[1]
-    xs, ws = _root_nodes(0.0, width, _STEEP_ROOT, _PANEL_POINTS)
+    least = _least_gap(start, width)
+    xs, ws = _root_nodes(least, width, Val(60), _PANEL_POINTS)
     for i in eachindex(xs)
+        mass = pdf_ad_safe(g, start + xs[i]) * ws[i]
+        # What is before the first point goes with it.
+        i == 1 && (mass += cdf_ad_safe(g, start + least))
         times[i, 1] = start + xs[i]
-        masses[i, 1] = pdf_ad_safe(g, start + xs[i]) * ws[i] /
-            (width / 2 * _PANEL_POINTS.weights[i])
+        masses[i, 1] = mass / (width / 2 * _PANEL_POINTS.weights[i])
     end
     return nothing
 end
-const _STEEP_ROOT = Val(60)
 const _PANEL_POINTS = _NARROW_RULE
 function _on_points(times, masses, never)
     T = promote_type(eltype(masses), typeof(never))
     return _EventTimes(
         Float64[], reshape(times, :, 1), reshape(T.(masses), :, 1), T(never),
         false
-    )
-end
-# The share of a law so close to its start that times there round to it. It is
-# 0.03 for a `Gamma` of shape 0.1, and 1e-6 for one of 0.4.
-@noinline function _early_share(g)
-    plain = _plain(g)
-    start = _shortest(plain)
-    return cdf(plain, start + 1.0e-15 * max(_law_scale(plain), abs(start)))
-end
-_check_event(g) = _is_steep(g) && _early_share(g) > 0.05 &&
-    _throw_too_steep("the time of a parent's event")
-@noinline function _throw_too_steep(what)
-    throw(
-        ArgumentError(
-            "too much of $what is next to its earliest time to average over " *
-                "the event: its density there is infinite, as for a `Gamma` " *
-                "with a small shape. Use a larger shape"
-        )
     )
 end
 # These choose where to look, and carry no derivative.
@@ -281,7 +264,6 @@ struct _EventsAfter{S <: Real, L, E <: _EventTimes}
     times::E
 end
 function _event_times_after(g, from::Real)
-    _check_event(g)
     never = 1 - occurrence_probability(g)
     at = _point_mass(g)
     if at !== nothing || _takes_points(g)
@@ -397,20 +379,61 @@ _term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
         else
             from = lo
             for to in (inside..., hi)
-                width = to - from
-                for (gap, w) in zip(_CUT_GAPS...)
-                    c = to - width * gap
-                    push!(
-                        logs, log(width * w * pdf_ad_safe(law, c)) +
-                            log_factor(c, args...)
-                    )
+                if times.steep && p == 1 && from == start
+                    half = (to - from) / 2
+                    _logs_from!(logs, from, 1, half, law, log_factor, args...)
+                    from += half
                 end
-                from = to
+                width = to - from
+                if to < hi && _rises_to(to, width, log_factor, args...)
+                    _logs_from!(logs, to, -1, width, law, log_factor, args...)
+                else
+                    for (gap, w) in zip(_CUT_GAPS...)
+                        c = to - width * gap
+                        push!(
+                            logs, log(width * w * pdf_ad_safe(law, c)) +
+                                log_factor(c, args...)
+                        )
+                    end
+                end
+                from = oftype(from, to)
             end
         end
     end
     return logs
 end
+# Whether the factor goes to infinity just before `cut`, as where a birth's
+# density is infinite at its start.
+@inline function _rises_to(
+        cut, width, log_factor::F, args::Vararg{Any, N}
+    ) where {F, N}
+    least = _least_gap(cut, width)
+    near = _break_value(log_factor(cut - least, args...))
+    next = _break_value(log_factor(cut - 2least, args...))
+    return isfinite(near) && isfinite(next) && near - next > 1.0e-3
+end
+# The logs of the terms over the times within `width` of `place`, after it or,
+# with `side = -1`, before it, by the rules of `_over_power`.
+@inline function _logs_from!(
+        logs, place, side, width, law, log_factor::F, args::Vararg{Any, N}
+    ) where {F, N}
+    least = _least_gap(place, width)
+    _break_value(width) > least || return nothing
+    near = _log_beside(place + side * least, law, log_factor, args...)
+    next = _log_beside(place + side * 2least, law, log_factor, args...)
+    isfinite(_break_value(near)) && isfinite(_break_value(next)) &&
+        push!(logs, near + log(least) - log(1 + (next - near) / log(2)))
+    for (lo, hi, power) in _power_panels(oftype(width, least), width)
+        hi > lo || continue
+        for (x, w) in zip(_root_nodes(lo, hi, power, _PANEL_RULE)...)
+            c = place + side * x
+            push!(logs, log(w) + _log_beside(c, law, log_factor, args...))
+        end
+    end
+    return nothing
+end
+@inline _log_beside(c, law, log_factor::F, args::Vararg{Any, N}) where {F, N} =
+    log(pdf_ad_safe(law, c)) + log_factor(c, args...)
 # The cuts strictly inside `(lo, hi)`, in order.
 function _cuts_in(cuts, lo, hi)
     inside = [c for c in cuts if lo < _break_value(c) < hi]
@@ -610,7 +633,7 @@ end
 function _next_split(at, y, lo, hi)
     split = _next_split(at.offsets, y, lo, hi)
     for o in at.narrow
-        c = _break_value(y) - o
+        c = _break_value(y) - _break_value(o)
         lo < c < _break_value(split) && (split = oftype(split, c))
     end
     return split
@@ -631,10 +654,7 @@ end
     while _break_value(from) < hi
         to = oftype(from, _next_split(at, y, _break_value(from), hi))
         early, from = _steep_part(given, Y, at, from, to, p, none)
-        total += early + _towards(
-            given, Y, at, to, to - from, p,
-            at.steep ? _STEEP_GAPS : _CUT_GAPS, none
-        )
+        total += early + _towards(given, Y, at, to, from, to, p, none)
         from = to
     end
     return total
@@ -644,45 +664,64 @@ end
 @noinline function _before_cut(given::F, Y, at, cut, p, none) where {F}
     lo, hi = at.event.breaks[p], at.event.breaks[p + 1]
     early, from = _steep_part(given, Y, at, oftype(cut, lo), hi, p, none)
-    gaps = _near_nodes(cut - hi, cut - from, true)
-    return early + _towards(
-        given, Y, at, cut, one(cut), p, gaps, none
-    )
+    return early + _towards(given, Y, at, cut, from, oftype(cut, hi), p, none)
 end
 # The half of `[from, to]` next to the start of an event whose density is
 # infinite there, and where the rest begins.
 function _steep_part(given::F, Y, at, from, to, p, none) where {F}
     at.event.steep && p == 1 || return none, from
     start, mid = at.event.breaks[1], (from + to) / 2
-    xs, ws = _root_nodes(from - start, mid - start, _STEEP_ROOT, _PANEL_RULE)
-    total = none
-    for (x, w) in zip(xs, ws)
-        c = start + x
-        total += w * pdf_ad_safe(Y.event, c) * given(c)
-    end
-    return total, mid
+    f(x) = pdf_ad_safe(Y.event, start + x) * given(start + x)
+    return none + _over_power(f, from - start, mid - start, start), mid
 end
-# The integral over times before `cut`, by how many `width`s before it each is.
-function _towards(
-        given::F, Y, at, cut, width, p, (gaps, ws), none
-    ) where {F}
-    total = none
-    for (gap, w) in zip(gaps, ws)
-        c = cut - width * gap
-        # Some are so close to the cut that they round to it, where a birth's
-        # density can be infinite.
-        _break_value(c) < _break_value(cut) || continue
+# The integral over times in `[from, to]`, by how long before `cut` each is.
+function _towards(given::F, Y, at, cut, from, to, p, none) where {F}
+    function f(gap)
+        c = cut - gap
         density = at.event.steep && p == 1 ? pdf_ad_safe(Y.event, c) :
             _event_density(at.event, p, c)
-        total += width * w * density * given(c)
+        return density * given(c)
+    end
+    at.steep && return none + _over_power(f, cut - to, cut - from, cut)
+    gaps, ws = _CUT_GAPS
+    width, total = to - from, none
+    for (gap, w) in zip(gaps, ws)
+        total += width * w * f(width * gap)
     end
     return total
 end
 
+# The integral of `f` over `[from, to]`, where `f(x)` goes as a power of `x`
+# next to zero. A small `x` is lost when it is added to `place`, so the part
+# next to zero comes from the power itself, found from two values of `f`.
+function _over_power(f::F, from, to, place) where {F}
+    least = _least_gap(place, to)
+    total = zero(to * f(to))
+    if _break_value(from) < least
+        near, next = f(least), f(2least)
+        _break_value(near) > 0 && _break_value(next) > 0 &&
+            (total += near * least / (1 + log2(next / near)))
+        from = oftype(to, least)
+    end
+    for (a, b, power) in _power_panels(from, to)
+        b > a || continue
+        xs, ws = _root_nodes(a, b, power, _PANEL_RULE)
+        for (x, w) in zip(xs, ws)
+            total += w * f(x)
+        end
+    end
+    return total
+end
+const _LEAST_GAP = 1.0e-9
+_least_gap(place, width) =
+    _LEAST_GAP * max(abs(_break_value(place)), _break_value(width))
+function _power_panels(from, to)
+    middle = max(from, to / 1024)
+    return (from, middle, Val(30)), (middle, to, Val(6))
+end
+
 # How far below a cut each point is, on an interval of length one.
 const _CUT_GAPS = _root_nodes(0.0, 1.0, Val(6), _NARROW_NEAR_RULE)
-# The same when a birth's density is infinite where it starts.
-const _STEEP_GAPS = _near_nodes(0.0, 1.0, true)
 
 # The event's density between the points of panel `p`, by interpolation, since
 # it can be an integral of its own.
@@ -763,8 +802,6 @@ function _check_births(at)
                 "start at $(_break_value(at.shortest)); truncate it at zero"
         )
     )
-    at.steep && _early_share(at.births) > 1.0e-5 && _reads_birth(at.reading) &&
-        !at.exact && _throw_too_steep("a birth's delay")
     _has_no_density(at.births) && throw(
         ArgumentError(
             "a birth on whole days cannot be averaged over its parent's " *

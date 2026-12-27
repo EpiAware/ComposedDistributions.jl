@@ -221,7 +221,7 @@ _cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
 # form), but written as the explicit `≠ j` sum to avoid an `Inf - Inf` when a
 # cause's survival underflows. AD-safe (`logccdf_ad_safe` per term; the leaf
 # params flow through). `density` is `branch_logdensity` for the model
-# quantities and the cause's own `logpdf` for the record likelihood of an
+# quantities and the cause's own `logpdf_ad_safe` for the record likelihood of an
 # observed `(cause j, time t)`.
 function _hazard_cause_logpdf(
         c::Compete, j::Int, t::Real, density::F = branch_logdensity
@@ -423,7 +423,7 @@ end
 function _one_of_times_logpdf(c::Compete, obs_i, o, y, D)
     obs_i == 0 && return _one_of_at_risk_logpdf(c, o, D)
     isnan(o) && return 0.0
-    return _hazard_cause_logpdf(c, obs_i, y - o, logpdf)
+    return _hazard_cause_logpdf(c, obs_i, y - o, logpdf_ad_safe)
 end
 
 # Racing-hazard form of `_rand_outcome`; documented on the internal umbrella
