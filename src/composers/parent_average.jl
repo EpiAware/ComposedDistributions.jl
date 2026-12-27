@@ -189,7 +189,13 @@ end
     inside = map(level, _EVENT_LEVELS)
     # A density that is infinite at the start needs short panels beside it.
     near = _is_steep(plain) ? start .+ (level(0.5) - start) .* _NEAR_START : ()
-    return sort!(unique!(Float64[start, near..., inside..., stop]))
+    parts = _part_breaks(plain, start, stop)
+    return sort!(unique!(Float64[start, near..., inside..., parts..., stop]))
+end
+# The breaks for each part of a mixture, which its quantiles say little of.
+function _part_breaks(plain, start, stop)
+    _holds_mixture(plain) || return Float64[]
+    return filter!(b -> start < b < stop, _law_points(plain, 5))
 end
 
 # --- an event not seen by a time ---------------------------------------------
@@ -252,9 +258,9 @@ end
     stop = level(1.0e-9)
     # A density that is infinite at its start is still steep just past it.
     near = _is_steep(plain) ? from .+ (level(0.5) - from) .* _NEAR_START : ()
-    later = sort!(
-        unique!(filter!(b -> b > from, Float64[near..., inside..., stop]))
-    )
+    parts = _part_breaks(plain, from, stop)
+    later = Float64[near..., inside..., parts..., stop]
+    sort!(unique!(filter!(b -> b > from, later)))
     return vcat(from, later)
 end
 

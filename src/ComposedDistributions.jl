@@ -61,7 +61,7 @@ import Base: minimum, maximum
 # Types, constructors, and helpers used without method extension.
 using Distributions: Distributions, UnivariateDistribution, Distribution,
     Continuous, Discrete, Multivariate, Univariate,
-    VariateForm, ValueSupport, MixtureModel, Truncated,
+    VariateForm, ValueSupport, MixtureModel, Truncated, AffineDistribution,
     components, truncated, censored, Uniform, Exponential, Gamma, LogNormal,
     Normal, Weibull
 

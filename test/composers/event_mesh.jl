@@ -351,31 +351,111 @@ end
     end
 end
 
-@testitem "a hidden event beside a mixture with a narrow part" begin
-    using ComposedDistributions, Distributions, ModifiedDistributions, Test
+# Scores from a separate program, which cuts the integral over the hidden event
+# at quantiles of every part of every delay, and takes the time left where a
+# delay ends as its variable.
+@testsnippet HiddenAdmission begin
+    using ComposedDistributions, Distributions, Test
 
-    # One date in ten is five days after the onset, to within a few hours.
-    first = MixtureModel(
-        [LogNormal(1.5, 0.5), LogNormal(log(5.0), 0.02)], [0.9, 0.1]
+    # A mean of `m` and a standard deviation of `s`.
+    delay(m, s) =
+        LogNormal(log(m^2 / sqrt(m^2 + s^2)), sqrt(log(1 + s^2 / m^2)))
+    death, test = LogNormal(2.0, 0.45), LogNormal(0.2, 0.6)
+    split(first, test = test) = sequential(
+        :onset_admit => first,
+        :after => parallel(:test => test, :death => death)
     )
-    death = LogNormal(2.0, 0.45)
-    mass(d, a, b) = cdf(d, b) - cdf(d, a)
-    # Over the time `w` of the admission, by the midpoints of short steps.
-    function direct(law)
-        step = 1.0e-3
-        return log(
-            sum((step / 2):step:15) do w
-                mass(law, w - 1, w) * mass(death, 14 - w, 15 - w) * step
-            end
+    chain(first, last = death) =
+        sequential(:onset_admit => first, :admit_death => last)
+    tested = (onset = 0.0, admit = missing, test = 5.2, death = 11.0)
+    waiting = (; tested..., test = missing, obs_time = 12.0)
+    exact = (onset = 0.0, admit = missing, death = 11.0)
+    daily = (; exact..., interval = 1.0)
+end
+
+@testitem "a hidden event beside a narrow delay" setup = [
+    HiddenAdmission,
+] begin
+    scores = [
+        0.0003 => (-2.514649329, -8.722372269, -2.03281248, -2.041621063),
+        0.005 => (-2.51472864, -8.722365173, -2.032813788, -2.041622389),
+        0.03 => (-2.517513661, -8.722115904, -2.032859738, -2.041668968),
+        0.1 => (-2.546200493, -8.719523712, -2.033338534, -2.042154241),
+    ]
+    for (s, values) in scores
+        first = delay(4.5, s)
+        # The delay before the hidden event or, in a chain, after it.
+        found = (
+            logpdf(split(first), tested), logpdf(split(first), waiting),
+            logpdf(chain(first), exact), logpdf(chain(first), daily),
         )
+        @test all(isapprox.(found, values; atol = 1.0e-6))
+        turned = chain(death, first)
+        @test logpdf(turned, exact) ≈ values[3] atol = 1.0e-6
+        @test logpdf(turned, daily) ≈ values[4] atol = 1.0e-6
     end
-    row = (onset = 0.0, admit = missing, death = 14.0, interval = 1.0)
-    laws = (
-        first, truncated(first; upper = 30.0), thin(first, 0.5),
-        affine(first; scale = 1.5), shared(:tie, first),
-    )
-    for law in laws
-        tree = sequential(:onset_admit => law, :admit_death => death)
-        @test logpdf(tree, row) ≈ direct(law) atol = 1.0e-6
+end
+
+@testitem "a hidden event beside a mixture with a narrow part" setup = [
+    HiddenAdmission,
+] begin
+    using ModifiedDistributions
+
+    scores = [
+        0.005 => (-3.217904284, -2.18402193, -2.403241871, -2.173577578),
+        0.1 => (-3.236859218, -2.18420502, -2.403976935, -2.173760671),
+    ]
+    for (s, values) in scores
+        first = MixtureModel([delay(4.5, s), Gamma(4.0, 1.0)], [0.3, 0.7])
+        found = (
+            logpdf(split(first), tested), logpdf(chain(first), exact),
+            logpdf(chain(affine(first; scale = 1.5)), exact),
+            logpdf(chain(truncated(first; upper = 9.5)), exact),
+        )
+        @test all(isapprox.(found, values; atol = 1.0e-6))
+        @test logpdf(chain(thin(first, 0.5)), exact) ≈ values[2] + log(0.5)
+        @test logpdf(chain(1.5 * first), exact) ≈ values[3] atol = 1.0e-6
+    end
+end
+
+@testitem "a hidden event before a density that starts like a root" setup = [
+    HiddenAdmission,
+] begin
+    first = Gamma(4.0, 1.0)
+    row = (onset = 0.0, admit = missing, death = 5.2)
+    scores = [
+        Gamma(0.2, 2.0) => (-1.948653163, -3.993882137),
+        Gamma(0.5, 8.0) => (-2.144038971, -4.269114838),
+        Gamma(0.9, 2.0) => (-1.844548817, -3.968867224),
+        Weibull(0.6, 2.0) => (-2.028919007, -4.136307728),
+        Gamma(1.1, 2.0) => (-1.864802605, NaN),
+        Gamma(1.7, 2.0) => (-2.023725773, NaN),
+    ]
+    for (last, (alone, both)) in scores
+        @test logpdf(chain(first, last), row) ≈ alone atol = 1.0e-6
+        isnan(both) && continue
+        @test logpdf(split(first, last), tested) ≈ both atol = 1.0e-6
+        # A start after zero moves the end with it.
+        later = (; row..., death = 6.2)
+        @test logpdf(chain(first, 1.0 + last), later) ≈ alone atol = 1.0e-6
+    end
+end
+
+@testitem "two hidden events with a narrow delay beside them" setup = [
+    HiddenAdmission,
+] begin
+    row = (onset = 0.0, admit = missing, ward = missing, death = 11.0)
+    wide = delay(2.0, 0.7)
+    scores = [
+        (delay(3.0, 0.01), wide, death) => -2.055038611,
+        (delay(3.0, 1.0), delay(2.0, 0.01), death) => -2.089554234,
+        (delay(3.0, 1.0), wide, delay(6.0, 0.01)) => -1.108073985,
+        (delay(3.0, 1.0), wide, death) => -2.120478273,
+    ]
+    for ((first, second, third), score) in scores
+        tree = sequential(
+            :onset_admit => first, :admit_ward => second, :ward_death => third
+        )
+        @test logpdf(tree, row) ≈ score atol = 1.0e-6
     end
 end

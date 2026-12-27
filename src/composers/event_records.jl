@@ -516,12 +516,17 @@ end
 # `start` to `start + 2 * half`.
 function _between(L, series, start, half, from, to)
     to > from || return zero(half * pdf_ad_safe(L, to) * series[1][1])
-    term(x) = pdf_ad_safe(L, x) * _series_value(series, (x - start) / half - 1)
     shortest = _shortest(L)
-    from > shortest &&
+    if from > shortest
+        term(x) = pdf_ad_safe(L, x) *
+            _series_value(series, (x - start) / half - 1)
         return _shifted_sum(term, zero(from), _on_rule(from, to, _PANEL_RULE))
-    nodes = _near_nodes(zero(from), to - from, _is_steep(L))
-    return _shifted_sum(term, shortest, nodes)
+    end
+    xs, ws = _near_nodes(zero(from), to - from, _is_steep(L))
+    return sum(
+        _near_term(L, start - shortest, half, series, xs[k], ws[k])
+            for k in eachindex(xs)
+    )
 end
 
 # Where a delay ends at an exact time and its density starts like a root, the
@@ -537,7 +542,7 @@ function _smooth_end!(values, L, us, ws, nxt::_Exact)
         abs(_break_value(stop - nxt.t + shortest)) <=
             1.0e-9 * _break_value(half) || continue
         _starts_like_root(_plain(L), _break_value(half)) || return nothing
-        densities = map(z -> pdf_ad_safe(L, shortest + half * z), _END_GAPS)
+        densities = map(z -> _pdf_after_start(L, half * z), _END_GAPS)
         for n in 1:N
             values[first + n - 1] = sum(
                 _END_SHARES[q, n] * densities[q] for q in eachindex(densities)
@@ -584,14 +589,14 @@ end
 # `start + 2 * half` past the shortest time.
 function _near_panel(L, shortest, start, half, series)
     xs, ws = _near_nodes(start, start + 2 * half, _is_steep(L))
-    total = _near_term(L, shortest, start, half, series, xs[1], ws[1])
+    total = _near_term(L, start, half, series, xs[1], ws[1])
     for k in 2:length(xs)
-        total += _near_term(L, shortest, start, half, series, xs[k], ws[k])
+        total += _near_term(L, start, half, series, xs[k], ws[k])
     end
     return total
 end
-function _near_term(L, shortest, start, half, series, x, w)
-    return w * pdf_ad_safe(L, shortest + x) *
+function _near_term(L, start, half, series, x, w)
+    return w * _pdf_after_start(L, x) *
         _series_value(series, (x - start) / half - 1)
 end
 

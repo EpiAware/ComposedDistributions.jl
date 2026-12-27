@@ -802,7 +802,7 @@ density_scale(law::_SmoothLaw) = _law_scale(law)
 density_scale(law::Normal) = _break_value(std(law))
 density_scale(law::Truncated) = density_scale(law.untruncated)
 # A density that is infinite at zero would be so at another time.
-density_scale(law::Distributions.AffineDistribution) =
+density_scale(law::AffineDistribution) =
     iszero(law.μ) && law.σ > 0 || !_is_steep(law.ρ) ?
     _break_value(abs(law.σ)) * density_scale(law.ρ) : 0.0
 density_scale(law::_Mixed) = minimum(map(density_scale, law.parts))

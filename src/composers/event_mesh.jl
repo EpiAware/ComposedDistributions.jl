@@ -118,6 +118,17 @@ _inner_edges(c::AbstractOneOf) = _density_edges(c)
     return _try_or(() -> _starts_infinite(_plain(d)), false)
 end
 _plain(d) = EpiAwareADTools.primal_distribution(d)
+# The density at a time `z` after a delay's start. A small `z` is lost when it is
+# added to a start other than zero, so a shifted law is asked without its shift.
+# Where it is lost all the same, an infinite density is left out.
+function _pdf_after_start(d, z)
+    density = pdf_ad_safe(d, _shortest(d) + z)
+    return isinf(density) ? zero(density) : density
+end
+function _pdf_after_start(d::AffineDistribution, z)
+    d.σ > 0 || return pdf_ad_safe(d, _shortest(d) + z)
+    return _pdf_after_start(d.ρ, z / d.σ) / d.σ
+end
 # Whether a density goes as a power of the time since its start that is not a
 # whole number, as for a `Gamma` with a shape of 0.5 or 1.3, so that no
 # polynomial follows it over a panel of about `size`.
@@ -161,7 +172,7 @@ function _add_parts!(parts, c::AbstractOneOf)
 end
 function _add_parts!(parts, d)
     _holds_mixture(d) || return push!(parts, (_centre(d), _whole_scale(d)))
-    inner = get_dist(d)
+    inner = _inner_law(d)
     from = length(parts) + 1
     _add_parts!(parts, inner)
     # A law that moves or stretches another does so to its parts.
@@ -175,9 +186,11 @@ function _add_parts!(parts, d)
     end
     return parts
 end
+_inner_law(d) = get_dist(d)
+_inner_law(d::AffineDistribution) = d.ρ
 _holds_mixture(d::MixtureModel) = true
 function _holds_mixture(d)
-    inner = get_dist(d)
+    inner = _inner_law(d)
     return inner isa UnivariateDistribution && inner !== d &&
         _holds_mixture(inner)
 end
