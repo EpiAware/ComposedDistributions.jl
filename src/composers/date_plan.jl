@@ -31,8 +31,8 @@
 # whose branches start at the onset gives the onset a factor for each branch.
 
 # The points in a day. With 24 a score is within 1e-6 a record, or 1e-5 for a
-# very unlikely one with all its dates on one day. 12 take half the time, and are
-# not.
+# very unlikely one with all its dates on one day. 12 take half the time, and
+# are not.
 const _DAY_POINTS = 24
 
 # --- the plan ----------------------------------------------------------------
@@ -78,8 +78,8 @@ end
 const _NO_DAY = typemin(Int)
 
 # The event each event of a tree follows, in the order of `_flat_event_names`.
-# The tree is a chain of delays, or branches from its first event that are each a
-# delay or such a chain, and others give `nothing`. Read from the type.
+# The tree is a chain of delays, or branches from its first event that are each
+# a delay or such a chain, and others give `nothing`. Read from the type.
 _events_before(::Type) = nothing
 function _events_before(::Type{T}) where {T <: Union{Sequential, Parallel}}
     before = [0]
