@@ -154,10 +154,10 @@ function _event_times(g)
     at = _point_mass(g)
     at === nothing || return _on_points([at], [1 - never], never)
     if _takes_points(g)
-        days = _event_days(g)
+        days = _own_numbers(_event_days(g))
         return _on_points(days, map(k -> pdf_ad_safe(g, k), days), never)
     end
-    breaks = _event_breaks(g)
+    breaks = _own_numbers(_event_breaks(g))
     xs = _PANEL_POINTS.nodes
     times = [
         breaks[p] + (breaks[p + 1] - breaks[p]) * (xs[i] + 1) / 2
@@ -194,6 +194,9 @@ function _on_points(times, masses, never)
         false
     )
 end
+# A copy of what the functions below return. Enzyme takes that for constant
+# memory, which cannot be kept beside numbers that are fitted.
+_own_numbers(xs) = Float64[_break_value(x) for x in xs]
 # These choose where to look, and carry no derivative.
 @noinline function _event_days(g)
     grid, plain = _grid(g), _plain(g)
@@ -204,9 +207,14 @@ end
             )
     ]
 end
-function _event_breaks(g)
-    (; start, stop, inside, steep, parts) = _event_reach(g)
-    steep || return sort!(unique!(Float64[start, inside..., parts..., stop]))
+@noinline function _event_breaks(g)
+    plain = _plain(g)
+    level(p) = _plain_quantile(plain, _mass_level(plain, p))
+    start, stop = _shortest(plain), level(1 - 1.0e-9)
+    inside = map(level, _EVENT_LEVELS)
+    parts = _part_breaks(plain, start, stop)
+    _is_steep(plain) ||
+        return sort!(unique!(Float64[start, inside..., parts..., stop]))
     # A density that is infinite at the start needs short panels beside it, as
     # its low quantiles are too close to the start and too far from each other.
     middle = inside[findfirst(==(0.5), _EVENT_LEVELS)]
@@ -214,15 +222,6 @@ function _event_breaks(g)
     later = filter(>=(middle), inside)
     return _within_ratio(
         sort!(unique!(Float64[start, near..., later..., parts..., stop]))
-    )
-end
-@noinline function _event_reach(g)
-    plain = _plain(g)
-    level(p) = _plain_quantile(plain, _mass_level(plain, p))
-    start, stop = Float64(_shortest(plain)), level(1 - 1.0e-9)
-    return (;
-        start, stop, inside = map(level, _EVENT_LEVELS),
-        steep = _is_steep(plain), parts = _part_breaks(plain, start, stop),
     )
 end
 # `breaks` with more between any two of them, past the first, whose distances
@@ -267,13 +266,13 @@ function _event_times_after(g, from::Real)
     never = 1 - occurrence_probability(g)
     at = _point_mass(g)
     if at !== nothing || _takes_points(g)
-        points = at === nothing ? _event_days(g) : [at]
+        points = at === nothing ? _own_numbers(_event_days(g)) : [at]
         kept = filter(c -> _break_value(c) > _break_value(from), points)
         masses = at === nothing ? map(c -> pdf_ad_safe(g, c), kept) :
             fill(1 - never, length(kept))
         return _EventsAfter(from, g, _on_points(kept, masses, never))
     end
-    breaks = _event_breaks_after(g, _break_value(from))
+    breaks = _own_numbers(_event_breaks_after(g, _break_value(from)))
     xs = _PANEL_POINTS.nodes
     lows = [
         p == 1 ? from + zero(breaks[1]) : oftype(from + 0.0, breaks[p])
@@ -525,11 +524,7 @@ function _cause_panels(Y::_ParentAverage)
     births = _birth_law((low..., fixed...))
     later = _birth_law((high..., fixed...))
     offsets = _all_offsets(low, high, c, d)
-    # Copied, as Enzyme takes the points for constant memory, which cannot be
-    # kept beside numbers that are fitted.
-    narrow = Float64[
-        _break_value(o) for o in _moving_points(births, later, c, d, Y.event)
-    ]
+    narrow = _own_numbers(_moving_points(births, later, c, d, Y.event))
     lag = _offset(_shortest, births, later, c, d)
     first_event = _shortest(Y.event)
     missed = _missed_start(Y, reading, fixed, event)
