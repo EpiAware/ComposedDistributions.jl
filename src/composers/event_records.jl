@@ -545,12 +545,19 @@ function _smooth_end!(values, L, us, ws, nxt::_Exact)
         stop = us[first] + half * (1 - x[1])
         abs(_break_value(stop - nxt.t + shortest)) <=
             1.0e-9 * _break_value(half) || continue
-        _starts_as_power(L, _break_value(half)) || return nothing
+        steep = _is_steep(L)
+        steep || _starts_as_power(L, _break_value(half)) || return nothing
         for n in 1:N
             values[first + n - 1] = zero(values[first])
         end
-        for (gap, shares) in zip(_END_GAPS, _END_SHARES)
+        early = steep ?
+            _early_share(
+                L, half * _STEEP_SPLIT / 32, half .* _END_GAPS,
+                half .* _END_WEIGHTS
+            ) : one(half)
+        for (q, gap, shares) in zip(1:length(_END_GAPS), _END_GAPS, _END_SHARES)
             density = _pdf_after_start(L, half * gap)
+            q <= _EARLY && (density *= early)
             for n in 1:N
                 values[first + n - 1] += shares[n] * density
             end
@@ -578,6 +585,9 @@ end
 function _panel_value(L, u, shortest, vs, ws, m, first)
     half = ws[first] / _PANEL_RULE.weights[1]
     start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
+    # Zero but for rounding, which would hide that a steep delay starts here.
+    abs(_break_value(start)) < 1.0e-12 * (_break_value(half) + abs(u)) &&
+        (start -= _break_value(start))
     -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START ||
         return _far_panel(L, u, vs, ws, m.values, first)
     total, size = _near_panel(L, shortest, start, half, _series_at(m, first))
@@ -613,17 +623,32 @@ end
 # `start + 2 * half` past the shortest time. With it comes the chance of the
 # step ending in the panel.
 function _near_panel(L, shortest, start, half, series)
-    xs, ws = _near_nodes(start, start + 2 * half, _is_steep(L))
-    density = ws[1] * _pdf_after_start(L, xs[1])
+    steep = _is_steep(L) && _break_value(start) <= 0
+    xs, ws = _near_nodes(start, start + 2 * half, steep)
+    split = (start + 2 * half) * _STEEP_SPLIT
+    share = steep ? _early_share(L, split, xs, ws) : one(ws[1])
+    density = share * ws[1] * _pdf_after_start(L, xs[1])
     total = density * _series_value(series, (xs[1] - start) / half - 1)
     size = _break_value(density)
     for k in 2:length(xs)
         density = ws[k] * _pdf_after_start(L, xs[k])
+        k <= _EARLY && (density *= share)
         total += density * _series_value(series, (xs[k] - start) / half - 1)
         size += _break_value(density)
     end
     return total, size
 end
+# What the points of a steep delay up to `split` after its start are scaled by,
+# so that together they have its chance of ending there. Much of that can be
+# closer to the start than the first point.
+function _early_share(L, split, xs, ws)
+    seen = ws[1] * _pdf_after_start(L, xs[1])
+    for k in 2:_EARLY
+        seen += ws[k] * _pdf_after_start(L, xs[k])
+    end
+    return cdf_ad_safe(L, _shortest(L) + split) / seen
+end
+const _EARLY = length(_NARROW_RULE.nodes)
 # How far a panel's series is from the values it goes through: about its last
 # two terms, or its rounding.
 function _misfit(m::_Series, first)
@@ -682,7 +707,7 @@ end
 
 # Times before the end of a panel of half-width one, crowded to it, and what the
 # density at each adds to the value at each of the panel's nodes.
-const _END_GAPS, _END_SHARES = let N = length(_PANEL_RULE.nodes)
+const _END_GAPS, _END_SHARES, _END_WEIGHTS = let N = length(_PANEL_RULE.nodes)
     rules = (
         _near_nodes(0.0, 1 / 32, true),
         map(a -> _on_rule(a, 4a, _PANEL_RULE), (1 / 32, 1 / 8, 1 / 2))...,
@@ -696,7 +721,7 @@ const _END_GAPS, _END_SHARES = let N = length(_PANEL_RULE.nodes)
                 _series_value((alone, 1), 1 - gaps[q])
         end
     end
-    gaps, shares
+    gaps, shares, parts
 end
 
 # The last anchor's message from what follows it: nothing, or (with a
