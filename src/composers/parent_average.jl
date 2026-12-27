@@ -197,7 +197,7 @@ end
 # These choose where to look, and carry no derivative.
 @noinline function _event_days(g)
     grid, plain = _grid(g), _plain(g)
-    last_day = quantile(plain, 1 - 1.0e-12)
+    last_day = _plain_quantile(plain, 1 - 1.0e-12)
     return Float64[
         k * grid for k in ceil(Int, minimum(plain) / grid):floor(
                 Int, last_day / grid
@@ -218,7 +218,7 @@ function _event_breaks(g)
 end
 @noinline function _event_reach(g)
     plain = _plain(g)
-    level(p) = Float64(quantile(plain, _mass_level(plain, p)))
+    level(p) = _plain_quantile(plain, _mass_level(plain, p))
     start, stop = Float64(_shortest(plain)), level(1 - 1.0e-9)
     return (;
         start, stop, inside = map(level, _EVENT_LEVELS),
@@ -304,10 +304,9 @@ end
     occurs = occurrence_probability(plain)
     left = occurs == 1 ? ccdf(plain, from) : occurs - cdf(plain, from)
     left > 0 || return [from]
-    level(q) = Float64(
-        occurs == 1 ? Distributions.cquantile(plain, left * q) :
-            quantile(plain, occurs - left * q)
-    )
+    level(q) = occurs == 1 ?
+        _plain_quantile(plain, left * q, Distributions.cquantile) :
+        _plain_quantile(plain, occurs - left * q)
     inside = map(p -> level(1 - p), _EVENT_LEVELS)
     stop = level(1.0e-9)
     # A density that is infinite at its start is still steep just past it.

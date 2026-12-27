@@ -94,7 +94,7 @@ function _near_end(d)
 end
 # A race or a split is no earlier than the earliest of its delays. Its own
 # quantile is a search that takes Enzyme minutes to compile.
-@noinline _deep_quantile(d) = _break_value(quantile(d, 1.0e-16))
+@noinline _deep_quantile(d) = _plain_quantile(d, 1.0e-16)
 @noinline _deep_start(d)::Float64 = _try_or(() -> _deep_quantile(d), -Inf)
 _deep_start(::NoEvent) = Inf
 _deep_start(d::_OutcomeLaw) = _deep_start(d.dist)
@@ -165,7 +165,7 @@ end
 function _centre(d)
     m = _try_or(() -> _break_value(mean(d)), NaN)
     isfinite(m) && return m
-    return _try_or(() -> _break_value(quantile(d, _mass_level(d, 0.5))), NaN)
+    return _try_or(() -> _plain_quantile(d, _mass_level(d, 0.5)), NaN)
 end
 
 # Where the parts of a delay are, and the scale of each: one part, or those of
@@ -221,7 +221,7 @@ end
     return sort!(points)
 end
 function _spread(d)
-    q(p) = _try_or(() -> _break_value(quantile(d, _mass_level(d, p))), NaN)
+    q(p) = _try_or(() -> _plain_quantile(d, _mass_level(d, p)), NaN)
     return q(0.75) - q(0.25)
 end
 
