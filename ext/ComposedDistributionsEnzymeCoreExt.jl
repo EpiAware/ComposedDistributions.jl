@@ -16,7 +16,7 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
     _time_at, _settle, _fitted, _tree_index, _parent_events, _data_table,
     _count_cutoff, _score_type, _DataTable, _TreeIndex, _CountTally,
-    _TreeTable, _plan_gap, _run_plan, _plan_gradient, _DatePlan,
+    _TreeTable, _is_resolved, _run_plan, _plan_gradient, _DatePlan,
     _DayRecords, _StepDays
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
@@ -119,7 +119,7 @@ EnzymeRules.inactive_type(::Type{_CountTally}) = true
 EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
 
 # Whether a law is scored from a plan is read from its support.
-EnzymeRules.inactive(::typeof(_plan_gap), args...) = nothing
+EnzymeRules.inactive(::typeof(_is_resolved), args...) = nothing
 
 # A plan and the records it is of are data.
 EnzymeRules.inactive_type(::Type{_DatePlan}) = true

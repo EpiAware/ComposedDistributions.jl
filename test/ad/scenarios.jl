@@ -1124,25 +1124,3 @@ end
 ] tags = [:ad, :enzyme, :enzyme_forward] begin
     @test right_on("Enzyme forward")
 end
-
-@testitem "ReverseDiff compiled: a plan says when a delay is too narrow" tags = [
-    :ad, :reversediff_compiled,
-] begin
-    using ComposedDistributions, Distributions, ForwardDiff, ReverseDiff
-
-    chain(x) = sequential(
-        :onset_admit => LogNormal(x[1], x[2]), :admit_death => Gamma(2.0, 2.0)
-    )
-    rows = [
-        (onset = 0.0, admit = a, death = a + d, interval = 1.0)
-            for a in 1.0:5.0 for d in 0.0:4.0
-    ]
-    groups = ComposedDistributions.group_records(chain([0.8, 0.5]), rows)
-    score(x) = logpdf(chain(x), groups)
-    tape = ReverseDiff.compile(ReverseDiff.GradientTape(score, [0.8, 0.5]))
-    x = [0.9, 0.4]
-    @test ReverseDiff.gradient!(zeros(2), tape, x) ≈
-        ForwardDiff.gradient(score, x)
-    # The tape cannot change to scoring one record at a time.
-    @test_throws "too narrow" ReverseDiff.gradient!(zeros(2), tape, [0.9, 0.01])
-end

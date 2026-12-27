@@ -60,10 +60,7 @@ Branches that start together, such as a report beside an admission that ends in 
 Its time must be observed, exactly or by a window, and is integrated over once for all of them.
 Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end in one.
 
-A tree can also split after a later event, as when an admission leads to a test and to a death.
-Dates of such a tree are scored once they are grouped, as [below](@ref many-records).
-
-## [Many records](@id many-records)
+## Many records
 
 `logpdf(tree, records)` adds up the scores of a vector of records or of a column table, whose rows may differ in what is missing.
 A record that several people share can be given once with a `count`, as in `(onset = 0.0, admit = 2.0, count = 3)`.
@@ -79,38 +76,6 @@ logpdf(tree, groups)    # as often as the sampler asks
 
 Dates known to the day gain most, as records share the work for steps that take the same number of days.
 Seven thousand people take a few milliseconds.
-
-Grouped dates can come from a tree that splits after any of its events, and any date but the first can be missing.
-
-```@example many-records
-using ComposedDistributions, Distributions
-
-tree = sequential(
-    :onset_admit => LogNormal(1.5, 0.5),
-    :after => parallel(:test => LogNormal(0.2, 0.6), :death => Gamma(3.0, 2.5))
-)
-records = [
-    (onset = 0.0, admit = 4.0, test = 5.0, death = 11.0, interval = 1.0),
-    (onset = 0.0, admit = missing, test = 3.0, death = 9.0, interval = 1.0),
-]
-logpdf(tree, ComposedDistributions.group_records(tree, records))
-```
-
-A tree that splits later is scored for:
-
-- Dates in windows of one width, a whole number of them apart, with the first date seen.
-- An `obs_time` that is not part of the way through the window of a date.
-- Steps that are single delays with a density, not a `Resolve`, a `Compete` or a delay that takes whole days, such as a `Poisson`.
-- Delays that are not negative and not much narrower than a window.
-  A standard deviation of 0.2 days or more is enough for a step of a day or longer, with dates known to the day.
-- Delays cut off or shifted by a whole number of windows, as at 8 days but not at 8.3.
-
-Anything else is an error that names the record or the reason.
-`truncated(tree; on = ...)` cannot be used with such a tree.
-Other trees have none of these limits.
-
-The score is right to within `1e-6` a record.
-For a delay with a density that is very steep at zero, such as a `Gamma` with a shape of 0.1, it is right to within `5e-6`.
 
 ## [Follow-up: `obs_time`](@id follow-up)
 

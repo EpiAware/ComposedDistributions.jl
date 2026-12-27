@@ -1,76 +1,6 @@
-@testitem "dates of a tree that splits later match a direct integral" begin
-    using ComposedDistributions, Distributions, Test
-    using ComposedDistributions: group_records
-
-    tree = parallel(
-        :onset_report => LogNormal(1.3, 0.5),
-        :path => sequential(
-            :onset_admit => LogNormal(1.5, 0.5),
-            :after => parallel(
-                :test => LogNormal(0.2, 0.6), :death => LogNormal(2.0, 0.45)
-            )
-        )
-    )
-    # Scores from a separate program: Gauss-Legendre over onset and admission.
-    m = missing
-    scores = [
-        (10, 13, 15, 16, 22) => -6.069000878344,
-        (10, m, 15, 16, 22) => -20.76435925,
-        (10, 13, m, 16, 22) => -5.419689492909,
-        (10, 13, m, 20, m) => -14.183886449,
-        (10, m, m, m, 22) => -39.151448718,
-        (10, 13, 15, m, 22) => -26.07543051,
-        (55, 57, 58, m, m) => -4.3317230833,
-        (54, 57, m, m, m) => -2.510442290521,
-        (58, m, m, m, m) => -0.063614694566,
-        (10, 10, 10, 10, 10) => -41.760658982266,
-    ]
-    keys = (:onset, :report, :admit, :test, :death)
-    row(days) = (; NamedTuple{keys}(days)..., interval = 1.0, obs_time = 60.0)
-    rows = [row(days) for (days, _) in scores]
-    for (r, (_, score)) in zip(rows, scores)
-        groups = group_records(tree, [r])
-        @test @inferred(logpdf(tree, groups)) ≈ score atol = 1.0e-6
-    end
-    total = sum(last, scores)
-    @test logpdf(tree, group_records(tree, rows)) ≈ total atol = 1.0e-6
-
-    # Repeats, counts, other dates and other widths of a day.
-    twice = [rows; rows]
-    @test logpdf(tree, group_records(tree, twice)) ≈ 2total atol = 1.0e-5
-    counted = [(; r..., count = 2) for r in rows]
-    groups = group_records(tree, counted)
-    @test logpdf(tree, groups) ≈ 2total atol = 1.0e-5
-    @test sprint(show, groups) == "RecordGroups(20 records, 10 distinct, " *
-        "9 patterns of missing dates)"
-    later = [
-        map(x -> x === m ? m : x + 100, NamedTuple{keys}(r)) for r in rows
-    ]
-    later = [(; r..., interval = 1.0, obs_time = 160.0) for r in later]
-    @test logpdf(tree, group_records(tree, later)) ≈ total atol = 1.0e-6
-
-    # A column table, and rows whose type allows any of them to be missing.
-    names = Base.keys(first(rows))
-    table = NamedTuple{names}(Tuple([r[k] for r in rows] for k in names))
-    @test logpdf(tree, group_records(tree, table)) ≈ total atol = 1.0e-6
-
-    # Laws of another number type.
-    single = parallel(
-        :onset_report => LogNormal(1.3f0, 0.5f0),
-        :path => sequential(
-            :onset_admit => LogNormal(1.5f0, 0.5f0),
-            :after => parallel(
-                :test => LogNormal(0.2f0, 0.6f0),
-                :death => LogNormal(2.0f0, 0.45f0)
-            )
-        )
-    )
-    @test logpdf(single, group_records(single, rows)) ≈ total rtol = 1.0e-4
-end
-
-@testitem "dates of steps with other densities match a direct integral" begin
+@testitem "dates scored from a plan match a direct integral" begin
     using ComposedDistributions, Distributions, ModifiedDistributions, Test
-    using ComposedDistributions: group_records
+    using ComposedDistributions: RecordGroups, _day_records, _planned_records
 
     # The five-point Gauss rule on `[0, 1]`, on pieces that shrink towards both
     # ends of each interval between two `cuts`.
@@ -90,35 +20,35 @@ end
         end
         return total
     end
-    # Onset on day 0 and an admission `first` after it, with a test and a death
-    # after that. `jumps` are where the density of `first` does.
-    function direct(first, test, death, (admit, tested, died), jumps)
+    # Onset on day 0, an admission `first` after it with a death `death` after
+    # that, and a test `test` after the onset. `jumps` are where the density of
+    # `first` does.
+    function direct((first, death, test), (admit, died, tested), jumps)
         after(d, day, v) = day === missing ? ccdf(d, 60 - v) :
             cdf(d, day + 1 - v) - cdf(d, day - v)
-        stop = min(coalesce(tested, 59), coalesce(died, 59))
-        days = admit === missing ? (0:stop) : (admit:admit)
+        days = admit === missing ? (0:died) : (admit:admit)
         return log(
-            over([0.0; filter(<(1), sort(mod.(jumps, 1))); 1.0]) do u
-                sum(days) do day
+            over([0.0; 1.0]) do u
+                after(test, tested, u) * sum(days) do day
                     # Over the time since onset, which can be close to zero.
                     lo, hi = max(day - u, 0.0), day + 1 - u
                     over([lo; filter(z -> lo < z < hi, jumps); hi]) do t
-                        pdf(first, t) * after(test, tested, u + t) *
-                            after(death, died, u + t)
+                        pdf(first, t) * after(death, died, u + t)
                     end
                 end
             end
         )
     end
-    tree(steps) = sequential(
-        :onset_admit => steps[1],
-        :after => parallel(:test => steps[2], :death => steps[3])
+    tree(laws) = parallel(
+        :path => sequential(:onset_admit => laws[1], :admit_death => laws[2]),
+        :onset_test => laws[3]
     )
     m = missing
-    plain = LogNormal(0.2, 0.6), LogNormal(2.0, 0.45)
+    plain = LogNormal(2.0, 0.45), LogNormal(1.3, 0.5)
     peaks = MixtureModel([Gamma(9.0, 0.2), Gamma(60.0, 0.2)], [0.6, 0.4])
     wide = MixtureModel([LogNormal(1.5, 0.5), Uniform(0.0, 7.0)], [0.7, 0.3])
     steps = [
+        (LogNormal(1.5, 0.5), plain...) => Float64[],
         # A shape below one, for a step and for the one after.
         (Gamma(0.5, 4.0), plain...) => Float64[],
         (Gamma(2.0, 2.0), Gamma(0.7, 3.0), plain[2]) => Float64[],
@@ -127,20 +57,24 @@ end
         (thin(LogNormal(1.5, 0.5), 0.4), plain...) => Float64[],
         (wide, plain...) => [7.0],
         (truncated(LogNormal(1.5, 0.5); upper = 8.0), plain...) => [8.0],
+        (2.0 + Gamma(1.3, 2.0), plain...) => [2.0],
         (shared(:tie, Exponential(4.0)), plain...) => Float64[],
     ]
     # Dates apart, with one or two missing, on one day, and beside a jump.
-    lists = [
-        (m, 7, 9), (4, m, 12), (0, 0, 1), (2, 2, 2), (6, 7, 9), (7, 9, 9),
-    ]
+    lists = [(m, 7, 9), (4, m, m), (0, 0, 1), (2, 2, 2), (6, 7, 9), (7, 9, m)]
     for (laws, jumps) in steps, days in lists
         row = (
-            onset = 0.0, admit = days[1], test = days[2], death = days[3],
+            onset = 0.0, admit = days[1], death = days[2], test = days[3],
             interval = 1.0, obs_time = 60.0,
         )
-        plan = group_records(tree(laws), [row])
-        @test logpdf(tree(laws), plan) ≈ direct(laws..., days, jumps) atol =
-            2.0e-6
+        found = _day_records(tree(laws), [row], [1])
+        groups = RecordGroups((), _planned_records(found, ()))
+        score = logpdf(tree(laws), groups)
+        exact = direct(laws, days, jumps)
+        # A shift of two days makes some impossible, and dates on one day are
+        # very unlikely.
+        atol = days == (0, 0, 1) ? 1.0e-5 : 1.0e-6
+        @test score == exact || isapprox(score, exact; atol)
     end
 end
 
@@ -236,8 +170,8 @@ end
             @test (groups.days === nothing) == (steps == 1 || n < 20)
             steps == 1 && @test only(groups.groups).windows !== nothing
             found = _day_records(tree(x), rows, ones(Int, n))
-            @test all(isnothing, found.gaps)
-            plan = _planned_records(tree(x), found, ()).plan
+            @test all(found.held)
+            plan = _planned_records(found, ()).plan
             chosen(y) = logpdf(tree(y), groups)
             planned(y) = _score_plan(_step_laws(tree(y)), plan)
             alone(y) = sum(r -> logpdf(tree(y), r), rows)
@@ -253,11 +187,13 @@ end
 @testitem "the step laws of a longer tree are inferred" begin
     using ComposedDistributions, Distributions, Test
 
-    after = parallel(
-        :b => LogNormal(1.0, 0.5), :c => LogNormal(1.1, 0.5),
-        :d => shared(:tie, Gamma(2.0)), :e => LogNormal(1.3, 0.5)
+    tree = parallel(
+        :path => sequential(
+            :start_a => LogNormal(0.9, 0.5), :a_b => LogNormal(1.0, 0.5)
+        ),
+        :start_c => LogNormal(1.1, 0.5), :start_d => shared(:tie, Gamma(2.0)),
+        :start_e => LogNormal(1.3, 0.5)
     )
-    tree = sequential(:a => LogNormal(0.9, 0.5), :after => after)
     laws = @inferred ComposedDistributions._step_laws(tree)
     @test laws == (
         LogNormal(0.9, 0.5), LogNormal(1.0, 0.5), LogNormal(1.1, 0.5),
@@ -265,65 +201,36 @@ end
     )
 end
 
-@testitem "what a tree that splits later cannot score is an error" begin
-    using ComposedDistributions, Distributions, ForwardDiff, Test
-    using ComposedDistributions: group_records
+@testitem "dates of a tree that splits after a later event are an error" begin
+    using ComposedDistributions, Distributions, Test
 
-    tree(first) = sequential(
-        :onset_admit => first,
+    tree = sequential(
+        :onset_admit => Gamma(2.0, 2.0),
         :after => parallel(:test => LogNormal(0.2, 0.6), :death => Gamma(2.0))
     )
-    row = (onset = 0.0, admit = 3.0, test = 4.0, death = 9.0, interval = 1.0)
-    good = tree(Gamma(2.0, 2.0))
-    # One record alone.
-    @test_throws "group_records" logpdf(good, row)
-    # Each record that cannot be scored is named, with why.
-    exact = Base.structdiff(row, (; interval = 1.0))
-    others = [
-        exact => "record 2 cannot be, as its dates are not all windows",
-        (; row..., admit = 3.5) => "a whole number of them apart",
-        (; row..., onset = missing) => "its first date is missing",
-        (; row..., death = missing, obs_time = Inf) => "is infinite",
-        (; row..., death = missing, obs_time = 4.5) => "the window of :test",
-        (; row..., interval = 0.5) => "known to 0.5, and others to 1.0",
+    rows = [
+        (onset = 0.0, admit = a, test = a, death = a + d, interval = 1.0)
+            for a in 1.0:5.0 for d in 0.0:4.0
     ]
-    for (other, why) in others
-        @test_throws why group_records(good, [row, other, row])
-    end
-    # The commonest width is the one the others are held to.
-    weekly = (; map(x -> 7x, row)..., interval = 7.0)
-    @test_throws "record 1 cannot be, as its dates are known to 7.0" begin
-        group_records(good, [weekly, row, row])
-    end
-    # A step that the points in a day do not see.
-    unset = uncertain(Gamma(2.0, 2.0); alpha = LogNormal(0.7, 0.2))
-    steps = [
-        Poisson(3.0) => "takes whole values", Normal(3.0, 1.0) => "negative",
-        unset => "still to be set", LogNormal(1.0, 0.03) => "too narrow",
-        MixtureModel([Gamma(2.0), LogNormal(1.0, 0.01)]) => "too narrow",
-        Gamma(0.03, 9.0) => "too narrow",
-        truncated(Gamma(2.0); upper = 8.3) => "through a window",
-        1.0 + Gamma(0.2, 2.0) => "infinite at a time other than zero",
+    groups = ComposedDistributions.group_records(tree, rows)
+    @test_throws "nested Parallel step" logpdf(tree, groups)
+end
+
+@testitem "a branch from another event is an error in a plan too" begin
+    using ComposedDistributions, Distributions, Test
+
+    tree = parallel(:onset_admit => Gamma(2.0), :admit_death => Gamma(3.0))
+    rows = [
+        (onset = 0.0, admit = a, death = a + d, interval = 1.0)
+            for a in 1.0:5.0 for d in 0.0:4.0
     ]
-    for (first, why) in steps
-        groups = group_records(tree(first), [row])
-        @test_throws why logpdf(tree(first), groups)
-        # Records can be grouped by a tree still to be fitted.
-        @test logpdf(good, groups) == logpdf(good, group_records(good, [row]))
-    end
-    @test logpdf(good, group_records(good, [row][1:0])) == 0
-    # A date that is being fitted.
-    fitted(day) = logpdf(good, group_records(good, [(; row..., admit = day)]))
-    @test_throws "windows of one width" ForwardDiff.derivative(fitted, 3.0)
-    # An event before the one it follows cannot happen.
-    early = (; row..., test = 1.0)
-    @test logpdf(good, group_records(good, [early])) == -Inf
-    @test_throws "obs_time" group_records(good, [(; row..., obs_time = 5.0)])
+    groups = ComposedDistributions.group_records(tree, rows)
+    @test_throws "starts at another event" logpdf(tree, groups)
 end
 
 @testitem "a chain is scored from a plan only where its points see" begin
     using ComposedDistributions, Distributions, Random, Test
-    using ComposedDistributions: _plan_gap, group_records
+    using ComposedDistributions: _is_resolved, group_records
 
     # Distinct records of dates known to `width`, with the admission `day` days
     # after onset or one more.
@@ -356,11 +263,22 @@ end
             tree = chain(law, width)
             groups = group_records(tree, rows)
             @test groups.days !== nothing
-            @test (_plan_gap(law, width) === nothing) == (sd > least)
+            @test _is_resolved(law, width) == (sd > least)
             alone = sum(r -> logpdf(tree, r), rows)
             @test logpdf(tree, groups) ≈ alone atol = 1.0e-6 * length(rows)
         end
     end
+
+    # Laws whose values are whole, can be negative, are still to be set, are
+    # partly narrow, have most of their mass at once, or start steeply later.
+    others = (
+        Poisson(3.0), Normal(3.0, 1.0),
+        uncertain(Gamma(2.0, 2.0); alpha = LogNormal(0.7, 0.2)),
+        MixtureModel([LogNormal(1.0, 0.5), LogNormal(1.0, 0.01)]),
+        Gamma(0.03, 9.0), 1.0 + Gamma(0.2, 2.0),
+    )
+    laws = map(ComposedDistributions._as_numbers, others)
+    @test !any(law -> _is_resolved(law, 1.0), laws)
 
     # A shift of a whole week and a cut after two, in weekly dates.
     for (law, day) in (
@@ -368,7 +286,7 @@ end
             truncated(LogNormal(2.0, 0.5); upper = 14.0) => 1,
         )
         rows, tree = dated(7.0, day), chain(law, 7.0)
-        @test _plan_gap(law, 7.0) === nothing
+        @test _is_resolved(law, 7.0)
         @test logpdf(tree, group_records(tree, rows)) ≈
             sum(r -> logpdf(tree, r), rows) atol = 1.0e-6 * length(rows)
     end

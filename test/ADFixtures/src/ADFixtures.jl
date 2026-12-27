@@ -1791,39 +1791,37 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
     )
 
-    # Dates known to the day, scored from a plan, with every number fitted. The
-    # tree splits after admission, whose date may be missing.
-    dated = [
-        (3, 4, 9, 40), (5, 6, 12, 40), (missing, 7, 9, 40),
-        (4, missing, 12, 40), (0, 0, 1, 40), (6, 7, missing, 20),
-        (missing, missing, missing, 6), (7, 8, 8, 40),
+    # Dates known to the day, scored from a plan, with every number fitted. An
+    # admission, which may be missing, leads to a death, and a test follows the
+    # onset too.
+    dated_rows = [
+        (;
+            onset = 0.0, admit = a % 4 == 3 ? missing : a,
+            death = d == 3 ? missing : a + d, test = missing_test ? missing : a,
+            interval = 1.0, obs_time = 20.0 + a,
+        ) for a in 0:7 for d in 0:3 for missing_test in (false, true)
     ]
-    dated_rows = map(dated) do (admit, tested, death, obs_time)
-        (; onset = 0.0, admit, test = tested, death, interval = 1.0, obs_time)
-    end
-    after_admission(θ) = parallel(
-        :test => Gamma(θ[3], θ[4]), :death => LogNormal(θ[5], θ[6])
-    )
-    split_later(θ) = sequential(
-        :onset_admit => LogNormal(θ[1], θ[2]), :after => after_admission(θ)
-    )
-    # Its density jumps at a fitted time, on a whole day.
-    cut_later(θ) = sequential(
-        :onset_admit => truncated(LogNormal(θ[1], θ[2]); upper = θ[7]),
-        :after => after_admission(θ)
-    )
-    # A date that may be wrong.
-    mixed_later(θ) = sequential(
-        :onset_admit => MixtureModel(
-            [LogNormal(θ[1], θ[2]), LogNormal(θ[7], 1.0)], [1 - θ[8], θ[8]]
+    dated_tree(first, θ) = parallel(
+        :path => sequential(
+            :onset_admit => first, :admit_death => Gamma(θ[3], θ[4])
         ),
-        :after => after_admission(θ)
+        :onset_test => LogNormal(θ[5], θ[6])
+    )
+    plain_dates(θ) = dated_tree(LogNormal(θ[1], θ[2]), θ)
+    # Its density jumps at a fitted time, on a whole day.
+    cut_dates(θ) =
+        dated_tree(truncated(LogNormal(θ[1], θ[2]); upper = θ[7]), θ)
+    # A date that may be wrong.
+    mixed_dates(θ) = dated_tree(
+        MixtureModel(
+            [LogNormal(θ[1], θ[2]), LogNormal(θ[7], 1.0)], [1 - θ[8], θ[8]]
+        ), θ
     )
     delays = [1.5, 0.5, 1.5, 1.0, 1.6, 0.5]
     for (name, tree, θ) in (
-            ("a split after a later event", split_later, delays),
-            ("a step cut at a fitted time", cut_later, [delays; 8.0]),
-            ("a mixture for a later event", mixed_later, [delays; 2.0; 0.2]),
+            ("two branches", plain_dates, delays),
+            ("a step cut at a fitted time", cut_dates, [delays; 8.0]),
+            ("a mixture", mixed_dates, [delays; 2.0; 0.2]),
         )
         planned = ComposedDistributions.group_records(tree(θ), dated_rows)
         _push!(
@@ -1852,7 +1850,11 @@ function replay_points()
             [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 9.0],
             [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 30.0],
         ],
-        "Dates scored from a plan logpdf, a mixture for a later event" => [
+        # Too narrow for the plan, which scores one record at a time then.
+        "Dates scored from a plan logpdf, two branches" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9], [1.4, 0.05, 1.5, 1.0, 1.6, 0.5],
+        ],
+        "Dates scored from a plan logpdf, a mixture" => [
             [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 1.0, 0.5],
             [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 2.5, 0.05],
         ],

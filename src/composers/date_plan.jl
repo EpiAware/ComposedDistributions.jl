@@ -14,25 +14,25 @@
 # The plan holds only what the records say, so nothing in it is differentiated.
 #
 # The points are fixed, so a plan is only for delays that they resolve.
-# `_plan_gap` is the rule for that.
+# `_is_resolved` is the rule for that.
 #
-# For example, take an onset, then an admission, then a test and a death, with
-# the records
+# For example, take a chain of an onset, an admission and a death, with the
+# records
 #
-#     onset 0, admission 2, test 3, death 9
-#     onset 4, admission 6, test 7, death 13
-#     onset 0, admission 1, test 2, death missing
+#     onset 0, admission 2, death 9
+#     onset 4, admission 6, death 13
+#     onset 0, admission 1, death missing
 #
-# The admission has two states: "test 1 day later and death 7 later", which the
-# first two records share, and "test 1 day later and no death by follow-up".
-# Each has a factor for the test and one for the death. The onset has two states
-# as well, each with one factor of one term: 2 days to the first state of the
-# admission, or 1 day to the second. Two people are in the first state of the
-# onset and one is in the second. A missing admission would give its factor a
-# term for each day the admission could be.
+# The admission has two states: "death 7 days later", which the first two
+# records share, and "no death by follow-up". The onset has two as well: "2 days
+# to the first state of the admission", which two people are in, and "1 day to
+# the second". Each of these states is a factor of one term. A missing admission
+# would give its factor a term for each day the admission could be, and a tree
+# whose branches start at the onset gives the onset a factor for each branch.
 
-# The points in a day. With 24 a score is within 1e-6 a record, also when all of
-# a record's dates are on one day; 12 take half the time, and are not.
+# The points in a day. With 24 a score is within 1e-6 a record, or 1e-5 for a
+# very unlikely one with all its dates on one day. 12 take half the time, and are
+# not.
 const _DAY_POINTS = 24
 
 # --- the plan ----------------------------------------------------------------
@@ -77,45 +77,22 @@ struct _DayRecord
 end
 const _NO_DAY = typemin(Int)
 
-# The event each event of a tree follows, in the order of `_flat_event_names`,
-# or `nothing` when some step is not one a plan holds. Read from the type.
-function _events_before(::Type{T}) where {T}
-    T <: Union{Sequential, Parallel} || return nothing
+# The event each event of a tree follows, in the order of `_flat_event_names`.
+# The tree is a chain of delays, or branches from its first event that are each a
+# delay or such a chain, and others give `nothing`. Read from the type.
+_events_before(::Type) = nothing
+function _events_before(::Type{T}) where {T <: Union{Sequential, Parallel}}
     before = [0]
-    _add_events!(before, T, 1) === nothing && return nothing
+    for B in (T <: Parallel ? _child_types(T) : (T,))
+        from = 1
+        for C in (B <: Sequential ? _child_types(B) : (B,))
+            C <: Union{AbstractComposedDistribution, FromEvent, Varying} &&
+                return nothing
+            push!(before, from)
+            from = length(before)
+        end
+    end
     return before
-end
-# These return the event a following step starts from, `_SEVERAL` when there is
-# no one such event, or `nothing` when the tree has no plan.
-const _SEVERAL = 0
-function _add_events!(before, ::Type{T}, from) where {T}
-    from == _SEVERAL && return nothing
-    T <: Union{AbstractComposedDistribution, FromEvent, Varying} &&
-        return nothing
-    push!(before, from)
-    return length(before)
-end
-function _add_events!(before, ::Type{T}, from) where {T <: Sequential}
-    for C in _child_types(T)
-        from = _add_events!(before, C, from)
-        from === nothing && return nothing
-    end
-    return from
-end
-function _add_events!(before, ::Type{T}, from) where {T <: Parallel}
-    from == _SEVERAL && return nothing
-    for C in _child_types(T)
-        _add_events!(before, C, from) === nothing && return nothing
-    end
-    return _SEVERAL
-end
-
-# A tree with a split after an event other than its first, which only a plan
-# scores.
-function _splits_later(::Type{T}) where {T}
-    before = _events_before(T)
-    before === nothing && return false
-    return any(e -> e > 1 && count(==(e), before) > 1, before)
 end
 
 # A record whose type does not say which fields are missing, without its count.
@@ -131,14 +108,16 @@ function _count_of(@nospecialize(record))
     return _checked_count(getfield(record, :count))
 end
 
-# `record` in whole days, and the width of a day, or why a plan cannot hold it.
+# `record` in whole days, and the width of a day, or `nothing` when a plan
+# cannot hold it: its dates have to be known to one width, a whole number of
+# them apart.
 function _day_record(
         tree::Union{Sequential, Parallel}, @nospecialize(record)
     )
     names = _flat_event_names(tree)
     row = _loose(record)
     _is_event_record(Val(names), Val(_value_names(tree)), typeof(row)) ||
-        return "it does not hold the dates of the tree's events"
+        return nothing
     size = get(row, :interval, missing)
     seen = Any[
         _event_obs(
@@ -147,26 +126,21 @@ function _day_record(
         ) for e in names
     ]
     D = _follow_up(row)
-    D isa Union{Nothing, Float64} || return "its `obs_time` is not a number"
-    first(seen) isa _Unseen && return "its first date is missing"
-    uneven = "its dates are not all windows of one width, a whole number of " *
-        "them apart"
-    first(seen) isa _Window{Float64} || return uneven
+    D isa Union{Nothing, Float64} || return nothing
+    first(seen) isa _Window{Float64} || return nothing
     start, width = first(seen).lo, first(seen).hi - first(seen).lo
-    isfinite(start) && isfinite(width) || return uneven
+    isfinite(start) && isfinite(width) || return nothing
     follow_up = D === nothing ? NaN : (D - start) / width
-    isinf(follow_up) && return "its `obs_time` is infinite; leave it out"
+    isinf(follow_up) && return nothing
     days = Int[]
-    for (e, o) in zip(names, seen)
+    for o in seen
         day = _whole_days(o, start, width)
-        day === nothing && return uneven
+        day === nothing && return nothing
         push!(days, day)
         day == _NO_DAY && continue
         _check_follow_up((o,), D)
         # What follows then has a corner between the points of the day.
-        day + _SAME_DAY < follow_up < day + 1 - _SAME_DAY &&
-            return "its `obs_time` is part of the way through the window of " *
-            "$(repr(e))"
+        day + _SAME_DAY < follow_up < day + 1 - _SAME_DAY && return nothing
     end
     return width, _DayRecord(days, follow_up)
 end
@@ -365,9 +339,6 @@ _law_scale(d::_Mixed) = minimum(map(_law_scale, d.parts))
 # `days`, a column for each of its `last_days` and `waits`, and then the log of
 # the scale of each of those. The scales keep far tails from underflowing.
 function _step_values(law, width, step::_StepDays)
-    # A compiled tape comes here again with other parameters.
-    gap = _plan_gap(law, width)
-    gap === nothing || _throw_no_plan(gap)
     N, points = _DAY_POINTS, _DAY_RULE.points
     (; days, last_days, waits) = step
     log_density(x) = logpdf_ad_safe(law, width * x) + log(width)
@@ -631,11 +602,9 @@ function _score_plan(laws::Tuple, plan::_DatePlan)
         )
     end
     T = promote_type(map(eltype, values)...)
-    return _run_plan_as(T, values, plan)
+    return _run_plan(map(v -> convert(Vector{T}, v), values), plan)
 end
-# ReverseDiff has a method of this, and Mooncake and Enzyme rules for the next.
-_run_plan_as(::Type{T}, values, plan) where {T} =
-    _run_plan(map(v -> convert(Vector{T}, v), values), plan)
+# Mooncake and Enzyme have rules for `_run_plan`, and ForwardDiff a method.
 _run_plan(values::Tuple, plan::_DatePlan) = first(_plan_score(values, plan))
 function _plan_score(values, plan::_DatePlan)
     states, scales, factors, tops = _state_values(plan, values)
@@ -718,10 +687,9 @@ end
 # --- planned records of a tree -----------------------------------------------
 
 # The records of a tree that a plan holds. `groups` are the same records in the
-# form that scores one at a time, for a law the plan is not right for. A tree
-# that splits `later` has none, as only a plan scores it. The numbers are
-# for `show`.
-struct _DayRecords{later, G <: Tuple}
+# form that scores one at a time, for a law the plan is not right for. The
+# numbers are for `show`.
+struct _DayRecords{G <: Tuple}
     plan::_DatePlan
     groups::G
     n_people::Int
@@ -729,9 +697,9 @@ struct _DayRecords{later, G <: Tuple}
     n_patterns::Int
 end
 
-# The distinct records of dates in whole days among `records`, and how many
-# people have each. `gaps` says why a record is not one of them, or is `nothing`
-# for one that is. A table can mix widths of a day, and the commonest is taken.
+# The distinct records of dates in whole days among `records`, how many people
+# have each, and which of `records` are held; or `nothing` when none are. A
+# table can mix widths of a day, and the commonest is taken.
 _day_records(tree, records, counts) = nothing
 function _day_records(
         tree::Union{Sequential, Parallel}, records, counts
@@ -739,35 +707,29 @@ function _day_records(
     before = _events_before(typeof(tree))
     before === nothing && return nothing
     found = Any[_day_record(tree, record) for record in records]
-    widths = Float64[first(f) for f in found if !(f isa String)]
-    width = isempty(widths) ? NaN : _commonest(widths)
-    gaps = Union{Nothing, String}[
-        f isa String ? f : first(f) ≈ width ? nothing :
-            "its dates are known to $(first(f)), and others to $width"
-            for f in found
-    ]
+    widths = Float64[first(f) for f in found if f !== nothing]
+    isempty(widths) && return nothing
+    width = argmax(w -> count(≈(w), widths), unique(widths))
+    held = Bool[f !== nothing && first(f) ≈ width for f in found]
     people = Dict{Tuple{Vector{Int}, Float64}, Int}()
-    for i in findall(isnothing, gaps)
+    for i in findall(held)
         (; days, follow_up) = last(found[i])
         key = (days, follow_up)
         people[key] = get(people, key, 0) + counts[i]
     end
     distinct = sort!(collect(keys(people)); lt = isless)
     return (;
-        gaps, before, width, records = [_DayRecord(d...) for d in distinct],
+        held, before, width, records = [_DayRecord(d...) for d in distinct],
         counts = [people[d] for d in distinct],
     )
 end
-_commonest(widths) = argmax(w -> count(≈(w), widths), unique(widths))
 
 # The plan of those records. `groups` are the same ones, scored one at a time.
-function _planned_records(tree, found, groups)
+function _planned_records(found, groups)
     (; before, records, counts, width) = found
     plan = _date_plan(before, records, counts, width)
     patterns = length(unique(map(r -> r.days .== _NO_DAY, records)))
-    return _DayRecords{_splits_later(typeof(tree)), typeof(groups)}(
-        plan, groups, sum(counts), length(records), patterns
-    )
+    return _DayRecords(plan, groups, sum(counts), length(records), patterns)
 end
 
 # The laws of a tree's steps, in the order of the events they lead to.
@@ -792,64 +754,41 @@ function _add_laws!(
     return nothing
 end
 
-# Why a plan is not right for a law's step, or `nothing` when it is. The points
-# in a day see a density that changes over `_RESOLVED` of a day or more, and
-# they crowd to the ends of a day, so they see a jump after a whole number of
-# days and a density that is infinite at zero.
-function _plan_gap(law, width)
-    law isa Union{Uncertain, Varying} &&
-        return "has a parameter or covariate still to be set"
-    _has_density(law) || return "takes whole values"
+# Whether a plan is right for a law's step. The points in a day see a density
+# that changes over `_RESOLVED` of a day or more, and they crowd to the ends of
+# a day, so they see a jump after a whole number of days and a density that is
+# infinite at zero.
+function _is_resolved(law, width)
+    law isa Union{Uncertain, Varying} && return false
     plain = _plain(law)
-    _shortest(plain) >= 0 || return "can be negative"
+    _has_density(plain) && _shortest(plain) >= 0 || return false
     steep = _is_steep(plain)
+    all(p -> !_is_steep(p) || _shortest(p) == 0, _parts(plain)) || return false
     # A density that is infinite at zero is not smooth on the next day either.
-    _all_parts(plain) do part
-        !_is_steep(part) || _shortest(part) == 0
-    end || return "has a density that is infinite at a time other than zero"
     whole = _over_jumps(true, plain) do so_far, edge
         n = edge / width
         so_far && _is_whole(n) && n > (steep ? 1.5 : 0.5)
     end
-    whole || return "has a density that jumps part of the way " *
-        "through a window"
     # A shape close to zero has much of its mass right after the start.
-    resolved = _law_scale(plain) >= _RESOLVED * width &&
+    return whole && _law_scale(plain) >= _RESOLVED * width &&
         cdf(plain, _SAME_DAY * width) < _AT_ONCE
-    return resolved ? nothing :
-        "is too narrow for the windows of its dates"
 end
-_all_parts(f::F, law) where {F} = f(law)
-_all_parts(f::F, law::_Mixed) where {F} = all(map(f, law.parts))
+_parts(law) = (law,)
+_parts(law::_Mixed) = law.parts
 const _RESOLVED = 0.15
 const _AT_ONCE = 0.15
 
-function _sum_days(tree, days::_DayRecords{later}) where {later}
+# A sampler can try a delay that the plan is not right for, so the records are
+# then scored one at a time. A compiled tape chooses again on every replay.
+_sum_days(tree, days::_DayRecords) = _chosen_again(_sum_days_now, tree, days)
+function _sum_days_now(tree, days::_DayRecords)
+    tree isa Parallel &&
+        _check_parallel_branches(tree, first(_flat_event_names(tree)))
     laws = _step_laws(tree)
-    gaps = map(law -> _plan_gap(law, days.plan.width), laws)
-    if all(isnothing, gaps)
-        # How many parts a mixture has is not in its type, so the type of its
-        # score is given.
-        T = _score_type(typeof(tree))
-        return convert(T, _score_plan(laws, days.plan))::T
-    end
-    later && _throw_no_plan(first(filter(!isnothing, gaps)))
-    return _sum_groups(tree, days.groups)
-end
-@noinline function _throw_no_plan(gap)
-    throw(
-        ArgumentError(
-            "these records are scored from points within the window of " *
-                "each date, and a step of the tree $gap"
-        )
-    )
-end
-@noinline function _throw_not_held(row, gap)
-    throw(
-        ArgumentError(
-            "a tree that splits after a later event is scored for dates " *
-                "known to one width, with the first of them seen; record " *
-                "$row cannot be, as $gap"
-        )
-    )
+    resolved = all(map(law -> _is_resolved(law, days.plan.width), laws))
+    resolved || return _sum_groups(tree, days.groups)
+    # How many parts a mixture has is not in its type, so the type of its score
+    # is given.
+    T = _score_type(typeof(tree))
+    return convert(T, _score_plan(laws, days.plan))::T
 end

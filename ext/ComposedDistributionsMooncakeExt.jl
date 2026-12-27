@@ -51,7 +51,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch, _count_cutoff,
-    _plan_gap, _run_plan, _plan_gradient, _DatePlan
+    _is_resolved, _run_plan, _plan_gradient, _DatePlan
 using Distributions: DiscreteUnivariateDistribution
 using Mooncake: Mooncake
 
@@ -253,7 +253,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 
 # Whether a law is scored from a plan is read from its support.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_plan_gap), Any, Any,
+    typeof(_is_resolved), Any, Any,
 }
 
 # The score of a plan, whose gradient is worked out by `_plan_gradient`.

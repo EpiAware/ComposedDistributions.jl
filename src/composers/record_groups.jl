@@ -73,21 +73,13 @@ See also: [`RecordGroups`](@ref), [`since_first_event`](@ref),
 function group_records(tree, records::AbstractVector{<:NamedTuple})
     all_times = Int[_count_of(record) for record in records]
     rows, times = records[all_times .> 0], all_times[all_times .> 0]
-    isempty(rows) && return RecordGroups(())
     found = _day_records(tree, rows, times)
-    # A tree that only a plan scores needs no other form of its records.
-    if found !== nothing && _splits_later(typeof(tree))
-        i = findfirst(!isnothing, found.gaps)
-        i === nothing ||
-            _throw_not_held(findall(>(0), all_times)[i], found.gaps[i])
-        return RecordGroups((), _planned_records(tree, found, ()))
-    end
-    planned = found !== nothing && _takes_plan(found)
-    planned || return RecordGroups(_typed_groups(tree, rows, times))
-    held = map(isnothing, found.gaps)
+    found !== nothing && _takes_plan(found) ||
+        return RecordGroups(_typed_groups(tree, rows, times))
+    held = found.held
     others = _typed_groups(tree, rows[held], times[held])
     rest = _typed_groups(tree, rows[.!held], times[.!held])
-    return RecordGroups(rest, _planned_records(tree, found, others))
+    return RecordGroups(rest, _planned_records(found, others))
 end
 
 # There are three ways to score grouped records. This is where one is chosen.
@@ -101,15 +93,13 @@ end
 # - One record at a time (`event_records.jl`), for the rest: exact times,
 #   outcomes, truncated trees, and few records.
 #
-# A tree that splits after an event other than its first has only the plan. For
-# others a plan is used from `_PLANNED_RECORDS` distinct records. A gradient in
-# reverse is then 2 to 6 times faster, and the lead grows from there. A score,
-# or a gradient in ForwardDiff, can be up to 0.5 ms slower until there are about
-# 40 records, or 200 for a chain of two steps.
+# A plan is used from `_PLANNED_RECORDS` distinct records. A gradient in reverse
+# is then 2 to 6 times faster, and the lead grows from there. A score, or a
+# gradient in ForwardDiff, can be up to 0.5 ms slower until there are about 40
+# records, or 200 for a chain of two steps.
 #
-# A plan can still pass its records on, one at a time, when it is scored, as the
-# laws are known only then. It does so for a law its points do not resolve
-# (`_plan_gap`), such as one much narrower than a day.
+# A plan still passes its records on, one at a time, when a law is one that its
+# points do not resolve (`_is_resolved`), such as one much narrower than a day.
 const _PLANNED_RECORDS = 20
 _takes_plan(found) = length(found.records) >= _PLANNED_RECORDS &&
     length(first(found.records).days) > 2
