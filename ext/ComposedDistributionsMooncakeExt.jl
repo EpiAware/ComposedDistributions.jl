@@ -32,7 +32,7 @@ wrong gradient.
 module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
-    _check_parallel_branches, Sequential, Parallel, Compete,
+    _check_flat_chain, _check_parallel_branches, Sequential, Parallel, Compete,
     _hazard_bounds, _hazard_panel_breaks, _hazard_starts, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep,
     _cut_window, _panel_edges, _deep_quantile, _deep_start,
@@ -228,6 +228,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_parallel_branches), Parallel, Symbol,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_flat_chain), Sequential,
 }
 
 # Which delays lie between two events is found by their names.

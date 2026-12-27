@@ -119,20 +119,23 @@ end
 
 # The reach of each event from the events before it, and from those after it.
 # Without an observed event after it, the last observed event is held by the
-# follow-up time, by which the next one had not happened.
+# follow-up time, by which the next one had not happened. Where the last event
+# has branches after it, `ending` is what they say about when it was.
 function _reach_forward(::Type{T}, obs::Tuple, steps::Tuple, r) where {T}
     here = first(obs) isa _Unseen ? r : _reach_at(T, first(obs))
     isempty(steps) && return (r,)
     next = _step_reach(here, first(steps), 1)
     return (r, _reach_forward(T, Base.tail(obs), Base.tail(steps), next)...)
 end
-function _reach_back(::Type{T}, obs::Tuple, steps::Tuple, D) where {T}
-    isempty(steps) && return (_no_reach(T),)
-    later = _reach_back(T, Base.tail(obs), Base.tail(steps), D)
+function _reach_back(
+        ::Type{T}, obs::Tuple, steps::Tuple, D, ending = nothing
+    ) where {T}
+    isempty(steps) && return (something(ending, _no_reach(T)),)
+    later = _reach_back(T, Base.tail(obs), Base.tail(steps), D, ending)
     o = obs[2]
     from = if !(o isa _Unseen)
         _reach_at(T, o)
-    elseif _all_unseen(Base.tail(obs))
+    elseif ending === nothing && _all_unseen(Base.tail(obs))
         D === nothing ? _no_reach(T) : _reach_from(T, D, Inf)
     else
         first(later)
@@ -224,9 +227,10 @@ function _panel_nodes(edges::Vector{Float64}, kinks::Tuple)
     return us, ws
 end
 
-# A window with its nodes placed by the events around it.
+# A window with its nodes placed by the events around it. One that has nodes, as
+# branches share the event they start at, keeps them.
 _with_panels(o, reaches::Tuple) = o
-function _with_panels(o::_Window, reaches::Tuple)
+function _with_panels(o::_Window{<:Any, Nothing}, reaches::Tuple)
     kinks = _all_kinks(reaches)
     a, b = _cut_window(o.lo, o.hi, reaches)
     moving = (o.lo, o.hi, kinks...)
@@ -249,7 +253,7 @@ end
 
 # The log-likelihood `f(obs)` of a chain's events, with the nodes of each window
 # placed.
-function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
+function _on_mesh(f::F, steps::Tuple, obs::Tuple, D, ::Nothing) where {F}
     opened = _open_hidden(obs, steps)
     noded = _needing_nodes(opened, D)
     _none_needed(noded) && return f(opened)
@@ -261,6 +265,52 @@ function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
             opened, noded, before, after, (nothing, steps...),
             (steps..., nothing)
         )
+    )
+end
+# The same where branches start at the last event, which is integrated over with
+# them. It can be missing, as an event between two others can.
+function _on_mesh(f::F, steps::Tuple, obs::Tuple, D, fork) where {F}
+    seen = Base.front(obs)
+    node = last(obs)
+    if node isa _Unseen
+        _all_unseen(seen) && _throw_unseen_origin()
+        beside = map(b -> b isa Sequential ? b.components[1] : b, fork.branches)
+        _any_points((last(steps), beside...)) &&
+            _throw_hidden_step("whole-valued")
+        node = _Window(-Inf, Inf)
+    end
+    ends = _branch_reaches(fork.branches, node, fork.rest, D)
+    T = promote_type(_reach_type(steps, obs, D), map(_reach_number, ends)...)
+    before = _reach_forward(T, obs, steps, _no_reach(T))
+    after = _reach_back(T, obs, steps, D, _nearest_reach(T, ends))
+    opened = Base.front(_open_hidden((seen..., node), steps))
+    placed = _place_nodes(
+        opened, Base.front(_needing_nodes((opened..., node), D)),
+        Base.front(before), Base.front(after),
+        (nothing, Base.front(steps)...), steps
+    )
+    reaches = (_with_jumps(last(before), last(steps), 1), ends...)
+    meshed = _with_panels(node, reaches)
+    return f((placed..., last(obs) isa _Unseen ? _closed(meshed) : meshed))
+end
+# A window with no ends of its own, given those of its panels, as what follows
+# is timed from them.
+function _closed(o)
+    us, ws = o.mesh
+    x, w = first(_PANEL_RULE.nodes), first(_PANEL_RULE.weights)
+    lo = first(us) - (1 + x) * first(ws) / w
+    return _Window(lo, last(us) + (1 + x) * last(ws) / w, o.mesh)
+end
+_reach_number(::_Reach{T}) where {T} = T
+# Of what several branches say about when they started, the one that needs it to
+# be earliest.
+_nearest_reach(::Type, ::Tuple{}) = nothing
+function _nearest_reach(::Type{T}, ends::Tuple) where {T}
+    latest(r) = isnan(r.hi) ? Inf : _break_value(r.hi)
+    r = argmin(latest, ends)
+    return _Reach{T, NTuple{2, T}}(
+        r.lo, r.hi, r.lo_far, r.hi_far, _narrowest(ends),
+        any(r -> r.steep, ends), (r.lo, r.hi)
     )
 end
 _none_needed(noded::Tuple) = false
