@@ -1881,7 +1881,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     unseen = (onset = 0.0, admit = m, death = 11.0)
     function hard_dates(θ)
         narrow, wide = LogNormal(1.5, θ[1]), LogNormal(2.0, θ[2])
-        mixed = MixtureModel([narrow, LogNormal(1.4, θ[2])], [θ[3], 1 - θ[3]])
+        mixed = MixtureModel(
+            [narrow, LogNormal(1.4, θ[2])], [θ[3], 1 - θ[3]]
+        )
         chain(steps...) = sequential(
             map(=>, (:onset_admit, :admit_death), steps)...
         )
