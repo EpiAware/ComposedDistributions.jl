@@ -600,10 +600,11 @@ end
 # The log-likelihood of events `obs` linked in order by `steps` (step `k` runs
 # from event `k` to event `k + 1`), with follow-up time `D` (`nothing` for
 # none).
-function _anchored_loglik(steps::Tuple, obs::Tuple, D)
+function _anchored_loglik(steps::Tuple, obs::Tuple, D, fork = nothing)
     _check_follow_up(obs, D)
-    return _on_mesh(steps, _close_windows(obs, _until(D, steps)), D) do placed
-        _from_tail(placed, steps, D, nothing, _Total())
+    closed = _close_windows(obs, _until(D, steps))
+    return _on_mesh(steps, closed, D, fork) do placed
+        _from_end(placed, steps, D, fork, _Total())
     end
 end
 
@@ -614,13 +615,22 @@ struct _AtFirst end
 
 # The message at the first event of a branch: the branch's events `obs` (the
 # shared origin first) linked by `steps`.
-function _message_to_first(steps::Tuple, obs::Tuple, D)
+function _message_to_first(steps::Tuple, obs::Tuple, D, fork = nothing)
     _check_follow_up(obs, D)
-    # The first event is shared with other branches, so its nodes are kept.
-    return _on_mesh(steps, _close_windows(obs, _until(D, steps)), D) do placed
-        shared = (first(obs), Base.tail(placed)...)
-        _from_tail(shared, steps, D, nothing, _AtFirst())
+    until = _until(D, steps)
+    closed = map(o -> _close_window(o, until), obs)
+    return _on_mesh(steps, closed, D, fork) do placed
+        _from_end(placed, steps, D, fork, _AtFirst())
     end
+end
+
+# From the last event, or from the one that branches start at, whose message is
+# the product of theirs.
+_from_end(obs::Tuple, steps::Tuple, D, ::Nothing, fin) =
+    _from_tail(obs, steps, D, nothing, fin)
+function _from_end(obs::Tuple, steps::Tuple, D, fork, fin)
+    m = _branch_messages(fork.branches, last(obs), fork.rest, D)
+    return _back(Base.front(obs), steps, last(obs), m, (), fin)
 end
 
 # Before the last anchor is reached: a trailing missing event drops its step,
@@ -684,6 +694,22 @@ function _chain_event_logpdf(d::Sequential, node::AbstractOneOf, obs::Tuple, D)
     return _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D)
 end
 
+# A chain whose last step is a Parallel tree, whose branches start at the event
+# before it.
+function _chain_event_logpdf(d::Sequential, ::Parallel, obs::Tuple, D)
+    path = _forked_path(d, obs, D)
+    return _anchored_loglik(path.steps, path.obs, path.D, path.fork)
+end
+function _forked_path(d::Sequential, obs::Tuple, D)
+    leaves = Base.front(Tuple(d.components))
+    branches = Tuple(last(d.components).components)
+    chain_obs, rest = _split_block(obs, Val(length(leaves) + 1))
+    # Nothing is known of the branches when they are not seen to have started.
+    last(chain_obs) isa _Unseen && _all_unseen(rest) &&
+        return _path(leaves, chain_obs, D)
+    return _path(leaves, chain_obs, D, nothing, (; branches, rest))
+end
+
 # The first `N` of a tuple, and the rest.
 function _split_block(xs::Tuple, ::Val{N}) where {N}
     return ntuple(i -> xs[i], Val(N)),
@@ -714,8 +740,10 @@ end
 
 # What a record says about a run of steps from one event: the `steps`, the
 # observations `obs` they link, the follow-up time and, when the run is known
-# to end with no event, the log of that outcome's probability.
-_path(steps, obs, D, logp = nothing) = (; steps, obs, D, logp)
+# to end with no event, the log of that outcome's probability. Where branches
+# start at the last event, `fork` holds them and the observations of theirs.
+_path(steps, obs, D, logp = nothing, fork = nothing) =
+    (; steps, obs, D, logp, fork)
 _add_log(total, ::Nothing) = total
 _add_log(total, logp::Real) = total + logp
 
@@ -731,11 +759,24 @@ function _outcome_path(
     return _path((leaves..., law), (chain_obs..., outcome_obs[i]), D)
 end
 
-# A chain of leaves, optionally ending in a terminal Resolve or Compete, is
-# scored by event times here; any other nested node is not.
+# A chain of leaves, optionally ending in a terminal Resolve or Compete or in
+# branches, is scored by event times here; any other nested node is not.
 # Both checks take the steps one by one, so that they are settled by the types
 # and a gradient does not pay for them.
-_check_flat_chain(d::Sequential) = _check_flat_steps(Tuple(d.components))
+function _check_flat_chain(d::Sequential)
+    steps = Tuple(d.components)
+    last(steps) isa Parallel && length(steps) > 1 ||
+        return _check_flat_steps(steps)
+    # A leaf in place of the branches, which are checked by themselves.
+    _check_flat_steps((Base.front(steps)..., NoEvent()))
+    event = _event_after(component_names(d)[length(steps) - 1])
+    return _check_parallel_branches(last(steps), event)
+end
+# The event a step leads to, by its name.
+function _event_after(name::Symbol)
+    split = _split_edge_name(name)
+    return split === nothing ? name : last(split)
+end
 _check_flat_steps(::Tuple{}) = nothing
 function _check_flat_steps(steps::Tuple)
     c, later = first(steps), Base.tail(steps)
@@ -799,6 +840,7 @@ end
 end
 
 function _parallel_loglik(branches::Tuple, obs::Tuple, D)
+    _check_first_window(obs)
     rest = Base.tail(obs)
     reaches = _branch_reaches(branches, first(obs), rest, D)
     origin = _with_panels(first(obs), reaches)
@@ -812,7 +854,7 @@ function _branch_reaches(branches::Tuple, origin, rest::Tuple, D)
     block, others = _split_block(rest, Val(_branch_nevents(b)))
     path = _branch_path(b, origin, block, D)
     return (
-        _first_reach(path.steps, path.obs, path.D),
+        _first_reach(path.steps, path.obs, path.D, path.fork),
         _branch_reaches(Base.tail(branches), origin, others, D)...,
     )
 end
@@ -828,6 +870,7 @@ function _branch_path(b::Sequential, origin, block::Tuple, D)
     return _chain_path(b, b.components[end], (origin, block...), D)
 end
 _chain_path(b, last, obs::Tuple, D) = _path(Tuple(b.components), obs, D)
+_chain_path(b, ::Parallel, obs::Tuple, D) = _forked_path(b, obs, D)
 function _chain_path(b, node::AbstractOneOf, obs::Tuple, D)
     leaves = Base.front(Tuple(b.components))
     chain_obs, outcome_obs = _split_block(obs, Val(length(leaves) + 1))
@@ -837,9 +880,15 @@ function _chain_path(b, node::AbstractOneOf, obs::Tuple, D)
 end
 
 # What the events after the first say about when it was.
-_first_reach(::Tuple{}, obs::Tuple, D) = _no_reach(Float64)
-function _first_reach(steps::Tuple, obs::Tuple, D)
+_first_reach(::Tuple{}, obs::Tuple, D, fork) = _no_reach(Float64)
+function _first_reach(steps::Tuple, obs::Tuple, D, ::Nothing)
     reach = first(_reach_back(_reach_type(steps, obs, D), obs, steps, D))
+    return _with_jumps(reach, first(steps), -1)
+end
+function _first_reach(steps::Tuple, obs::Tuple, D, fork)
+    ends = _branch_reaches(fork.branches, last(obs), fork.rest, D)
+    T = promote_type(_reach_type(steps, obs, D), map(_reach_number, ends)...)
+    reach = first(_reach_back(T, obs, steps, D, _nearest_reach(T, ends)))
     return _with_jumps(reach, first(steps), -1)
 end
 
@@ -849,7 +898,7 @@ function _branch_messages(branches::Tuple, origin, rest::Tuple, D)
     b = first(branches)
     block, others = _split_block(rest, Val(_branch_nevents(b)))
     path = _branch_path(b, origin, block, D)
-    m = _message_to_first(path.steps, path.obs, path.D)
+    m = _message_to_first(path.steps, path.obs, path.D, path.fork)
     return _combine(
         _combine(m, _log_message(path.logp)),
         _branch_messages(Base.tail(branches), origin, others, D)
@@ -860,7 +909,8 @@ _log_message(logp::Real) = logp
 
 _branch_nevents(b) = 1
 _branch_nevents(b::AbstractOneOf) = length(b.delays)
-_branch_nevents(b::Sequential) = sum(_branch_nevents, b.components)
+_branch_nevents(b::Union{Sequential, Parallel}) =
+    sum(_branch_nevents, b.components)
 
 # The same message with its largest value at one, so that a product of two does
 # not underflow. The largest value is a plain number: it cancels, so it needs no
@@ -903,10 +953,7 @@ function _check_branches(names::Tuple, branches::Tuple, origin)
     name, b = first(names), first(branches)
     _check_resolved_node(b)
     if b isa Sequential
-        steps = Tuple(b.components)
-        all(_is_leaf_step, Base.front(steps)) && _is_ending(last(steps)) ||
-            _throw_parallel_branch(name)
-        foreach(_check_resolved_node, steps)
+        _check_flat_chain(b)
     elseif !_is_ending(b)
         _throw_parallel_branch(name)
     elseif _is_leaf_step(b)
@@ -931,7 +978,7 @@ _is_ending(c::AbstractOneOf) = !_is_nonterminal(c)
         ArgumentError(
             "an event-time record is scored for a Parallel tree whose " *
                 "branches are leaf delays, one_of nodes, or chains of leaf " *
-                "delays that may end in a one_of node; branch " *
+                "delays that may end in a one_of node or in branches; branch " *
                 "$(repr(name)) is another tree"
         )
     )
