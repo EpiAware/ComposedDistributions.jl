@@ -224,7 +224,14 @@ function _anchor_branch(b::Sequential, events, clock)
     _has_anchor(b) || return b
     steps = ntuple(Val(length(b.components))) do k
         c = b.components[k]
-        _has_anchor(c) ? _anchored(c, clock(events[k]), clock) : c
+        _has_anchor(c) || return c
+        c isa Parallel || return _anchored(c, clock(events[k]), clock)
+        # Branches that end the chain start at the event before them.
+        later = ntuple(i -> events[k + i], Val(_branch_nevents(c)))
+        return Parallel(
+            _anchor_branches(c.components, events[k], later, clock),
+            component_names(c)
+        )
     end
     return Sequential(steps, component_names(b))
 end

@@ -1819,8 +1819,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ), θ
     )
     delays = [1.5, 0.5, 1.5, 1.0, 1.6, 0.5]
+    # A tree that splits after the admission instead.
+    later_split(θ) = sequential(
+        :onset_admit => LogNormal(θ[1], θ[2]),
+        :after => parallel(
+            :death => Gamma(θ[3], θ[4]), :test => LogNormal(θ[5], θ[6])
+        )
+    )
     for (name, tree, θ, rows) in (
             ("two branches", plain_dates, delays, some_missing),
+            ("a split after a later event", later_split, delays, dated_rows),
             (
                 "a step cut at a fitted time", cut_dates, [delays; 8.0],
                 dated_rows,
@@ -1833,6 +1841,40 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             (θ, planned) -> logpdf(tree(θ), planned), θ, (Constant(planned),)
         )
     end
+
+    # Records of a tree that splits later, one at a time: in windows and exact,
+    # with the event that the branches start at seen, missing or not yet
+    # reached, and one that ends in an outcome.
+    outcome_split(θ) = sequential(
+        :onset_admit => LogNormal(θ[1], θ[2]),
+        :after => parallel(
+            :test => LogNormal(θ[3], θ[4]),
+            :path => sequential(
+                :icu => Gamma(θ[5], θ[6]),
+                :out => resolve(
+                    :death => (Gamma(2.0, θ[7]), 0.3), :discharge => Gamma(3.0)
+                )
+            )
+        )
+    )
+    split_row(times, interval, obs_time) = (;
+        NamedTuple{(:onset, :admit, :test, :icu, :death, :discharge)}(times)...,
+        interval, obs_time,
+    )
+    m = missing
+    split_rows = (
+        split_row((0.0, 3.0, 4.0, 5.0, m, 9.0), 1.0, 20.0),
+        split_row((0.0, m, 4.0, 5.0, 8.0, m), 1.0, 20.0),
+        split_row((0.0, 3.0, m, m, m, m), 1.0, 7.0),
+        split_row((0.0, m, m, m, m, m), 1.0, 7.0),
+        split_row((0.0, 3.2, 4.1, 5.3, m, m), m, 9.0),
+        split_row((0.0, m, 4.1, 5.3, m, 9.5), m, 19.0),
+    )
+    _push!(
+        "Records of a tree that splits after a later event logpdf",
+        (θ, rows) -> (d = outcome_split(θ); sum(r -> logpdf(d, r), rows)),
+        [1.2, 0.5, 0.2, 0.6, 1.5, 1.1, 1.4], (Constant(split_rows),)
+    )
 
     return out
 end
