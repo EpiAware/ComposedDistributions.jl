@@ -289,7 +289,8 @@ const _MAX_PANELS = 64
 # so that `_smooth_end!` changes the last panel. It cannot be the first too,
 # whose rule needs a smooth later message.
 _any_ends_as_power(::Tuple{}, size) = false
-_any_ends_as_power(reaches::Tuple, size) = _ends_as_power(first(reaches), size) ||
+_any_ends_as_power(reaches::Tuple, size) =
+    _ends_as_power(first(reaches), size) ||
     _any_ends_as_power(Base.tail(reaches), size)
 function _ends_as_power(r::_Reach, size)
     beside = r.beside
