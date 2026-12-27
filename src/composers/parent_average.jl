@@ -653,7 +653,7 @@ end
     while _break_value(from) < hi
         to = oftype(from, _next_split(at, y, _break_value(from), hi))
         early, from = _steep_part(given, Y, at, from, to, p, none)
-        total += early + _towards(given, Y, at, to, from, to, p, none)
+        total += early + _towards(given, Y, at, y, to, from, to, p, none)
         from = to
     end
     return total
@@ -663,7 +663,9 @@ end
 @noinline function _before_cut(given::F, Y, at, cut, p, none) where {F}
     lo, hi = at.event.breaks[p], at.event.breaks[p + 1]
     early, from = _steep_part(given, Y, at, oftype(cut, lo), hi, p, none)
-    return early + _towards(given, Y, at, cut, from, oftype(cut, hi), p, none)
+    return early + _towards(
+        given, Y, at, cut + at.lag, cut, from, oftype(cut, hi), p, none
+    )
 end
 # The half of `[from, to]` next to the start of an event whose density is
 # infinite there, and where the rest begins.
@@ -674,14 +676,15 @@ function _steep_part(given::F, Y, at, from, to, p, none) where {F}
     return none + _over_power(f, from - start, mid - start, start), mid
 end
 # The integral over times in `[from, to]`, by how long before `cut` each is.
-function _towards(given::F, Y, at, cut, from, to, p, none) where {F}
+function _towards(given::F, Y, at, y, cut, from, to, p, none) where {F}
     function f(gap)
         c = cut - gap
         density = at.event.steep && p == 1 ? pdf_ad_safe(Y.event, c) :
             _event_density(at.event, p, c)
         return density * given(c)
     end
-    at.steep && return none + _over_power(f, cut - to, cut - from, cut)
+    at.steep && _is_start(at, y, cut) &&
+        return none + _over_power(f, cut - to, cut - from, cut)
     gaps, ws = _CUT_GAPS
     width, total = to - from, none
     for (gap, w) in zip(gaps, ws)
@@ -689,6 +692,10 @@ function _towards(given::F, Y, at, cut, from, to, p, none) where {F}
     end
     return total
 end
+
+# Whether births at `y` start with an event at `cut`.
+_is_start(at, y, cut) = abs(_break_value(y - at.lag - cut)) <=
+    1.0e-12 * max(1.0, abs(_break_value(y)))
 
 # The integral of `f` over `[from, to]`, where `f(x)` goes as a power of `x`
 # next to zero. A small `x` is lost when it is added to `place`, so the part
