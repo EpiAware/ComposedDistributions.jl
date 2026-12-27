@@ -511,7 +511,7 @@ function _panel_by_points(L, u, vs, ws, m, times, i)
         b > a && (total += _between(L, series, start, half, a, b))
     end
     # As in `_panel_value`, with the chance of the step only where it matters.
-    miss = _last_terms(m, i)
+    miss = _misfit(m, i)
     _break_value(total) >= miss && return total
     size = _break_value(cdf_ad_safe(L, stop) - cdf_ad_safe(L, from))
     return _break_value(total) >= size * miss ? total :
@@ -578,16 +578,20 @@ end
 function _panel_value(L, u, shortest, vs, ws, m, first)
     half = ws[first] / _PANEL_RULE.weights[1]
     start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
-    if -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START
-        total, size = _near_panel(
-            L, shortest, start, half, _series_at(m, first)
-        )
-        # The series misses the values by about its last terms. Where the step
-        # mostly ends where the values are far below their highest, that hides
-        # what the panel adds, and the nodes' own values are used.
-        _break_value(total) >= size * _last_terms(m, first) &&
-            return total
-    end
+    -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START ||
+        return _far_panel(L, u, vs, ws, m.values, first)
+    total, size = _near_panel(L, shortest, start, half, _series_at(m, first))
+    # The series misses the values it goes through by a small share of the
+    # highest. Where the step mostly ends where the values are far below that,
+    # the miss can be larger than what the panel adds.
+    miss = size * _misfit(m, first)
+    _break_value(total) >= 1.0e3 * miss && return total
+    # The sum over the panel's own points sees such values as they are, but not
+    # a step that starts between two points or whose density starts as a power.
+    # The series is then kept for as long as it says anything.
+    rough = _break_value(start) < -1.0e-9 * _break_value(half) ||
+        _starts_as_power(L, 2 * _break_value(half))
+    rough && _break_value(total) >= miss && return total
     return _far_panel(L, u, vs, ws, m.values, first)
 end
 function _far_panel(L, u, vs, ws, values, first)
@@ -620,12 +624,12 @@ function _near_panel(L, shortest, start, half, series)
     end
     return total, size
 end
-# How far the series of a panel is from the values it goes through: its last two
+# How far a panel's series is from the values it goes through: about its last two
 # terms, or its rounding.
-function _last_terms(m::_Series, first)
+function _misfit(m::_Series, first)
     N = length(_PANEL_RULE.nodes)
-    size(k) = abs(_break_value(m.series[first + k - 1]))
-    return size(N - 1) + size(N) + 1.0e-14 * size(1)
+    term(k) = abs(_break_value(m.series[first + k - 1]))
+    return term(N - 1) + term(N) + 1.0e-14 * term(1)
 end
 function _near_term(L, start, half, series, x, w)
     return w * _pdf_after_start(L, x) *
