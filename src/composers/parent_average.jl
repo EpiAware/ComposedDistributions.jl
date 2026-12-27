@@ -153,10 +153,10 @@ function _event_times(g)
     at = _point_mass(g)
     at === nothing || return _on_points([at], [1 - never], never)
     if _takes_points(g)
-        days = _event_days(g)
+        days = _own_numbers(_event_days(g))
         return _on_points(days, map(k -> pdf_ad_safe(g, k), days), never)
     end
-    breaks = _event_breaks(g)
+    breaks = _own_numbers(_event_breaks(g))
     xs = _PANEL_POINTS.nodes
     times = [
         breaks[p] + (breaks[p + 1] - breaks[p]) * (xs[i] + 1) / 2
@@ -172,10 +172,13 @@ function _on_points(times, masses, never)
         Float64[], reshape(times, :, 1), reshape(T.(masses), :, 1), T(never)
     )
 end
+# A copy of what the functions below return. Enzyme takes that for constant
+# memory, which cannot be kept beside numbers that are fitted.
+_own_numbers(xs) = Float64[_break_value(x) for x in xs]
 # These choose where to look, and carry no derivative.
 @noinline function _event_days(g)
     grid, plain = _grid(g), _plain(g)
-    last_day = quantile(plain, 1 - 1.0e-12)
+    last_day = _plain_quantile(plain, 1 - 1.0e-12)
     return Float64[
         k * grid for k in ceil(Int, minimum(plain) / grid):floor(
                 Int, last_day / grid
@@ -184,12 +187,18 @@ end
 end
 @noinline function _event_breaks(g)
     plain = _plain(g)
-    level(p) = Float64(quantile(plain, _mass_level(plain, p)))
+    level(p) = _plain_quantile(plain, _mass_level(plain, p))
     start, stop = _shortest(plain), level(1 - 1.0e-9)
     inside = map(level, _EVENT_LEVELS)
     # A density that is infinite at the start needs short panels beside it.
     near = _is_steep(plain) ? start .+ (level(0.5) - start) .* _NEAR_START : ()
-    return sort!(unique!(Float64[start, near..., inside..., stop]))
+    parts = _part_breaks(plain, start, stop)
+    return sort!(unique!(Float64[start, near..., inside..., parts..., stop]))
+end
+# The breaks for each part of a mixture, which its quantiles say little of.
+function _part_breaks(plain, start, stop)
+    _holds_mixture(plain) || return Float64[]
+    return filter!(b -> start < b < stop, _law_points(plain, 5))
 end
 
 # --- an event not seen by a time ---------------------------------------------
@@ -209,13 +218,13 @@ function _event_times_after(g, from::Real)
     never = 1 - occurrence_probability(g)
     at = _point_mass(g)
     if at !== nothing || _takes_points(g)
-        points = at === nothing ? _event_days(g) : [at]
+        points = at === nothing ? _own_numbers(_event_days(g)) : [at]
         kept = filter(c -> _break_value(c) > _break_value(from), points)
         masses = at === nothing ? map(c -> pdf_ad_safe(g, c), kept) :
             fill(1 - never, length(kept))
         return _EventsAfter(from, g, _on_points(kept, masses, never))
     end
-    breaks = _event_breaks_after(g, _break_value(from))
+    breaks = _own_numbers(_event_breaks_after(g, _break_value(from)))
     xs = _PANEL_POINTS.nodes
     lows = [
         p == 1 ? from + zero(breaks[1]) : oftype(from + 0.0, breaks[p])
@@ -244,17 +253,16 @@ end
     occurs = occurrence_probability(plain)
     left = occurs == 1 ? ccdf(plain, from) : occurs - cdf(plain, from)
     left > 0 || return [from]
-    level(q) = Float64(
-        occurs == 1 ? Distributions.cquantile(plain, left * q) :
-            quantile(plain, occurs - left * q)
-    )
+    level(q) = occurs == 1 ?
+        _plain_quantile(plain, left * q, Distributions.cquantile) :
+        _plain_quantile(plain, occurs - left * q)
     inside = map(p -> level(1 - p), _EVENT_LEVELS)
     stop = level(1.0e-9)
     # A density that is infinite at its start is still steep just past it.
     near = _is_steep(plain) ? from .+ (level(0.5) - from) .* _NEAR_START : ()
-    later = sort!(
-        unique!(filter!(b -> b > from, Float64[near..., inside..., stop]))
-    )
+    parts = _part_breaks(plain, from, stop)
+    later = Float64[near..., inside..., parts..., stop]
+    sort!(unique!(filter!(b -> b > from, later)))
     return vcat(from, later)
 end
 
