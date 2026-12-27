@@ -35,7 +35,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _check_flat_chain, _check_parallel_branches, Sequential, Parallel, Compete,
     _hazard_bounds, _hazard_panel_breaks, _hazard_starts, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep,
-    _cut_window, _panel_edges, _deep_quantile, _deep_start,
+    _cut_window, _panel_edges, _narrow_cuts, _own_points, _starts_like_root,
+    _deep_quantile, _deep_start,
     _peak,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
@@ -81,7 +82,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # derivative back in `_panel_nodes`.
 for f in (
         _law_scale, _is_steep, _deep_quantile, _deep_start,
-        _peak,
+        _peak, _narrow_cuts,
     )
     @eval Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof($f), Any}
 end
@@ -90,6 +91,12 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_panel_edges), Any, Any, Tuple, Any, Bool,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_own_points), Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_starts_like_root), Any, Any,
 }
 
 # Where a transmission tree's count sum stops is chosen from the offspring

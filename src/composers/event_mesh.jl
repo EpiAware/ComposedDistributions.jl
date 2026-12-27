@@ -10,8 +10,9 @@
 # and by the longest (`lo_far`, `hi_far`) that the delays in between can be, the
 # scale of those delays, whether a density is infinite where one of them starts,
 # and where between its ends the density of the last one jumps. `NaN` when no
-# event on that side is observed.
-struct _Reach{T, J <: Tuple}
+# event on that side is observed. `beside` is the delay, when the event next to
+# this one is observed.
+struct _Reach{T, J <: Tuple, B}
     lo::T
     hi::T
     lo_far::T
@@ -19,7 +20,10 @@ struct _Reach{T, J <: Tuple}
     scale::Float64
     steep::Bool
     jumps::J
+    beside::B
 end
+_Reach{T, J}(fields...) where {T, J} =
+    _Reach{T, J, Nothing}(fields..., nothing)
 function _no_reach(::Type{T}) where {T}
     return _Reach{T, NTuple{2, T}}(NaN, NaN, NaN, NaN, NaN, false, (NaN, NaN))
 end
@@ -51,10 +55,33 @@ function _with_jumps(r::_Reach{T}, law, sign) where {T}
             (_as_edge(T, from .+ sign .* e), _as_edge(T, to .+ sign .* e))
         end...
     )
-    return _Reach{T, typeof(jumps)}(
-        r.lo, r.hi, r.lo_far, r.hi_far, r.scale, r.steep, jumps
+    beside = (; law, from, to, sign)
+    return _Reach{T, typeof(jumps), typeof(beside)}(
+        r.lo, r.hi, r.lo_far, r.hi_far, r.scale, r.steep, jumps, beside
     )
 end
+# The times that cut a window where a narrow delay from an observed event ends,
+# and the scale the panels between them need for the other delays.
+@noinline function _narrow_cuts(reaches::Tuple)
+    cuts, scale = Float64[], Inf
+    foreach(reaches) do r
+        isnan(r.scale) && return nothing
+        if _is_beside(r)
+            (; law, from, to, sign) = r.beside
+            points = sign .* _law_points(_plain(law))
+            for t in unique((_break_value(from), _break_value(to)))
+                isfinite(t) && append!(cuts, t .+ points)
+            end
+        else
+            scale = min(scale, r.scale)
+        end
+        return nothing
+    end
+    return cuts, scale
+end
+# Whether nothing but its delay is between a reach's event and an observed one.
+_is_beside(r::_Reach{<:Any, <:Any, Nothing}) = false
+_is_beside(r::_Reach) = r.scale <= 1.001 * _law_scale(_plain(r.beside.law))
 _as_edge(::Type{T}, e::Real) where {T} = T(e)
 _as_edge(::Type{T}, e::AbstractVector) where {T} = convert(Vector{T}, e)
 _shortest(d) = _has_edge(minimum, d) ? float(minimum(d)) : -Inf
@@ -91,6 +118,14 @@ _inner_edges(c::AbstractOneOf) = _density_edges(c)
     return _try_or(() -> _starts_infinite(_plain(d)), false)
 end
 _plain(d) = EpiAwareADTools.primal_distribution(d)
+# Whether a density goes as a power of the time since its start that is not a
+# whole number, as for a `Gamma` with a shape of 0.5 or 1.3, so that no
+# polynomial follows it over a panel of about `size`.
+@noinline function _starts_like_root(d, size)
+    h = 1.0e-6 * size
+    power = log2(pdf(d, _shortest(d) + 2h) / pdf(d, _shortest(d) + h))
+    return power < 6 && abs(power - round(power)) > 1.0e-4
+end
 _starts_infinite(d) = isinf(pdf(d, minimum(d)))
 _is_steep(d::_OutcomeLaw) = _is_steep(d.dist)
 _is_steep(d::_HazardCauseDelay) = _is_steep(d.node.delays[d.cause])
@@ -101,29 +136,63 @@ end
 # The width over which a delay's density changes. It is well below the standard
 # deviation for a skewed delay, whose mass sits near its start, and for a
 # mixture with a narrow part.
-@noinline _law_scale(d) = _whole_scale(d) * _narrow_share(d)
+@noinline _law_scale(d) = minimum(last, _law_parts(d))
 function _whole_scale(d)
     s = _try_or(() -> _break_value(std(d)), NaN)
     isfinite(s) && s > 0 || return _spread(d)
     m = _try_or(() -> _break_value(mean(d) - minimum(d)), NaN)
     return isfinite(m) && m > 0 ? s * m / (s + m) : s
 end
-# The scale of the narrowest part of a mixture over that of the whole, also for
-# a mixture inside another law.
-function _narrow_share(d)
+_centre(d) = _try_or(() -> _break_value(mean(d)), NaN)
+
+# Where the parts of a delay are, and the scale of each: one part, or those of
+# a mixture, which can be inside another law.
+@noinline function _law_parts(d)
+    parts = NTuple{2, Float64}[]
+    _add_parts!(parts, d)
+    return parts
+end
+_add_parts!(parts, d::MixtureModel) =
+    foreach(c -> _add_parts!(parts, c), components(d))
+_add_parts!(parts, d::_OutcomeLaw) = _add_parts!(parts, d.dist)
+_add_parts!(parts, d::_HazardCauseDelay) = _add_parts!(parts, d.node)
+function _add_parts!(parts, c::AbstractOneOf)
+    return foreach(d -> _is_no_event(d) || _add_parts!(parts, d), c.delays)
+end
+function _add_parts!(parts, d)
+    _holds_mixture(d) || return push!(parts, (_centre(d), _whole_scale(d)))
     inner = get_dist(d)
-    wraps = inner isa UnivariateDistribution && inner !== d
-    return wraps ? _narrow_share(inner) : 1.0
+    from = length(parts) + 1
+    _add_parts!(parts, inner)
+    # A law that moves or stretches another does so to its parts.
+    d isa Truncated && return parts
+    stretch = _try_or(() -> _break_value(std(d) / std(inner)), 1.0)
+    shift = _centre(d) - stretch * _centre(inner)
+    isfinite(stretch) && isfinite(shift) || return parts
+    for i in from:length(parts)
+        centre, scale = parts[i]
+        parts[i] = (shift + stretch * centre, stretch * scale)
+    end
+    return parts
 end
-function _narrow_share(d::MixtureModel)
-    share = minimum(_law_scale, components(d)) / _whole_scale(d)
-    return share < 1 ? share : 1.0
+_holds_mixture(d::MixtureModel) = true
+function _holds_mixture(d)
+    inner = get_dist(d)
+    return inner isa UnivariateDistribution && inner !== d &&
+        _holds_mixture(inner)
 end
-_law_scale(d::_OutcomeLaw) = _law_scale(d.dist)
-_law_scale(d::_HazardCauseDelay) = _law_scale(d.node)
-function _law_scale(c::AbstractOneOf)
-    scales = map(d -> _is_no_event(d) ? Inf : _law_scale(d), c.delays)
-    return minimum(scales)
+# Times that cut a delay into panels a rule resolves: close together where each
+# part is, and further apart away from it, out to `2^steps` times its scale.
+@noinline function _law_points(d, steps = 13)
+    points = Float64[]
+    for (centre, scale) in _law_parts(d)
+        isfinite(centre) && isfinite(scale) || continue
+        push!(points, centre)
+        for k in 1:steps
+            append!(points, (centre - 2.0^k * scale, centre + 2.0^k * scale))
+        end
+    end
+    return sort!(points)
 end
 function _spread(d)
     q(p) = _try_or(() -> _break_value(quantile(d, _mass_level(d, p))), NaN)
@@ -190,6 +259,8 @@ end
 # How many times the scale of the narrowest delay beside it a panel may be.
 const _PANEL_SCALES = 4.0
 const _MAX_PANELS = 64
+# With more even panels than this, a narrow delay has its own.
+const _MANY_PANELS = 16
 
 function _narrowest(reaches::Tuple)
     return minimum(map(r -> isnan(r.scale) ? Inf : r.scale, reaches))
@@ -248,9 +319,13 @@ function _with_panels(o::_Window{<:Any, Nothing}, reaches::Tuple)
     a, b = _cut_window(o.lo, o.hi, reaches)
     moving = (o.lo, o.hi, kinks...)
     isfinite(a) && isfinite(b) || _throw_open_event()
-    edges = _panel_edges(
-        a, b, kinks, _narrowest(reaches), any(r -> r.steep, reaches)
-    )
+    scale, steep = _narrowest(reaches), any(r -> r.steep, reaches)
+    edges = if b - a > _MANY_PANELS * _PANEL_SCALES * scale
+        cuts, others = _narrow_cuts(reaches)
+        _panel_edges(a, b, (kinks..., cuts), others, steep)
+    else
+        _panel_edges(a, b, kinks, scale, steep)
+    end
     return _Window(o.lo, o.hi, _panel_nodes(edges, moving))
 end
 

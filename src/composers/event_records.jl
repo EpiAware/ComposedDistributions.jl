@@ -449,11 +449,103 @@ end
 function _anchor_message(L, o::_Window, nxt, m)
     _check_start(L)
     nxt isa _Exact && _takes_points(L) && _throw_exact_after_points()
-    us, _ = o.mesh
+    us, ws = o.mesh
     later = _with_series(m)
-    return _Nodes(map(u -> _value_at(L, u, nxt, later), us), _log_scale(m))
+    points = _own_points(L, nxt, later)
+    values = _values_near(L, us, nxt, later, points)
+    _smooth_end!(values, L, us, ws, nxt)
+    return _Nodes(values, _log_scale(m))
 end
 
+# The message at each of `us`. A loop, as Enzyme's forward mode refuses a
+# closure that holds `points`.
+function _values_near(L, us, nxt, m, points)
+    start = _value_near(L, us[1], nxt, m, points)
+    values = similar(us, typeof(start))
+    values[1] = start
+    for i in 2:length(us)
+        values[i] = _value_near(L, us[i], nxt, m, points)
+    end
+    return values
+end
+_value_near(L, u, nxt, m, points) = _value_at(L, u, nxt, m)
+function _value_near(L, u, nxt, m::_Series, points)
+    isempty(points) && return _value_at(L, u, nxt, m)
+    return _value_by_points(L, u, nxt, m, points)
+end
+
+# The points of a delay much narrower than the panels it can end in, which are
+# wherever it starts, and otherwise none.
+_own_points(L, nxt, m) = Float64[]
+function _own_points(L, nxt::_Window, m::_Series)
+    _takes_points(L) && return Float64[]
+    _, ws = nxt.mesh
+    N, w = length(_PANEL_RULE.nodes), first(_PANEL_RULE.weights)
+    widest = maximum(i -> _break_value(ws[i]), 1:N:length(ws)) * 2 / w
+    plain = _plain(L)
+    narrow = widest > 4 * _PANEL_SCALES * _law_scale(plain)
+    return narrow ? _law_points(plain, 5) : Float64[]
+end
+# The message at `u`, with a rule between each two of the delay's `points`. The
+# later message is a series on a panel.
+function _value_by_points(L, u, nxt, m, times)
+    vs, ws = nxt.mesh
+    N, shortest = length(_PANEL_RULE.nodes), _shortest(L)
+    total = zero(ws[1] * pdf_ad_safe(L, vs[1] - u) * m.values[1])
+    for i in 1:N:length(vs)
+        half = ws[i] / _PANEL_RULE.weights[1]
+        start = vs[i] - half * (1 + _PANEL_RULE.nodes[1]) - u
+        stop = start + 2 * half
+        # A panel far from the delay sees no more than its smooth tail.
+        if stop < first(times) || start > last(times)
+            total += _far_panel(L, u, vs, ws, m.values, i)
+            continue
+        end
+        from = start < shortest ? oftype(stop, shortest) : start
+        for k in searchsortedfirst(times, _break_value(from)):length(times)
+            times[k] < stop || break
+            to = oftype(stop, times[k])
+            total += _between(L, _series_at(m, i), start, half, from, to)
+            from = to
+        end
+        total += _between(L, _series_at(m, i), start, half, from, stop)
+    end
+    return total
+end
+# The integral over delays between two times, on the panel that a start puts at
+# `start` to `start + 2 * half`.
+function _between(L, series, start, half, from, to)
+    to > from || return zero(half * pdf_ad_safe(L, to) * series[1][1])
+    term(x) = pdf_ad_safe(L, x) * _series_value(series, (x - start) / half - 1)
+    shortest = _shortest(L)
+    from > shortest &&
+        return _shifted_sum(term, zero(from), _on_rule(from, to, _PANEL_RULE))
+    nodes = _near_nodes(zero(from), to - from, _is_steep(L))
+    return _shifted_sum(term, shortest, nodes)
+end
+
+# Where a delay ends at an exact time and its density starts like a root, the
+# values on the panel before that time are those whose weighted sum with any
+# smooth function is right.
+_smooth_end!(values, L, us, ws, nxt) = nothing
+function _smooth_end!(values, L, us, ws, nxt::_Exact)
+    N, x, w = length(_PANEL_RULE.nodes), _PANEL_RULE.nodes, _PANEL_RULE.weights
+    shortest = _shortest(L)
+    for first in 1:N:length(us)
+        half = ws[first] / w[1]
+        stop = us[first] + half * (1 - x[1])
+        abs(_break_value(stop - nxt.t + shortest)) <=
+            1.0e-9 * _break_value(half) || continue
+        _starts_like_root(_plain(L), _break_value(half)) || return nothing
+        densities = map(z -> pdf_ad_safe(L, shortest + half * z), _END_GAPS)
+        for n in 1:N
+            values[first + n - 1] = sum(
+                _END_SHARES[q, n] * densities[q] for q in eachindex(densities)
+            )
+        end
+    end
+    return nothing
+end
 # The message at a time `u`, without the scale of `m`.
 _value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
 function _value_at(L, u::Real, nxt::_Window, ::_One)
@@ -545,6 +637,23 @@ function _series_value((series, first), z)
         total += series[first + k] * p
     end
     return total
+end
+
+# Times before the end of a panel of half-width one, crowded to it, and what the
+# density at each adds to the value at each of the panel's nodes.
+const _END_GAPS, _END_SHARES = let N = length(_PANEL_RULE.nodes)
+    rules = [
+        _near_nodes(0.0, 1 / 32, true);
+        [_on_rule(a, 4a, _PANEL_RULE) for a in (1 / 32, 1 / 8, 1 / 2)]
+    ]
+    gaps = reduce(vcat, collect(rule[1]) for rule in rules)
+    parts = reduce(vcat, collect(rule[2]) for rule in rules)
+    shares = [
+        parts[q] / _PANEL_RULE.weights[n] *
+            _series_value((map(row -> row[n], _TO_SERIES), 1), 1 - gaps[q])
+            for q in eachindex(gaps), n in 1:N
+    ]
+    gaps, shares
 end
 
 # The last anchor's message from what follows it: nothing, or (with a
