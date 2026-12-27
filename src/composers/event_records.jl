@@ -606,8 +606,8 @@ end
 # A panel that the step can end in after close to its shortest time, as when two
 # events share a day. The later message, which is smooth on a panel, is taken as
 # a series at the nodes the step's density needs. The panel runs from `start` to
-# `start + 2 * half` past the shortest time. With it comes the chance of the step
-# ending in the panel.
+# `start + 2 * half` past the shortest time. With it comes the chance of the
+# step ending in the panel.
 function _near_panel(L, shortest, start, half, series)
     xs, ws = _near_nodes(start, start + 2 * half, _is_steep(L))
     density = ws[1] * _pdf_after_start(L, xs[1])
