@@ -763,6 +763,8 @@ end
 # branches, is scored by event times here; any other nested node is not.
 # Both checks take the steps one by one, so that they are settled by the types
 # and a gradient does not pay for them.
+_check_event_tree(d::Sequential, origin) = _check_flat_chain(d)
+_check_event_tree(d::Parallel, origin) = _check_parallel_branches(d, origin)
 function _check_flat_chain(d::Sequential)
     steps = Tuple(d.components)
     last(steps) isa Parallel && length(steps) > 1 ||
@@ -1124,15 +1126,16 @@ later event at its absolute time. It is the record shape that
 `logpdf(tree, record)` scores by event time, where an event may also be
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
-The branches of a [`Parallel`](@ref) tree all start at the origin.
+The branches of a [`Parallel`](@ref) tree all start at the same event: the origin, or the last
+event of the chain that the tree ends.
 A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
 a nested record for that node; each of its outcomes becomes an event, at its
 time if it occurred and `missing` otherwise.
 
 # Arguments
 - `d`: the tree the draw came from: a chain of leaf delays that may end in a
-  `Resolve` or `Compete`, or a `Parallel` tree of such chains, leaf delays and
-  `Resolve` or `Compete` nodes.
+  `Resolve`, a `Compete` or a `Parallel` tree, or a `Parallel` tree of such
+  chains, leaf delays and `Resolve` or `Compete` nodes.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
 # Keyword arguments
@@ -1153,43 +1156,21 @@ event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
 # See also
 - [`event_times`](@ref): absolute times keyed by step.
 """
-function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
-    _check_flat_chain(d)
-    steps = values(NamedTuple{component_names(d)}(draw))
-    t0 = float(origin)
-    times = (t0, _step_event_times(t0, steps)...)
-    return NamedTuple{_flat_event_names(d)}(times)
-end
-function event_record(d::Parallel, draw::NamedTuple; origin::Real = 0.0)
-    E = _flat_event_names(d)
-    _check_parallel_branches(d, first(E))
-    t0 = float(origin)
-    steps = values(NamedTuple{_value_names(d)}(draw))
-    times = (t0, _branch_event_times(t0, d.components, steps)...)
-    return NamedTuple{E}(times)
-end
-
-_branch_event_times(t0, ::Tuple{}, ::Tuple{}) = ()
-function _branch_event_times(t0, branches::Tuple, steps::Tuple)
-    b = first(branches)
-    n = b isa Sequential ? length(b.components) : 1
-    own, others = _split_block(steps, Val(n))
-    return (
-        _step_event_times(t0, own)...,
-        _branch_event_times(t0, Base.tail(branches), others)...,
+function event_record(
+        d::Union{Sequential, Parallel}, draw::NamedTuple; origin::Real = 0.0
     )
+    E = _flat_event_names(d)
+    _check_event_tree(d, first(E))
+    times = NamedTuple{_value_names(d)}(event_times(d, draw))
+    t0 = float(origin)
+    return NamedTuple{E}((t0, _after_origin(t0, values(times)...)...))
 end
-
-# Each step's end time from the time `t` it starts; a final nested outcome
-# record gives each outcome's time, `missing` for those that did not occur.
-_step_event_times(t, ::Tuple{}) = ()
-function _step_event_times(t, steps::Tuple{NamedTuple})
-    return map(v -> t + v, values(only(steps)))
-end
-function _step_event_times(t, steps::Tuple)
-    next = t + first(steps)
-    return (next, _step_event_times(next, Base.tail(steps))...)
-end
+# A nested outcome record gives each outcome's time, `missing` for those that
+# did not occur.
+_after_origin(t0) = ()
+_after_origin(t0, t, later...) = (t0 + t, _after_origin(t0, later...)...)
+_after_origin(t0, t::NamedTuple, later...) =
+    (map(x -> t0 + x, values(t))..., _after_origin(t0, later...)...)
 
 # --- one_of records with windows ----------------------------------------------
 #

@@ -27,8 +27,8 @@
 # records share, and "no death by follow-up". The onset has two as well: "2 days
 # to the first state of the admission", which two people are in, and "1 day to
 # the second". Each of these states is a factor of one term. A missing admission
-# would give its factor a term for each day the admission could be, and a tree
-# whose branches start at the onset gives the onset a factor for each branch.
+# would give its factor a term for each day the admission could be, and an event
+# that branches start at has a factor for each branch.
 
 # The points in a day. With 24 a score is within 1e-6 a record, or 1e-5 for a
 # very unlikely one with all its dates on one day. 12 take half the time, and
@@ -77,22 +77,31 @@ struct _DayRecord
 end
 const _NO_DAY = typemin(Int)
 
-# The event each event of a tree follows, in the order of `_flat_event_names`.
-# The tree is a chain of delays, or branches from its first event that are each
-# a delay or such a chain, and others give `nothing`. Read from the type.
-_events_before(::Type) = nothing
-function _events_before(::Type{T}) where {T <: Union{Sequential, Parallel}}
+# The event each event of a tree follows, in the order of `_flat_event_names`,
+# or `nothing` when a step is not a single delay. Read from the type.
+function _events_before(::Type{T}) where {T}
+    T <: Union{Sequential, Parallel} || return nothing
     before = [0]
-    for B in (T <: Parallel ? _child_types(T) : (T,))
-        from = 1
-        for C in (B <: Sequential ? _child_types(B) : (B,))
-            C <: Union{AbstractComposedDistribution, FromEvent, Varying} &&
-                return nothing
-            push!(before, from)
-            from = length(before)
-        end
+    return _add_events!(before, T, 1) === nothing ? nothing : before
+end
+# These return the event that a next step starts from.
+function _add_events!(before, ::Type{T}, from) where {T}
+    T <: Union{AbstractComposedDistribution, FromEvent, Varying} &&
+        return nothing
+    push!(before, from)
+    return length(before)
+end
+function _add_events!(before, ::Type{T}, from) where {T <: Sequential}
+    for C in _child_types(T)
+        from = _add_events!(before, C, from)
+        from === nothing && return nothing
     end
-    return before
+    return from
+end
+# Nothing follows branches, as the check of the tree sees to.
+function _add_events!(before, ::Type{T}, from) where {T <: Parallel}
+    ends = [_add_events!(before, C, from) for C in _child_types(T)]
+    return any(isnothing, ends) ? nothing : from
 end
 
 # A record whose type does not say which fields are missing, without its count.
@@ -782,8 +791,7 @@ const _AT_ONCE = 0.15
 # then scored one at a time. A compiled tape chooses again on every replay.
 _sum_days(tree, days::_DayRecords) = _chosen_again(_sum_days_now, tree, days)
 function _sum_days_now(tree, days::_DayRecords)
-    tree isa Parallel &&
-        _check_parallel_branches(tree, first(_flat_event_names(tree)))
+    _check_event_tree(tree, first(_flat_event_names(tree)))
     laws = _step_laws(tree)
     resolved = all(map(law -> _is_resolved(law, days.plan.width), laws))
     resolved || return _sum_groups(tree, days.groups)

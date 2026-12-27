@@ -274,6 +274,9 @@ function _on_mesh(f::F, steps::Tuple, obs::Tuple, D, fork) where {F}
     node = last(obs)
     if node isa _Unseen
         _all_unseen(seen) && _throw_unseen_origin()
+        beside = map(b -> b isa Sequential ? b.components[1] : b, fork.branches)
+        _any_points((last(steps), beside...)) &&
+            _throw_hidden_step("whole-valued")
         node = _Window(-Inf, Inf)
     end
     ends = _branch_reaches(fork.branches, node, fork.rest, D)
