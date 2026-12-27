@@ -36,7 +36,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _hazard_bounds, _hazard_panel_breaks, _hazard_starts, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep,
     _cut_window, _panel_edges, _narrow_cuts, _own_points, _starts_as_power,
-    _ends_as_power, _deep_quantile, _deep_start,
+    _any_ends_as_power, _deep_quantile, _deep_start,
     _peak, _event_breaks, _event_days, _early_share, _moving_points,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
@@ -102,7 +102,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_starts_as_power), Any, Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_ends_as_power), Any, Any,
+    typeof(_any_ends_as_power), Any, Any,
 }
 
 # Where a transmission tree's count sum stops is chosen from the offspring

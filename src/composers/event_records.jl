@@ -468,15 +468,15 @@ function _values_near(L, us, nxt, m, points)
     end
     return values
 end
-_value_near(L, u, nxt, m, points) = _value_at(L, u, nxt, m)
-function _value_near(L, u, nxt, m::_Series, points)
+_value_near(L, u, nxt, m, ::Nothing) = _value_at(L, u, nxt, m)
+function _value_near(L, u, nxt, m, points)
     isempty(points) && return _value_at(L, u, nxt, m)
     return _value_by_points(L, u, nxt, m, points)
 end
 
 # The points of a delay much narrower than the panels it can end in, which are
 # wherever it starts, and otherwise none.
-_own_points(L, nxt, m) = Float64[]
+_own_points(L, nxt, m) = nothing
 function _own_points(L, nxt::_Window, m::_Series)
     _takes_points(L) && return Float64[]
     _, ws = nxt.mesh

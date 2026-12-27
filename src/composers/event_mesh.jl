@@ -131,6 +131,7 @@ end
 # Whether a density goes as a low power of the time since its start, as for a
 # `Gamma` or a `Weibull`, over a panel of about `size`. No polynomial follows
 # one such as 0.3, nor its derivative in the power at a whole number.
+_starts_as_power(d::Union{LogNormal, Normal}, size) = false
 @noinline function _starts_as_power(d, size)
     start, h = _shortest(d), 1.0e-6 * size
     density(z) = _break_value(pdf_ad_safe(d, start + z))
@@ -287,12 +288,17 @@ const _MAX_PANELS = 64
 # Whether the delay after an event ends at an exact time and starts as a power,
 # so that `_smooth_end!` changes the last panel. It cannot be the first too,
 # whose rule needs a smooth later message.
+_any_ends_as_power(::Tuple{}, size) = false
+_any_ends_as_power(reaches::Tuple, size) =
+    _ends_as_power(first(reaches), size) ||
+    _any_ends_as_power(Base.tail(reaches), size)
 function _ends_as_power(r::_Reach, size)
     beside = r.beside
     beside === nothing && return false
     (; law, from, to, sign) = beside
-    exact = sign == -1 && from == to && r.scale > 0
-    return exact && _starts_as_power(law, size)
+    # Wider than its delay, a reach has other missing events within it.
+    return sign == -1 && from == to && _starts_as_power(law, size) &&
+        0 < r.scale <= 1.001 * _law_scale(law)
 end
 # With more even panels than this, a narrow delay has its own.
 const _MANY_PANELS = 16
@@ -358,9 +364,10 @@ function _with_panels(o::_Window{<:Any, Nothing}, reaches::Tuple)
     edges = if b - a > _MANY_PANELS * _PANEL_SCALES * scale
         cuts, others = _narrow_cuts(reaches)
         _panel_edges(a, b, (kinks..., cuts), others, steep)
+    elseif _any_ends_as_power(reaches, b - a)
+        _panel_edges(a, b, (kinks..., ((a + b) / 2,)), scale, steep)
     else
-        middle = any(r -> _ends_as_power(r, b - a), reaches) ? (a + b) / 2 : NaN
-        _panel_edges(a, b, (kinks..., (middle,)), scale, steep)
+        _panel_edges(a, b, kinks, scale, steep)
     end
     return _Window(o.lo, o.hi, _panel_nodes(edges, moving))
 end
