@@ -83,7 +83,12 @@ function _read_tree(b::Branching, tree::NamedTuple)
     )
     index = _tree_index(b, tree)
     table = _data_table(b, tree, index)
-    return (; table, index, births = Val(_observed(tree) === :births))
+    # Whether the tree has an average is in its type, so that it is grouped
+    # apart and a group without one is scored as before.
+    return (;
+        table, index, births = Val(_observed(tree) === :births),
+        averaged = Val(_has_families(index)),
+    )
 end
 @noinline function _throw_read_fitted()
     throw(
@@ -168,7 +173,7 @@ function _sum_tree_group(b::Branching, group)
     for k in eachindex(rows)
         r = rows[k]
         total += counts[k] *
-            _score_tree(T, b, r.table, r.index, r.births, false)
+            _score_read_tree(T, b, r.table, r.index, r.births, r.averaged)
     end
     return total
 end
@@ -250,17 +255,18 @@ function _courses_logpdf(::Type{T}, law, table, ::Val{g}, total) where {T, g}
     return _courses_logpdf(T, law, table, Val(g + 1), total)
 end
 
-# A tree with an average over an event not seen is scored apart, so that the
-# scorer of every other tree is as it was: a reverse pass then records no more
-# for it. A group's tables are data by their type.
-@inline function _score_tree(
-        ::Type{T}, b::Branching, table, index, births::Val,
-        each_count::Bool = true
+# A tree read once is scored by its own scorer, chosen by its type: one with no
+# average by the scorer of every tree, so that a reverse pass records no more
+# for it than before.
+function _score_read_tree(
+        ::Type{T}, b::Branching, table, index, births::Val, ::Val{false}
     ) where {T}
-    _has_families(index) && return _averaged_tree_logpdf(
-        T, b, table, index, births, each_count
-    )
-    return _tree_logpdf(T, b, table, index, births, each_count)
+    return _tree_logpdf(T, b, table, index, births, false)
+end
+function _score_read_tree(
+        ::Type{T}, b::Branching, table, index, births::Val, ::Val{true}
+    ) where {T}
+    return _averaged_tree_logpdf(T, b, table, index, births, false)
 end
 @noinline function _averaged_tree_logpdf(
         ::Type{T}, b::Branching, table, index, births::Val, each_count::Bool
@@ -708,16 +714,13 @@ end
 # `k`'s course to average over, `-1` for a child whose course is in its
 # parent's average, and `0` otherwise. A law with no open read gives an empty
 # vector, read as all zeros.
-# The families of a tree with none, shared and never changed, so that such a
-# tree allocates nothing for them.
-const _NO_FAMILIES = Int[]
 function _families(b::Branching, tree, parents, mine, followed)
     events = b.parent_events
     open = (
         course = _open_parent_reads(b.course, events.course),
         child = _open_parent_reads(b.child, events.child),
     )
-    isempty(open.course) && isempty(open.child) && return _NO_FAMILIES
+    isempty(open.course) && isempty(open.child) && return Int[]
     (; individuals, obs_time) = tree
     births = _observed(tree) === :births
     unseen = [
