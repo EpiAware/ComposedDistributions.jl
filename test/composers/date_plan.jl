@@ -201,19 +201,34 @@ end
     )
 end
 
-@testitem "dates of a tree that splits after a later event are an error" begin
-    using ComposedDistributions, Distributions, Test
+@testitem "a plan agrees for a tree that splits after a later event" begin
+    using ComposedDistributions, Distributions, ForwardDiff, Test
 
-    tree = sequential(
-        :onset_admit => Gamma(2.0, 2.0),
-        :after => parallel(:test => LogNormal(0.2, 0.6), :death => Gamma(2.0))
+    tree(x) = sequential(
+        :onset_admit => LogNormal(x[1], x[2]),
+        :after => parallel(
+            :test => LogNormal(0.2, 0.6),
+            :path => sequential(:icu => Gamma(x[3]), :death => Gamma(3.0))
+        )
     )
     rows = [
-        (onset = 0.0, admit = a, test = a, death = a + d, interval = 1.0)
-            for a in 1.0:5.0 for d in 0.0:4.0
+        (;
+            onset = 0.0, admit = a % 3 == 0 ? missing : a, test = a + 1,
+            icu = d == 1 ? missing : a + 1, death = d == 2 ? missing : a + d,
+            interval = 1.0, obs_time = 20.0,
+        ) for a in 1:8 for d in 1:4
     ]
-    groups = ComposedDistributions.group_records(tree, rows)
-    @test_throws "nested Parallel step" logpdf(tree, groups)
+    x = [1.5, 0.5, 2.0]
+    groups = ComposedDistributions.group_records(tree(x), rows)
+    @test groups.days !== nothing
+    grouped(x) = logpdf(tree(x), groups)
+    alone(x) = sum(row -> logpdf(tree(x), row), rows)
+    # The last is too narrow for the plan.
+    for x in (x, [1.2, 0.8, 0.7], [1.5, 0.02, 2.0])
+        @test grouped(x) ≈ alone(x) atol = 1.0e-5
+        @test ForwardDiff.gradient(grouped, x) ≈
+            ForwardDiff.gradient(alone, x) rtol = 1.0e-4
+    end
 end
 
 @testitem "a branch from another event is an error in a plan too" begin

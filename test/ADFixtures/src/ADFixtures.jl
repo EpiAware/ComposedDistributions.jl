@@ -1792,15 +1792,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Dates known to the day, scored from a plan, with every number fitted. An
-    # admission, which may be missing, leads to a death, and a test follows the
-    # onset too.
+    # admission leads to a death, and a test follows the onset too. An admission
+    # may be missing in the first of these: Enzyme compiles the other way of
+    # scoring the records for each pattern of missing dates, which is slow.
     dated_rows = [
         (;
-            onset = 0.0, admit = a % 4 == 3 ? missing : a,
-            death = d == 3 ? missing : a + d, test = missing_test ? missing : a,
-            interval = 1.0, obs_time = 20.0 + a,
-        ) for a in 0:7 for d in 0:3 for missing_test in (false, true)
+            onset = 0.0, admit = a, death = a + d, test = a, interval = 1.0,
+            obs_time = 20.0 + a,
+        ) for a in 0:7 for d in 0:3
     ]
+    some_missing = [dated_rows; [(; r..., admit = missing) for r in dated_rows]]
     dated_tree(first, θ) = parallel(
         :path => sequential(
             :onset_admit => first, :admit_death => Gamma(θ[3], θ[4])
@@ -1825,13 +1826,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             :death => Gamma(θ[3], θ[4]), :test => LogNormal(θ[5], θ[6])
         )
     )
-    for (name, tree, θ) in (
-            ("two branches", plain_dates, delays),
-            ("a split after a later event", later_split, delays),
-            ("a step cut at a fitted time", cut_dates, [delays; 8.0]),
-            ("a mixture", mixed_dates, [delays; 2.0; 0.2]),
+    for (name, tree, θ, rows) in (
+            ("two branches", plain_dates, delays, some_missing),
+            ("a split after a later event", later_split, delays, dated_rows),
+            (
+                "a step cut at a fitted time", cut_dates, [delays; 8.0],
+                dated_rows,
+            ),
+            ("a mixture", mixed_dates, [delays; 2.0; 0.2], dated_rows),
         )
-        planned = ComposedDistributions.group_records(tree(θ), dated_rows)
+        planned = ComposedDistributions.group_records(tree(θ), rows)
         _push!(
             "Dates scored from a plan logpdf, $name",
             (θ, planned) -> logpdf(tree(θ), planned), θ, (Constant(planned),)
