@@ -221,8 +221,8 @@ _cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
 # form), but written as the explicit `≠ j` sum to avoid an `Inf - Inf` when a
 # cause's survival underflows. AD-safe (`logccdf_ad_safe` per term; the leaf
 # params flow through). `density` is `branch_logdensity` for the model
-# quantities and the cause's own `logpdf_ad_safe` for the record likelihood of an
-# observed `(cause j, time t)`.
+# quantities and the cause's own `logpdf_ad_safe` for the record likelihood of
+# an observed `(cause j, time t)`.
 function _hazard_cause_logpdf(
         c::Compete, j::Int, t::Real, density::F = branch_logdensity
     ) where {F}

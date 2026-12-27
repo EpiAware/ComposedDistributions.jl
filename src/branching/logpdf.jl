@@ -1088,7 +1088,8 @@ end
     t isa Missing && _throw_average_order()
     return _seen_steps_then(
         f, T, Base.tail(steps), Base.tail(times), step - 1,
-        seen + _score_term(T, logpdf_ad_safe(first(steps), t)), spent + t, args...
+        seen + _score_term(T, logpdf_ad_safe(first(steps), t)), spent + t,
+        args...
     )
 end
 @inline function _seen_steps_then(
