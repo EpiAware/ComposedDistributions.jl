@@ -692,9 +692,10 @@ const _HAZARD_PANEL_PROBS = (
 # density jumps, so a break at an edge takes the edge's derivative back
 # (`_follow_edge`).
 _break_value(x) = Float64(primal(x))
-# A law's quantile as a plain number. The barrier keeps Enzyme from compiling
-# the search for a mixture's, which is an LLVM error on Julia 1.12.
-_plain_quantile(d, p, find = quantile) =
+# A law's quantile as a plain number, with no derivative. Enzyme compiles even
+# what it is told carries none, and the search for a mixture's quantile is then
+# an LLVM error on Julia 1.12, so the barrier keeps it out.
+@noinline _plain_quantile(d, p, find = quantile) =
     _break_value(Base.inferencebarrier(find)(d, p))::Float64
 
 # A defective cause's `cdf` tops out at its occurrence probability, so a window
