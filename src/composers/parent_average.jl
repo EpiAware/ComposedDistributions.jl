@@ -222,23 +222,24 @@ end
     ]
 end
 function _event_breaks(g)
-    (; start, stop, inside, steep) = _event_reach(g)
-    steep || return sort!(unique!(Float64[start, inside..., stop]))
+    (; start, stop, inside, steep, parts) = _event_reach(g)
+    steep || return sort!(unique!(Float64[start, inside..., parts..., stop]))
     # A density that is infinite at the start needs short panels beside it, as
     # its low quantiles are too close to the start and too far from each other.
     middle = inside[findfirst(==(0.5), _EVENT_LEVELS)]
     near = start .+ (middle - start) .* _NEAR_START
     later = filter(>=(middle), inside)
     return _within_ratio(
-        sort!(unique!(Float64[start, near..., later..., stop]))
+        sort!(unique!(Float64[start, near..., later..., parts..., stop]))
     )
 end
 @noinline function _event_reach(g)
     plain = _plain(g)
     level(p) = Float64(quantile(plain, _mass_level(plain, p)))
+    start, stop = Float64(_shortest(plain)), level(1 - 1.0e-9)
     return (;
-        start = Float64(_shortest(plain)), stop = level(1 - 1.0e-9),
-        inside = map(level, _EVENT_LEVELS), steep = _is_steep(plain),
+        start, stop, inside = map(level, _EVENT_LEVELS),
+        steep = _is_steep(plain), parts = _part_breaks(plain, start, stop),
     )
 end
 # `breaks` with more between any two of them, past the first, whose distances
@@ -256,6 +257,14 @@ function _within_ratio(breaks)
         push!(out, b)
     end
     return out
+end
+# The breaks for each part of a mixture, which its quantiles say little of, and
+# for a law that is narrow beside how far it is from `start`.
+function _part_breaks(plain, start, stop)
+    parts = _law_parts(plain)
+    far = any(((centre, scale),) -> centre - start > 16 * scale, parts)
+    length(parts) > 1 || far || return Float64[]
+    return filter!(b -> start < b < stop, _law_points(plain, 5))
 end
 
 # --- an event not seen by a time ---------------------------------------------
@@ -321,9 +330,9 @@ end
     stop = level(1.0e-9)
     # A density that is infinite at its start is still steep just past it.
     near = _is_steep(plain) ? from .+ (level(0.5) - from) .* _NEAR_START : ()
-    later = sort!(
-        unique!(filter!(b -> b > from, Float64[near..., inside..., stop]))
-    )
+    parts = _part_breaks(plain, from, stop)
+    later = Float64[near..., inside..., parts..., stop]
+    sort!(unique!(filter!(b -> b > from, later)))
     return vcat(from, later)
 end
 
@@ -452,6 +461,16 @@ function _all_offsets(low::Tuple, high::Tuple, c, d)
     )
 end
 
+# How far the points of a birth's law are from the event's time, when the law
+# moves with the event and is narrow beside the event's.
+@noinline function _moving_points(low, high, c, d, event)
+    2 * _law_scale(low) < _law_scale(event) || return Float64[]
+    before, after = _law_points(low, 5), _law_points(high, 5)
+    length(before) == length(after) || return Float64[]
+    moves(a, b) = abs((b - a) - (d - c)) <= 1.0e-9 * max(1.0, abs(d))
+    return Float64[a - c for (a, b) in zip(before, after) if moves(a, b)]
+end
+
 _factor_scale(f::_Chance) = Inf
 # From plain numbers: a moment on a ReverseDiff tape can have an infinite
 # derivative, which makes every gradient `NaN` even though none is used.
@@ -482,6 +501,7 @@ function _cause_panels(Y::_ParentAverage)
     births = _birth_law((low..., fixed...))
     later = _birth_law((high..., fixed...))
     offsets = _all_offsets(low, high, c, d)
+    narrow = _moving_points(births, later, c, d, Y.event)
     lag = _offset(_shortest, births, later, c, d)
     first_event = _shortest(Y.event)
     missed = _missed_start(Y, reading, fixed, event)
@@ -505,7 +525,7 @@ function _cause_panels(Y::_ParentAverage)
         Base.promote_op(_product, typeof(fixed), Float64)
     )
     return (;
-        reading, fixed, event, offsets, lag, births, exact, edges,
+        reading, fixed, event, offsets, narrow, lag, births, exact, edges,
         shortest = missed < start ? oftype(start, missed) : start,
         longest = _reads_birth(reading) ? Inf : _longest(births),
         steep = _is_steep(exact ? Y.event : births), none = zero(T),
@@ -569,7 +589,7 @@ function _averaged(Y, at, y)
     end
     for p in 1:(length(event.breaks) - 1)
         lo, hi = event.breaks[p], event.breaks[p + 1]
-        split = _next_split(at.offsets, y, lo, hi)
+        split = _next_split(at, y, lo, hi)
         births_start = y - at.lag
         if at.steep && hi <= _break_value(births_start) < 2hi - lo
             total += _before_cut(given, Y, at, births_start, p, none)
@@ -585,7 +605,16 @@ function _averaged(Y, at, y)
     return total
 end
 
-# The first time in `(lo, hi)` where the child changes at `y`, or `hi`.
+# The first time in `(lo, hi)` where the child changes at `y`, or where its
+# narrow birth law does, or `hi`.
+function _next_split(at, y, lo, hi)
+    split = _next_split(at.offsets, y, lo, hi)
+    for o in at.narrow
+        c = _break_value(y) - o
+        lo < c < _break_value(split) && (split = oftype(split, c))
+    end
+    return split
+end
 _next_split(::Tuple{}, y, lo, hi) = hi
 function _next_split(offsets::Tuple, y, lo, hi)
     c = y - first(offsets)
@@ -600,7 +629,7 @@ end
     lo, hi = at.event.breaks[p], at.event.breaks[p + 1]
     total, from = none, lo + zero(none)
     while _break_value(from) < hi
-        to = oftype(from, _next_split(at.offsets, y, _break_value(from), hi))
+        to = oftype(from, _next_split(at, y, _break_value(from), hi))
         early, from = _steep_part(given, Y, at, from, to, p, none)
         total += early + _towards(
             given, Y, at, to, to - from, p,

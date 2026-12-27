@@ -1156,8 +1156,9 @@ function _family_cuts(b, table, index, births, k, e, spent, after)
     offsets = (
         _offset(_shortest, low, high, c, d), _offset(_longest, low, high, c, d),
     )
+    narrow = _moving_points(low, high, c, d, after.law)
     horizon = _break_value(_horizon(table, k))
-    for o in map(_break_value, offsets)
+    for o in (map(_break_value, offsets)..., narrow...)
         isfinite(o) || continue
         push!(cuts, horizon - o - _break_value(spent))
         for r in 1:_n_child_rows(index, k)

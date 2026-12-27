@@ -1892,6 +1892,32 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.2, 0.5, 0.2, 0.6, 1.5, 1.1, 1.4], (Constant(split_rows),)
     )
 
+    # Records with dates missing beside a narrow delay, a mixture with a narrow
+    # part and densities that are infinite at zero. The last has two in a row.
+    unseen = (onset = 0.0, admit = m, death = 11.0)
+    function hard_dates(θ)
+        narrow, wide = LogNormal(1.5, θ[1]), LogNormal(2.0, θ[2])
+        mixed = MixtureModel(
+            [narrow, LogNormal(1.4, θ[2])], [θ[3], 1 - θ[3]]
+        )
+        chain(steps...) = sequential(
+            map(=>, (:onset_admit, :admit_death), steps)...
+        )
+        three = sequential(
+            :onset_admit => LogNormal(1.0, 0.4), :admit_ward => narrow,
+            :ward_death => wide
+        )
+        return logpdf(chain(narrow, wide), unseen) +
+            logpdf(chain(wide, narrow), (; unseen..., interval = 1.0)) +
+            logpdf(chain(mixed, wide), unseen) +
+            logpdf(chain(wide, Gamma(θ[4], 2.0)), unseen) +
+            logpdf(three, (; onset = 0.0, admit = m, ward = m, death = 11.0))
+    end
+    _push!(
+        "Records with a date missing beside narrow and steep delays",
+        hard_dates, [0.005, 0.45, 0.3, 0.6], ()
+    )
+
     return out
 end
 

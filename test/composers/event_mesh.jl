@@ -350,3 +350,170 @@ end
             log(total) atol = 1.0e-6
     end
 end
+
+# Scores from a separate program, which cuts the integral over the hidden event
+# at quantiles of every part of every delay, and takes the time left where a
+# delay ends as its variable.
+@testsnippet HiddenAdmission begin
+    using ComposedDistributions, Distributions, Test
+
+    # A mean of `m` and a standard deviation of `s`.
+    delay(m, s) =
+        LogNormal(log(m^2 / sqrt(m^2 + s^2)), sqrt(log(1 + s^2 / m^2)))
+    death, test = LogNormal(2.0, 0.45), LogNormal(0.2, 0.6)
+    split(first, test = test) = sequential(
+        :onset_admit => first,
+        :after => parallel(:test => test, :death => death)
+    )
+    chain(first, last = death) =
+        sequential(:onset_admit => first, :admit_death => last)
+    tested = (onset = 0.0, admit = missing, test = 5.2, death = 11.0)
+    waiting = (; tested..., test = missing, obs_time = 12.0)
+    exact = (onset = 0.0, admit = missing, death = 11.0)
+    daily = (; exact..., interval = 1.0)
+end
+
+@testitem "a hidden event beside a narrow delay" setup = [
+    HiddenAdmission,
+] begin
+    scores = [
+        0.0003 => (-2.514649329, -8.722372269, -2.03281248, -2.041621063),
+        0.005 => (-2.51472864, -8.722365173, -2.032813788, -2.041622389),
+        0.03 => (-2.517513661, -8.722115904, -2.032859738, -2.041668968),
+        0.1 => (-2.546200493, -8.719523712, -2.033338534, -2.042154241),
+    ]
+    for (s, values) in scores
+        first = delay(4.5, s)
+        # The delay before the hidden event or, in a chain, after it.
+        found = (
+            logpdf(split(first), tested), logpdf(split(first), waiting),
+            logpdf(chain(first), exact), logpdf(chain(first), daily),
+        )
+        @test all(isapprox.(found, values; atol = 1.0e-6))
+        turned = chain(death, first)
+        @test logpdf(turned, exact) ≈ values[3] atol = 1.0e-6
+        @test logpdf(turned, daily) ≈ values[4] atol = 1.0e-6
+    end
+end
+
+@testitem "a hidden event beside a mixture with a narrow part" setup = [
+    HiddenAdmission,
+] begin
+    using ModifiedDistributions
+
+    scores = [
+        0.005 => (-3.217904284, -2.18402193, -2.403241871, -2.173577578),
+        0.1 => (-3.236859218, -2.18420502, -2.403976935, -2.173760671),
+    ]
+    for (s, values) in scores
+        first = MixtureModel([delay(4.5, s), Gamma(4.0, 1.0)], [0.3, 0.7])
+        found = (
+            logpdf(split(first), tested), logpdf(chain(first), exact),
+            logpdf(chain(affine(first; scale = 1.5)), exact),
+            logpdf(chain(truncated(first; upper = 9.5)), exact),
+        )
+        @test all(isapprox.(found, values; atol = 1.0e-6))
+        @test logpdf(chain(thin(first, 0.5)), exact) ≈ values[2] + log(0.5)
+        @test logpdf(chain(1.5 * first), exact) ≈ values[3] atol = 1.0e-6
+    end
+end
+
+@testitem "a hidden event beside a truncated delay" setup = [
+    HiddenAdmission,
+] begin
+    # Distributions has no mean for these. The bounds leave nothing out.
+    weibull(s) = Weibull(5.76 / s, 4.5)
+    gamma(s) = Gamma((4.5 / s)^2, s^2 / 4.5)
+    for s in (0.1, 0.01), law in (delay(4.5, s), gamma(s), weibull(s)),
+            upper in (50.0, 6.0), row in (exact, daily)
+        cut = truncated(law; upper)
+        @test logpdf(chain(cut), row) ≈ logpdf(chain(law), row) atol = 1.0e-6
+    end
+    wide = truncated(LogNormal(1.5, 0.5); upper = 365.0)
+    far = (; exact..., death = 300.0)
+    slow = chain(wide, Gamma(3.0, 60.0))
+    @test logpdf(slow, far) ≈ -6.517847399 atol = 1.0e-6
+    window = (; far..., interval = 1.0)
+    @test logpdf(slow, window) ≈ -6.517841177 atol = 1.0e-6
+end
+
+# A law of a user's own with no mean, quantile or standard deviation.
+@testmodule BareLaw begin
+    using Distributions
+    struct Bare{D} <: ContinuousUnivariateDistribution
+        dist::D
+    end
+    for f in (:minimum, :maximum)
+        @eval Distributions.$f(d::Bare) = $f(d.dist)
+    end
+    for f in (:pdf, :logpdf, :cdf, :ccdf, :logcdf, :logccdf)
+        @eval Distributions.$f(d::Bare, x::Real) = $f(d.dist, x)
+    end
+    Distributions.params(d::Bare) = params(d.dist)
+end
+
+@testitem "a hidden event beside a law with no moments" setup = [
+    HiddenAdmission, BareLaw,
+] begin
+    law = LogNormal(1.5, 0.5)
+    bare = BareLaw.Bare(law)
+    for row in (exact, daily)
+        @test logpdf(chain(bare), row) ≈ logpdf(chain(law), row) atol = 1.0e-6
+        both = logpdf(chain(law, law), row)
+        @test logpdf(chain(law, bare), row) ≈ both atol = 1.0e-6
+    end
+end
+
+@testitem "a hidden event before a density that starts as a power" setup = [
+    HiddenAdmission,
+] begin
+    using ForwardDiff
+
+    first = Gamma(4.0, 1.0)
+    row = (onset = 0.0, admit = missing, death = 5.2)
+    scores = [
+        Gamma(0.2, 2.0) => (-1.948653163, -3.993882137),
+        Gamma(0.5, 8.0) => (-2.144038971, -4.269114838),
+        Gamma(0.9, 2.0) => (-1.844548817, -3.968867224),
+        Weibull(0.6, 2.0) => (-2.028919007, -4.136307728),
+        Gamma(1.1, 2.0) => (-1.864802605, NaN),
+        Gamma(1.7, 2.0) => (-2.023725773, NaN),
+        Weibull(1.5, 2.0) => (-1.716753144, NaN),
+    ]
+    for (last, (alone, both)) in scores
+        @test logpdf(chain(first, last), row) ≈ alone atol = 1.0e-6
+        isnan(both) && continue
+        @test logpdf(split(first, last), tested) ≈ both atol = 1.0e-6
+        # A start after zero moves the end with it.
+        later = (; row..., death = 6.2)
+        @test logpdf(chain(first, 1.0 + last), later) ≈ alone atol = 1.0e-6
+    end
+
+    # The derivative in a shape has a logarithm in it, also at a whole number.
+    for law in (Gamma, Weibull), shape in (1.0, 2.0)
+        score(k) = logpdf(chain(first, law(k, 2.0)), row)
+        h = 1.0e-2
+        rise(h) = score(shape + h) - score(shape - h)
+        slope = (8rise(h) - rise(2h)) / 12h
+        @test ForwardDiff.derivative(score, shape) ≈ slope atol = 1.0e-5
+    end
+end
+
+@testitem "two hidden events with a narrow delay beside them" setup = [
+    HiddenAdmission,
+] begin
+    row = (onset = 0.0, admit = missing, ward = missing, death = 11.0)
+    wide = delay(2.0, 0.7)
+    scores = [
+        (delay(3.0, 0.01), wide, death) => -2.055038611,
+        (delay(3.0, 1.0), delay(2.0, 0.01), death) => -2.089554234,
+        (delay(3.0, 1.0), wide, delay(6.0, 0.01)) => -1.108073985,
+        (delay(3.0, 1.0), wide, death) => -2.120478273,
+    ]
+    for ((first, second, third), score) in scores
+        tree = sequential(
+            :onset_admit => first, :admit_ward => second, :ward_death => third
+        )
+        @test logpdf(tree, row) ≈ score atol = 1.0e-6
+    end
+end

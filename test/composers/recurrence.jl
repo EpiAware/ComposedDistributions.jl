@@ -998,6 +998,19 @@ end
     exact(shape) = masses(Gamma(shape + 0.5, 1.5), n)
     slope = (exact(0.4001) .- exact(0.3999)) ./ 0.0002
     @test maximum(abs, ForwardDiff.derivative(after, 0.4) .- slope) < 2.0e-5
+    # Births at close to two days after the event.
+    two_later = varying(
+        t -> Dirac(t + 2); covariate = :parent_course, reference = Dirac(2)
+    )
+    for event in (Gamma(2.0, 1.5), LogNormal(1.0, 0.5))
+        close(s) = Gamma((2 / s)^2, s^2 / 2)
+        for s in (0.5, 0.35, 0.1)
+            total = masses(convolved(event, close(s)), n)
+            @test agree(births(event, from(close(s))), total)
+        end
+        near = births(event, from(close(0.001)))
+        @test agree(near, births(event, two_later))
+    end
     @test_throws "parent's event is next to" births(
         Gamma(0.02, 1.5), at(:parent_course)
     )
