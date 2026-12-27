@@ -624,8 +624,8 @@ function _near_panel(L, shortest, start, half, series)
     end
     return total, size
 end
-# How far a panel's series is from the values it goes through: about its last two
-# terms, or its rounding.
+# How far a panel's series is from the values it goes through: about its last
+# two terms, or its rounding.
 function _misfit(m::_Series, first)
     N = length(_PANEL_RULE.nodes)
     term(k) = abs(_break_value(m.series[first + k - 1]))
