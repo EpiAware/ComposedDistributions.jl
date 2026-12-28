@@ -53,6 +53,65 @@ end
     @test all(x -> 0 <= x <= 3, [rand(d2) for _ in 1:200])
 end
 
+@testitem "outcome_time: a tree adds the steps before the outcome" begin
+    using ComposedDistributions, Distributions, ModifiedDistributions, QuadGK
+    using Random
+
+    stay, other = Gamma(3.0, 2.0), LogNormal(0.5, 0.4)
+    nodes = (
+        resolve(:death => (stay, 0.2), :discharge => other),
+        resolve(:death => (thin(stay, 0.5), 0.2), :discharge => other),
+        compete(:death => stay, :discharge => other),
+    )
+    for node in nodes, first_step in (Gamma(2.0, 1.0), LogNormal(0.2, 0.5))
+        chain = sequential(:onset_admit => first_step, :admit_end => node)
+        d = @inferred (c -> outcome_time(c, :death))(chain)
+        after = outcome_time(node, :death)
+        for t in (2.0, 6.0)
+            sum_to(f) = quadgk(
+                u -> pdf(first_step, u) * f(after, t - u), 0.0, t
+            )[1]
+            @test cdf(d, t) ≈ sum_to(cdf) atol = 1.0e-7
+            @test ccdf(d, t) ≈ 1 - sum_to(cdf) atol = 1.0e-7
+            @test pdf(d, t) ≈ sum_to(pdf) atol = 1.0e-7
+        end
+        @test mean(d) ≈ mean(first_step) + mean(after)
+        @test cdf(d, quantile(d, 0.3)) ≈ 0.3
+        draws = [rand(Xoshiro(i), d) for i in 1:4_000]
+        @test mean(draws) ≈ mean(d) rtol = 0.05
+    end
+
+    # A step that may not happen is taken to have happened.
+    chain = sequential(:a => thin(other, 0.7), :b => nodes[1])
+    @test mean(outcome_time(chain, :death)) ≈ mean(other) + mean(stay)
+
+    tree = parallel(
+        :path => sequential(:onset_admit => other, :admit_end => nodes[1]),
+        :onset_report => stay
+    )
+    d = outcome_time(tree, :death)
+    @test mean(d) ≈ mean(other) + mean(stay)
+    @test occursin(":death)", sprint(show, d))
+    @test_throws "[:death, :discharge]" outcome_time(tree, :report)
+    @test_throws "[:death, :discharge]" outcome_time(tree, :recover)
+
+    unknown = sequential(:a => uncertain(stay; alpha = other), :b => nodes[1])
+    @test_throws "uncertain" outcome_time(unknown, :death)
+end
+
+@testitem "cdf: a chain's is that of its total" begin
+    using ComposedDistributions, Distributions
+
+    chain = sequential(:a => Gamma(2.0, 1.5), :b => Gamma(3.0, 1.5))
+    for f in (cdf, ccdf, logcdf, logccdf)
+        @test f(chain, 4.0) ≈ f(Gamma(5.0, 1.5), 4.0)
+    end
+    @test cdf(chain, quantile(chain, 0.4)) ≈ 0.4
+    both = parallel(:c => Gamma(), :d => Gamma())
+    split = sequential(:a => chain, :b => both)
+    @test_throws "Parallel" cdf(split, 4.0)
+end
+
 @testitem "outcome_time: invalid outcomes error" setup = [OutcomeTimeFixture] begin
     @test_throws "is not an outcome" outcome_time(race, :recover)
     node = resolve(:death => (Gamma(2.0, 1.0), 0.3), :rec => no_event())

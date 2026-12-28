@@ -4,105 +4,72 @@ A composed distribution is a multi-state event process: named events linked by d
 The tables below go from a modelling concept to the verb that builds it.
 [Composing distributions](@ref composing-distributions) has worked examples.
 
-## The layers
+## Building a tree
 
-The package has four layers, each building on the one before.
+The leaves of a tree are any univariate distributions.
+These verbs join them.
+Each names its children as `name => dist` pairs or as one named tuple `(name = dist, …)`.
 
-- **Leaves** are any type implementing the `Distributions.jl` univariate interface, used directly as the per-event delays.
-  A leaf can also resolve later: a [`Varying`](@ref ComposedDistributions.Varying) leaf maps an observed covariate to a distribution, and an [`Uncertain`](@ref ComposedDistributions.Uncertain) leaf carries distribution-valued parameters.
-- **Composers** wire named leaves into an event tree ([`compose`](@ref) and the five composers).
-- **Combination and lowering** join or collapse whole delays (`convolved`, `difference`, [`observed_distribution`](@ref)).
-- **Parameters and edits** read and reshape an assembled tree ([`composed_to_table`](@ref), [`update`](@ref ComposedDistributions.update), [`prune`](@ref ComposedDistributions.prune), [`splice`](@ref ComposedDistributions.splice)).
-
-## The verb map
-
-The verbs fall into five families, listed here as verb, what it does, and what it returns.
-
-**Structural composition** wires named branches into a tree.
-Each of `sequential`, `parallel`, `resolve`, `compete` and `choose` names its children either as `name => dist` pairs or as one positional named tuple `(name = dist, …)`, and both spellings build the identical node.
-See the [Getting started](@ref getting-started) walkthrough for a side-by-side example.
-
-| Verb | What it does | Returns |
+| Modelling concept | Verb | What it gives |
 |---|---|---|
-| `compose` | lowers a NamedTuple, table or matrix to the stack | a composer |
-| `sequential` | a conjunctive chain, where steps add up | [`Sequential`](@ref ComposedDistributions.Sequential) |
-| `parallel` | independent branches off one shared origin | [`Parallel`](@ref ComposedDistributions.Parallel) |
-| `resolve` | one outcome occurs by a fixed probability | [`Resolve`](@ref ComposedDistributions.Resolve) |
-| `compete` | racing hazards, the first to fire wins | [`Compete`](@ref ComposedDistributions.Compete) |
-| `choose` | a data field picks the branch | [`Choose`](@ref ComposedDistributions.Choose) |
-| `shared` | tags a leaf as a tied parameter group at build time | a tied leaf |
-| `tie` | ties leaves at named paths into one parameter group | a tied tree |
-| `@events` | a readable `→`/`\|`/`&` operator diagram of a topology, structure only, filled later with `fill_events` | [`@events`](@ref) |
+| Steps in series | `sequential` | [`Sequential`](@ref ComposedDistributions.Sequential) |
+| Branches that start together | `parallel` | [`Parallel`](@ref ComposedDistributions.Parallel) |
+| One outcome, by fixed probability | `resolve` | [`Resolve`](@ref ComposedDistributions.Resolve) |
+| Racing outcomes, the first to happen wins | `compete` | [`Compete`](@ref ComposedDistributions.Compete) |
+| An outcome that is never an event | [`no_event`](@ref) | an outcome for `resolve` |
+| A data field picks the branch | `choose` | [`Choose`](@ref ComposedDistributions.Choose) |
+| A step that starts from an earlier event | [`from_event`](@ref) | a leaf of a `sequential` |
+| Any of these, from a named tuple, table or matrix | [`compose`](@ref) | a tree |
+| A tree drawn as a diagram and filled in later | [`@events`](@ref) and [`fill_events`](@ref ComposedDistributions.fill_events) | a tree |
+| Cases that start other cases | [`branching`](@ref) | a [`Branching`](@ref) process |
 
-`@events` is worked through in [Event skeletons](@ref event-skeletons).
+See [Event skeletons](@ref event-skeletons), [Timing a delay from another event](@ref delays-from-another-event) and [Branching trees](@ref branching-trees).
 
-**Combination and lowering** joins or collapses whole delays.
+## Records
 
-| Verb | What it does | Returns |
-|---|---|---|
-| `convolved` | the sum `X + Y` | `Convolved` |
-| `difference` | the dual `X - Y` | `Difference` |
-| `as_mixture` | the mixture view of a one_of node | a `MixtureModel` |
-| `observed_distribution` | collapses a chain to its convolved total | a convolved leaf |
+`rand` on a tree draws the time each step takes, and `logpdf` scores a draw or a record of event times.
 
-**Parameters** read and prior the free parameters.
+| Verb | What it does |
+|---|---|
+| [`event_record`](@ref) | turns a draw into a record of event times |
+| [`event_times`](@ref) | turns a draw into the time of each step from the start |
+| [`event_names`](@ref) / [`event_tree`](@ref) | the event names, flat or nested |
 
-| Verb | What it does | Returns |
-|---|---|---|
-| `composed_to_table` | the full node/attribute/parameter inventory; filter `role == :param` for parameters only | a Tables.jl table |
-| `uncertain(tree, ...)` | promote one or more free parameters of an existing tree; bare `uncertain(tree)` marks all `no_prior()` | a tree |
-| `no_prior()` | free, with no prior chosen — a spec value alongside a prior | a marker |
+See [Records, censoring and follow-up](@ref records-and-censoring).
 
-See DistributionsInference.jl's [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) for how these feed the estimation pipeline.
+## Times between events
 
-**Reading and editing** inspect or reshape an assembled tree.
+| Verb | What it does |
+|---|---|
+| [`elapsed_between`](@ref) | the law of the time from one event to another |
+| [`outcome_time`](@ref) | the law of the time to an outcome, for those who have it |
+| [`observed_distribution`](@ref) | the law of a whole chain's total |
+| `mean` / `var` | the moments of each branch or of a chain |
+| `convolved` / `difference` | the sum or difference of two delays |
+| [`as_mixture`](@ref) | a `resolve` node as a `MixtureModel` |
 
-| Verb | What it does | Returns |
-|---|---|---|
-| `event` / `event_names` / `event_tree` | fetch a child or the record key names | a node, leaf or names |
-| `mean` / `var` | the composed marginal moments | a number or `NamedTuple` |
-| `update` | replaces parameter values or whole nodes | a same-shape tree |
-| `prune` / `splice` | drops or inserts a branch | an edited tree |
+## Leaves that depend on something
 
-**Deferred leaves** hold a distribution that resolves later.
-`varying` and `uncertain` are the two cases of one idea: a leaf that is a *map to a distribution* rather than a fixed distribution.
-Scoring or summarising one before it is resolved is an error.
-They differ only in what indexes the map.
-`varying` reads an **observed** covariate (time, stratum) and is resolved by `instantiate`.
-`uncertain` reads a **latent** parameter draw (with a prior) and is resolved by `rand` or collapsed by `update`.
-They share one resolution walk, so a leaf can be both at once.
+| Verb | What it does |
+|---|---|
+| [`uncertain`](@ref) | gives a parameter a distribution |
+| [`no_prior`](@ref) | marks a parameter to be fitted with no prior chosen |
+| [`pool`](@ref ComposedDistributions.pool) | draws a parameter of several leaves from one population |
+| `shared` / `tie` | gives several leaves the same parameters |
+| [`varying`](@ref) | lets a leaf depend on a covariate |
+| [`instantiate`](@ref) | sets the covariates |
 
-| Verb | What it does | Returns |
-|---|---|---|
-| `varying` / `instantiate` | an observed covariate picks the leaf | a resolved tree |
-| `has_varying` | whether any un-instantiated leaf remains | a `Bool` |
-| `uncertain` | distribution-valued parameters that act as priors | an uncertain leaf |
-| `has_uncertain` | whether any uncertain leaf remains | a `Bool` |
+Setting the values comes before scoring: `update` for uncertain parameters and `instantiate` for covariates.
+[`has_uncertain`](@ref) and [`has_varying`](@ref) say whether any are left.
+See [Multi-strata trees and parameter uncertainty](@ref strata-uncertainty).
 
-The deferred-leaf verbs are worked through in [Multi-strata trees and parameter uncertainty](@ref strata-uncertainty).
+## Reading and editing a tree
 
-## Concept to primitive
+| Verb | What it does |
+|---|---|
+| [`composed_to_table`](@ref) | lists every node, attribute and parameter |
+| [`event`](@ref ComposedDistributions.event) | gets a child by name or path |
+| [`update`](@ref ComposedDistributions.update) | replaces parameter values or whole nodes |
+| [`prune`](@ref ComposedDistributions.prune) / [`splice`](@ref ComposedDistributions.splice) | drops or inserts a branch |
 
-| Modelling concept | Primitive | What it builds |
-|---|---|---|
-| Steps in series (a chain) | `sequential` / `compose` with a `Vector` value | [`Sequential`](@ref ComposedDistributions.Sequential) |
-| Branches off one shared origin | `parallel` / `compose` with a `NamedTuple` | [`Parallel`](@ref ComposedDistributions.Parallel) |
-| One outcome by fixed probability | `resolve` | [`Resolve`](@ref ComposedDistributions.Resolve) |
-| Racing outcomes (first to fire wins) | `compete` | [`Compete`](@ref ComposedDistributions.Compete) |
-| A data field selects the sub-model | `choose` | [`Choose`](@ref ComposedDistributions.Choose) |
-| Tie a leaf across branches | `shared` / `tie` | one shared parameter group |
-| A topology reused across pathogens or settings | `@events` + `fill_events(skeleton; ...)` | [`@events`](@ref) |
-| Sum of two independent delays | `convolved` | `Convolved` |
-| Difference of two delays | `difference` | `Difference` |
-| Mixture view of a one_of node | `as_mixture` | a `MixtureModel` |
-| Collapse a chain to its total | `observed_distribution` | the convolved marginal |
-| The full structural inventory (filter to parameters) | `composed_to_table` | a Tables.jl table |
-| Read a child or descend a path | `event` | a node or leaf |
-| Flat / nested event names | `event_names` / `event_tree` | the record key names |
-| Replace values or whole nodes | `update` | a same-shape tree |
-| Drop or insert a branch | `prune` / `splice` | an edited tree |
-| A leaf that varies with a covariate | `varying`, resolved by `instantiate` | [`Varying`](@ref ComposedDistributions.Varying) |
-| A leaf with parameter uncertainty | `uncertain`, collapsed by `update` | [`Uncertain`](@ref ComposedDistributions.Uncertain) |
-| Check for unresolved leaves | `has_varying` / `has_uncertain` | a `Bool` |
-
-Read [Composing distributions](@ref composing-distributions) for each verb worked through end to end.
+DistributionsInference.jl's [composed-tree tutorial](https://distributionsinference.epiaware.org/dev/getting-started/tutorials/composed-distributions) fits a tree to data.
