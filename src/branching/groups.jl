@@ -79,7 +79,7 @@ branching(::Type{T}, trees...; keywords...) where {T <: _Offspring} =
 
 function _check_groups(K::AbstractMatrix{<:Real})
     n, m = size(K)
-    n == m && n > 0 && all(k -> 0 <= k < Inf, K) || throw(
+    n == m && n > 0 && all(k -> 0 <= _break_value(k) < Inf, K) || throw(
         ArgumentError(
             "`groups` is a square matrix of expected potential children, " *
                 "finite and not negative, a row for the group of the child " *
@@ -99,7 +99,8 @@ function _check_start(start::Integer, n)
     return Float64[g == start for g in 1:n]
 end
 function _check_start(start::AbstractVector{<:Real}, n)
-    length(start) == n && all(>=(0), start) && sum(start) ≈ 1 || throw(
+    plain = map(_break_value, start)
+    length(plain) == n && all(>=(0), plain) && sum(plain) ≈ 1 || throw(
         ArgumentError(
             "`start` is a group, or the chance of each of the $n groups, " *
                 "which add up to one; got $start"
@@ -117,7 +118,8 @@ function _group_shares(b::GroupedBranching)
     for g in 1:n
         total = sum(@view groups[:, g])
         for h in 1:n
-            iszero(total) || (shares[h, g] = groups[h, g] / total)
+            iszero(_break_value(total)) ||
+                (shares[h, g] = groups[h, g] / total)
         end
         shares[g, n + 1] = start[g]
     end
@@ -297,11 +299,12 @@ function _grouped_logpdf(
 end
 
 # The likelihoods of individual `i` and its descendants in each of the groups
-# `lo` to `hi`, over the largest, whose log is returned as a plain number.
+# `lo` to `hi`, over the largest, whose log is returned. It is not taken as a
+# plain number, which a ReverseDiff tape would keep when it is replayed.
 @noinline function _chances!(chances, scores, i, lo, hi)
-    top = -Inf
-    for g in lo:hi
-        top = max(top, _break_value(scores[g, i]))
+    top = scores[lo, i]
+    for g in (lo + 1):hi
+        top = max(top, scores[g, i])
     end
     for g in lo:hi
         # One that is impossible is left out, as its derivative can be `NaN`.
@@ -318,7 +321,7 @@ end
     for g in lo:hi
         total += _score_term(T, shares[g, from] * chances[g])
     end
-    return iszero(total) ? T(-Inf) : log(total)
+    return iszero(_break_value(total)) ? T(-Inf) : log(total)
 end
 
 @noinline function _own_children(

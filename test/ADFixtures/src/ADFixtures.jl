@@ -1846,7 +1846,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             Poisson, varying(g -> Gamma(2.0, θ[1] * g); covariate = :group),
             Gamma(θ[2], 2.0); groups = reshape(θ[3:6], 2, 2)
         )
-        ops = lower(b, Expectation; max_delay = 20)
+        ops = lower(b, Expectation; max_delay = 60)
         y = ops.birth(
             ones(eltype(θ), 2, 30); history = zeros(eltype(θ), 2, 1),
             add = ops.seeds(30)
