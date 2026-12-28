@@ -434,8 +434,8 @@ struct _Series{V, S}
     values::V
     series::S
 end
-# The log of a chance that may be zero, as for events in an impossible order. The
-# derivative of `log` there is infinite, and times the zero of a chance that
+# The log of a chance that may be zero, as for events in an impossible order.
+# The derivative of `log` there is infinite, and times the zero of a chance that
 # cannot change it would be `NaN`, so that score is a constant.
 _log_chance_of(p) = iszero(_break_value(p)) ? oftype(log(one(p)), -Inf) : log(p)
 # The density of a step that may be seen to end sooner than it can, where some
