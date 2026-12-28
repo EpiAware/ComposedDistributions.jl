@@ -58,14 +58,31 @@ function branching(
             instantiate(child, ctx), ancestors
         )
     end
-    isconcretetype(eltype(laws)) || throw(
+    return GroupedBranching(
+        _of_one_type(laws), K, _check_start(start, size(K, 1))
+    )
+end
+# A number fitted in one group only makes its law hold another type of number.
+function _of_one_type(laws)
+    isconcretetype(eltype(laws)) && return laws
+    T = mapreduce(law -> _score_type(typeof(law)), promote_type, laws)
+    alike = map(law -> _with_numbers(T, law), laws)
+    isconcretetype(eltype(alike)) || throw(
         ArgumentError(
             "the groups of `branching` need laws of one type. Give the same " *
                 "family of distribution for every group, or a mixture of the " *
                 "families whose weights depend on the group"
         )
     )
-    return GroupedBranching(laws, K, _check_start(start, size(K, 1)))
+    return alike
+end
+# A sum and not a conversion, which a ReverseDiff tape would not replay.
+function _with_numbers(::Type{T}, law::Branching) where {T}
+    as(d) = d === nothing ? d :
+        map_params(x -> x isa Integer ? x : zero(T) + x, d)
+    return Branching(
+        as(law.offspring), as(law.course), as(law.child), law.seeds
+    )
 end
 function branching(
         offspring::Function, child; groups, start = 1, seeds = nothing
@@ -310,12 +327,13 @@ end
         top = max(top, scores[g, i])
     end
     for g in lo:hi
-        # One that is impossible is left out, as its derivative can be `NaN`.
-        chances[g] = _break_value(scores[g, i]) > -Inf ?
-            exp(scores[g, i] - top) : zero(eltype(chances))
+        chances[g] = _chosen_again(_chance_over, scores[g, i], top)
     end
     return top
 end
+# One that is impossible is left out, as its derivative can be `NaN`.
+_chance_over(score, top) = _break_value(score) > -Inf ? exp(score - top) :
+    zero(score - top)
 # The log of the average of `chances` for a child of a parent in group `from`.
 @noinline function _log_chance(
         ::Type{T}, chances, shares, from, lo, hi
@@ -324,8 +342,9 @@ end
     for g in lo:hi
         total += _score_term(T, shares[g, from] * chances[g])
     end
-    return iszero(_break_value(total)) ? T(-Inf) : log(total)
+    return _chosen_again(_log_of_chance, total)
 end
+_log_of_chance(p) = iszero(_break_value(p)) ? oftype(log(p), -Inf) : log(p)
 
 @noinline function _own_children(
         ::Type{T}, law, table, index, i::Int, births::Val

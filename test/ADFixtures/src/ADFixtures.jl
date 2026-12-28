@@ -409,7 +409,13 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         groups = [θ[4] θ[5]; 0.4 0.7], start = [θ[6], 1 - θ[6]]
     )
     mixed_at = [0.8, 1.0, 2.0, 1.0, 0.3, 0.6]
-    mixed_tree = rand(Xoshiro(2), mixed_law(mixed_at); max_individuals = 15)
+    # The first drawn tree that is not a few cases alone.
+    mixed_tree = first(
+        tree for tree in (
+                rand(Xoshiro(s), mixed_law(mixed_at); max_individuals = 15)
+                for s in 1:100
+            ) if length(tree.individuals) >= 10
+    )
     hidden_tree = merge(
         mixed_tree, (
             individuals = ComposedDistributions._DataTable(
@@ -424,6 +430,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Branching with groups logpdf",
         (θ, tree) -> logpdf(mixed_law(θ), tree), mixed_at,
         (Constant(hidden_tree),)
+    )
+    # The other numbers of the laws and the matrix are fixed.
+    _push!(
+        "Branching with groups, some fixed, logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson,
+                varying(
+                    g -> Gamma(2.0, g == 1 ? 1.5 : θ[1]); covariate = :group
+                ), Gamma(2.0, 2.5);
+                groups = [1.0 θ[2]; 0.4 0.7], start = [0.6, 0.4]
+            ), tree
+        ),
+        [2.0, 0.3], (Constant(hidden_tree),)
     )
     _push!(
         "Branching with groups read once logpdf, births",
