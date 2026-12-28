@@ -211,9 +211,10 @@ end
 # time, so the total takes its type from the law and the rows: Enzyme's forward
 # mode can be wrong, without an error, for a score whose type is not known.
 # Its reverse mode fails on `sum` over records of several types.
+# It also fails on a `const` global of records when the loop is inlined.
 _sum_records(d, rows) = _sum_scores(logpdf, d, rows)
 _sum_settled(d, rows) = _sum_scores(_data_logpdf, d, rows)
-function _sum_scores(score::F, d, rows) where {F}
+@noinline function _sum_scores(score::F, d, rows) where {F}
     T = promote_type(_score_type(typeof(d)), _score_type(eltype(rows)))
     total = zero(T)
     for r in rows
