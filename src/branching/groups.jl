@@ -30,8 +30,6 @@ struct GroupedBranching{L <: Branching, K, P} <:
     start::Vector{P}
 end
 
-const _TreeLaw = Union{Branching, GroupedBranching}
-
 # The context that settles what a tree reads of the group, and leaves the times
 # of the parent's events for later.
 struct _InGroup{C <: Context} <: AbstractContext
@@ -48,7 +46,8 @@ instantiate(d::Varying{<:_GroupMap}, c::_InGroup) =
     invoke(instantiate, Tuple{Varying, AbstractContext}, d, c)
 
 function branching(
-        offspring::Function, course, child; groups, start = 1, seeds = nothing
+        offspring::Function, course, child; groups, start = 1, moves = nothing,
+        seeds = nothing
     )
     K, ancestors = _check_groups(groups), _check_seeds(seeds)
     laws = map(axes(K, 2)) do g
@@ -65,12 +64,14 @@ function branching(
                 "families whose weights depend on the group"
         )
     )
-    return GroupedBranching(laws, K, _check_start(start, size(K, 1)))
+    grouped = GroupedBranching(laws, K, _check_start(start, size(K, 1)))
+    return _with_moves(grouped, offspring, moves)
 end
 function branching(
-        offspring::Function, child; groups, start = 1, seeds = nothing
+        offspring::Function, child; groups, start = 1, moves = nothing,
+        seeds = nothing
     )
-    return branching(offspring, nothing, child; groups, start, seeds)
+    return branching(offspring, nothing, child; groups, start, moves, seeds)
 end
 # A type, such as `Poisson`, is called by a function, so that what it gives is
 # inferred.
@@ -136,7 +137,9 @@ _law_of(b::GroupedBranching, g::Int) = b.laws[g]
 # an ancestor.
 _draw_group(rng, ::Branching, from::Int) = 0
 function _draw_group(rng, b::GroupedBranching, from::Int)
-    chances = from == 0 ? b.start : @view b.groups[:, from]
+    return _draw_index(rng, from == 0 ? b.start : @view b.groups[:, from])
+end
+function _draw_index(rng, chances)
     u = rand(rng) * sum(chances)
     last = 0
     for (g, p) in enumerate(chances)
@@ -228,11 +231,14 @@ function logpdf(b::GroupedBranching, record::NamedTuple)
     index = _grouped_index(law, record)
     who = _tree_groups(b, record.individuals, index)
     births = Val(_observed(record) === :births)
-    # Two calls, as for a tree without groups.
-    score(table) = _grouped_logpdf(T, b, table, index, who, births)
-    total = iszero(fitted) ? score(_data_table(law, record, index)) :
-        score(_tree_table(law, record, index))
-    return _score_term(T, total)
+    # Two calls, as for a tree without groups, and no closure, which Enzyme fails
+    # on before Julia 1.13.
+    score = iszero(fitted) ? _grouped_logpdf(
+            T, b, _data_table(law, record, index), index, who, births
+        ) : _grouped_logpdf(
+            T, b, _tree_table(law, record, index), index, who, births
+        )
+    return _score_term(T, score)
 end
 
 function group_records(b::GroupedBranching, trees::AbstractVector)
