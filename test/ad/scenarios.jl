@@ -1241,9 +1241,10 @@ end
         ]
     )
     plan = planned.days.plan
+    laws = ComposedDistributions._step_laws(dated(θ_dated))
     values = Tuple(
-        map(ComposedDistributions._step_laws(dated(θ_dated)), plan.steps) do l, s
-            ComposedDistributions._step_values(l, plan.width, s)
+        map(laws, plan.steps) do law, steps
+            ComposedDistributions._step_values(law, plan.width, steps)
         end
     )
     duals = map(v -> ForwardDiff.Dual{:tag}.(v, 1.0), values)

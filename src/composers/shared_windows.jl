@@ -80,10 +80,6 @@ function _step_windows(t::TruncatedTree, row)
     return (record..., (-1, (start, selected)))
 end
 
-function _score_windows(step, shared::_SharedWindows)
-    (; width, edges, upper, lower, counts) = shared
-    return _score_windows(step, width, edges, upper, lower, counts)
-end
 function _score_windows(step, width, edges, upper, lower, counts)
     F = cdf(convolved(Uniform(0.0, width), step), edges)
     term(k) = counts[k] * log(

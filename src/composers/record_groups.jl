@@ -183,8 +183,13 @@ function _sum_each(tree, groups::Tuple)
     return _sum_group(tree, first(groups)) + _sum_each(tree, Base.tail(groups))
 end
 function _sum_group(tree, group)
-    group.windows === nothing ||
-        return _chosen_again(_score_windows, _only_step(tree), group.windows)
+    if group.windows !== nothing
+        # Each on its own: Enzyme's forward mode fails on them held together.
+        (; width, edges, upper, lower, counts) = group.windows
+        return _chosen_again(
+            _score_windows, _only_step(tree), width, edges, upper, lower, counts
+        )
+    end
     group.selected === nothing || return _sum_selected(tree, group)
     return _sum_counted(row -> logpdf(tree, row), group.rows, group.counts)
 end
