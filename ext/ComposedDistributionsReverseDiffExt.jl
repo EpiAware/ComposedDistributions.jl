@@ -108,35 +108,38 @@ end
 
 # What a tape has to check on a replay where the points of an average are kept:
 # that they still hold the chance of the event, and that what reads the event
-# starts and ends where it did from there.
+# starts and ends where it did from there. It is one instruction, whose inputs
+# are the follow-up, the chance left past it, the points' masses and the
+# offsets.
 struct _KeptPoints
+    breaks::Vector{Float64}
     miss::Float64
     offsets::Vector{Float64}
 end
 function _watch_points(::Type{<:_Tracked}, after, offsets)
-    found = _mass_on_points(after)
-    left = exp(logccdf_ad_safe(after.law, after.start)) - after.times.never
-    inputs = (found, left, offsets...)
+    (; breaks, masses, never) = after.times
+    left = exp(logccdf_ad_safe(after.law, after.start)) - never
+    inputs = (after.start, left, vec(masses), offsets...)
     tp = ReverseDiff.tape(inputs...)
     tp === ReverseDiff.NULL_TAPE && return nothing
-    kept = _KeptPoints(
-        abs(ReverseDiff.value(found) - ReverseDiff.value(left)),
-        Float64[ReverseDiff.value(o) for o in offsets]
-    )
+    start, chance, _, at... = map(_plain_value, inputs)
+    miss = abs(_mass_on_points(breaks, start, vec(masses)) - chance)
     ReverseDiff.record!(
-        tp, ReverseDiff.SpecialInstruction, kept, inputs, nothing
+        tp, ReverseDiff.SpecialInstruction,
+        _KeptPoints(breaks, miss, Float64[at...]), inputs, nothing
     )
     return nothing
 end
-function _mass_on_points(after)
-    (; breaks, times, masses) = after.times
-    isempty(breaks) && return sum(masses)
-    total = zero(eltype(masses))
-    for p in axes(times, 2)
-        from = p == 1 ? after.start : breaks[p]
-        half = (breaks[p + 1] - from) / 2
-        for i in axes(times, 1)
-            total += half * _PANEL_POINTS.weights[i] * masses[i, p]
+_plain_value(x::Real) = ReverseDiff.value(x)
+_plain_value(xs) = xs
+function _mass_on_points(breaks, start, masses)
+    isempty(breaks) && return sum(ReverseDiff.value, masses; init = 0.0)
+    ws, total = _PANEL_POINTS.weights, 0.0
+    for p in 1:(length(breaks) - 1)
+        half = (breaks[p + 1] - (p == 1 ? start : breaks[p])) / 2
+        for (i, w) in pairs(ws)
+            m = ReverseDiff.value(masses[(p - 1) * length(ws) + i])
+            total += half * w * m
         end
     end
     return total
@@ -145,10 +148,11 @@ end
         instruction::ReverseDiff.SpecialInstruction{_KeptPoints}
     )
     foreach(ReverseDiff.pull_value!, instruction.input)
-    found, left, offsets... = map(ReverseDiff.value, instruction.input)
-    (; miss) = instruction.func
+    start, left, masses, at... = map(_plain_value, instruction.input)
+    (; breaks, miss, offsets) = instruction.func
+    found = _mass_on_points(breaks, start, masses)
     abs(found - left) <= 2 * miss + 1.0e-5 * left &&
-        all(map(_is_same, offsets, instruction.func.offsets)) && return nothing
+        all(map(_is_same, at, Tuple(offsets))) && return nothing
     throw(
         ArgumentError(
             "a compiled ReverseDiff tape keeps the times at which `logpdf` \
