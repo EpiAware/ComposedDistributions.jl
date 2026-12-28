@@ -138,7 +138,8 @@ _starts_as_power(d::Union{LogNormal, Normal}, size) = false
     return log2(density(2h) / density(h)) < 6
 end
 _starts_infinite(d) = isinf(pdf(d, minimum(d)))
-_is_steep(d::LogNormal) = _break_value(d.σ) > 1.5
+# A wide one has a spike close to zero, which needs the same points.
+_is_steep(d::LogNormal) = _break_value(d.σ) > 1.2
 _is_steep(d::_OutcomeLaw) = _is_steep(d.dist)
 _is_steep(d::_HazardCauseDelay) = _is_steep(d.node.delays[d.cause])
 function _is_steep(c::AbstractOneOf)

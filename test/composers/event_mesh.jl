@@ -563,3 +563,38 @@ end
         @test logpdf(tree, row) ≈ score atol = 5.0e-3
     end
 end
+
+@testitem "delays with most of their mass at zero" begin
+    using ComposedDistributions, Distributions, ForwardDiff
+
+    # One delay ends, or starts, at a missing date. The scores are sums in the
+    # log of the time from each end, with the cdf for what is closer.
+    score(first, second) = logpdf(
+        sequential(:onset_admit => first, :admit_death => second),
+        (onset = 0.0, admit = missing, death = 4.0)
+    )
+    scores = [
+        (Gamma(0.03, 3.0), LogNormal(1.5, 0.5)) => -1.648709946,
+        (LogNormal(1.2, 0.5), Gamma(0.03, 3.0)) => -1.6729908,
+        (LogNormal(1.2, 2.5), LogNormal(1.5, 0.5)) => -2.487738308,
+        (LogNormal(1.2, 0.5), LogNormal(1.5, 2.5)) => -2.351492179,
+        (Gamma(0.1, 3.0), Gamma(0.05, 2.0)) => -4.666591361,
+    ]
+    for ((first, second), right) in scores
+        @test score(first, second) ≈ right atol = 1.0e-7
+    end
+
+    # Where a delay starts to need more points, the score and its derivative
+    # stay as they were.
+    joins = [
+        (s -> score(Gamma(s, 3.0), LogNormal(1.5, 0.5)), 1.0),
+        (s -> score(LogNormal(1.2, 0.5), Gamma(s, 3.0)), 1.0),
+        (s -> score(LogNormal(1.2, s), LogNormal(1.5, 0.5)), 1.2),
+        (s -> score(LogNormal(1.2, 0.5), LogNormal(1.5, s)), 1.2),
+    ]
+    for (f, s) in joins
+        @test f(s - 1.0e-9) ≈ f(s + 1.0e-9) atol = 2.0e-5
+        @test ForwardDiff.derivative(f, s - 1.0e-9) ≈
+            ForwardDiff.derivative(f, s + 1.0e-9) atol = 5.0e-4
+    end
+end
