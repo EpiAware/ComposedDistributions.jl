@@ -1224,34 +1224,44 @@ end
 #
 # The single pre-order walk (`_walk_rows!` below) emits a `:node` row for
 # every composer node and every leaf (wrapper) layer, alongside the existing
-# `:param` rows. `node_attributes` is the one hook a downstream node or
-# leaf-wrapper type defines to control those rows. The other two ingredients
-# are derived rather than asked for: a row's structural label is the type
-# itself (`_node_kind`), and a leaf's wrapper layers fold out of the
-# `get_dist` peel (`_leaf_layers`) a wrapper already defines to take part in
-# the leaf protocol at all.
+# `:param` rows. `node_attributes` and `node_kind` are the hooks a downstream
+# node or leaf-wrapper type defines to control those rows, and most need only
+# the first. A leaf's wrapper layers fold out of the `get_dist` peel
+# (`_leaf_layers`) a wrapper already defines to take part in the leaf protocol
+# at all.
 
-# The structural label of a composer node or leaf (wrapper) layer: the `node`
-# column of `composed_to_table`. The type's own `UnionAll` wrapper, read
-# straight off the instance, so a `Gamma` leaf reports `Gamma` and a
-# `Sequential` node `Sequential`. Correct by construction for every type that
-# can appear in a tree, which is why it is an accessor and not a hook a
-# downstream type has to supply.
-#
-# The type OBJECT, not its name `Symbol`: a name can only be turned back into a
-# type through a registry, and this package has none by design (a leaf costs
-# zero methods, a node a handful). Holding the type instead makes a table row
-# reconstructable by ORDINARY DISPATCH -- `T <: AbstractComposedDistribution`
-# separates a composer node from a leaf layer, and the type is exactly what a
-# rebuild dispatches on. It is also the same granularity `leaf_ctor` already
-# rebuilds through (`Base.typename(...).wrapper`, so `Gamma` rather than
-# `Gamma{Float64}`): the concrete parameters are either re-derived from the
-# values (`Gamma{Float64}`'s element type) or already carried by their own
-# rows (a `Sequential`'s names come from its children's edges, a `Shared`'s tag
-# and a `Pool`'s group/centring from their `:attribute` rows), so pinning them
-# here would only record them twice and let a value edit invalidate them.
-# Prints as the bare name; `nameof` recovers it as a `Symbol`.
-_node_kind(x) = Base.typename(typeof(x)).wrapper
+@doc raw"""
+
+What the `node` column of [`composed_to_table`](@ref) holds for a node or leaf
+(wrapper) layer: the type that [`from_table`](@ref) is called with to rebuild
+it.
+
+The default is the type without its parameters, so a `Gamma{Float64}` leaf gives
+`Gamma`.
+The values of the parameters are in rows of their own.
+A type whose parameters hold what is needed to build it, such as the family that
+a wrapper stands for, returns itself with those parameters kept, and has a
+`from_table` method that reads them.
+
+# Arguments
+- `x`: the composer node or (possibly wrapped) leaf layer.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.node_kind(Gamma(2.0, 1.0))
+
+# output
+
+Gamma
+```
+
+# See also
+- [`from_table`](@ref): rebuilds a component from this type.
+- [`node_attributes`](@ref): fixed structure that is a value, not a type.
+"""
+node_kind(x) = Base.typename(typeof(x)).wrapper
 
 # A (possibly wrapped) leaf's wrapper layers, outermost to innermost, folded out
 # of the single-layer `get_dist` peel: `truncated(shared(:inc, Gamma(...)))`
@@ -1277,9 +1287,8 @@ family whose parameters are already fully covered by the `:param` rows. A
 node or leaf-wrapper type with fixed, non-parameter structure overrides this
 on its own type.
 
-This is the only node-emission method a downstream type supplies. A row's
-structural label is the type itself, and a wrapped leaf's layers are peeled
-through `get_dist`, so neither needs a method of its own.
+A row's structural label is the type itself, unless [`node_kind`](@ref) says
+otherwise, and a wrapped leaf's layers are peeled through `get_dist`.
 
 # Arguments
 - `x`: the composer node or (possibly wrapped) leaf layer.
@@ -1332,7 +1341,7 @@ struct _ParamSink
 end
 _ParamSink() = _ParamSink(Symbol[], Symbol[], Any[], Any[], Any[])
 
-# The `node` column holds type objects (`_node_kind`), which have no common
+# The `node` column holds type objects (`node_kind`), which have no common
 # concrete supertype -- a leaf family's `UnionAll` and `Sequential` are both
 # `Type`s but of unrelated `DataType`/`UnionAll` kinds -- so the column is
 # `Vector{Any}`, like `value`/`support`/`prior` already are. This walk is not a
@@ -1433,7 +1442,7 @@ end
 @inline _emit_layers!(::_ParamSink, ::Symbol, leaf) = nothing
 function _emit_layers!(sink::_FullSink, edge_path::Symbol, leaf)
     for layer in _leaf_layers(leaf)
-        kind = _node_kind(layer)
+        kind = node_kind(layer)
         _push_node!(sink, edge_path, kind)
         _push_attr_rows!(sink, edge_path, kind, node_attributes(layer))
     end
@@ -1700,7 +1709,7 @@ Tables.rows(d::AbstractComposedDistribution) = Tables.rows(composed_to_table(d))
 # type-stable.
 function _walk_rows!(sink, seen, d::Union{Sequential, Parallel}, path)
     edge = _join_path(path)
-    kind = _node_kind(d)
+    kind = node_kind(d)
     _push_node!(sink, edge, kind)
     _push_attr_rows!(sink, edge, kind, node_attributes(d))
     names = component_names(d)
@@ -1715,7 +1724,7 @@ end
 # sourced branches is inventoried once.
 function _walk_rows!(sink, seen, d::Choose, path)
     edge = _join_path(path)
-    kind = _node_kind(d)
+    kind = node_kind(d)
     _push_node!(sink, edge, kind)
     _push_attr_rows!(sink, edge, kind, node_attributes(d))
     for (name, alt) in zip(component_names(d), d.alternatives)
@@ -1731,13 +1740,13 @@ end
 # is skipped, unchanged from the params-only behaviour (no param rows).
 function _walk_rows!(sink, seen, c::Resolve, path)
     edge = _join_path(path)
-    kind = _node_kind(c)
+    kind = node_kind(c)
     _push_node!(sink, edge, kind)
     _push_attr_rows!(sink, edge, kind, node_attributes(c))
     for (name, delay) in zip(component_names(c), c.delays)
         child_path = (path..., name)
         if _is_no_event(delay)
-            _push_node!(sink, _join_path(child_path), _node_kind(delay))
+            _push_node!(sink, _join_path(child_path), node_kind(delay))
             continue
         end
         _walk_rows!(sink, seen, delay, child_path)
@@ -1791,7 +1800,7 @@ end
 # no branch-probability block (the winning probability is derived, not free).
 function _walk_rows!(sink, seen, c::Compete, path)
     edge = _join_path(path)
-    kind = _node_kind(c)
+    kind = node_kind(c)
     _push_node!(sink, edge, kind)
     _push_attr_rows!(sink, edge, kind, node_attributes(c))
     for (name, delay) in zip(component_names(c), c.delays)
@@ -1811,7 +1820,7 @@ end
 # missing method, not a silent zero-row table.
 function _walk_rows!(sink, seen, d::AbstractComposedDistribution, path)
     edge = _join_path(path)
-    kind = _node_kind(d)
+    kind = node_kind(d)
     _push_node!(sink, edge, kind)
     _push_attr_rows!(sink, edge, kind, node_attributes(d))
     for (name, child) in zip(component_names(d), node_children(d))
@@ -1859,7 +1868,7 @@ function _walk_rows!(sink, seen, leaf, path)
     sups = (param_supports(inner)..., map(e -> e.support, extras)...)
     edge = tag === nothing ? edge_path : tag
     tag === nothing || push!(seen, tag)
-    leaf_kind = _node_kind(inner)
+    leaf_kind = node_kind(inner)
     for (pname, v, s) in zip(pnames, vals, sups)
         spec = specs === nothing ? nothing : get(specs, pname, nothing)
         # A pooled parameter lowers to the group's shared population
