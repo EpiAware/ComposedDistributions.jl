@@ -1255,3 +1255,23 @@ end
         Enzyme.Duplicated(duals, Enzyme.make_zero(duals)), Enzyme.Const(plan)
     )
 end
+
+@testitem "Enzyme reverse: a constant global of records" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] begin
+    using ADTypes: AutoEnzyme
+    using ComposedDistributions, Distributions
+    using DifferentiationInterface: gradient
+    using Enzyme
+    using ForwardDiff: ForwardDiff
+    const RECORDS = [
+        (a = 0.0, b = 1.0, c = 3.0), (a = 0.0, b = 2.0, c = 2.5),
+    ]
+    score(θ) = logpdf(
+        sequential(:a_b => Gamma(θ[1], θ[2]), :b_c => Gamma(θ[3], θ[4])),
+        RECORDS
+    )
+    at = [2.0, 1.5, 1.4, 3.0]
+    @test gradient(score, AutoEnzyme(mode = Enzyme.Reverse), at) ≈
+        ForwardDiff.gradient(score, at)
+end
