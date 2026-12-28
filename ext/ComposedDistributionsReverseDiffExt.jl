@@ -1,9 +1,10 @@
 module ComposedDistributionsReverseDiffExt
 
 import ComposedDistributions: _chosen_again_as, _chosen_again_on_as,
-    _chosen_again_tuple_as, _score_groups, _sum_groups_as
-using Distributions: Dirac
-using EpiAwareADTools: Constant, forward_differentiated
+    _chosen_again_tuple_as, _gap_logpdf, _n_times, _score_groups,
+    _step_logpdf_as, _sum_groups_as
+using Distributions: AffineDistribution, Dirac
+using EpiAwareADTools: Constant, forward_differentiated, logpdf_ad_safe
 using ReverseDiff: ReverseDiff, TrackedReal
 
 # A tape of plain numbers. One inside another derivative, as for a Hessian, is
@@ -39,6 +40,14 @@ end
 function _sum_groups_as(::Type{T}, tree, groups) where {T <: _Tracked}
     return forward_differentiated(_score_groups, tree, Constant(groups))
 end
+
+# A tape would keep whether the record could happen, and a zero derivative does
+# no harm in this direction.
+_n_times(n, score::_Tracked) = n * score
+_step_logpdf_as(::Type{<:_Tracked}, L, gap) = logpdf_ad_safe(L, gap)
+# A fitted shift moves when the step can end, which this has no rule for.
+_step_logpdf_as(::Type{<:_Tracked}, L::AffineDistribution, gap) =
+    forward_differentiated(_gap_logpdf, L, gap)
 
 struct _FromFields{F, K} end
 (::_FromFields{F, K})(d, names, fields...) where {F, K} =

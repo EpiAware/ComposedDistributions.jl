@@ -206,9 +206,16 @@ function _sum_selected(t::TruncatedTree{on}, group) where {on}
     return records - selections
 end
 function _sum_counted(score::F, rows, counts) where {F}
-    total = counts[1] * score(rows[1])
+    total = _n_times(counts[1], score(rows[1]))
     for i in 2:length(rows)
-        total += counts[i] * score(rows[i])
+        total += _n_times(counts[i], score(rows[i]))
     end
     return total
+end
+# Without the product for a record that cannot happen, whose derivative would be
+# zero times `-Inf`.
+function _n_times(n, score)
+    _break_value(score) == -Inf || return n * score
+    # The chance of a selection is taken off, with a count below zero.
+    return n < 0 ? -score : score
 end

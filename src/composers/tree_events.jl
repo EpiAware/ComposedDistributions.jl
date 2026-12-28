@@ -284,7 +284,7 @@ const _RESERVED_ROW_FIELDS = (:count, :obs_time, :obs_window, :interval)
 # cannot happen.
 function _counted_logpdf(d, x::NamedTuple)
     n = _checked_count(x.count)
-    return n * ((n > 0) * logpdf(d, _without_count(x)))
+    return _n_times(n, (n > 0) * logpdf(d, _without_count(x)))
 end
 function _checked_count(n)
     n isa Real && isfinite(n) && isinteger(n) && n >= 0 || _throw_count(n)

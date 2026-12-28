@@ -342,9 +342,8 @@ _chance_over(score, top) = _break_value(score) > -Inf ? exp(score - top) :
     for g in lo:hi
         total += _score_term(T, shares[g, from] * chances[g])
     end
-    return _chosen_again(_log_of_chance, total)
+    return _chosen_again(_log_chance_of, total)
 end
-_log_of_chance(p) = iszero(_break_value(p)) ? oftype(log(p), -Inf) : log(p)
 
 @noinline function _own_children(
         ::Type{T}, law, table, index, i::Int, births::Val

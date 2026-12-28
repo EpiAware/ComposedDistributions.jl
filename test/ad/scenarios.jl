@@ -1276,6 +1276,51 @@ end
     @test second_is_right(AutoMooncake(config = nothing))
 end
 
+# With runtime activity on, Enzyme passes a constant vector as its own
+# derivative, and a slope added to it would change the data.
+@testitem "Enzyme: a plan's vector that is its own derivative" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] begin
+    using ComposedDistributions, Distributions, Enzyme
+    using ComposedDistributions: group_records, _plan_gradient, _run_plan,
+        _step_laws, _step_values
+    tree = sequential(:a_b => Gamma(2.0, 1.5), :b_c => LogNormal(0.5, 0.8))
+    records = [
+        (a = 0.0, b = 1.0 * i, c = 1.0 * (i + j), interval = 1.0)
+            for i in 1:6 for j in 1:5
+    ]
+    plan = group_records(tree, records).days.plan
+    values = Tuple(
+        map(_step_laws(tree), plan.steps) do law, steps
+            _step_values(law, plan.width, steps)
+        end
+    )
+    _, slopes = _plan_gradient(values, plan)
+    slope_along(back) =
+        sum(sum(v .* slope) for (v, slope) in zip(back, slopes))
+    for on in (false, true)
+        mode(m) = on ? Enzyme.set_runtime_activity(m) : m
+        held = deepcopy(values)
+        back = (zero(held[1]), held[2])
+        Enzyme.autodiff(
+            mode(Enzyme.Reverse), _run_plan, Active,
+            Duplicated(held, back), Const(plan)
+        )
+        @test back[1] ≈ slopes[1]
+        @test held[2] ≈ (on ? values[2] : values[2] .+ slopes[2])
+
+        held = deepcopy(values)
+        along = only(
+            Enzyme.autodiff(
+                mode(Enzyme.Forward), _run_plan,
+                Duplicated(held, held), Const(plan)
+            )
+        )
+        @test along ≈ (on ? 0.0 : slope_along(values)) atol = 1.0e-8
+        @test held == values
+    end
+end
+
 @testitem "Enzyme reverse: a second derivative of grouped records" setup = [
     SecondDerivative,
 ] tags = [:ad, :enzyme, :enzyme_reverse] begin
@@ -1325,4 +1370,169 @@ end
     at = [2.0, 1.5, 1.4, 3.0]
     @test gradient(score, AutoEnzyme(mode = Enzyme.Reverse), at) ≈
         ForwardDiff.gradient(score, at)
+end
+
+@testsnippet ImpossibleRecords begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: group_records
+    using DifferentiationInterface: Constant, gradient
+
+    chain(θ) = sequential(
+        :a_b => LogNormal(θ[1], θ[2]), :b_c => Gamma(θ[3], θ[4])
+    )
+    seen(θ) = truncated(chain(θ); on = :b)
+    ends(node) = θ -> sequential(
+        :a_b => LogNormal(θ[1], θ[2]), :end => node(Gamma(θ[3], θ[4]))
+    )
+    split = ends(d -> resolve(:x => (d, 0.3), :y => (Gamma(2.0, 1.0), 0.7)))
+    race = ends(d -> compete(:x => d, :y => Gamma(2.0, 1.0)))
+    order = (a = 5.0, b = 2.0, c = 6.0)
+    unseen = (a = 5.0, b = missing, c = 2.0)
+    outcome = (a = 1.0, b = 5.0, x = 3.0, y = missing)
+    daily(r) = merge(r, (interval = 1.0,))
+    at = [1.5, 0.8, 2.0, 1.1]
+    many = [
+        (a = 1.0 * i, b = 1.0 * i + i % 5 - 1, c = 1.0 * i + j, interval = 1.0)
+            for i in 1:6 for j in 0:3
+    ]
+    impossible = (
+        (chain, order), (chain, daily(order)), (chain, unseen),
+        (chain, daily(unseen)), (chain, (a_b = -3.0, b_c = 1.0)),
+        (seen, merge(daily(order), (obs_time = 9.0,))),
+        (split, outcome), (split, daily(outcome)),
+        (race, outcome), (race, daily(outcome)),
+        (chain, group_records(chain(at), [order, unseen])),
+        (chain, group_records(chain(at), [daily(order), daily(unseen)])),
+        (chain, group_records(chain(at), many)),
+    )
+    # Records that cannot happen score `-Inf`, with a derivative that a sum over
+    # what may have happened can use.
+    function have_gradients(backend)
+        return all(impossible) do (tree, record)
+            score(θ, r) = logpdf(tree(θ), r)
+            score(at, record) == -Inf || return false
+            return all(isfinite, gradient(score, backend, at, Constant(record)))
+        end
+    end
+end
+
+@testitem "ForwardDiff: records that cannot happen" setup = [
+    ImpossibleRecords,
+] tags = [:ad, :forwarddiff] begin
+    using ADTypes: AutoForwardDiff
+    using ForwardDiff
+    @test have_gradients(AutoForwardDiff())
+end
+
+@testitem "ReverseDiff: records that cannot happen" setup = [
+    ImpossibleRecords,
+] tags = [:ad, :reversediff] begin
+    using ADTypes: AutoReverseDiff
+    using ReverseDiff
+    @test have_gradients(AutoReverseDiff())
+end
+
+@testitem "ReverseDiff compiled: records that cannot happen" setup = [
+    ImpossibleRecords,
+] tags = [:ad, :reversediff_compiled] begin
+    using ADTypes: AutoReverseDiff
+    using ReverseDiff
+    @test have_gradients(AutoReverseDiff(compile = true))
+end
+
+@testitem "Mooncake reverse: records that cannot happen" setup = [
+    ImpossibleRecords,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ADTypes: AutoMooncake
+    using Mooncake
+    @test have_gradients(AutoMooncake(config = nothing))
+end
+
+@testitem "Mooncake forward: records that cannot happen" setup = [
+    ImpossibleRecords,
+] tags = [:ad, :mooncake, :mooncake_forward] begin
+    using ADTypes: AutoMooncakeForward
+    using Mooncake
+    @test have_gradients(AutoMooncakeForward(config = nothing))
+end
+
+@testitem "Enzyme reverse: records that cannot happen" setup = [
+    ImpossibleRecords,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using ADTypes: AutoEnzyme
+    using Enzyme
+    @test have_gradients(AutoEnzyme(mode = Enzyme.Reverse))
+end
+
+@testitem "Enzyme forward: records that cannot happen" setup = [
+    ImpossibleRecords,
+] tags = [:ad, :enzyme, :enzyme_forward] begin
+    using ADTypes: AutoEnzyme
+    using Enzyme
+    @test have_gradients(AutoEnzyme(mode = Enzyme.Forward))
+end
+
+# A tape recorded where the record cannot happen and replayed where it can, and
+# the other way round.
+@testitem "ReverseDiff compiled: replays in and out of order" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, Distributions, ForwardDiff, ReverseDiff
+    using ComposedDistributions: group_records
+
+    shifted(θ, start) = sequential(
+        :a_b => LogNormal(θ[1], θ[2]) + start, :b_c => Gamma(θ[3], θ[4])
+    )
+    plain(θ) = sequential(
+        :a_b => LogNormal(θ[1], θ[2]), :b_c => Gamma(θ[3], θ[4])
+    )
+    times = (a = 0.0, b = 2.5, c = 6.0)
+    groups = group_records(
+        plain([1.5, 0.8, 2.0, 1.1]), [times, (a = 0.0, b = missing, c = 5.0)]
+    )
+    # The last number is a fitted time or a fitted shift: the record can happen
+    # with the first of the two given, and not with the second.
+    by_time(record) = (θ -> logpdf(plain(θ), record(θ[5])), 2.0, -3.0)
+    by_shift(record, no) = (θ -> logpdf(shifted(θ, θ[5]), record), 1.0, no)
+    cases = (
+        by_time(t -> (a_b = t, b_c = 1.0)),
+        by_time(t -> (a_b = t, b_c = 1.0, count = 3)),
+        by_time(t -> (a = 0.0, b = t, c = 6.0)),
+        by_time(t -> (a = 0.0, b = t, c = 6.0, count = 3)),
+        by_time(t -> (a = 0.3 * t, b = t + 0.5, c = 6.0, interval = 1.0)),
+        by_time(t -> (a = 0.0, b = missing, c = t)),
+        by_shift(times, 3.0), by_shift((a_b = 2.5, b_c = 1.0), 3.0),
+        by_shift((a = 0.0, b = 2.0, c = 6.0, interval = 1.0), 5.0),
+        by_shift(groups, 3.0),
+    )
+    for (f, can, cannot) in cases
+        possible, impossible =
+            [1.5, 0.8, 2.0, 1.1, can], [1.5, 0.8, 2.0, 1.1, cannot]
+        @test isfinite(f(possible))
+        @test f(impossible) == -Inf
+        tape(θ) = ReverseDiff.compile(ReverseDiff.GradientTape(f, θ))
+        for recorded in (possible, impossible)
+            replayed = ReverseDiff.gradient!(zeros(5), tape(recorded), possible)
+            @test replayed ≈ ForwardDiff.gradient(f, possible)
+            @test all(
+                isfinite, ReverseDiff.gradient!(
+                    zeros(5), tape(recorded), impossible
+                )
+            )
+        end
+    end
+
+    # A step that mixes two families.
+    mixed(θ) = sequential(
+        :a_b => MixtureModel(
+            [Gamma(θ[1], θ[2]), LogNormal(0.5, θ[3])], [0.3, 0.7]
+        ), :b_c => Gamma(2.0, 1.0)
+    )
+    at = [2.0, 1.1, 0.4]
+    for record in ((a_b = 3.0, b_c = 1.0), (a = 0.0, b = 3.0, c = 4.0))
+        f(θ) = logpdf(mixed(θ), record)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, 1.1 .* at))
+        @test ReverseDiff.gradient!(zeros(3), tape, at) ≈
+            ForwardDiff.gradient(f, at)
+    end
 end

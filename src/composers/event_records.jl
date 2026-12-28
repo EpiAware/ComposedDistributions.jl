@@ -434,6 +434,29 @@ struct _Series{V, S}
     values::V
     series::S
 end
+# The log of a chance that may be zero, as for events in an impossible order.
+# The derivative of `log` there is infinite, and times the zero of a chance that
+# cannot change it would be `NaN`, so that score is a constant.
+_log_chance_of(p) = iszero(_break_value(p)) ? oftype(log(one(p)), -Inf) : log(p)
+# The density of a step that may be seen to end sooner than it can, where some
+# densities have no derivative.
+function _gap_logpdf(L, gap)
+    T = _score_type(Tuple{typeof(L), typeof(gap)})
+    _break_value(gap) < _break_value(_shortest(L)) && return T(-Inf)
+    return logpdf(L, gap)
+end
+# The same for a step given by how long it took. Its record is not one
+# instruction on a ReverseDiff tape, which would keep the choice made here (see
+# the extension).
+_step_logpdf(L, gap) =
+    _step_logpdf_as(_score_type(Tuple{typeof(L), typeof(gap)}), L, gap)
+_step_logpdf_as(::Type{T}, L, gap) where {T} = _gap_logpdf(L, gap)
+function _gap_pdf(L, gap)
+    T = _score_type(Tuple{typeof(L), typeof(gap)})
+    _break_value(gap) < _break_value(_shortest(L)) && return zero(T)
+    return pdf(L, gap)
+end
+
 _log_scale(::_One) = false
 _log_scale(m::Real) = m
 _log_scale(m::_Nodes) = m.scale
@@ -441,10 +464,11 @@ _log_scale(m::_Nodes) = m.scale
 # The message at anchor `o` from the next anchor `nxt` (message `m`), with `L`
 # the law between them.
 function _anchor_message(L, o::_Exact, nxt::_Exact, m)
-    return logpdf(L, nxt.t - o.t) + _log_scale(m)
+    return _gap_logpdf(L, nxt.t - o.t) + _log_scale(m)
 end
 function _anchor_message(L, o::_Exact, nxt::_Window, m)
-    return log(_value_at(L, o.t, nxt, _with_series(m))) + _log_scale(m)
+    return _log_chance_of(_value_at(L, o.t, nxt, _with_series(m))) +
+        _log_scale(m)
 end
 function _anchor_message(L, o::_Window, nxt, m)
     _check_start(L)
@@ -566,7 +590,7 @@ function _smooth_end!(values, L, us, ws, nxt::_Exact)
     return nothing
 end
 # The message at a time `u`, without the scale of `m`.
-_value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
+_value_at(L, u::Real, nxt::_Exact, m) = _gap_pdf(L, nxt.t - u)
 function _value_at(L, u::Real, nxt::_Window, ::_One)
     return _mass_in(L, nxt.lo - u, nxt.hi - u)
 end
@@ -743,7 +767,7 @@ _first_total(o, m) = _log_scale(m)
 function _first_total(o::_Window, m::_Nodes)
     _, ws = o.mesh
     total = sum(ws[n] * m.values[n] for n in eachindex(ws))
-    return log(total / (o.hi - o.lo)) + _log_scale(m)
+    return _log_chance_of(total / (o.hi - o.lo)) + _log_scale(m)
 end
 
 # The first anchor with its next anchor, using a closed form where nothing
@@ -752,11 +776,11 @@ _first_segment(L, o::_Exact, nxt, m) = _log_scale(_anchor_message(L, o, nxt, m))
 function _first_segment(L, o::_Window, nxt::_Exact, m)
     _check_start(L)
     mass = _window_mass(L, nxt.t - o.hi, nxt.t - o.lo)
-    return log(mass / (o.hi - o.lo)) + _log_scale(m)
+    return _log_chance_of(mass / (o.hi - o.lo)) + _log_scale(m)
 end
 function _first_segment(L, o::_Window, nxt::_Window, ::_One)
     _check_start(L)
-    return log(
+    return _log_chance_of(
         _uniform_window_mass(L, o.hi - o.lo, nxt.hi - o.lo, nxt.lo - o.lo)
     )
 end
@@ -769,7 +793,7 @@ function _first_segment(L, o::_Window, nxt::_Window, m::_Nodes)
         ws[n] * _window_mass(L, vs[n] - o.hi, vs[n] - o.lo) * m.values[n]
             for n in eachindex(vs)
     )
-    return log(total / (o.hi - o.lo)) + _log_scale(m)
+    return _log_chance_of(total / (o.hi - o.lo)) + _log_scale(m)
 end
 
 # --- the walk from the last event back to the first --------------------------

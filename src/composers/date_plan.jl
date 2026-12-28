@@ -623,7 +623,10 @@ function _plan_score(values, plan::_DatePlan)
         for i in eachindex(weights)
             means[k] += weights[i] * states[1][i, k]
         end
-        total += plan.counts[k] * (log(max(means[k], 0)) + scales[1][k])
+        total += _n_times(
+            plan.counts[k],
+            _log_chance_of(max(means[k], 0)) + scales[1][k]
+        )
     end
     return total, (; states, scales, factors, tops, means)
 end
