@@ -433,22 +433,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
     # A cause that cannot happen before a fitted time: a race that starts at a
     # date not seen, and the time to any outcome before then.
-    late(θ) = Gamma(2.0, θ[1]) + θ[2]
+    late_cause(θ) = Gamma(2.0, θ[1]) + θ[2]
     _push!(
         "Compete after a hidden date, a shifted cause, logpdf",
         θ -> logpdf(
             sequential(
                 :a_b => LogNormal(θ[3], 0.6),
-                :o => compete(:x => late(θ), :y => Gamma(2.0, 2.5))
+                :o => compete(:x => late_cause(θ), :y => Gamma(2.0, 2.5))
             ), (a = 0.0, b = missing, x = 4.0, y = missing)
         ), [1.2, 0.5, 0.5], ()
     )
     _push!(
         "Any outcome before a shifted one can happen, logpdf",
         θ -> logpdf(
-            compete(:x => late(θ), :y => Gamma(2.0, θ[3])), 0.3
+            compete(:x => late_cause(θ), :y => Gamma(2.0, θ[3])), 0.3
         ) + logpdf(
-            resolve(:x => (late(θ), θ[4]), :y => Gamma(2.0, θ[3])), 0.3
+            resolve(:x => (late_cause(θ), θ[4]), :y => Gamma(2.0, θ[3])), 0.3
         ), [1.2, 0.5, 2.5, 0.3], ()
     )
 
