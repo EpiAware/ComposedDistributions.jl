@@ -1156,6 +1156,59 @@ end
     end
 end
 
+@testitem "ReverseDiff compiled: averages over an event not seen" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, Distributions, ForwardDiff, ReverseDiff
+
+    # One infection by a case whose onset had not been seen by day 6.
+    row(id, parent, birth_time, n_children) = (;
+        id, parent, birth_time, n_children, course = missing,
+    )
+    tree = (;
+        individuals = [row(1, missing, 0.0, 1), row(2, 1, 2.0, missing)],
+        children = [(; parent = 1, child = 2, outcome = :birth, time = 2.0)],
+        obs_time = 6.0,
+    )
+    by_onset(f) = varying(f; covariate = :parent_course)
+    law(course, child) = branching(Poisson(1.5), course, by_onset(child))
+    replayed(f, from, to) = ReverseDiff.gradient!(
+        zero(to), ReverseDiff.compile(ReverseDiff.GradientTape(f, from)), to
+    )
+
+    # No function holds a fitted number, so the average is worked out again.
+    spread = 2.0
+    fixed(θ) = law(Gamma(2.0, θ[1]) + θ[2], onset -> Normal(onset, spread))
+    capped(θ) = law(Uniform(0.0, θ[1] * θ[2]), onset -> Normal(onset, spread))
+    for (b, points) in (
+            fixed => ([1.2, 0.1], [1.5, 9.0], [4.0, 3.0]),
+            capped => ([1.0, 9.0], [1.0, 5.0], [2.0, 20.0]),
+        )
+        f(θ) = logpdf(b(θ), tree)
+        for from in points, to in points
+            gradient = replayed(f, from, to)
+            @test all(isfinite, gradient)
+            f(to) == -Inf || @test gradient ≈ ForwardDiff.gradient(f, to)
+        end
+    end
+
+    # One that does keeps the points, and says so where they do not serve.
+    held(θ) = logpdf(
+        law(Gamma(2.0, θ[1]), onset -> Normal(onset + θ[2], 2.0)), tree
+    )
+    at = [2.5, 0.5]
+    near = replayed(held, 1.05 .* at, at)
+    @test near ≈ ForwardDiff.gradient(held, at) rtol = 1.0e-6
+    @test_throws "keeps the times" replayed(held, [0.4, 0.5], at)
+    # The birth starts at a fitted time from the onset, which moves.
+    starts(θ) = logpdf(
+        law(Gamma(2.0, 2.5), onset -> Gamma(θ[1], 2.0) + (onset - θ[2])), tree
+    )
+    @test replayed(starts, [2.0, 9.0], [2.2, 9.0]) ≈
+        ForwardDiff.gradient(starts, [2.2, 9.0]) rtol = 1.0e-6
+    @test_throws "keeps the times" replayed(starts, [2.0, 9.0], [2.0, 8.0])
+end
+
 @testitem "ReverseDiff compiled: groups that become possible" tags = [
     :ad, :reversediff_compiled,
 ] begin

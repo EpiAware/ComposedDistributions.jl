@@ -1,10 +1,13 @@
 module ComposedDistributionsReverseDiffExt
 
-import ComposedDistributions: _chosen_again_as, _chosen_again_on_as,
-    _chosen_again_tuple_as, _gap_logpdf, _n_times, _score_groups,
-    _step_logpdf_as, _sum_groups_as
+using ComposedDistributions: Branching, Varying, _PANEL_POINTS,
+    _families_logpdf, _score_type
+import ComposedDistributions: _add_families, _chosen_again_as,
+    _chosen_again_on_as, _chosen_again_tuple_as, _gap_logpdf, _n_times,
+    _score_groups, _step_logpdf_as, _sum_groups_as, _watch_points
 using Distributions: Dirac, Exponential, Gamma, LogNormal, Weibull
-using EpiAwareADTools: Constant, forward_differentiated, logpdf_ad_safe
+using EpiAwareADTools: Constant, forward_differentiated, logccdf_ad_safe,
+    logpdf_ad_safe, map_params
 using ReverseDiff: ReverseDiff, TrackedReal
 
 # A tape of plain numbers. One inside another derivative, as for a Hessian, is
@@ -60,6 +63,106 @@ _has_fitted_range(::Type{L}) where {L} =
     _may_be_tracked(Base.promote_op(minimum, L)) ||
     _may_be_tracked(Base.promote_op(maximum, L))
 _may_be_tracked(::Type{T}) where {T} = typeintersect(T, TrackedReal) !== Union{}
+
+# The averages of a tree over events not seen. Their points come from the
+# parameters, so all of them are worked out again as one call, unless a function
+# in the law holds a fitted number, which would keep its recorded value.
+function _add_families(
+        ::Type{T}, b::Branching, table, index, births, total
+    ) where {T <: _Tracked}
+    if _may_capture(typeof(b)) || _may_hold(typeof(table))
+        return _families_logpdf(T, b, table, index, births, total)
+    end
+    numbers = TrackedReal[]
+    map_params(x -> (x isa TrackedReal && push!(numbers, x); x), b)
+    return total + forward_differentiated(
+        _families_from, Dirac(0.0), numbers, Constant((b, table, index, births))
+    )
+end
+function _families_from(_, numbers, (b, table, index, births))
+    used = Ref(0)
+    law = map_params(x -> x isa TrackedReal ? numbers[used[] += 1] : x, b)
+    T = _score_type(typeof(law))
+    return _families_logpdf(T, law, table, index, births, zero(T))
+end
+
+# Whether a function that a law holds may hold a fitted number.
+function _may_capture(::Type{T}) where {T}
+    T <: Union{Number, AbstractArray{<:Number}} && return false
+    T <: Function && return _may_hold(T)
+    T <: Varying && return _may_hold(fieldtype(T, :f)) ||
+        _may_capture(fieldtype(T, :reference))
+    T <: AbstractArray && return _may_capture(eltype(T))
+    return isstructtype(T) && isconcretetype(T) &&
+        any(_may_capture, fieldtypes(T))
+end
+# Whether a value of type `T` may hold a fitted number.
+function _may_hold(::Type{T}) where {T}
+    T <: TrackedReal && return true
+    T <: Union{Number, Symbol, AbstractString, Type, Nothing, Missing} &&
+        return false
+    T <: AbstractArray && return _may_hold(eltype(T))
+    isconcretetype(T) || return true
+    return any(_may_hold, fieldtypes(T))
+end
+
+# What a tape has to check on a replay where the points of an average are kept:
+# that they still hold the chance of the event, and that what reads the event
+# starts and ends where it did from there.
+struct _KeptPoints
+    miss::Float64
+    offsets::Vector{Float64}
+end
+function _watch_points(::Type{<:_Tracked}, after, offsets)
+    found = _mass_on_points(after)
+    left = exp(logccdf_ad_safe(after.law, after.start)) - after.times.never
+    inputs = (found, left, offsets...)
+    tp = ReverseDiff.tape(inputs...)
+    tp === ReverseDiff.NULL_TAPE && return nothing
+    kept = _KeptPoints(
+        abs(ReverseDiff.value(found) - ReverseDiff.value(left)),
+        Float64[ReverseDiff.value(o) for o in offsets]
+    )
+    ReverseDiff.record!(
+        tp, ReverseDiff.SpecialInstruction, kept, inputs, nothing
+    )
+    return nothing
+end
+function _mass_on_points(after)
+    (; breaks, times, masses) = after.times
+    isempty(breaks) && return sum(masses)
+    total = zero(eltype(masses))
+    for p in axes(times, 2)
+        from = p == 1 ? after.start : breaks[p]
+        half = (breaks[p + 1] - from) / 2
+        for i in axes(times, 1)
+            total += half * _PANEL_POINTS.weights[i] * masses[i, p]
+        end
+    end
+    return total
+end
+@noinline function ReverseDiff.special_forward_exec!(
+        instruction::ReverseDiff.SpecialInstruction{_KeptPoints}
+    )
+    foreach(ReverseDiff.pull_value!, instruction.input)
+    found, left, offsets... = map(ReverseDiff.value, instruction.input)
+    (; miss) = instruction.func
+    abs(found - left) <= 2 * miss + 1.0e-5 * left &&
+        all(map(_is_same, offsets, instruction.func.offsets)) && return nothing
+    throw(
+        ArgumentError(
+            "a compiled ReverseDiff tape keeps the times at which `logpdf` \
+            averages over a parent's event that was not seen, and they do not \
+            serve at these parameters. They are chosen again when no function \
+            in `varying` holds a fitted number. Otherwise use \
+            `AutoReverseDiff(compile = false)`."
+        )
+    )
+end
+_is_same(a, b) = isequal(a, b) || isapprox(a, b; atol = 1.0e-9, rtol = 1.0e-9)
+ReverseDiff.special_reverse_exec!(
+    ::ReverseDiff.SpecialInstruction{_KeptPoints}
+) = nothing
 
 struct _FromFields{F, K} end
 (::_FromFields{F, K})(d, names, fields...) where {F, K} =

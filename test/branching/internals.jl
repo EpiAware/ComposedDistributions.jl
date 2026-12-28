@@ -25,6 +25,7 @@
             "_outcome_sublaw", "_safe_step_logpdf",
             "_score_term", "_score_type", "_settle",
             "_step_logpdf", "_value_names", "_walk_times",
+            "_watch_points",
         ]
     )
 end

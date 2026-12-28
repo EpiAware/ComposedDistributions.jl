@@ -299,7 +299,7 @@ end
             total += _score_term(T, logpdf(b.offspring, n))
         end
     end
-    return _families_logpdf(T, b, table, index, births, total)
+    return _add_families(T, b, table, index, births, total)
 end
 # The courses, but those in an average, which are scored there.
 function _averaged_courses_logpdf(
@@ -1003,6 +1003,8 @@ end
 # Each individual whose event not seen by `obs_time` is read: its course, with
 # the step that ends in the event averaged over its time past the follow-up,
 # jointly with its children and the courses of theirs that read it.
+_add_families(::Type{T}, b, table, index, births, total) where {T} =
+    _families_logpdf(T, b, table, index, births, total)
 function _families_logpdf(::Type{T}, b, table, index, births, total) where {T}
     for k in 1:_tree_size(table)
         step = _family(index, k)
@@ -1045,7 +1047,7 @@ function _family_after_seen(
     ) where {T}
     (; index, births, k, event) = family
     after = _event_times_after(wait, _horizon(table, k) - spent)
-    cuts = _family_cuts(b, table, index, births, k, event, spent, after)
+    cuts = _family_cuts(T, b, table, index, births, k, event, spent, after)
     average = _log_average(
         _family_terms_after, after, cuts, T, b, table, family, spent
     )
@@ -1161,9 +1163,14 @@ end
 
 # Where a child's law changes as the event moves: an edge of its birth law that
 # moves one for one with the event, at the time of each child row.
-function _family_cuts(b, table, index, births, k, e, spent, after)
+function _family_cuts(
+        ::Type{T}, b, table, index, births, k, e, spent, after
+    ) where {T}
     cuts = Float64[]
-    _is_followed(index, k) || return cuts
+    if !_is_followed(index, k)
+        _watch_points(T, after, ())
+        return cuts
+    end
     covs = _child_covariates(table, k)
     events = b.parent_events.child
     c = _break_value(spent) + _break_value(after.start) + 1.0
@@ -1173,6 +1180,7 @@ function _family_cuts(b, table, index, births, k, e, spent, after)
     offsets = (
         _offset(_shortest, low, high, c, d), _offset(_longest, low, high, c, d),
     )
+    _watch_points(T, after, offsets)
     narrow = _moving_points(low, high, c, d, after.law)
     horizon = _break_value(_horizon(table, k))
     for o in map(_break_value, (offsets..., narrow...))
