@@ -26,8 +26,10 @@ using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
     Choose,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
     Varying, _HazardCauseDelay, _flat_event_names, component_names,
-    has_uncertain, has_varying, observed_distribution
-using ComposableRecurrences: ComposableRecurrences, Convolution, Recurrence,
+    has_uncertain, has_varying, observed_distribution, GroupedBranching,
+    _group_shares
+using ComposableRecurrences: ComposableRecurrences, Convolution,
+    PerStratum, Recurrence,
     delay_lags
 using Distributions: ContinuousUnivariateDistribution, mean,
     DiscreteUnivariateDistribution
@@ -553,13 +555,49 @@ end
 function ComposedDistributions._branching_expectation(
         b::Branching; max_delay = nothing, cutoff = 1.0e-3, width = 1
     )
-    _check_no_parent(b.course)
     rule = _lag_rule(max_delay, cutoff, width)
+    return _with_course(
+        (;
+            birth = _renewal(_birth_kernel(b, rule)),
+            seeds = _Ancestors(_seeds(b.seeds), width),
+        ), _course_convolutions(b.course, rule)
+    )
+end
+# With groups, a stratum for each: a kernel by the group of the parent, and
+# the group of the child drawn by the coupling.
+function ComposedDistributions._branching_expectation(
+        b::GroupedBranching; max_delay = nothing, cutoff = 1.0e-3, width = 1
+    )
+    rule = _lag_rule(max_delay, cutoff, width)
+    kernels = map(law -> _birth_kernel(law, rule), b.laws)
+    foreach(_check_length, kernels)
+    courses = map(law -> _course_convolutions(law.course, rule), b.laws)
+    rows(parts) = PerStratum(map(collect, parts))
+    seeds = _Ancestors(_seeds(first(b.laws).seeds), width)
+    names = keys(first(courses))
+    return _with_course(
+        (;
+            birth = Recurrence(
+                rows(map(k -> k[2:end], kernels));
+                same_day = PerStratum(map(first, kernels)),
+                coupling = _group_shares(b)[:, 1:(end - 1)]
+            ),
+            seeds = n -> b.start .* transpose(seeds(n)),
+        ), NamedTuple{names}(
+            map(names) do name
+                Convolution(rows(map(c -> c[name].kernel, courses)))
+            end
+        )
+    )
+end
+# `E[offspring]` times the masses of a birth.
+function _birth_kernel(b, rule)
+    _check_no_parent(b.course)
     masses = has_varying(b.child) ? _averaged_births(b, rule) :
         _birth_masses(b.child, rule)
-    k = mean(b.offspring) .* masses
-    ours = (; birth = _renewal(k), seeds = _Ancestors(_seeds(b.seeds), width))
-    course = _course_convolutions(b.course, rule)
+    return mean(b.offspring) .* masses
+end
+function _with_course(ours, course)
     ops = merge(ours, course)
     length(ops) == length(ours) + length(course) || throw(
         ArgumentError(
@@ -719,11 +757,13 @@ end
 # The weight is always given, even when it is zero, so the recurrence has one
 # type whatever the parameters.
 function _renewal(k)
-    length(k) > 1 || throw(
-        ArgumentError("the transmission kernel holds no lag after lag 0")
-    )
+    _check_length(k)
     return Recurrence(k[2:end]; same_day = k[1])
 end
+
+_check_length(k) = length(k) > 1 || throw(
+    ArgumentError("the transmission kernel holds no lag after lag 0")
+)
 
 _course_convolutions(::Nothing, rule) = (;)
 function _course_convolutions(course, rule)

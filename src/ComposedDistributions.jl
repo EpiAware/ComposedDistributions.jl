@@ -310,6 +310,7 @@ include("composers/map_params.jl")
 # Branching processes, in their own folder so that they can stand alone: the
 # tree law, its draws and its scores.
 include("branching/types.jl")
+include("branching/groups.jl")
 include("branching/courses.jl")
 include("branching/rand.jl")
 include("branching/logpdf.jl")

@@ -40,6 +40,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _peak, _event_breaks, _event_days, _moving_points,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
+    _TreeGroups, _tree_groups, _first_group, _last_group, _parent, _in_order,
     _TreeTable, _TreeIndex, _ChildRows, _DataTable, _trees_as_data,
     _tree_size, _horizon, _course_group_size, _course_group_index,
     _course_group_record, _course_covariates,
@@ -136,6 +137,19 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_has_families), _TreeIndex,
+}
+# The groups of a tree's individuals are data.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_tree_groups), Any, Any, Any,
+}
+Mooncake.tangent_type(::Type{_TreeGroups}) = Mooncake.NoTangent
+for f in (_parent, _in_order, _first_group)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+        typeof(f), _TreeGroups, Int,
+    }
+end
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_last_group), _TreeGroups, Int, Int,
 }
 # Following grouped records takes Mooncake longer than one step for them all,
 # whatever is in them.
