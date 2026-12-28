@@ -10,15 +10,14 @@ checked first and is an error otherwise.
 module ComposedDistributionsEnzymeCoreExt
 
 using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
-    _hazard_marginal_bound, _law_scale, _is_steep,
-    _cut_window, _panel_edges, _narrow_cuts, _own_points,
-    _starts_as_power, _any_ends_as_power, _deep_quantile, _deep_start,
-    _plain_quantile, _peak, _event_days, _event_breaks, _event_breaks_after,
-    _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
-    _time_at, _settle, _fitted, _tree_index, _parent_events, _data_table,
-    _count_cutoff, _score_type, _DataTable, _TreeIndex, _CountTally, _Family,
-    _TreeTable, _is_resolved, _run_plan, _plan_gradient, _DatePlan,
-    _DayRecords, _StepDays
+    _hazard_marginal_bound, _law_scale, _is_steep, _cut_window, _panel_edges,
+    _narrow_cuts, _own_points, _starts_as_power, _any_ends_as_power,
+    _deep_quantile, _deep_start, _plain_quantile, _peak, _event_days,
+    _event_breaks, _event_breaks_after, _moving_points, _hazard_starts,
+    _recorded_outcome, _recorded_outcomes, _recorded_times, _time_at, _settle,
+    _fitted, _tree_index, _parent_events, _data_table, _count_cutoff,
+    _score_type, _DataTable, _TreeIndex, _CountTally, _Family, _TreeTable,
+    _is_resolved, _run_plan, _plan_gradient, _DatePlan, _DayRecords, _StepDays
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
@@ -48,6 +47,7 @@ EnzymeRules.inactive(::typeof(_deep_start), args...) = nothing
 EnzymeRules.inactive(::typeof(_event_days), args...) = nothing
 EnzymeRules.inactive(::typeof(_event_breaks), args...) = nothing
 EnzymeRules.inactive(::typeof(_event_breaks_after), args...) = nothing
+EnzymeRules.inactive(::typeof(_moving_points), args...) = nothing
 # The largest value of a message only scales it.
 EnzymeRules.inactive(::typeof(_peak), args...) = nothing
 
