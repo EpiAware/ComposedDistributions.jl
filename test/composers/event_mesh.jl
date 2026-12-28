@@ -517,3 +517,84 @@ end
         @test logpdf(tree, row) ≈ score atol = 1.0e-6
     end
 end
+
+@testitem "records far from where their delays put them" begin
+    using ComposedDistributions, Distributions
+
+    # Where one delay rises as steeply as the chance of what follows falls, the
+    # score is far below the largest value of either. The scores are from
+    # adaptive quadrature over the missing dates.
+    branches(first, second, other) = parallel(
+        :path => sequential(:onset_admit => first, :admit_death => second),
+        :onset_test => other
+    )
+    chain(delays...) = sequential(
+        map((name, d) -> name => d, (:a_b, :b_c, :c_d), delays)...
+    )
+    days = (; onset = 0.0, admit = missing, interval = 1.0)
+    scores = [
+        (
+            branches(
+                LogNormal(5.0, 0.3), LogNormal(2.7, 0.1), LogNormal(3.7, 0.5)
+            ), (; days..., death = 10.0, test = 21.0),
+        ) => -111.448648,
+        (
+            branches(LogNormal(1.5, 0.5), LogNormal(5.4, 0.1), Gamma(2.0, 2.0)),
+            (; days..., death = 14.0, test = 2.0),
+        ) => -390.60642,
+        (
+            chain(
+                LogNormal(2.25, 0.3), LogNormal(1.15, 0.35),
+                LogNormal(1.9, 0.7)
+            ), (a = 0.0, b = missing, c = 0.2, d = 12.0),
+        ) => -163.200132,
+        (
+            chain(
+                LogNormal(1.5, 0.6), LogNormal(2.1, 0.55), LogNormal(1.9, 0.8)
+            ), (a = 0.0, b = missing, c = missing, d = 0.05),
+        ) => -131.962073,
+        (
+            # The admission can be at the very time the last delay starts.
+            branches(LogNormal(1.7, 0.3), Gamma(0.6, 2.0), Gamma(2.0, 2.0)),
+            (; days..., death = 0.0, test = 0.0),
+        ) => -26.546064,
+    ]
+    for ((tree, row), score) in scores
+        @test logpdf(tree, row) ≈ score atol = 5.0e-3
+    end
+end
+
+@testitem "delays with most of their mass at zero" begin
+    using ComposedDistributions, Distributions, ForwardDiff
+
+    # One delay ends, or starts, at a missing date. The scores are sums in the
+    # log of the time from each end, with the cdf for what is closer.
+    score(first, second) = logpdf(
+        sequential(:onset_admit => first, :admit_death => second),
+        (onset = 0.0, admit = missing, death = 4.0)
+    )
+    scores = [
+        (Gamma(0.03, 3.0), LogNormal(1.5, 0.5)) => -1.648709946,
+        (LogNormal(1.2, 0.5), Gamma(0.03, 3.0)) => -1.6729908,
+        (LogNormal(1.2, 2.5), LogNormal(1.5, 0.5)) => -2.487738308,
+        (LogNormal(1.2, 0.5), LogNormal(1.5, 2.5)) => -2.351492179,
+        (Gamma(0.1, 3.0), Gamma(0.05, 2.0)) => -4.666591361,
+    ]
+    for ((first, second), right) in scores
+        @test score(first, second) ≈ right atol = 1.0e-7
+    end
+
+    # Where a delay starts to need more points, the score and its derivative
+    # stay as they were.
+    joins = [
+        (s -> score(Gamma(s, 3.0), LogNormal(1.5, 0.5)), 1.0),
+        (s -> score(LogNormal(1.2, 0.5), Gamma(s, 3.0)), 1.0),
+        (s -> score(LogNormal(1.2, s), LogNormal(1.5, 0.5)), 1.2),
+        (s -> score(LogNormal(1.2, 0.5), LogNormal(1.5, s)), 1.2),
+    ]
+    for (f, s) in joins
+        @test f(s - 1.0e-9) ≈ f(s + 1.0e-9) atol = 2.0e-5
+        @test ForwardDiff.derivative(f, s - 1.0e-9) ≈
+            ForwardDiff.derivative(f, s + 1.0e-9) atol = 5.0e-4
+    end
+end
