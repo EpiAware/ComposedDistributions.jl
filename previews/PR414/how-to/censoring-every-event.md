@@ -38,7 +38,7 @@ first(draws)
 ```
 
 ```ansi
-(onset = 24.539129000033768, admit = 28.897610140503147, death = 31.993487380657026, recover = missing)
+(onset = 24.539129000033768, admit = 28.897610140503147, death = 31.993487380657022, recover = missing)
 ```
 
 A line list keeps the day of each event, so every time is floored and `interval = 1` reads each one as a window `[day, day + 1)`. The list was assembled on day 40, so events after that are not yet seen and `obs_time = 40` marks the follow-up. A third of admission dates were never written down.
@@ -107,7 +107,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-![](ncuwurt.png){width=600px height=350px}
+![](khgjzng.png){width=600px height=350px}
 
 The share of dates lost is usually unknown. Cases with an outcome were certainly admitted, so the share of them with no admission date estimates it.
 

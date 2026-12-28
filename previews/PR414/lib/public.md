@@ -378,6 +378,8 @@ of its own.
 - `groups`: a tuple with a member for each concrete type of record. Its `rows`
   are the distinct records and `counts` how often each occurs. `windows` and
   `selected` hold what the records share, or `nothing`.
+- `days`: the records of dates known to a day that are scored together, or
+  `nothing`. They are not in `groups`.
 
 See also: [`group_records`](@ref)
 
@@ -499,11 +501,15 @@ A child's trees read its parent's course through covariates named
 the parent's birth for `child`, and from the child's birth for `course`.
 A course that is a single delay is the event `course`.
 A parent's event that did not happen is `Inf`.
-One not seen by a record's `obs_time` is read as `Inf` only by a cut-off at
-it, `varying(Dirac; covariate = :parent_<event>, reference = Dirac(Inf))`,
-which acts the same before `obs_time` whether the event comes later or never.
-Any other read of such an event is an error when the tree is scored, as its
-score would need to average over when the event happens.
+One not seen by a record's `obs_time` is read as `Inf` by a cut-off at it,
+`varying(Dirac; covariate = :parent_<event>, reference = Dirac(Inf))`, which
+acts the same before `obs_time` whether the event comes later or never.
+For any other read, `logpdf` averages the parent's score over when the event
+happens past `obs_time`, jointly with every child and child's course that reads
+it, plus the chance that it never happens.
+It does so for one such event of a course that is a single delay, or a chain
+whose earlier steps were seen; two such events, an event after a step not seen,
+a race or split as the course, or an average inside another, are errors.
 Any other covariate is an error.
 
 Ancestors (individuals with no parent) arrive by `seeds`: one at time 0 by
@@ -1097,6 +1103,41 @@ tbl.node  # Parallel, LogNormal, Truncated, Gamma, ...
   type defines to control its own rows here.
 - `get_dist`: the peel a wrapped leaf's per-layer rows follow.
 
+## `density_scale`
+
+    density_scale(law)
+
+The width over which the density of `law` changes, or `0.0` when it is not
+known.
+
+Grouped records of dates are scored faster when every delay has one (see
+[`group_records`](@ref)).
+It is known for a `Gamma`, `Exponential`, `Weibull`, `LogNormal`, `Normal` and
+`Uniform`, for one of these that is truncated, shifted or scaled, and for a
+mixture of any of them.
+Any other law gives `0.0`, and its records are scored one at a time.
+
+Add a method for a law of your own whose density is smooth between its ends and
+its `density_breaks`, and is not infinite except at zero.
+Its standard deviation will do for a law with one peak and no sharp start.
+
+# Arguments
+- `law`: the delay.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.density_scale(Normal(5.0, 2.0)),
+ComposedDistributions.density_scale(Beta(2.0, 3.0))
+
+# output
+
+(2.0, 0.0)
+```
+
+See also: [`group_records`](@ref)
+
 ## `elapsed_between`
 
 
@@ -1298,15 +1339,16 @@ later event at its absolute time. It is the record shape that
 `logpdf(tree, record)` scores by event time, where an event may also be
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
-The branches of a [`Parallel`](@ref) tree all start at the origin.
+The branches of a [`Parallel`](@ref) tree all start at the same event: the
+origin, or the last event of a chain that ends in them.
 A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
 a nested record for that node; each of its outcomes becomes an event, at its
 time if it occurred and `missing` otherwise.
 
 # Arguments
 - `d`: the tree the draw came from: a chain of leaf delays that may end in a
-  `Resolve` or `Compete`, or a `Parallel` tree of such chains, leaf delays and
-  `Resolve` or `Compete` nodes.
+  `Resolve`, a `Compete` or a `Parallel` tree, or a `Parallel` tree of such
+  chains, leaf delays and `Resolve` or `Compete` nodes.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
 # Keyword arguments
@@ -1799,8 +1841,10 @@ The result is only meant to be passed to `logpdf`.
 `logpdf(tree, group_records(tree, records))` is the score of `records`, up to
 rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
-Records of one step known to the day share most of their work, so those gain
-most.
+Records known to the day share most of their work, so those gain most.
+A tree that splits after an event other than its first, such as an admission
+that leads to a test and to a death, scores records of dates only when they are
+grouped.
 It also lets every automatic differentiation backend take records that differ in
 what is missing.
 A record's `count` is how many people have it.
@@ -2425,9 +2469,8 @@ family whose parameters are already fully covered by the `:param` rows. A
 node or leaf-wrapper type with fixed, non-parameter structure overrides this
 on its own type.
 
-This is the only node-emission method a downstream type supplies. A row's
-structural label is the type itself, and a wrapped leaf's layers are peeled
-through `get_dist`, so neither needs a method of its own.
+A row's structural label is the type itself, unless [`node_kind`](@ref) says
+otherwise, and a wrapped leaf's layers are peeled through `get_dist`.
 
 # Arguments
 - `x`: the composer node or (possibly wrapped) leaf layer.
@@ -2491,6 +2534,38 @@ ComposedDistributions.node_children(node)
 - [`component_names`](@ref): the matching names.
 - [`has_varying`](@ref), [`has_uncertain`](@ref): the two generic walks built
   on this accessor.
+
+## `node_kind`
+
+
+What the `node` column of [`composed_to_table`](@ref) holds for a node or leaf
+(wrapper) layer: the type that [`from_table`](@ref) is called with to rebuild
+it.
+
+The default is the type without its parameters, so a `Gamma{Float64}` leaf gives
+`Gamma`.
+The values of the parameters are in rows of their own.
+A type whose parameters hold what is needed to build it, such as the family that
+a wrapper stands for, returns itself with those parameters kept, and has a
+`from_table` method that reads them.
+
+# Arguments
+- `x`: the composer node or (possibly wrapped) leaf layer.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions
+
+ComposedDistributions.node_kind(Gamma(2.0, 1.0))
+
+# output
+
+Gamma
+```
+
+# See also
+- [`from_table`](@ref): rebuilds a component from this type.
+- [`node_attributes`](@ref): fixed structure that is a value, not a type.
 
 ## `node_rebuild`
 
@@ -2711,7 +2786,7 @@ Int64[]
 ## `outcome_time`
 
 
-The law of a one-of node's outcome time, given that a named outcome happens.
+The law of the time to a named outcome, given that it happens.
 
 For a [`Compete`](@ref) race this is the law of the winning time given that
 cause `name` wins: the cause's sub-density `f_name(t) ∏_{k ≠ name} S_k(t)`
@@ -2723,12 +2798,15 @@ For a [`Resolve`](@ref) node it is the outcome's own delay, given that the
 outcome happens: a defective delay (one that may not occur) is divided by its
 occurrence probability.
 
+For a [`Sequential`](@ref) or [`Parallel`](@ref) tree it is the time from the
+tree's first event, so it adds the steps before the node.
+
 The result is a `UnivariateDistribution` with `pdf`, `logpdf`, `cdf`, `ccdf`,
 `quantile` and `rand`. A draw from a race resolves the race until `name` wins.
 A [`NoEvent`](@ref) outcome has no time, so asking for it is an error.
 
 # Arguments
-- `node`: a [`Compete`](@ref) or [`Resolve`](@ref) node.
+- `node`: a [`Compete`](@ref) or [`Resolve`](@ref) node, or a tree with one.
 - `name`: the outcome's name.
 
 # Examples
@@ -2742,6 +2820,24 @@ round(cdf(gt, Inf); digits = 6)
 # output
 
 1.0
+```
+
+The time from onset to death, for those who die:
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+pathway = sequential(
+    :onset_admit => Gamma(2.0, 1.0),
+    :admit_outcome => resolve(
+        :death => (Gamma(3.0, 2.0), 0.2), :discharge => Gamma(4.0, 2.0)
+    )
+)
+mean(outcome_time(pathway, :death))
+
+# output
+
+8.0
 ```
 
 # See also

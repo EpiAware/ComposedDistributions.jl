@@ -138,6 +138,7 @@ Everything else is optional, and each default is correct for a wrapper that carr
 | --------------------------------------------------------------------------------------------------------------------:| ----------------------------------------------:| --------------------------------------------------------:|
 |                                                           [`free_leaf`](/lib/public#ComposedDistributions.free_leaf) |               peel to the innermost free delay |                             recursion through `get_dist` |
 |                                               [`node_attributes`](/lib/public#ComposedDistributions.node_attributes) | the layer's own fixed, non-parameter structure |                                             `(;)` (none) |
+|                                                           [`node_kind`](/lib/public#ComposedDistributions.node_kind) |       the type the table's `node` column holds |                          the type without its parameters |
 |                                                       [`param_names`](/lib/public#ComposedDistributions.param_names) |       the inner delay's native parameter names |                             positional (`:param_1`, ...) |
 |                                                 [`param_supports`](/lib/public#ComposedDistributions.param_supports) |             the range of each native parameter | unknown (`nothing`), so code that needs a bound can stop |
 |                                             [`leaf_param_names`](/lib/public#ComposedDistributions.leaf_param_names) |         the estimable names, native then extra |                                      `param_names` alone |
@@ -413,7 +414,9 @@ A composed tree exposes its structure through name introspection. `component_nam
 
 - [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table) — the full node/attribute/parameter inventory (one row per composer node, leaf wrapper layer, fixed-structure attribute and free parameter); a composed distribution is itself a Tables.jl source over this table. Filter its `role` column to `:param` for the free-parameter-only rows;
 
-- [`node_attributes`](/lib/public#ComposedDistributions.node_attributes) — a node or leaf layer's own fixed, non-parameter structure, one `:attribute` row each. This is the only method a downstream type defines to control its rows in that table: the `node` column holds the type itself, and a wrapped leaf's layers are peeled through `get_dist`;
+- [`node_attributes`](/lib/public#ComposedDistributions.node_attributes) — a node or leaf layer's own fixed, non-parameter structure, one `:attribute` row each. A wrapped leaf's layers are peeled through `get_dist`;
+
+- [`node_kind`](/lib/public#ComposedDistributions.node_kind) — the type in the `node` column, without its parameters unless a method keeps them;
 
 - over the built-ins: [`event_names`](/lib/public#ComposedDistributions.event_names) (the flat per-event name tuple, one entry per leaf edge plus the origin), [`event_tree`](/lib/public#ComposedDistributions.event_tree) (the same names nested) and [`event`](/lib/public#ComposedDistributions.event) (fetch a child or descend a name path).
 
@@ -422,7 +425,7 @@ A composed tree exposes its structure through name introspection. `component_nam
 `compose(table)` is the inverse of `composed_to_table`: it rebuilds a tree from the rows, so `compose(composed_to_table(d)) == d`. It works by dispatching on the table's `node` column, which holds the type itself rather than the type's name, so there is no name-to-type registry for a downstream package to register with.
 
 One generic, [`from_table`](/lib/public#ComposedDistributions.from_table), says how a type rebuilds itself. It has three arities, one per role, and two of them are defaulted so the extension cost does not move:
-- [`from_table`](/lib/public#ComposedDistributions.from_table)`(::Type{T}, values)` rebuilds a leaf. The default is `T(values...)`, right for any Distributions.jl family whose `params` are its constructor arguments, so **a leaf still costs zero methods**. A leaf whose free parameters are not its constructor arguments (one overriding `param_names`/`rebuild_leaf`) needs a method; the default detects that case and throws rather than building a wrong leaf silently.
+- [`from_table`](/lib/public#ComposedDistributions.from_table)`(::Type{T}, values)` rebuilds a leaf. The default is `T(values...)`, right for any Distributions.jl family whose `params` are its constructor arguments, so **a leaf still costs zero methods**. A leaf whose free parameters are not its constructor arguments (one overriding `param_names`/`rebuild_leaf`) needs a method; the default detects that case and throws rather than building a wrong leaf silently. A leaf that holds its family in a type parameter keeps it with a [`node_kind`](/lib/public#ComposedDistributions.node_kind) method, `node_kind(::MyLeaf{D}) where {D} = MyLeaf{D}`, and reads it back in `from_table(::Type{<:MyLeaf{D}}, values) where {D}`.
 
 - [`from_table`](/lib/public#ComposedDistributions.from_table)`(::Type{T}, names, children, attrs)` rebuilds a composer node. The default is `T(children, names)`, the shape `Sequential`, `Parallel` and the `Both` example above already use. So **a node built that way still costs only the two methods of the node contract**. A node whose constructor takes something else needs a method; `Choose`, `Compete` and `Resolve` each have one.
 

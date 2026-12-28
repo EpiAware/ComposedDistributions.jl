@@ -80,3 +80,7 @@ Mark the parameters to estimate by building a leaf with [`uncertain`](/lib/publi
 ## Is a composed distribution really a `Distribution`?
 
 Yes. Every composer subtypes `Distributions.Distribution`, so `logpdf`, `rand`, `mean`, `var`, `cdf` (where defined) and the rest of the interface work unchanged, and a composed object drops into any code that expects a distribution.
+
+## Why is my Enzyme forward gradient wrong?
+
+An ordinary global in the model can cause that with no error: see [the EpiAwareADTools FAQ](https://epiawareadtools.epiaware.org/dev/how-to/faq#enzyme-globals).

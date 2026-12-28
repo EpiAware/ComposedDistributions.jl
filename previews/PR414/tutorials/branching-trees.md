@@ -106,7 +106,7 @@ plt = data(paths) *
 draw(plt)
 ```
 
-![](ivwqylp.png){width=600px height=450px}
+![](vpqluco.png){width=600px height=450px}
 
 ## An outbreak
 
@@ -141,7 +141,7 @@ Compete (2 racing outcomes)
 
 ```
 
-The blocker is `Dirac` itself, a cut-off at the isolation time. Before `obs_time` it acts the same whether a case isolates after `obs_time` or never, so a tree with an isolation not yet seen is scored exactly. A contact that reads the isolation time any other way, say a generation time that shortens with it, would need its score averaged over when the isolation happens, so `logpdf` gives an error for such a tree.
+The blocker is `Dirac` itself, a cut-off at the isolation time. Before `obs_time` it acts the same whether a case isolates after `obs_time` or never, so a tree with an isolation not yet seen is scored exactly. A contact that reads the isolation time any other way, say a generation time that shortens with it, has its score averaged over when the isolation happens, jointly with the case's other contacts, which takes longer.
 
 ```julia
 offspring = NegativeBinomial(0.5, 0.5 / (0.5 + 3.0))
@@ -237,7 +237,7 @@ plt = data(infections) *
 draw(plt; axis = (ylabel = "Infections",))
 ```
 
-![](hvffogz.png){width=600px height=450px}
+![](sobxyap.png){width=600px height=450px}
 
 ## Expected infections
 
@@ -270,7 +270,7 @@ draw(
 )
 ```
 
-![](inxbzmr.png){width=600px height=450px}
+![](cegkkdx.png){width=600px height=450px}
 
 ## When only infections are seen
 
@@ -307,7 +307,7 @@ draw(
 )
 ```
 
-![](hxgntad.png){width=600px height=450px}
+![](ftpfzqp.png){width=600px height=450px}
 
 ## Forecasting from what is seen
 
