@@ -188,7 +188,11 @@ struct _TreeGroups
     parents::Vector{Int}
     order::Vector{Int}
 end
-_is_in(t::_TreeGroups, i::Int, g::Int) = t.groups[i] == 0 || t.groups[i] == g
+# The first and the last group that an individual may be in, of `n`: its own, or
+# all of them when it is not known.
+_first_group(t::_TreeGroups, i::Int) = max(1, t.groups[i])
+_last_group(t::_TreeGroups, i::Int, n::Int) =
+    t.groups[i] == 0 ? n : t.groups[i]
 _parent(t::_TreeGroups, i::Int) = t.parents[i]
 _in_order(t::_TreeGroups, k::Int) = t.order[k]
 
@@ -264,47 +268,58 @@ function _grouped_logpdf(
     ) where {T}
     n, shares = length(b.laws), _group_shares(b)
     scores = zeros(T, n, _tree_size(table))
-    for g in 1:n
-        _add_courses!(scores, T, g, b.laws[g].course, table, who, Val(1))
-    end
+    _add_courses!(scores, T, b.laws, table, who, Val(1))
     total = _score_term(T, _seeds_logpdf(first(b.laws).seeds, table, index))
+    # What is done for each individual is in calls that are not inlined, as
+    # Enzyme then keeps less for its reverse pass.
+    chances = zeros(T, n)
     for k in _tree_size(table):-1:1
         i = _in_order(who, k)
-        for g in 1:n
-            _is_followed(index, i) && _is_in(who, i, g) || continue
-            scores[g, i] += _own_children(
-                T, b.laws[g], table, index, i, births
-            )
+        lo, hi = _first_group(who, i), _last_group(who, i, n)
+        if _is_followed(index, i)
+            for g in lo:hi
+                scores[g, i] += _own_children(
+                    T, b.laws[g], table, index, i, births
+                )
+            end
         end
+        top = _chances!(chances, scores, i, lo, hi)
         p = _parent(who, i)
         if p == 0
-            total += _over_groups(T, scores, shares, who, i, n + 1)
+            total += top + _log_chance(T, chances, shares, n + 1, lo, hi)
             continue
         end
-        for g in 1:n
-            _is_in(who, p, g) || continue
-            scores[g, p] += _over_groups(T, scores, shares, who, i, g)
+        for g in _first_group(who, p):_last_group(who, p, n)
+            scores[g, p] += top + _log_chance(T, chances, shares, g, lo, hi)
         end
     end
     return total
 end
 
-# The score of individual `i` and its descendants, over the groups it may be in,
-# when its parent is in group `from`.
-function _over_groups(::Type{T}, scores, shares, who, i, from) where {T}
-    total = T(-Inf)
-    for g in axes(scores, 1)
-        share = shares[g, from]
-        _is_in(who, i, g) && !iszero(share) || continue
-        term = _score_term(T, log(share) + scores[g, i])
-        # Not `logaddexp`, whose derivative at `-Inf` can be `NaN`.
-        total = _break_value(total) == -Inf ? term :
-            _break_value(term) == -Inf ? total : logaddexp(total, term)
+# The likelihoods of individual `i` and its descendants in each of the groups `lo`
+# to `hi`, over the largest, whose log is returned as a plain number.
+@noinline function _chances!(chances, scores, i, lo, hi)
+    top = -Inf
+    for g in lo:hi
+        top = max(top, _break_value(scores[g, i]))
     end
-    return total
+    for g in lo:hi
+        # One that is impossible is left out, as its derivative can be `NaN`.
+        chances[g] = _break_value(scores[g, i]) > -Inf ?
+            exp(scores[g, i] - top) : zero(eltype(chances))
+    end
+    return top
+end
+# The log of the average of `chances` for a child of a parent in group `from`.
+@noinline function _log_chance(::Type{T}, chances, shares, from, lo, hi) where {T}
+    total = zero(T)
+    for g in lo:hi
+        total += _score_term(T, shares[g, from] * chances[g])
+    end
+    return iszero(total) ? T(-Inf) : log(total)
 end
 
-function _own_children(
+@noinline function _own_children(
         ::Type{T}, law, table, index, i::Int, births::Val
     ) where {T}
     child = _instantiate_at(law.child, _child_covariates(table, i))
@@ -319,15 +334,20 @@ end
 
 # As `_courses_logpdf`, one type of record at a time, but kept apart.
 function _add_courses!(
-        scores, ::Type{T}, g::Int, law, table, who, ::Val{k}
+        scores, ::Type{T}, laws, table, who, ::Val{k}
     ) where {T, k}
     k > _n_course_groups(table) && return nothing
     for r in 1:_course_group_size(table, Val(k))
         i = _course_group_index(table, Val(k), r)
-        _is_in(who, i, g) || continue
-        course = _instantiate_at(law, _course_covariates(table, i))
         record = _course_group_record(table, Val(k), r)
-        scores[g, i] += _course_logpdf(T, course, record, _horizon(table, i))
+        for g in _first_group(who, i):_last_group(who, i, length(laws))
+            course = _instantiate_at(
+                laws[g].course, _course_covariates(table, i)
+            )
+            scores[g, i] += _course_logpdf(
+                T, course, record, _horizon(table, i)
+            )
+        end
     end
-    return _add_courses!(scores, T, g, law, table, who, Val(k + 1))
+    return _add_courses!(scores, T, laws, table, who, Val(k + 1))
 end
