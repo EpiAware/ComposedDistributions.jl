@@ -144,13 +144,13 @@ function from_table(
 end
 function _walk_rows!(sink, seen, c::_CovariateResolve, path)
     edge = _join_path(path)
-    kind = _node_kind(c)
+    kind = node_kind(c)
     _push_node!(sink, edge, kind)
     _push_attr_rows!(sink, edge, kind, node_attributes(c))
     for (name, delay) in zip(component_names(c), c.delays)
         child_path = (path..., name)
         if _is_no_event(delay)
-            _push_node!(sink, _join_path(child_path), _node_kind(delay))
+            _push_node!(sink, _join_path(child_path), node_kind(delay))
             continue
         end
         _walk_rows!(sink, seen, delay, child_path)

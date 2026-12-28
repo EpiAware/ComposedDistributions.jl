@@ -150,7 +150,7 @@ public flat_dimension, flatten, unflatten, reconstruct
 # layers are peeled through `get_dist`, so neither is asked of a downstream
 # type. `node_rebuild` (the round-trip half, `public` above alongside
 # `node_children`) is part of the node-extension contract.
-public node_attributes
+public node_attributes, node_kind
 
 # The labelled-draw reader DistributionsInference.jl uses to score a record:
 # a composer's positional value vector from a `NamedTuple` matched by name.
