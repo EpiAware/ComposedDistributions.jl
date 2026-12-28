@@ -721,8 +721,8 @@ end
 # over when it happens, jointly with every term that reads it: its children,
 # and the courses of its children that read it. `family[k]` is the step of
 # `k`'s course to average over, `-1` for a child whose course is in its
-# parent's average, and `0` otherwise. A law with no open read gives an empty
-# vector, read as all zeros.
+# parent's average, and `0` otherwise. A tree with nothing to average over gives
+# an empty vector, read as all zeros.
 function _families(b::Branching, tree, parents, mine, followed)
     events = b.parent_events
     open = (
@@ -763,7 +763,7 @@ function _families(b::Branching, tree, parents, mine, followed)
         family[i] > 0 && _throw_nested(c.id)
         family[i] = -1
     end
-    return family
+    return any(!iszero, family) ? family : Int[]
 end
 function _push_unseen!(read, names, events, unseen)
     for n in names
@@ -863,6 +863,7 @@ function _check_child(law, c, parent, obs_time)
 end
 _child_outcomes(law) = (:birth,)
 _child_outcomes(law::AbstractOneOf) = component_names(law)
+_child_outcomes(law::Varying) = _child_outcomes(law.reference)
 
 function _check_birth(child, row::Int, c, parent, i::Int)
     c.outcome === :birth || _throw_tree(

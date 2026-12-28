@@ -544,8 +544,8 @@ function _cause_panels(Y::_ParentAverage)
         _flatten_edges(map(_factor_edges, fixed)...)...,
     )
     T = promote_type(
-        eltype(event.masses), Base.promote_op(_product, typeof(low), Float64),
-        Base.promote_op(_product, typeof(fixed), Float64)
+        eltype(event.masses), _product_type(low, Float64(c)),
+        _product_type(fixed, Float64(c))
     )
     return (;
         reading, fixed, event, offsets, narrow, lag, births, exact, edges,
@@ -559,6 +559,12 @@ function _cause_panels(Y::_ParentAverage)
         jumping = _flatten_edges(map(_waiting_laws, fixed)...),
         shift = zero(lag),
     )
+end
+# The number a product is. A mixture of different families does not say, so one
+# is worked out.
+function _product_type(factors, t)
+    T = Base.promote_op(_product, typeof(factors), typeof(t))
+    return isconcretetype(T) ? T : typeof(_product(factors, t))
 end
 _reads_birth(reading) = any(f -> f isa _Wins, reading)
 # The first time a birth can come over all the event's times, and whether it is
