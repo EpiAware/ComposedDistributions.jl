@@ -2,9 +2,8 @@
 # event names to an `EventSkeleton` (events.jl). It rewrites syntax only. The
 # body is walked as pure `Expr` and a constructor call is emitted, with every
 # structural type interpolated as its own object (so the emitted code is
-# hygienic and needs no name resolution in the caller's scope). No distribution
-# ever appears in a skeleton; the fill happens later in
-# `fill_events(skeleton; ...)`.
+# hygienic and needs no name resolution in the caller's scope). Lines
+# `name ~ delay` are the keywords of `fill_events`, which fills the skeleton.
 #
 # Operator mapping (parentheses group for precedence):
 #   →  (\to)  chains events into a `Sequential`; a nested `→` chain flattens
@@ -14,19 +13,29 @@
 #   &         runs branches in `Parallel`.
 # A bare identifier is an event name and becomes a named hole (the fill key).
 
-# Extract the single event-diagram expression from the macro body. A `begin ...
-# end` block must hold exactly one expression (line-number nodes aside); a bare
-# expression is used directly.
-function _events_body_expr(body)
-    if body isa Expr && body.head === :block
-        stmts = filter(a -> !(a isa LineNumberNode), body.args)
-        length(stmts) == 1 || error(
-            "@events: the block must contain exactly one event-diagram " *
-                "expression; got $(length(stmts))"
+# The parts of the macro body: its one diagram, and the `name => delay` of each
+# `name ~ delay` line.
+function _events_parts(body)
+    lines = body isa Expr && body.head === :block ?
+        filter(a -> !(a isa LineNumberNode), body.args) : Any[body]
+    diagrams = filter(!_is_tilde, lines)
+    length(diagrams) == 1 || error(
+        "@events: write one diagram, and a line `name ~ delay` for each of " *
+            "its events or for none; got $(length(diagrams)) diagrams"
+    )
+    fills = map(filter(_is_tilde, lines)) do line
+        name, delay = line.args[2], line.args[3]
+        name isa Symbol || error(
+            "@events: `~` follows the name of an event, as in " *
+                "`onset ~ Gamma(2.0, 1.0)`; got `$line`"
         )
-        return stmts[1]
+        name => delay
     end
-    return body
+    allunique(map(first, fills)) || error(
+        "@events: an event has more than one delay; got " *
+            "$(join(map(first, fills), ", "))"
+    )
+    return only(diagrams), fills
 end
 
 # Flatten a chain of one infix operator `op` into its operand expressions,
@@ -81,12 +90,20 @@ end
 
 @doc """
 
-Declare an event-tree topology as a readable operator diagram.
+Build an event tree from a diagram of its events and their delays.
 
-`@events` lowers an operator diagram of event names to an [`EventSkeleton`](@ref)
-carrying structure only, no distributions. Fill the holes later with
-[`fill_events`](@ref)`(skeleton; name = dist, ...)` to build the concrete
-composed tree, so one delay topology is reused across pathogens or settings.
+A diagram joins the names of the events.
+Each line `name ~ delay` below it gives the delay of the step to that event, and
+`@events` returns the tree.
+With no such lines it returns an [`EventSkeleton`](@ref), a diagram to fill with
+[`fill_events`](@ref)`(skeleton; name = delay, ...)`, so one diagram serves
+several diseases or settings.
+
+A delay is anything [`fill_events`](@ref) takes: a distribution, a plain number,
+a `(delay, probability)` pair, [`no_event`](@ref)`()` or another tree.
+Inside it, `name ~ prior` marks an unknown parameter, as in
+[`@uncertain`](@ref).
+Every event needs a delay, or none has one.
 
 The operators (parentheses group for precedence):
 
@@ -105,27 +122,43 @@ e.g. `death | discharge` names its enclosing step `death_or_discharge`); a fill
 names only the branch holes, never the group.
 
 # Arguments
-- `body`: the event diagram, either a bare expression or a `begin ... end` block
-  holding exactly one diagram expression.
+- `body`: a diagram, or a `begin ... end` block with one diagram and the delays.
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+
+@events begin
+    onset → admission → (death | discharge)
+    onset ~ Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
+    admission ~ LogNormal(0.5, 0.4)
+    death ~ (Gamma(1.5, 1.0), 0.3)
+    discharge ~ Gamma(2.0, 1.5)
+end
+
+# output
+
+Sequential (3 steps)
+├─ onset: uncertain(Gamma(1.0, 1.0); alpha = LogNormal(0.7, 0.2))
+├─ admission: LogNormal(0.5, 0.4)
+└─ death_or_discharge: Resolve (2 outcomes)
+   ├─ death (p = 0.3): Gamma(1.5, 1.0)
+   └─ discharge (p = 0.7): Gamma(2.0, 1.5)
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
 using ComposedDistributions: fill_events
 
-skeleton = @events begin
-    onset → admission → (death | discharge)
-end
-tree = fill_events(skeleton;
-    onset = Gamma(2.0, 1.0),
-    admission = LogNormal(0.5, 0.4),
-    death = (Gamma(1.5, 1.0), 0.3),
-    discharge = Gamma(2.0, 1.5))
+skeleton = @events onset → admission
+tree = fill_events(
+    skeleton; onset = Gamma(2.0, 1.0), admission = LogNormal(0.5, 0.4)
+)
 event_names(tree)
 
 # output
 
-(:origin, :onset, :admission, :death, :discharge)
+(:origin, :onset, :admission)
 ```
 
 # See also
@@ -135,6 +168,11 @@ event_names(tree)
   [`compete`](@ref): the verbs the fill lowers to.
 """
 macro events(body)
-    spec = _events_body_expr(body)
-    return Expr(:call, EventSkeleton, _events_lower(spec))
+    diagram, fills = _events_parts(body)
+    skeleton = Expr(:call, EventSkeleton, _events_lower(diagram))
+    isempty(fills) && return skeleton
+    delays = [Expr(:kw, n, esc(_mark_priors(d))) for (n, d) in fills]
+    return Expr(
+        :call, fill_events, Expr(:parameters, delays...), skeleton
+    )
 end

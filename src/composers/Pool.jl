@@ -87,6 +87,7 @@ function Pool{group, noncentred}(population::P) where {
     }
     return Pool{group, noncentred, P}(population)
 end
+_start_value(prior::Pool) = _start_value(prior.population)
 
 @doc """
 The pooling-group name (`Symbol`) of a [`Pool`](@ref) spec.

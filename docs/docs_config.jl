@@ -34,7 +34,7 @@ const TUTORIAL_STUBS = [
     "competing-outcomes.md" => "# [Competing outcomes: resolve versus compete](@id competing-outcomes)",
     "linear-chain.md" => "# [Delay chains, additive moments, and collapsing](@id linear-chain)",
     "strata-uncertainty.md" => "# [Multi-strata trees and parameter uncertainty](@id strata-uncertainty)",
-    "event-skeletons.md" => "# [Event skeletons: reusable topologies with `@events`](@id event-skeletons)",
+    "event-skeletons.md" => "# [Drawing a tree with `@events`](@id event-skeletons)",
     "real-time-cfr.md" => "# [Estimating a case fatality ratio in real time](@id real-time-cfr)",
     "branching-trees.md" => "# [Branching trees with `branching`](@id branching-trees)",
 ]
@@ -102,7 +102,7 @@ const TUTORIALS = [
     "Competing outcomes" => "competing-outcomes.md",
     "Delay chains, additive moments, and collapsing" => "linear-chain.md",
     "Multi-strata trees and parameter uncertainty" => "strata-uncertainty.md",
-    "Event skeletons: reusable topologies with @events" => "event-skeletons.md",
+    "Drawing a tree with @events" => "event-skeletons.md",
     "Estimating a case fatality ratio in real time" => "real-time-cfr.md",
     "Branching trees with branching" => "branching-trees.md",
 ]

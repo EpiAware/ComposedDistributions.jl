@@ -158,14 +158,17 @@ distributions, nestable to any depth.
   parameters are drawn from the given distributions rather than fixed. Each
   keyword is a parameter name of the template's free delay (as in
   [`composed_to_table`](@ref)'s `param` column); a distribution value makes that
-  parameter uncertain, a `Real` value re-pins it to a new fixed value.
-- `uncertain(Family, args...)` (a type, e.g. `Gamma`) takes one positional
-  argument per parameter, in the family's constructor order: a
-  `UnivariateDistribution` makes that parameter uncertain, a `Real` fixes it.
-  The template is the family's default instance with the `Real` slots pinned;
-  the uncertain slots are driven by their specs.
-- `uncertain(Family; kwargs...)` is the keyword form on the family's
-  default-constructed template; every parameter must then be given explicitly.
+  parameter uncertain, a `Real` value re-pins it to a new fixed value. A plain
+  number is a template too, whose one parameter is `value`.
+- `uncertain(Family, args...; kwargs...)` (a type, e.g. `Gamma`) takes every
+  parameter once: by name, as `name = value` or `:name => value`, or in the
+  order of the parameters that are not named. A distribution makes that
+  parameter uncertain, a `Real` fixes it.
+- `uncertain(f, args...; kwargs...)` calls a function that builds a leaf, such
+  as a modifier. An argument `:name => prior` makes that parameter of the leaf
+  uncertain, and is a value of the prior in the call.
+
+[`@uncertain`](@ref) writes the last two as `Family(name ~ prior, ...)`.
 
 A spec may itself be an [`uncertain`](@ref) distribution, so hyper-uncertainty
 nests. The template may be a wrapped leaf (`truncated(...)`, a censoring
@@ -194,8 +197,8 @@ sees through a composite leaf to its component parameters).
 # Arguments
 - `template`: the concrete (possibly wrapped) leaf distribution, or a
   distribution type (e.g. `Gamma`).
-- `args...`: for the positional family form, one value per parameter (a
-  distribution for an uncertain parameter, a `Real` for a fixed one).
+- `args...`: the arguments of the family or the function, with `:name => prior`
+  for an uncertain parameter given by name.
 
 # Keyword Arguments
 - `kwargs...`: parameter name `=` spec pairs. A distribution spec makes the
@@ -212,8 +215,8 @@ rand(u)
 # A single number to estimate, as a leaf.
 uncertain(1.5; value = Normal(1.5, 0.5))
 
-# The positional family form: alpha uncertain, theta fixed at 1.0.
-uncertain(Gamma, LogNormal(log(2.0), 0.2), 1.0)
+# The family form: alpha uncertain, theta fixed at 1.0.
+uncertain(Gamma; alpha = LogNormal(log(2.0), 0.2), theta = 1.0)
 
 # Nested: the alpha's prior location is itself uncertain.
 uncertain(Gamma(2.0, 1.0);
@@ -252,9 +255,14 @@ function uncertain(template; kwargs...)
         )
     end
     spec_keys = Tuple(k for (k, v) in pairs(nt) if _is_spec_value(v))
-    specs = NamedTuple{spec_keys}(Tuple(nt[k] for k in spec_keys))
     fixed_keys = Tuple(k for (k, v) in pairs(nt) if v isa Real)
-    pinned = if isempty(fixed_keys)
+    # What a wrapper holds may be uncertain already, and stays so.
+    held = template isa Uncertain ? nothing : uncertain_specs(template)
+    specs = merge(
+        held === nothing ? (;) : Base.structdiff(held, NamedTuple{fixed_keys}),
+        NamedTuple{spec_keys}(Tuple(nt[k] for k in spec_keys))
+    )
+    pinned = if isempty(fixed_keys) && held === nothing
         template
     else
         tvals = params(free_leaf(template))
@@ -280,34 +288,89 @@ end
 # A plain number is the fixed leaf at it, whose parameter is `value`.
 uncertain(x::Real; kwargs...) = uncertain(_as_leaf(x); kwargs...)
 
-# The positional family form: one argument per parameter, in the family's
-# constructor order. A `UnivariateDistribution` argument makes that positional
-# parameter uncertain, a `Real` fixes it. The family's default instance supplies
-# a valid concrete placeholder for the uncertain slots (the specs then drive the
-# draws), and the `Real` slots re-pin it, so this reduces to the keyword form.
-function uncertain(::Type{D}, arg1, args...) where {D}
-    probe = try
-        D()
-    catch
-        throw(
+# The family form: every parameter is given once, by name (`name = value` or
+# `:name => value`) or, for the rest, in the family's order. The family's
+# default instance stands in for the uncertain parameters, whose specs drive the
+# draws.
+function uncertain(::Type{D}, args...; named...) where {D}
+    probe = _try_or(D, nothing)
+    probe === nothing && throw(
+        ArgumentError(
+            "$(D) has no default template; pass a concrete template " *
+                "instead, e.g. uncertain($(nameof(D))(...); ...)"
+        )
+    )
+    pnames = leaf_param_names(probe)
+    by_name = [filter(_is_named_spec, collect(Any, args)); collect(named)]
+    given = Dict{Symbol, Any}()
+    for (name, value) in by_name
+        name in pnames || _throw_not_a_parameter(D, name, pnames)
+        haskey(given, name) && throw(
+            ArgumentError("$(nameof(D)) is given `$name` more than once")
+        )
+        given[name] = value
+    end
+    rest = filter(!_is_named_spec, collect(Any, args))
+    open = [p for p in pnames if !haskey(given, p)]
+    length(rest) == length(open) || throw(
+        ArgumentError(
+            "$(nameof(D)) needs each of its parameters " *
+                "$(join(pnames, ", ")) once; those not given by name are " *
+                "$(isempty(open) ? "none" : join(open, ", ")), and " *
+                "$(length(rest)) values without a name are given"
+        )
+    )
+    foreach((p, v) -> given[p] = v, open, rest)
+    return uncertain(probe; (p => given[p] for p in pnames)...)
+end
+_is_named_spec(x) = x isa Pair{Symbol}
+@noinline function _throw_not_a_parameter(D, name, pnames)
+    throw(
+        ArgumentError(
+            "`$name` is not a parameter of $(nameof(D)); its parameters are " *
+                "$(join(pnames, ", "))"
+        )
+    )
+end
+
+# A call to a function that builds a leaf, such as a modifier. An argument
+# `:name => prior` is built from a value of the prior, and is then uncertain. It
+# goes where it is written, or by keyword where no method takes it there.
+function uncertain(f::Function, arg, args...; keywords...)
+    all_args = (arg, args...)
+    in_place = map(
+        a -> _is_named_spec(a) ? _start_value(a.second) : a, all_args
+    )
+    leaf = if applicable(f, in_place...)
+        f(in_place...; keywords...)
+    else
+        named = (
+            a.first => _start_value(a.second)
+                for a in all_args if _is_named_spec(a)
+        )
+        f(filter(!_is_named_spec, all_args)...; named..., keywords...)
+    end
+    specs = filter(_is_named_spec, collect(Any, all_args))
+    for (name, _) in specs
+        name in leaf_param_names(leaf) || throw(
             ArgumentError(
-                "$(D) has no default template; pass a concrete template " *
-                    "instead, e.g. uncertain($(nameof(D))(...); ...)"
+                "`$name` is not a parameter of what `$f` gives, $leaf; its " *
+                    "parameters are $(join(leaf_param_names(leaf), ", "))"
             )
         )
     end
-    positional = (arg1, args...)
-    pnames = leaf_param_names(probe)
-    length(positional) == length(pnames) || throw(
-        ArgumentError(
-            "uncertain($(nameof(D)), ...) needs one positional argument per " *
-                "parameter; $(D) has parameters $(collect(pnames)) but got " *
-                "$(length(positional)) argument(s)"
-        )
-    )
-    kwargs = NamedTuple{pnames}(positional)
-    return uncertain(probe; kwargs...)
+    return uncertain(leaf; specs...)
 end
+
+# A value to build a leaf with before its parameter is drawn.
+_start_value(prior) = mean(prior)
+_start_value(prior::Uncertain) = _start_value(prior.template)
+_start_value(::NoPrior) = throw(
+    ArgumentError(
+        "`no_prior()` gives no value to build the leaf with; build it first " *
+            "and use `uncertain(leaf; name = no_prior())`"
+    )
+)
 
 function uncertain(::Type{D}; kwargs...) where {D}
     probe = try
