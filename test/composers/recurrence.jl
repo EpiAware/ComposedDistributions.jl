@@ -906,6 +906,7 @@ end
 ] begin
     using ConvolvedDistributions: convolved
     using ModifiedDistributions: affine, thin
+    using ForwardDiff: ForwardDiff
     using Random, Statistics
 
     # The masses of a birth, from the lag-0 weight and the recurrence's kernel.
@@ -979,6 +980,42 @@ end
         births(H, at(:parent_course)),
         masses(H, n)
     )
+    # An event, or births after it, with a density that is infinite at zero.
+    for shape in (0.1, 0.4, 0.9)
+        event = Gamma(shape, 1.5)
+        @test agree(births(event, at(:parent_course)), masses(event, n))
+        @test agree(
+            births(event, from(Gamma(2.0, 1.5))),
+            masses(Gamma(shape + 2, 1.5), n)
+        )
+        # Up to 2.5e-5 out when the births' own shape is below about 0.5.
+        found = births(event, from(Gamma(0.4, 1.5)))
+        total = masses(Gamma(shape + 0.4, 1.5), n)
+        @test maximum(abs, found .- total) < 2.0e-5
+    end
+    # Up to 3e-4 out when nearly all of the event or the births is at its start.
+    for a in (0.02, 0.1, 1.0), b in (0.03, 0.1)
+        found = births(Gamma(a, 1.5), from(Gamma(b, 1.5)))
+        @test maximum(abs, found .- masses(Gamma(a + b, 1.5), n)) < 4.0e-4
+    end
+    # The derivative in the event's shape, against that of the exact masses.
+    after(shape) = births(Gamma(shape, 1.5), from(Gamma(0.5, 1.5)))
+    exact(shape) = masses(Gamma(shape + 0.5, 1.5), n)
+    slope = (exact(0.4001) .- exact(0.3999)) ./ 0.0002
+    @test maximum(abs, ForwardDiff.derivative(after, 0.4) .- slope) < 2.0e-5
+    # Births at close to two days after the event.
+    two_later = varying(
+        t -> Dirac(t + 2); covariate = :parent_course, reference = Dirac(2)
+    )
+    for event in (Gamma(2.0, 1.5), LogNormal(1.0, 0.5))
+        close(s) = Gamma((2 / s)^2, s^2 / 2)
+        for s in (0.5, 0.35, 0.1)
+            total = masses(convolved(event, close(s)), n)
+            @test agree(births(event, from(close(s))), total)
+        end
+        near = births(event, from(close(0.001)))
+        @test agree(near, births(event, two_later))
+    end
     @test agree(
         births(Poisson(3.0), at(:parent_course)),
         masses(Poisson(3.0), n)

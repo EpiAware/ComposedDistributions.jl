@@ -909,6 +909,38 @@ end
     @test logpdf(b, grouped) ≈ logpdf(b, tree(missing))
     @test isfinite(logpdf(b, tree(2.5, missing)))
 
+    # An infection within an hour of 1.5 days after the onset, less 3, puts the
+    # onset close to day 3.5, whose density is then a factor of the score.
+    function close_births(s)
+        late = Gamma((1.5 / s)^2, s^2 / 1.5)
+        child = varying(
+            o -> isinf(o) ? Dirac(Inf) :
+                truncated(late + (o - 3.0); lower = 0.0);
+            covariate = :parent_course, reference = Dirac(Inf)
+        )
+        return logpdf(branching(Poisson(1.0), INC, child), tree(missing))
+    end
+    onset_factor = logpdf(Poisson(1.0), 1) + logpdf(INC, 3.5) +
+        logccdf(INC, 1.0)
+    for s in (0.03, 0.01, 0.001)
+        @test close_births(s) ≈ onset_factor atol = 2.0e-4 + s^2
+    end
+
+    # Infections whose density is infinite at their start, 3 days before the
+    # onset, against a substitution that takes the infinity out.
+    for (shape, score) in (
+            0.05 => -2.8540367468532133, 0.1 => -2.8492064257293896,
+            0.5 => -2.865904013156357,
+        )
+        child = varying(
+            o -> isinf(o) ? Dirac(Inf) :
+                truncated(Gamma(shape, 1.5) + (o - 3.0); lower = 0.0);
+            covariate = :parent_course, reference = Dirac(Inf)
+        )
+        b = branching(Poisson(1.0), INC, child)
+        @test logpdf(b, tree(missing)) ≈ score atol = 1.0e-5
+    end
+
     # An onset that 30% never have, who infect half as many: -3.91809.
     onset = sequential(:onset => ComposedDistributions._OutcomeLaw(INC, 0.7))
     half = varying(
