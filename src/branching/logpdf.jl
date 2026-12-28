@@ -349,7 +349,7 @@ end
     )
     for k in 1:n
         j = _child_row(index, i, k)
-        total += _score_term(T, logpdf(law, _child_time(table, j)))
+        total += _score_term(T, logpdf_ad_safe(law, _child_time(table, j)))
     end
     return total
 end
@@ -373,7 +373,7 @@ end
         _one_of_times_logpdf(c, k, 0.0, time, horizon)
 end
 @inline function _child_logpdf(c, k::Int, time, horizon)
-    return k == 0 ? _unresolved_logpdf(c, horizon) : logpdf(c, time)
+    return k == 0 ? _unresolved_logpdf(c, horizon) : logpdf_ad_safe(c, time)
 end
 # Calls of their own, which the compiler cannot run ahead of the test above.
 # With no end of follow-up their derivative can be infinite, and Enzyme would
@@ -1167,8 +1167,9 @@ function _family_cuts(b, table, index, births, k, e, spent, after)
     offsets = (
         _offset(_shortest, low, high, c, d), _offset(_longest, low, high, c, d),
     )
+    narrow = _moving_points(low, high, c, d, after.law)
     horizon = _break_value(_horizon(table, k))
-    for o in map(_break_value, offsets)
+    for o in map(_break_value, (offsets..., narrow...))
         isfinite(o) || continue
         push!(cuts, horizon - o - _break_value(spent))
         for r in 1:_n_child_rows(index, k)

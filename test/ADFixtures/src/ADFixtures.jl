@@ -39,7 +39,7 @@ using Distributions: Dirac, Dirichlet, Exponential, Gamma, LogNormal,
     MixtureModel, NegativeBinomial, Normal, Poisson, Weibull, Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
-using ModifiedDistributions: gate
+using ModifiedDistributions: affine, gate
 using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -496,6 +496,38 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Branching outbreak cut off with an unseen course logpdf",
         (θ, tree) -> logpdf(cut_law(θ), tree), [1.2, 2.0],
         (Constant(cut_tree),)
+    )
+
+    # A birth before the parent's onset, which is not seen. Its density starts
+    # at a time that moves with the onset, and is infinite there.
+    early_law(θ) = branching(
+        Poisson(1.0), LogNormal(θ[1], θ[2]),
+        compete(
+            :birth => varying(
+                onset -> Gamma(θ[3], θ[4]) + (onset - 3.0);
+                covariate = :parent_course, reference = Dirac(Inf)
+            ),
+            :stop => Exponential(9.0)
+        )
+    )
+    early_tree = (;
+        individuals = [
+            (;
+                id = 1, parent = missing, birth_time = 0.0, course = missing,
+                n_children = 1,
+            ),
+            (;
+                id = 2, parent = 1, birth_time = 2.0, course = missing,
+                n_children = missing,
+            ),
+        ],
+        children = [(; parent = 1, child = 2, outcome = :birth, time = 2.0)],
+        obs_time = 3.0,
+    )
+    _push!(
+        "Branching birth before an unseen onset logpdf",
+        (θ, tree) -> logpdf(early_law(θ), tree), [1.5, 0.5, 0.2, 1.5],
+        (Constant(early_tree),)
     )
 
     # A finished outbreak where only infections are seen, and one whose second
@@ -1850,6 +1882,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
     )
 
+    # Births after an event, both with densities that are infinite at zero.
+    function early_births(θ)
+        after = varying(
+            t -> affine(Gamma(0.5, 2.0); shift = t);
+            covariate = :parent_course, reference = Gamma(0.5, 2.0)
+        )
+        child = compete(:birth => after, :blocked => Exponential(θ[3]))
+        b = branching(Poisson(1.5), Gamma(θ[1], θ[2]), child)
+        ops = lower(b, Expectation; max_delay = 20, cutoff = nothing)
+        return sum(ops.birth(ones(15); add = ops.seeds(15)))
+    end
+    _push!(
+        "Expected births after an event close to its parent's birth",
+        early_births, [0.5, 3.0, 6.0], ()
+    )
+
     # Dates known to the day, scored from a plan, with every number fitted. An
     # admission leads to a death, and a test follows the onset too. An admission
     # may be missing in the first of these: Enzyme compiles the other way of
@@ -1988,6 +2036,11 @@ function replay_points()
         "Dates scored from a plan logpdf, a mixture" => [
             [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 1.0, 0.5],
             [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 2.5, 0.05],
+        ],
+        # The onset is not far out in its tail, and the birth's density is
+        # infinite at its start at each point, as it is where a tape is made.
+        "Branching birth before an unseen onset logpdf" => [
+            [1.9, 0.9, 0.6, 1.9], [3.0, 0.5, 0.2, 1.5], [1.5, 0.2, 0.7, 1.2],
         ],
         "Moments of truncated and censored steps" => [
             [-1.0, 0.1, 0.5], [1.5, 1.2, 4.0], [0.0, 0.8, 1.0],

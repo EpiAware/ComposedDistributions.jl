@@ -229,7 +229,7 @@ by_age = branching(
     varying(g -> Gamma(4.0, incubation[g] / 4); covariate = :group),
     Gamma(2.0, 2.5); groups = mixing, start = 1
 )
-aged = rand(Xoshiro(3), by_age; max_time = 30.0)
+aged = rand(Xoshiro(20), by_age; max_time = 30.0)
 [c.group for c in aged.individuals]
 
 # The group of a case can be `missing`, and the score averages over it.
