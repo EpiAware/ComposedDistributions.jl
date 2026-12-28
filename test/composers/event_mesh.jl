@@ -517,3 +517,49 @@ end
         @test logpdf(tree, row) ≈ score atol = 1.0e-6
     end
 end
+
+@testitem "records far from where their delays put them" begin
+    using ComposedDistributions, Distributions
+
+    # Where one delay rises as steeply as the chance of what follows falls, the
+    # score is far below the largest value of either. The scores are from
+    # adaptive quadrature over the missing dates.
+    branches(first, second, other) = parallel(
+        :path => sequential(:onset_admit => first, :admit_death => second),
+        :onset_test => other
+    )
+    chain(delays...) = sequential(
+        map((name, d) -> name => d, (:a_b, :b_c, :c_d), delays)...
+    )
+    days = (; onset = 0.0, admit = missing, interval = 1.0)
+    scores = [
+        (
+            branches(
+                LogNormal(5.0, 0.3), LogNormal(2.7, 0.1), LogNormal(3.7, 0.5)
+            ), (; days..., death = 10.0, test = 21.0),
+        ) => -111.448648,
+        (
+            branches(LogNormal(1.5, 0.5), LogNormal(5.4, 0.1), Gamma(2.0, 2.0)),
+            (; days..., death = 14.0, test = 2.0),
+        ) => -390.60642,
+        (
+            chain(
+                LogNormal(2.25, 0.3), LogNormal(1.15, 0.35),
+                LogNormal(1.9, 0.7)
+            ), (a = 0.0, b = missing, c = 0.2, d = 12.0),
+        ) => -163.200132,
+        (
+            chain(
+                LogNormal(1.5, 0.6), LogNormal(2.1, 0.55), LogNormal(1.9, 0.8)
+            ), (a = 0.0, b = missing, c = missing, d = 0.05),
+        ) => -131.962073,
+        (
+            # The admission can be at the very time the last delay starts.
+            branches(LogNormal(1.7, 0.3), Gamma(0.6, 2.0), Gamma(2.0, 2.0)),
+            (; days..., death = 0.0, test = 0.0),
+        ) => -26.546064,
+    ]
+    for ((tree, row), score) in scores
+        @test logpdf(tree, row) ≈ score atol = 5.0e-3
+    end
+end

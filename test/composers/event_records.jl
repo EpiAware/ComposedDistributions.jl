@@ -319,11 +319,13 @@ end
             daily(3.0, missing, 9.0, missing, 20.0),
             daily(3.0, missing, missing, missing, 6.0),
             daily(missing, missing, missing, missing, 5.0),
-            daily(0.0, 0.0, missing, 0.0, 5.0),
         )
         @test logpdf(tree, record) ≈ direct(record) atol = 2.0e-6
         @inferred logpdf(tree, record)
     end
+    # Every date on one day is far from what these delays give: about -39.6.
+    record = daily(0.0, 0.0, missing, 0.0, 5.0)
+    @test logpdf(tree, record) ≈ direct(record) atol = 2.0e-5
 
     # From an exact onset the branches are independent.
     for node in (
