@@ -36,10 +36,10 @@ using ComposedDistributions
 using ComposedDistributions: centred_pool_rows, event, group_records,
     pool_centred_logprior, pool, reconstruct, unflatten, update
 using Distributions: Dirac, Dirichlet, Exponential, Gamma, LogNormal,
-    NegativeBinomial, Normal, Poisson, Weibull, Uniform,
+    MixtureModel, NegativeBinomial, Normal, Poisson, Weibull, Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
-using ModifiedDistributions: gate
+using ModifiedDistributions: affine, gate
 using Random: Xoshiro
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -454,6 +454,38 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Branching outbreak cut off with an unseen course logpdf",
         (θ, tree) -> logpdf(cut_law(θ), tree), [1.2, 2.0],
         (Constant(cut_tree),)
+    )
+
+    # A birth before the parent's onset, which is not seen. Its density starts
+    # at a time that moves with the onset, and is infinite there.
+    early_law(θ) = branching(
+        Poisson(1.0), LogNormal(θ[1], θ[2]),
+        compete(
+            :birth => varying(
+                onset -> Gamma(θ[3], θ[4]) + (onset - 3.0);
+                covariate = :parent_course, reference = Dirac(Inf)
+            ),
+            :stop => Exponential(9.0)
+        )
+    )
+    early_tree = (;
+        individuals = [
+            (;
+                id = 1, parent = missing, birth_time = 0.0, course = missing,
+                n_children = 1,
+            ),
+            (;
+                id = 2, parent = 1, birth_time = 2.0, course = missing,
+                n_children = missing,
+            ),
+        ],
+        children = [(; parent = 1, child = 2, outcome = :birth, time = 2.0)],
+        obs_time = 3.0,
+    )
+    _push!(
+        "Branching birth before an unseen onset logpdf",
+        (θ, tree) -> logpdf(early_law(θ), tree), [1.5, 0.5, 0.2, 1.5],
+        (Constant(early_tree),)
     )
 
     # A finished outbreak where only infections are seen, and one whose second
@@ -1808,6 +1840,133 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
     )
 
+    # Births after an event, both with densities that are infinite at zero.
+    function early_births(θ)
+        after = varying(
+            t -> affine(Gamma(0.5, 2.0); shift = t);
+            covariate = :parent_course, reference = Gamma(0.5, 2.0)
+        )
+        child = compete(:birth => after, :blocked => Exponential(θ[3]))
+        b = branching(Poisson(1.5), Gamma(θ[1], θ[2]), child)
+        ops = lower(b, Expectation; max_delay = 20, cutoff = nothing)
+        return sum(ops.birth(ones(15); add = ops.seeds(15)))
+    end
+    _push!(
+        "Expected births after an event close to its parent's birth",
+        early_births, [0.5, 3.0, 6.0], ()
+    )
+
+    # Dates known to the day, scored from a plan, with every number fitted. An
+    # admission leads to a death, and a test follows the onset too. An admission
+    # may be missing in the first of these: Enzyme compiles the other way of
+    # scoring the records for each pattern of missing dates, which is slow.
+    dated_rows = [
+        (;
+            onset = 0.0, admit = a, death = a + d, test = a, interval = 1.0,
+            obs_time = 20.0 + a,
+        ) for a in 0:7 for d in 0:3
+    ]
+    some_missing = [dated_rows; [(; r..., admit = missing) for r in dated_rows]]
+    dated_tree(first, θ) = parallel(
+        :path => sequential(
+            :onset_admit => first, :admit_death => Gamma(θ[3], θ[4])
+        ),
+        :onset_test => LogNormal(θ[5], θ[6])
+    )
+    plain_dates(θ) = dated_tree(LogNormal(θ[1], θ[2]), θ)
+    # Its density jumps at a fitted time, on a whole day.
+    cut_dates(θ) =
+        dated_tree(truncated(LogNormal(θ[1], θ[2]); upper = θ[7]), θ)
+    # A date that may be wrong.
+    mixed_dates(θ) = dated_tree(
+        MixtureModel(
+            [LogNormal(θ[1], θ[2]), LogNormal(θ[7], 1.0)], [1 - θ[8], θ[8]]
+        ), θ
+    )
+    delays = [1.5, 0.5, 1.5, 1.0, 1.6, 0.5]
+    # A tree that splits after the admission instead.
+    later_split(θ) = sequential(
+        :onset_admit => LogNormal(θ[1], θ[2]),
+        :after => parallel(
+            :death => Gamma(θ[3], θ[4]), :test => LogNormal(θ[5], θ[6])
+        )
+    )
+    for (name, tree, θ, rows) in (
+            ("two branches", plain_dates, delays, some_missing),
+            ("a split after a later event", later_split, delays, dated_rows),
+            (
+                "a step cut at a fitted time", cut_dates, [delays; 8.0],
+                dated_rows,
+            ),
+            ("a mixture", mixed_dates, [delays; 2.0; 0.2], dated_rows),
+        )
+        planned = ComposedDistributions.group_records(tree(θ), rows)
+        _push!(
+            "Dates scored from a plan logpdf, $name",
+            (θ, planned) -> logpdf(tree(θ), planned), θ, (Constant(planned),)
+        )
+    end
+
+    # Records of a tree that splits later, one at a time: in windows and exact,
+    # with the event that the branches start at seen, missing or not yet
+    # reached, and one that ends in an outcome.
+    outcome_split(θ) = sequential(
+        :onset_admit => LogNormal(θ[1], θ[2]),
+        :after => parallel(
+            :test => LogNormal(θ[3], θ[4]),
+            :path => sequential(
+                :icu => Gamma(θ[5], θ[6]),
+                :out => resolve(
+                    :death => (Gamma(2.0, θ[7]), 0.3), :discharge => Gamma(3.0)
+                )
+            )
+        )
+    )
+    split_row(times, interval, obs_time) = (;
+        NamedTuple{(:onset, :admit, :test, :icu, :death, :discharge)}(times)...,
+        interval, obs_time,
+    )
+    m = missing
+    split_rows = (
+        split_row((0.0, 3.0, 4.0, 5.0, m, 9.0), 1.0, 20.0),
+        split_row((0.0, m, 4.0, 5.0, 8.0, m), 1.0, 20.0),
+        split_row((0.0, 3.0, m, m, m, m), 1.0, 7.0),
+        split_row((0.0, m, m, m, m, m), 1.0, 7.0),
+        split_row((0.0, 3.2, 4.1, 5.3, m, m), m, 9.0),
+        split_row((0.0, m, 4.1, 5.3, m, 9.5), m, 19.0),
+    )
+    _push!(
+        "Records of a tree that splits after a later event logpdf",
+        (θ, rows) -> (d = outcome_split(θ); sum(r -> logpdf(d, r), rows)),
+        [1.2, 0.5, 0.2, 0.6, 1.5, 1.1, 1.4], (Constant(split_rows),)
+    )
+
+    # Records with dates missing beside a narrow delay, a mixture with a narrow
+    # part and densities that are infinite at zero. The last has two in a row.
+    unseen = (onset = 0.0, admit = m, death = 11.0)
+    function hard_dates(θ)
+        narrow, wide = LogNormal(1.5, θ[1]), LogNormal(2.0, θ[2])
+        mixed = MixtureModel(
+            [narrow, LogNormal(1.4, θ[2])], [θ[3], 1 - θ[3]]
+        )
+        chain(steps...) = sequential(
+            map(=>, (:onset_admit, :admit_death), steps)...
+        )
+        three = sequential(
+            :onset_admit => LogNormal(1.0, 0.4), :admit_ward => narrow,
+            :ward_death => wide
+        )
+        return logpdf(chain(narrow, wide), unseen) +
+            logpdf(chain(wide, narrow), (; unseen..., interval = 1.0)) +
+            logpdf(chain(mixed, wide), unseen) +
+            logpdf(chain(wide, Gamma(θ[4], 2.0)), unseen) +
+            logpdf(three, (; onset = 0.0, admit = m, ward = m, death = 11.0))
+    end
+    _push!(
+        "Records with a date missing beside narrow and steep delays",
+        hard_dates, [0.005, 0.45, 0.3, 0.6], ()
+    )
+
     return out
 end
 
@@ -1822,6 +1981,24 @@ function replay_points()
     return Dict(
         "Reconstructed branch probabilities logpdf" => [
             [0.6, 3.0, 0.1], [3.0, 0.7, 0.9], [8.0, 1.0, 0.5],
+        ],
+        # The cut has to stay on a whole day, after the last admission.
+        "Dates scored from a plan logpdf, a step cut at a fitted time" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 9.0],
+            [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 30.0],
+        ],
+        # Too narrow for the plan, which scores one record at a time then.
+        "Dates scored from a plan logpdf, two branches" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9], [1.4, 0.05, 1.5, 1.0, 1.6, 0.5],
+        ],
+        "Dates scored from a plan logpdf, a mixture" => [
+            [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 1.0, 0.5],
+            [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 2.5, 0.05],
+        ],
+        # The onset is not far out in its tail, and the birth's density is
+        # infinite at its start at each point, as it is where a tape is made.
+        "Branching birth before an unseen onset logpdf" => [
+            [1.9, 0.9, 0.6, 1.9], [3.0, 0.5, 0.2, 1.5], [1.5, 0.2, 0.7, 1.2],
         ],
         "Moments of truncated and censored steps" => [
             [-1.0, 0.1, 0.5], [1.5, 1.2, 4.0], [0.0, 0.8, 1.0],

@@ -108,7 +108,7 @@ end
     @test_throws ArgumentError logpdf(chain, late)
     bad_width = (onset = 0.0, admit = 2.0, death = missing, interval = 0.0)
     @test_throws ArgumentError logpdf(chain, bad_width)
-    nested = sequential(:a_b => g1, :b_c => parallel(:x => g1, :y => g2))
+    nested = sequential(:a_b => g1, :path => sequential(:x => g1, :y => g2))
     rec = NamedTuple{event_names(nested)}(
         ntuple(_ -> 1.0, length(event_names(nested)))
     )
@@ -319,11 +319,13 @@ end
             daily(3.0, missing, 9.0, missing, 20.0),
             daily(3.0, missing, missing, missing, 6.0),
             daily(missing, missing, missing, missing, 5.0),
-            daily(0.0, 0.0, missing, 0.0, 5.0),
         )
         @test logpdf(tree, record) ≈ direct(record) atol = 2.0e-6
         @inferred logpdf(tree, record)
     end
+    # Every date on one day is far from what these delays give: about -39.6.
+    record = daily(0.0, 0.0, missing, 0.0, 5.0)
+    @test logpdf(tree, record) ≈ direct(record) atol = 2.0e-5
 
     # From an exact onset the branches are independent.
     for node in (

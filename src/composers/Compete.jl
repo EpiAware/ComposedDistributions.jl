@@ -221,8 +221,8 @@ _cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
 # form), but written as the explicit `≠ j` sum to avoid an `Inf - Inf` when a
 # cause's survival underflows. AD-safe (`logccdf_ad_safe` per term; the leaf
 # params flow through). `density` is `branch_logdensity` for the model
-# quantities and the cause's own `logpdf` for the record likelihood of an
-# observed `(cause j, time t)`.
+# quantities and the cause's own `logpdf_ad_safe` for the record likelihood of
+# an observed `(cause j, time t)`.
 function _hazard_cause_logpdf(
         c::Compete, j::Int, t::Real, density::F = branch_logdensity
     ) where {F}
@@ -423,7 +423,7 @@ end
 function _one_of_times_logpdf(c::Compete, obs_i, o, y, D)
     obs_i == 0 && return _one_of_at_risk_logpdf(c, o, D)
     isnan(o) && return 0.0
-    return _hazard_cause_logpdf(c, obs_i, y - o, logpdf)
+    return _hazard_cause_logpdf(c, obs_i, y - o, logpdf_ad_safe)
 end
 
 # Racing-hazard form of `_rand_outcome`; documented on the internal umbrella
@@ -611,7 +611,7 @@ end
 function _support_floor(d)
     lo = _try_or(() -> float(minimum(d)), 0.0)
     lo == -Inf || return lo
-    return oftype(lo, _break_value(quantile(d, _mass_level(d, 1.0e-16))))
+    return oftype(lo, _plain_quantile(d, _mass_level(d, 1.0e-16)))
 end
 function _hazard_support_ceiling(c::Compete)
     ends = map(d -> _try_or(() -> float(maximum(d)), Inf), c.delays)
@@ -653,7 +653,7 @@ end
 # finite, else a moment-based `mean + 10*std` window, else `Inf` (no
 # usable bound; the caller ignores this cause).
 function _component_quad_window(d)
-    q = _try_or(() -> float(quantile(d, _mass_level(d, 1 - 1.0e-12))), Inf)
+    q = _try_or(() -> _plain_quantile(d, _mass_level(d, 1 - 1.0e-12)), Inf)
     isfinite(q) && return q
     return _try_or(() -> float(mean(d) + 10 * std(d)), Inf)
 end
@@ -692,6 +692,11 @@ const _HAZARD_PANEL_PROBS = (
 # density jumps, so a break at an edge takes the edge's derivative back
 # (`_follow_edge`).
 _break_value(x) = Float64(primal(x))
+# A law's quantile as a plain number, with no derivative. Enzyme compiles even
+# what it is told carries none, and the search for a mixture's quantile is then
+# an LLVM error on Julia 1.12, so the barrier keeps it out.
+@noinline _plain_quantile(d, p, find = quantile) =
+    _break_value(Base.inferencebarrier(find)(d, p))::Float64
 
 # A defective cause's `cdf` tops out at its occurrence probability, so a window
 # or break at probability level `q` is taken at `q` of the mass it holds.
@@ -711,7 +716,7 @@ function _cause_panel_breaks(d, lo::Float64, hi::Float64)
     end
     got_quantile = false
     for p in _HAZARD_PANEL_PROBS
-        q = _try_or(() -> _break_value(quantile(d, _mass_level(d, p))), NaN)
+        q = _try_or(() -> _plain_quantile(d, _mass_level(d, p)), NaN)
         if isfinite(q)
             got_quantile = true
             lo < q < hi && push!(breaks, q)

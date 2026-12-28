@@ -194,4 +194,4 @@ public offspring_counts, chain_summary, cluster_share
 public since_first_event
 # Records sorted so that a fit scores them one type at a time, for a fitting
 # package or a hand-written model to call once.
-public group_records, RecordGroups
+public group_records, RecordGroups, density_scale

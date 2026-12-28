@@ -144,6 +144,7 @@ struct _EventTimes{C <: Real, T <: Real}
     times::Matrix{C}
     masses::Matrix{T}
     never::T
+    steep::Bool
 end
 const _NEAR_START = ntuple(k -> 0.2^k, 8)
 const _EVENT_LEVELS = (0.002, 0.05, 0.25, 0.5, 0.75, 0.95, 0.995, 0.9999)
@@ -153,29 +154,53 @@ function _event_times(g)
     at = _point_mass(g)
     at === nothing || return _on_points([at], [1 - never], never)
     if _takes_points(g)
-        days = _event_days(g)
+        days = _own_numbers(_event_days(g))
         return _on_points(days, map(k -> pdf_ad_safe(g, k), days), never)
     end
-    breaks = _event_breaks(g)
+    breaks = _own_numbers(_event_breaks(g))
     xs = _PANEL_POINTS.nodes
     times = [
         breaks[p] + (breaks[p + 1] - breaks[p]) * (xs[i] + 1) / 2
             for i in eachindex(xs), p in 1:(length(breaks) - 1)
     ]
     masses = map(c -> pdf_ad_safe(g, c), times)
-    return _EventTimes(breaks, times, masses, oftype(first(masses), never))
+    steep = _is_steep(g)
+    steep && _steep_start!(times, masses, g, breaks)
+    return _EventTimes(
+        breaks, times, masses, oftype(first(masses), never), steep
+    )
+end
+# The first panel of a law whose density is infinite at its start, on points
+# that crowd there. The density at each is scaled to go with the weights of the
+# points it takes the place of.
+function _steep_start!(times, masses, g, breaks)
+    start, width = breaks[1], breaks[2] - breaks[1]
+    least = _least_gap(start, width)
+    xs, ws = _root_nodes(least, width, Val(60), _PANEL_POINTS)
+    for i in eachindex(xs)
+        mass = pdf_ad_safe(g, start + xs[i]) * ws[i]
+        # What is before the first point goes with it.
+        i == 1 && (mass += cdf_ad_safe(g, start + least))
+        times[i, 1] = start + xs[i]
+        masses[i, 1] = mass / (width / 2 * _PANEL_POINTS.weights[i])
+    end
+    return nothing
 end
 const _PANEL_POINTS = _NARROW_RULE
 function _on_points(times, masses, never)
     T = promote_type(eltype(masses), typeof(never))
     return _EventTimes(
-        Float64[], reshape(times, :, 1), reshape(T.(masses), :, 1), T(never)
+        Float64[], reshape(times, :, 1), reshape(T.(masses), :, 1), T(never),
+        false
     )
 end
+# A copy of what the functions below return. Enzyme takes that for constant
+# memory, which cannot be kept beside numbers that are fitted.
+_own_numbers(xs) = Float64[_break_value(x) for x in xs]
 # These choose where to look, and carry no derivative.
 @noinline function _event_days(g)
     grid, plain = _grid(g), _plain(g)
-    last_day = quantile(plain, 1 - 1.0e-12)
+    last_day = _plain_quantile(plain, 1 - 1.0e-12)
     return Float64[
         k * grid for k in ceil(Int, minimum(plain) / grid):floor(
                 Int, last_day / grid
@@ -184,12 +209,233 @@ end
 end
 @noinline function _event_breaks(g)
     plain = _plain(g)
-    level(p) = Float64(quantile(plain, _mass_level(plain, p)))
+    level(p) = _plain_quantile(plain, _mass_level(plain, p))
     start, stop = _shortest(plain), level(1 - 1.0e-9)
     inside = map(level, _EVENT_LEVELS)
-    # A density that is infinite at the start needs short panels beside it.
-    near = _is_steep(plain) ? start .+ (level(0.5) - start) .* _NEAR_START : ()
-    return sort!(unique!(Float64[start, near..., inside..., stop]))
+    parts = _part_breaks(plain, start, stop)
+    _is_steep(plain) ||
+        return sort!(unique!(Float64[start, inside..., parts..., stop]))
+    # A density that is infinite at the start needs short panels beside it, as
+    # its low quantiles are too close to the start and too far from each other.
+    middle = inside[findfirst(==(0.5), _EVENT_LEVELS)]
+    near = start .+ (middle - start) .* _NEAR_START
+    later = filter(>=(middle), inside)
+    return _within_ratio(
+        sort!(unique!(Float64[start, near..., later..., parts..., stop]))
+    )
+end
+# `breaks` with more between any two of them, past the first, whose distances
+# from the start differ by more than a factor of 8. A power of that distance,
+# which a steep density is close to, is then smooth on each panel.
+function _within_ratio(breaks)
+    start = breaks[1]
+    out = breaks[1:2]
+    for b in @view breaks[3:end]
+        last_gap, gap = out[end] - start, b - start
+        n = ceil(Int, log(gap / last_gap) / log(8.0))
+        for k in 1:(n - 1)
+            push!(out, start + last_gap * (gap / last_gap)^(k / n))
+        end
+        push!(out, b)
+    end
+    return out
+end
+# The breaks for each part of a mixture, which its quantiles say little of, and
+# for a law that is narrow beside how far it is from `start`.
+function _part_breaks(plain, start, stop)
+    parts = _law_parts(plain)
+    far = any(((centre, scale),) -> centre - start > 16 * scale, parts)
+    length(parts) > 1 || far || return Float64[]
+    return filter!(b -> start < b < stop, _law_points(plain, 5))
+end
+
+# --- an event not seen by a time ---------------------------------------------
+
+# The points for an event's time `t > from`, and the chance that it never
+# happens, for an event not seen by `from`. Their masses are the event's
+# density, not divided by the chance it had not happened by then, so an average
+# over them is the joint chance of what was seen and what follows. The breaks
+# are plain numbers; the first panel starts at `from`, which can carry a
+# derivative, as the points in it then do.
+struct _EventsAfter{S <: Real, L, E <: _EventTimes}
+    start::S
+    law::L
+    times::E
+end
+function _event_times_after(g, from::Real)
+    never = 1 - occurrence_probability(g)
+    at = _point_mass(g)
+    if at !== nothing || _takes_points(g)
+        points = at === nothing ? _own_numbers(_event_days(g)) : [at]
+        kept = filter(c -> _break_value(c) > _break_value(from), points)
+        masses = at === nothing ? map(c -> pdf_ad_safe(g, c), kept) :
+            fill(1 - never, length(kept))
+        return _EventsAfter(from, g, _on_points(kept, masses, never))
+    end
+    breaks = _own_numbers(_event_breaks_after(g, _break_value(from)))
+    xs = _PANEL_POINTS.nodes
+    lows = [
+        p == 1 ? from + zero(breaks[1]) : oftype(from + 0.0, breaks[p])
+            for p in 1:(length(breaks) - 1)
+    ]
+    times = [
+        lows[p] + (breaks[p + 1] - lows[p]) * (xs[i] + 1) / 2
+            for i in eachindex(xs), p in 1:(length(breaks) - 1)
+    ]
+    masses = map(c -> pdf_ad_safe(g, c), times)
+    steep = breaks[1] == _shortest(_plain(g)) && _is_steep(g)
+    steep && _steep_start!(times, masses, g, breaks)
+    T = promote_type(eltype(masses), typeof(never))
+    return _EventsAfter(
+        from, g,
+        _EventTimes(
+            breaks, times, convert(Matrix{T}, masses), convert(T, never), steep
+        )
+    )
+end
+# The breaks past `from`, by the quantiles of what is left of the law there.
+@noinline function _event_breaks_after(g, from::Float64)
+    plain = _plain(g)
+    from <= _shortest(plain) && return _event_breaks(g)
+    # What is left of the law past `from`, without the chance it never
+    # happens; the tail is found from the top when it always happens, which
+    # keeps its far end.
+    occurs = occurrence_probability(plain)
+    left = occurs == 1 ? ccdf(plain, from) : occurs - cdf(plain, from)
+    left > 0 || return [from]
+    level(q) = occurs == 1 ?
+        _plain_quantile(plain, left * q, Distributions.cquantile) :
+        _plain_quantile(plain, occurs - left * q)
+    inside = map(p -> level(1 - p), _EVENT_LEVELS)
+    stop = level(1.0e-9)
+    # A density that is infinite at its start is still steep just past it.
+    near = _is_steep(plain) ? from .+ (level(0.5) - from) .* _NEAR_START : ()
+    parts = _part_breaks(plain, from, stop)
+    later = Float64[near..., inside..., parts..., stop]
+    sort!(unique!(filter!(b -> b > from, later)))
+    return vcat(from, later)
+end
+
+# The log of the average of `exp(log_factor(t, args...))` over the times of an
+# event not seen by `after.start`, with the chance that it never happens at
+# `t = Inf`. The `args` are passed on rather than held in a closure, so that a
+# backend can tell what is data from what is fitted. A panel is cut at each of
+# `cuts` inside it, where what reads the event can start or stop, and its
+# points crowd towards the cut from below. The largest term is taken out as a
+# plain number before the sum.
+@inline function _log_average(
+        log_factor::F, after::_EventsAfter, cuts, args::Vararg{Any, N}
+    ) where {F, N}
+    logs = _average_logs(log_factor, after, cuts, args...)
+    never = after.times.never
+    missed = _break_value(never) > 0 ?
+        log(never) + log_factor(Inf, args...) : oftype(log(never), -Inf)
+    T = promote_type(typeof(missed), eltype(logs))
+    top = max(_break_value(missed), maximum(_break_value, logs; init = -Inf))
+    isfinite(top) || return convert(T, -Inf)
+    # A term that is impossible is left out, as the derivative of
+    # `exp(-Inf - top)` can be `NaN`.
+    total = _term(missed, top) + sum(l -> _term(l, top), logs; init = 0.0)
+    return top + log(total)
+end
+_term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
+@inline function _average_logs(
+        log_factor::F, after, cuts, args::Vararg{Any, N}
+    ) where {F, N}
+    (; start, law, times) = after
+    breaks = times.breaks
+    # No time past `start` is left, as far into a tail: only the chance that
+    # the event never happens.
+    if isempty(times.times)
+        L = typeof(log(one(eltype(times.masses))) + log_factor(start, args...))
+        return L[]
+    end
+    if isempty(breaks)
+        return [
+            log(m) + log_factor(c, args...)
+                for (c, m) in zip(times.times, times.masses)
+        ]
+    end
+    logs = typeof(
+        log(times.masses[1]) + log_factor(times.times[1], args...)
+    )[]
+    for p in 1:(length(breaks) - 1)
+        lo = p == 1 ? start : oftype(start + 0.0, breaks[p])
+        hi = breaks[p + 1]
+        inside = _cuts_in(cuts, _break_value(lo), hi)
+        if isempty(inside)
+            width = hi - lo
+            for i in axes(times.times, 1)
+                c = times.times[i, p]
+                push!(
+                    logs, log(
+                        width / 2 * _PANEL_POINTS.weights[i] *
+                            times.masses[i, p]
+                    ) + log_factor(c, args...)
+                )
+            end
+        else
+            from = lo
+            for to in (inside..., hi)
+                if times.steep && p == 1 && from == start
+                    half = (to - from) / 2
+                    _logs_from!(logs, from, 1, half, law, log_factor, args...)
+                    from += half
+                end
+                width = to - from
+                if to < hi && _rises_to(to, width, log_factor, args...)
+                    _logs_from!(logs, to, -1, width, law, log_factor, args...)
+                else
+                    for (gap, w) in zip(_CUT_GAPS...)
+                        c = to - width * gap
+                        push!(
+                            logs, log(width * w * pdf_ad_safe(law, c)) +
+                                log_factor(c, args...)
+                        )
+                    end
+                end
+                from = oftype(from, to)
+            end
+        end
+    end
+    return logs
+end
+# Whether the factor goes to infinity just before `cut`, as where a birth's
+# density is infinite at its start.
+@inline function _rises_to(
+        cut, width, log_factor::F, args::Vararg{Any, N}
+    ) where {F, N}
+    least = _least_gap(cut, width)
+    near = _break_value(log_factor(cut - least, args...))
+    next = _break_value(log_factor(cut - 2least, args...))
+    return isfinite(near) && isfinite(next) && near - next > 1.0e-3
+end
+# The logs of the terms over the times within `width` of `place`, after it or,
+# with `side = -1`, before it, by the rules of `_over_power`.
+@inline function _logs_from!(
+        logs, place, side, width, law, log_factor::F, args::Vararg{Any, N}
+    ) where {F, N}
+    least = _least_gap(place, width)
+    _break_value(width) > least || return nothing
+    near = _log_beside(place + side * least, law, log_factor, args...)
+    next = _log_beside(place + side * 2least, law, log_factor, args...)
+    isfinite(_break_value(near)) && isfinite(_break_value(next)) &&
+        push!(logs, near + log(least) - log(1 + (next - near) / log(2)))
+    for (lo, hi, power) in _power_panels(oftype(width, least), width)
+        hi > lo || continue
+        for (x, w) in zip(_root_nodes(lo, hi, power, _PANEL_RULE)...)
+            c = place + side * x
+            push!(logs, log(w) + _log_beside(c, law, log_factor, args...))
+        end
+    end
+    return nothing
+end
+@inline _log_beside(c, law, log_factor::F, args::Vararg{Any, N}) where {F, N} =
+    log(pdf_ad_safe(law, c)) + log_factor(c, args...)
+# The cuts strictly inside `(lo, hi)`, in order.
+function _cuts_in(cuts, lo, hi)
+    inside = [c for c in cuts if lo < _break_value(c) < hi]
+    return sort!(inside, by = _break_value)
 end
 
 # --- the average -------------------------------------------------------------
@@ -236,6 +482,18 @@ function _all_offsets(low::Tuple, high::Tuple, c, d)
     )
 end
 
+# How far the points of a birth's law are from the event's time, when the law
+# moves with the event and is narrow beside the event's.
+@noinline function _moving_points(low, high, c, d, event)
+    # From plain numbers, as in `_factor_scale`.
+    first, second = _plain(low), _plain(high)
+    2 * _law_scale(first) < _law_scale(_plain(event)) || return Float64[]
+    before, after = _law_points(first, 5), _law_points(second, 5)
+    length(before) == length(after) || return Float64[]
+    moves(a, b) = abs((b - a) - (d - c)) <= 1.0e-9 * max(1.0, abs(d))
+    return Float64[a - c for (a, b) in zip(before, after) if moves(a, b)]
+end
+
 _factor_scale(f::_Chance) = Inf
 # From plain numbers: a moment on a ReverseDiff tape can have an infinite
 # derivative, which makes every gradient `NaN` even though none is used.
@@ -266,6 +524,7 @@ function _cause_panels(Y::_ParentAverage)
     births = _birth_law((low..., fixed...))
     later = _birth_law((high..., fixed...))
     offsets = _all_offsets(low, high, c, d)
+    narrow = _own_numbers(_moving_points(births, later, c, d, Y.event))
     lag = _offset(_shortest, births, later, c, d)
     first_event = _shortest(Y.event)
     missed = _missed_start(Y, reading, fixed, event)
@@ -278,8 +537,10 @@ function _cause_panels(Y::_ParentAverage)
     start = together ? first_event + lag :
         _reads_birth(reading) ? oftype(first_event + lag, min(earliest, 0)) :
         oftype(first_event + lag, earliest)
+    # Just past the start, `earliest` would cut its panel next to the start.
     edges = (
-        first_event, map(o -> first_event + o, offsets)..., missed, earliest,
+        first_event, map(o -> first_event + o, offsets)..., missed,
+        together ? start : oftype(start, earliest),
         _flatten_edges(map(_factor_edges, fixed)...)...,
     )
     T = promote_type(
@@ -287,7 +548,7 @@ function _cause_panels(Y::_ParentAverage)
         Base.promote_op(_product, typeof(fixed), Float64)
     )
     return (;
-        reading, fixed, event, offsets, lag, births, exact, edges,
+        reading, fixed, event, offsets, narrow, lag, births, exact, edges,
         shortest = missed < start ? oftype(start, missed) : start,
         longest = _reads_birth(reading) ? Inf : _longest(births),
         steep = _is_steep(exact ? Y.event : births), none = zero(T),
@@ -296,6 +557,7 @@ function _cause_panels(Y::_ParentAverage)
             minimum(map(_factor_scale, (low..., fixed...)))
         ),
         jumping = _flatten_edges(map(_waiting_laws, fixed)...),
+        shift = zero(lag),
     )
 end
 _reads_birth(reading) = any(f -> f isa _Wins, reading)
@@ -326,13 +588,14 @@ _mass_none(Y::_ParentAverage, at, a, b) = zero(
 )
 
 function _cause_density(Y::_ParentAverage, at, y)
-    others = _product(at.fixed, y)
     if at.exact
-        c = y - at.lag
-        rest = _given(_without_birth(at.reading), c)
-        return others * pdf_ad_safe(Y.event, c) * _product(rest, y)
+        # Here `y` is the event's own time, and births are `at.lag` after it.
+        birth = y + at.lag
+        rest = _given(_without_birth(at.reading), y)
+        return _product(at.fixed, birth) * pdf_ad_safe(Y.event, y) *
+            _product(rest, birth)
     end
-    return others * _averaged(Y, at, y)
+    return _product(at.fixed, y) * _averaged(Y, at, y)
 end
 
 # The factors that read the event, at `y`, averaged over the event's time.
@@ -349,20 +612,32 @@ function _averaged(Y, at, y)
     end
     for p in 1:(length(event.breaks) - 1)
         lo, hi = event.breaks[p], event.breaks[p + 1]
-        split = _next_split(at.offsets, y, lo, hi)
-        if _break_value(split) >= hi
+        split = _next_split(at, y, lo, hi)
+        births_start = y - at.lag
+        if at.steep && hi <= _break_value(births_start) < 2hi - lo
+            total += _before_cut(given, Y, at, births_start, p, none)
+        elseif _break_value(split) >= hi
             for i in axes(event.times, 1)
                 total += (hi - lo) / 2 * _PANEL_POINTS.weights[i] *
                     event.masses[i, p] * given(event.times[i, p])
             end
         else
-            total += _split_panel(given, at, y, p, none)
+            total += _split_panel(given, Y, at, y, p, none)
         end
     end
     return total
 end
 
-# The first time in `(lo, hi)` where the child changes at `y`, or `hi`.
+# The first time in `(lo, hi)` where the child changes at `y`, or where its
+# narrow birth law does, or `hi`.
+function _next_split(at, y, lo, hi)
+    split = _next_split(at.offsets, y, lo, hi)
+    for o in at.narrow
+        c = _break_value(y) - _break_value(o)
+        lo < c < _break_value(split) && (split = oftype(split, c))
+    end
+    return split
+end
 _next_split(::Tuple{}, y, lo, hi) = hi
 function _next_split(offsets::Tuple, y, lo, hi)
     c = y - first(offsets)
@@ -373,19 +648,83 @@ end
 
 # A panel cut where the child changes. A birth's density can start there, so
 # the points crowd towards each cut from below.
-@noinline function _split_panel(given::F, at, y, p, none) where {F}
+@noinline function _split_panel(given::F, Y, at, y, p, none) where {F}
     lo, hi = at.event.breaks[p], at.event.breaks[p + 1]
     total, from = none, lo + zero(none)
     while _break_value(from) < hi
-        to = oftype(from, _next_split(at.offsets, y, _break_value(from), hi))
-        width = to - from
-        for (gap, w) in zip(_CUT_GAPS...)
-            c = to - width * gap
-            total += width * w * _event_density(at.event, p, c) * given(c)
-        end
+        to = oftype(from, _next_split(at, y, _break_value(from), hi))
+        early, from = _steep_part(given, Y, at, from, to, p, none)
+        total += early + _towards(given, Y, at, y, to, from, to, p, none)
         from = to
     end
     return total
+end
+# A panel a little before the cut at which births start, where their density is
+# infinite.
+@noinline function _before_cut(given::F, Y, at, cut, p, none) where {F}
+    lo, hi = at.event.breaks[p], at.event.breaks[p + 1]
+    early, from = _steep_part(given, Y, at, oftype(cut, lo), hi, p, none)
+    return early + _towards(
+        given, Y, at, cut + at.lag, cut, from, oftype(cut, hi), p, none
+    )
+end
+# The half of `[from, to]` next to the start of an event whose density is
+# infinite there, and where the rest begins.
+function _steep_part(given::F, Y, at, from, to, p, none) where {F}
+    at.event.steep && p == 1 || return none, from
+    start, mid = at.event.breaks[1], (from + to) / 2
+    f(x) = pdf_ad_safe(Y.event, start + x) * given(start + x)
+    return none + _over_power(f, from - start, mid - start, start), mid
+end
+# The integral over times in `[from, to]`, by how long before `cut` each is.
+function _towards(given::F, Y, at, y, cut, from, to, p, none) where {F}
+    function f(gap)
+        c = cut - gap
+        density = at.event.steep && p == 1 ? pdf_ad_safe(Y.event, c) :
+            _event_density(at.event, p, c)
+        return density * given(c)
+    end
+    at.steep && _is_start(at, y, cut) &&
+        return none + _over_power(f, cut - to, cut - from, cut)
+    gaps, ws = _CUT_GAPS
+    width, total = to - from, none
+    for (gap, w) in zip(gaps, ws)
+        total += width * w * f(width * gap)
+    end
+    return total
+end
+
+# Whether births at `y` start with an event at `cut`.
+_is_start(at, y, cut) = abs(_break_value(y - at.lag - cut)) <=
+    1.0e-12 * max(1.0, abs(_break_value(y)))
+
+# The integral of `f` over `[from, to]`, where `f(x)` goes as a power of `x`
+# next to zero. A small `x` is lost when it is added to `place`, so the part
+# next to zero comes from the power itself, found from two values of `f`.
+function _over_power(f::F, from, to, place) where {F}
+    least = _least_gap(place, to)
+    total = zero(to * f(to))
+    if _break_value(from) < least
+        near, next = f(least), f(2least)
+        _break_value(near) > 0 && _break_value(next) > 0 &&
+            (total += near * least / (1 + log2(next / near)))
+        from = oftype(to, least)
+    end
+    for (a, b, power) in _power_panels(from, to)
+        b > a || continue
+        xs, ws = _root_nodes(a, b, power, _PANEL_RULE)
+        for (x, w) in zip(xs, ws)
+            total += w * f(x)
+        end
+    end
+    return total
+end
+const _LEAST_GAP = 1.0e-9
+_least_gap(place, width) =
+    _LEAST_GAP * max(abs(_break_value(place)), _break_value(width))
+function _power_panels(from, to)
+    middle = max(from, to / 1024)
+    return (from, middle, Val(30)), (middle, to, Val(6))
 end
 
 # How far below a cut each point is, on an interval of length one.
@@ -435,7 +774,8 @@ function _masses_on_lags(Y::_ParentAverage, w, lags)
             _averaged(Y, at, point)
         return [_on_lag(point, w, l) * mass for l in 0:(lags - 1)]
     end
-    isempty(at.event.breaks) || return _split_on_lags(Y, at, w, lags)
+    isempty(at.event.breaks) ||
+        return _split_on_lags(Y, _by_event(at), w, lags)
     kernel = zeros(typeof(at.none + at.lag), lags)
     rest = _without_birth(at.reading)
     for (c, mass) in zip(at.event.times, at.event.masses)
@@ -446,6 +786,18 @@ function _masses_on_lags(Y::_ParentAverage, w, lags)
         end
     end
     return kernel
+end
+# The panels of births at a fixed time after the event, by the event's own time.
+# The difference of the two would be lost to rounding where the event's density
+# is infinite.
+function _by_event(at)
+    before(x) = x - at.lag
+    return merge(
+        at, (;
+            shortest = before(at.shortest), longest = before(at.longest),
+            edges = map(before, at.edges), shift = at.lag,
+        )
+    )
 end
 # The share of starts on a lag that put a time `y` later on lag `l`.
 _on_lag(y, w, l) = _overlap(y, w, (l + 1) * w, l * w) / w

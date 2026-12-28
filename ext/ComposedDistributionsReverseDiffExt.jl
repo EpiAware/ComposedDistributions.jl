@@ -3,7 +3,7 @@ module ComposedDistributionsReverseDiffExt
 import ComposedDistributions: _chosen_again_as, _chosen_again_on_as,
     _chosen_again_tuple_as
 using EpiAwareADTools: forward_differentiated
-using ReverseDiff: TrackedReal
+using ReverseDiff: ReverseDiff, TrackedReal
 
 # A tape of plain numbers. One inside another derivative, as for a Hessian, is
 # recorded as usual: `forward_differentiated` works out only a first derivative.

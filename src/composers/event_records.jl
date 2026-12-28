@@ -449,11 +449,122 @@ end
 function _anchor_message(L, o::_Window, nxt, m)
     _check_start(L)
     nxt isa _Exact && _takes_points(L) && _throw_exact_after_points()
-    us, _ = o.mesh
+    us, ws = o.mesh
     later = _with_series(m)
-    return _Nodes(map(u -> _value_at(L, u, nxt, later), us), _log_scale(m))
+    points = _own_points(L, nxt, later)
+    values = _values_near(L, us, nxt, later, points)
+    _smooth_end!(values, L, us, ws, nxt)
+    return _Nodes(values, _log_scale(m))
 end
 
+# The message at each of `us`. A loop, as Enzyme's forward mode refuses a
+# closure that holds `points`.
+function _values_near(L, us, nxt, m, points)
+    start = _value_near(L, us[1], nxt, m, points)
+    values = similar(us, typeof(start))
+    values[1] = start
+    for i in 2:length(us)
+        values[i] = _value_near(L, us[i], nxt, m, points)
+    end
+    return values
+end
+_value_near(L, u, nxt, m, ::Nothing) = _value_at(L, u, nxt, m)
+function _value_near(L, u, nxt, m, points)
+    isempty(points) && return _value_at(L, u, nxt, m)
+    return _value_by_points(L, u, nxt, m, points)
+end
+
+# The points of a delay much narrower than the panels it can end in, which are
+# wherever it starts, and otherwise none.
+_own_points(L, nxt, m) = nothing
+function _own_points(L, nxt::_Window, m::_Series)
+    _takes_points(L) && return Float64[]
+    _, ws = nxt.mesh
+    N, w = length(_PANEL_RULE.nodes), first(_PANEL_RULE.weights)
+    widest = maximum(i -> _break_value(ws[i]), 1:N:length(ws)) * 2 / w
+    narrow = widest > 4 * _PANEL_SCALES * _law_scale(L)
+    return narrow ? _law_points(L, 5) : Float64[]
+end
+# The message at `u`, with a rule between each two of the delay's points, at
+# `times`. The later message is a series on a panel.
+function _value_by_points(L, u, nxt, m, times)
+    vs, ws = nxt.mesh
+    N = length(_PANEL_RULE.nodes)
+    total = _panel_by_points(L, u, vs, ws, m, times, 1)
+    for i in (N + 1):N:length(vs)
+        total += _panel_by_points(L, u, vs, ws, m, times, i)
+    end
+    return total
+end
+function _panel_by_points(L, u, vs, ws, m, times, i)
+    half = ws[i] / _PANEL_RULE.weights[1]
+    start = vs[i] - half * (1 + _PANEL_RULE.nodes[1]) - u
+    stop, series = start + 2 * half, _series_at(m, i)
+    # A panel far from the delay sees no more than its smooth tail.
+    (stop < first(times) || start > last(times)) &&
+        return _far_panel(L, u, vs, ws, m.values, i)
+    from = max(start, oftype(start, _shortest(L)))
+    total = zero(half * pdf_ad_safe(L, stop) * m.values[i])
+    for k in 0:length(times)
+        a = k == 0 ? from : max(from, oftype(from, times[k]))
+        b = k == length(times) ? stop : min(stop, oftype(stop, times[k + 1]))
+        b > a && (total += _between(L, series, start, half, a, b))
+    end
+    # As in `_panel_value`, with the chance of the step only where it matters.
+    miss = _misfit(m, i)
+    _break_value(total) >= miss && return total
+    size = _break_value(cdf_ad_safe(L, stop) - cdf_ad_safe(L, from))
+    return _break_value(total) >= size * miss ? total :
+        _far_panel(L, u, vs, ws, m.values, i)
+end
+# The integral over delays between two times, on the panel that a start puts at
+# `start` to `start + 2 * half`.
+function _between(L, series, start, half, from, to)
+    shortest = _shortest(L)
+    if from > shortest
+        term(x) = pdf_ad_safe(L, x) *
+            _series_value(series, (x - start) / half - 1)
+        return _shifted_sum(term, zero(from), _on_rule(from, to, _PANEL_RULE))
+    end
+    xs, ws = _near_nodes(zero(from), to - from, _is_steep(L))
+    return sum(
+        _near_term(L, start - shortest, half, series, xs[k], ws[k])
+            for k in eachindex(xs)
+    )
+end
+
+# Where a delay ends at an exact time and its density starts as a power, the
+# values on the panel before that time are those whose weighted sum with any
+# smooth function is right.
+_smooth_end!(values, L, us, ws, nxt) = nothing
+function _smooth_end!(values, L, us, ws, nxt::_Exact)
+    N, x, w = length(_PANEL_RULE.nodes), _PANEL_RULE.nodes, _PANEL_RULE.weights
+    shortest = _shortest(L)
+    for first in 1:N:length(us)
+        half = ws[first] / w[1]
+        stop = us[first] + half * (1 - x[1])
+        abs(_break_value(stop - nxt.t + shortest)) <=
+            1.0e-9 * _break_value(half) || continue
+        steep = _is_steep(L)
+        steep || _starts_as_power(L, _break_value(half)) || return nothing
+        for n in 1:N
+            values[first + n - 1] = zero(values[first])
+        end
+        early = steep ?
+            _early_share(
+                L, half * _STEEP_SPLIT / 32, half .* _END_GAPS,
+                half .* _END_WEIGHTS
+            ) : one(half)
+        for (q, gap, shares) in zip(1:length(_END_GAPS), _END_GAPS, _END_SHARES)
+            density = _pdf_after_start(L, half * gap)
+            q <= _EARLY && (density *= early)
+            for n in 1:N
+                values[first + n - 1] += shares[n] * density
+            end
+        end
+    end
+    return nothing
+end
 # The message at a time `u`, without the scale of `m`.
 _value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
 function _value_at(L, u::Real, nxt::_Window, ::_One)
@@ -474,32 +585,79 @@ end
 function _panel_value(L, u, shortest, vs, ws, m, first)
     half = ws[first] / _PANEL_RULE.weights[1]
     start = vs[first] - half * (1 + _PANEL_RULE.nodes[1]) - u - shortest
-    -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START &&
-        return _near_panel(L, shortest, start, half, _series_at(m, first))
+    # Zero but for rounding, which would hide that a steep delay starts here.
+    abs(_break_value(start)) < 1.0e-12 * (_break_value(half) + abs(u)) &&
+        (start -= _break_value(start))
+    -2 < _break_value(start) / _break_value(half) < 2 * _CLEAR_START ||
+        return _far_panel(L, u, vs, ws, m.values, first)
+    total, size = _near_panel(L, shortest, start, half, _series_at(m, first))
+    # The series misses the values it goes through by a small share of the
+    # highest. Where the step mostly ends where the values are far below that,
+    # the miss can be larger than what the panel adds.
+    miss = size * _misfit(m, first)
+    _break_value(total) >= 1.0e3 * miss && return total
+    # The sum over the panel's own points sees such values as they are, but not
+    # a step that starts between two points or whose density starts as a power.
+    # The series is then kept for as long as it says anything.
+    rough = _break_value(start) < -1.0e-9 * _break_value(half) ||
+        _starts_as_power(L, 2 * _break_value(half))
+    rough && _break_value(total) >= miss && return total
     return _far_panel(L, u, vs, ws, m.values, first)
 end
 function _far_panel(L, u, vs, ws, values, first)
-    total = ws[first] * pdf_ad_safe(L, vs[first] - u) * values[first]
+    total = _node_term(L, u, vs, ws, values, first)
     for n in (first + 1):(first + length(_PANEL_RULE.nodes) - 1)
-        total += ws[n] * pdf_ad_safe(L, vs[n] - u) * values[n]
+        total += _node_term(L, u, vs, ws, values, n)
     end
     return total
+end
+# Without the point at which the step's density is infinite.
+function _node_term(L, u, vs, ws, values, n)
+    density = pdf_ad_safe(L, vs[n] - u)
+    return isinf(density) ? zero(density) : ws[n] * density * values[n]
 end
 
 # A panel that the step can end in after close to its shortest time, as when two
 # events share a day. The later message, which is smooth on a panel, is taken as
 # a series at the nodes the step's density needs. The panel runs from `start` to
-# `start + 2 * half` past the shortest time.
+# `start + 2 * half` past the shortest time. With it comes the chance of the
+# step ending in the panel.
 function _near_panel(L, shortest, start, half, series)
-    xs, ws = _near_nodes(start, start + 2 * half, _is_steep(L))
-    total = _near_term(L, shortest, start, half, series, xs[1], ws[1])
+    steep = _is_steep(L) && _break_value(start) <= 0
+    xs, ws = _near_nodes(start, start + 2 * half, steep)
+    split = (start + 2 * half) * _STEEP_SPLIT
+    share = steep ? _early_share(L, split, xs, ws) : one(ws[1])
+    density = share * ws[1] * _pdf_after_start(L, xs[1])
+    total = density * _series_value(series, (xs[1] - start) / half - 1)
+    size = _break_value(density)
     for k in 2:length(xs)
-        total += _near_term(L, shortest, start, half, series, xs[k], ws[k])
+        density = ws[k] * _pdf_after_start(L, xs[k])
+        k <= _EARLY && (density *= share)
+        total += density * _series_value(series, (xs[k] - start) / half - 1)
+        size += _break_value(density)
     end
-    return total
+    return total, size
 end
-function _near_term(L, shortest, start, half, series, x, w)
-    return w * pdf_ad_safe(L, shortest + x) *
+# What the points of a steep delay up to `split` after its start are scaled by,
+# so that together they have its chance of ending there. Much of that can be
+# closer to the start than the first point.
+function _early_share(L, split, xs, ws)
+    seen = ws[1] * _pdf_after_start(L, xs[1])
+    for k in 2:_EARLY
+        seen += ws[k] * _pdf_after_start(L, xs[k])
+    end
+    return cdf_ad_safe(L, _shortest(L) + split) / seen
+end
+const _EARLY = length(_NARROW_RULE.nodes)
+# How far a panel's series is from the values it goes through: about its last
+# two terms, or its rounding.
+function _misfit(m::_Series, first)
+    N = length(_PANEL_RULE.nodes)
+    term(k) = abs(_break_value(m.series[first + k - 1]))
+    return term(N - 1) + term(N) + 1.0e-14 * term(1)
+end
+function _near_term(L, start, half, series, x, w)
+    return w * _pdf_after_start(L, x) *
         _series_value(series, (x - start) / half - 1)
 end
 
@@ -545,6 +703,25 @@ function _series_value((series, first), z)
         total += series[first + k] * p
     end
     return total
+end
+
+# Times before the end of a panel of half-width one, crowded to it, and what the
+# density at each adds to the value at each of the panel's nodes.
+const _END_GAPS, _END_SHARES, _END_WEIGHTS = let N = length(_PANEL_RULE.nodes)
+    rules = (
+        _near_nodes(0.0, 1 / 32, true),
+        map(a -> _on_rule(a, 4a, _PANEL_RULE), (1 / 32, 1 / 8, 1 / 2))...,
+    )
+    gaps = _flatten_edges(map(first, rules)...)
+    parts = _flatten_edges(map(last, rules)...)
+    shares = ntuple(length(gaps)) do q
+        ntuple(N) do n
+            alone = map(row -> row[n], _TO_SERIES)
+            parts[q] / _PANEL_RULE.weights[n] *
+                _series_value((alone, 1), 1 - gaps[q])
+        end
+    end
+    gaps, shares, parts
 end
 
 # The last anchor's message from what follows it: nothing, or (with a
@@ -600,10 +777,11 @@ end
 # The log-likelihood of events `obs` linked in order by `steps` (step `k` runs
 # from event `k` to event `k + 1`), with follow-up time `D` (`nothing` for
 # none).
-function _anchored_loglik(steps::Tuple, obs::Tuple, D)
+function _anchored_loglik(steps::Tuple, obs::Tuple, D, fork = nothing)
     _check_follow_up(obs, D)
-    return _on_mesh(steps, _close_windows(obs, _until(D, steps)), D) do placed
-        _from_tail(placed, steps, D, nothing, _Total())
+    closed = _close_windows(obs, _until(D, steps))
+    return _on_mesh(steps, closed, D, fork) do placed
+        _from_end(placed, steps, D, fork, _Total())
     end
 end
 
@@ -614,13 +792,22 @@ struct _AtFirst end
 
 # The message at the first event of a branch: the branch's events `obs` (the
 # shared origin first) linked by `steps`.
-function _message_to_first(steps::Tuple, obs::Tuple, D)
+function _message_to_first(steps::Tuple, obs::Tuple, D, fork = nothing)
     _check_follow_up(obs, D)
-    # The first event is shared with other branches, so its nodes are kept.
-    return _on_mesh(steps, _close_windows(obs, _until(D, steps)), D) do placed
-        shared = (first(obs), Base.tail(placed)...)
-        _from_tail(shared, steps, D, nothing, _AtFirst())
+    until = _until(D, steps)
+    closed = map(o -> _close_window(o, until), obs)
+    return _on_mesh(steps, closed, D, fork) do placed
+        _from_end(placed, steps, D, fork, _AtFirst())
     end
+end
+
+# From the last event, or from the one that branches start at, whose message is
+# the product of theirs.
+_from_end(obs::Tuple, steps::Tuple, D, ::Nothing, fin) =
+    _from_tail(obs, steps, D, nothing, fin)
+function _from_end(obs::Tuple, steps::Tuple, D, fork, fin)
+    m = _branch_messages(fork.branches, last(obs), fork.rest, D)
+    return _back(Base.front(obs), steps, last(obs), m, (), fin)
 end
 
 # Before the last anchor is reached: a trailing missing event drops its step,
@@ -684,6 +871,22 @@ function _chain_event_logpdf(d::Sequential, node::AbstractOneOf, obs::Tuple, D)
     return _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D)
 end
 
+# A chain whose last step is a Parallel tree, whose branches start at the event
+# before it.
+function _chain_event_logpdf(d::Sequential, ::Parallel, obs::Tuple, D)
+    path = _forked_path(d, obs, D)
+    return _anchored_loglik(path.steps, path.obs, path.D, path.fork)
+end
+function _forked_path(d::Sequential, obs::Tuple, D)
+    leaves = Base.front(Tuple(d.components))
+    branches = Tuple(last(d.components).components)
+    chain_obs, rest = _split_block(obs, Val(length(leaves) + 1))
+    # Nothing is known of the branches when they are not seen to have started.
+    last(chain_obs) isa _Unseen && _all_unseen(rest) &&
+        return _path(leaves, chain_obs, D)
+    return _path(leaves, chain_obs, D, nothing, (; branches, rest))
+end
+
 # The first `N` of a tuple, and the rest.
 function _split_block(xs::Tuple, ::Val{N}) where {N}
     return ntuple(i -> xs[i], Val(N)),
@@ -714,8 +917,10 @@ end
 
 # What a record says about a run of steps from one event: the `steps`, the
 # observations `obs` they link, the follow-up time and, when the run is known
-# to end with no event, the log of that outcome's probability.
-_path(steps, obs, D, logp = nothing) = (; steps, obs, D, logp)
+# to end with no event, the log of that outcome's probability. Where branches
+# start at the last event, `fork` holds them and the observations of theirs.
+_path(steps, obs, D, logp = nothing, fork = nothing) =
+    (; steps, obs, D, logp, fork)
 _add_log(total, ::Nothing) = total
 _add_log(total, logp::Real) = total + logp
 
@@ -731,11 +936,29 @@ function _outcome_path(
     return _path((leaves..., law), (chain_obs..., outcome_obs[i]), D)
 end
 
-# A chain of leaves, optionally ending in a terminal Resolve or Compete, is
-# scored by event times here; any other nested node is not.
+# A chain of leaves, optionally ending in a terminal Resolve or Compete or in
+# branches, is scored by event times here; any other nested node is not.
 # Both checks take the steps one by one, so that they are settled by the types
 # and a gradient does not pay for them.
-_check_flat_chain(d::Sequential) = _check_flat_steps(Tuple(d.components))
+function _check_event_tree(d, origin)
+    d isa Sequential && return _check_flat_chain(d)
+    d isa Parallel && return _check_parallel_branches(d, origin)
+    return nothing
+end
+function _check_flat_chain(d::Sequential)
+    steps = Tuple(d.components)
+    last(steps) isa Parallel && length(steps) > 1 ||
+        return _check_flat_steps(steps)
+    # A leaf in place of the branches, which are checked by themselves.
+    _check_flat_steps((Base.front(steps)..., NoEvent()))
+    event = _event_after(component_names(d)[length(steps) - 1])
+    return _check_parallel_branches(last(steps), event)
+end
+# The event a step leads to, by its name.
+function _event_after(name::Symbol)
+    split = _split_edge_name(name)
+    return split === nothing ? name : last(split)
+end
 _check_flat_steps(::Tuple{}) = nothing
 function _check_flat_steps(steps::Tuple)
     c, later = first(steps), Base.tail(steps)
@@ -799,6 +1022,7 @@ end
 end
 
 function _parallel_loglik(branches::Tuple, obs::Tuple, D)
+    _check_first_window(obs)
     rest = Base.tail(obs)
     reaches = _branch_reaches(branches, first(obs), rest, D)
     origin = _with_panels(first(obs), reaches)
@@ -812,7 +1036,7 @@ function _branch_reaches(branches::Tuple, origin, rest::Tuple, D)
     block, others = _split_block(rest, Val(_branch_nevents(b)))
     path = _branch_path(b, origin, block, D)
     return (
-        _first_reach(path.steps, path.obs, path.D),
+        _first_reach(path.steps, path.obs, path.D, path.fork),
         _branch_reaches(Base.tail(branches), origin, others, D)...,
     )
 end
@@ -828,6 +1052,7 @@ function _branch_path(b::Sequential, origin, block::Tuple, D)
     return _chain_path(b, b.components[end], (origin, block...), D)
 end
 _chain_path(b, last, obs::Tuple, D) = _path(Tuple(b.components), obs, D)
+_chain_path(b, ::Parallel, obs::Tuple, D) = _forked_path(b, obs, D)
 function _chain_path(b, node::AbstractOneOf, obs::Tuple, D)
     leaves = Base.front(Tuple(b.components))
     chain_obs, outcome_obs = _split_block(obs, Val(length(leaves) + 1))
@@ -837,9 +1062,13 @@ function _chain_path(b, node::AbstractOneOf, obs::Tuple, D)
 end
 
 # What the events after the first say about when it was.
-_first_reach(::Tuple{}, obs::Tuple, D) = _no_reach(Float64)
-function _first_reach(steps::Tuple, obs::Tuple, D)
-    reach = first(_reach_back(_reach_type(steps, obs, D), obs, steps, D))
+_first_reach(::Tuple{}, obs::Tuple, D, fork) = _no_reach(Float64)
+function _first_reach(steps::Tuple, obs::Tuple, D, fork)
+    ends = fork === nothing ? () :
+        _branch_reaches(fork.branches, last(obs), fork.rest, D)
+    T = promote_type(_reach_type(steps, obs, D), map(_reach_number, ends)...)
+    ending = _nearest_reach(T, ends)
+    reach = first(_reach_back(T, obs, steps, D, ending))
     return _with_jumps(reach, first(steps), -1)
 end
 
@@ -849,7 +1078,7 @@ function _branch_messages(branches::Tuple, origin, rest::Tuple, D)
     b = first(branches)
     block, others = _split_block(rest, Val(_branch_nevents(b)))
     path = _branch_path(b, origin, block, D)
-    m = _message_to_first(path.steps, path.obs, path.D)
+    m = _message_to_first(path.steps, path.obs, path.D, path.fork)
     return _combine(
         _combine(m, _log_message(path.logp)),
         _branch_messages(Base.tail(branches), origin, others, D)
@@ -860,7 +1089,8 @@ _log_message(logp::Real) = logp
 
 _branch_nevents(b) = 1
 _branch_nevents(b::AbstractOneOf) = length(b.delays)
-_branch_nevents(b::Sequential) = sum(_branch_nevents, b.components)
+_branch_nevents(b::Union{Sequential, Parallel}) =
+    sum(_branch_nevents, b.components)
 
 # The same message with its largest value at one, so that a product of two does
 # not underflow. The largest value is a plain number: it cancels, so it needs no
@@ -903,10 +1133,7 @@ function _check_branches(names::Tuple, branches::Tuple, origin)
     name, b = first(names), first(branches)
     _check_resolved_node(b)
     if b isa Sequential
-        steps = Tuple(b.components)
-        all(_is_leaf_step, Base.front(steps)) && _is_ending(last(steps)) ||
-            _throw_parallel_branch(name)
-        foreach(_check_resolved_node, steps)
+        _check_flat_chain(b)
     elseif !_is_ending(b)
         _throw_parallel_branch(name)
     elseif _is_leaf_step(b)
@@ -931,7 +1158,7 @@ _is_ending(c::AbstractOneOf) = !_is_nonterminal(c)
         ArgumentError(
             "an event-time record is scored for a Parallel tree whose " *
                 "branches are leaf delays, one_of nodes, or chains of leaf " *
-                "delays that may end in a one_of node; branch " *
+                "delays that may end in a one_of node or in branches; branch " *
                 "$(repr(name)) is another tree"
         )
     )
@@ -1077,15 +1304,16 @@ later event at its absolute time. It is the record shape that
 `logpdf(tree, record)` scores by event time, where an event may also be
 `missing` or given as a window `<event>_lower`/`<event>_upper`.
 
-The branches of a [`Parallel`](@ref) tree all start at the origin.
+The branches of a [`Parallel`](@ref) tree all start at the same event: the
+origin, or the last event of a chain that ends in them.
 A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
 a nested record for that node; each of its outcomes becomes an event, at its
 time if it occurred and `missing` otherwise.
 
 # Arguments
 - `d`: the tree the draw came from: a chain of leaf delays that may end in a
-  `Resolve` or `Compete`, or a `Parallel` tree of such chains, leaf delays and
-  `Resolve` or `Compete` nodes.
+  `Resolve`, a `Compete` or a `Parallel` tree, or a `Parallel` tree of such
+  chains, leaf delays and `Resolve` or `Compete` nodes.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
 # Keyword arguments
@@ -1106,43 +1334,21 @@ event_record(chain, (onset_admit = 2.5, admit_death = 1.0))
 # See also
 - [`event_times`](@ref): absolute times keyed by step.
 """
-function event_record(d::Sequential, draw::NamedTuple; origin::Real = 0.0)
-    _check_flat_chain(d)
-    steps = values(NamedTuple{component_names(d)}(draw))
-    t0 = float(origin)
-    times = (t0, _step_event_times(t0, steps)...)
-    return NamedTuple{_flat_event_names(d)}(times)
-end
-function event_record(d::Parallel, draw::NamedTuple; origin::Real = 0.0)
-    E = _flat_event_names(d)
-    _check_parallel_branches(d, first(E))
-    t0 = float(origin)
-    steps = values(NamedTuple{_value_names(d)}(draw))
-    times = (t0, _branch_event_times(t0, d.components, steps)...)
-    return NamedTuple{E}(times)
-end
-
-_branch_event_times(t0, ::Tuple{}, ::Tuple{}) = ()
-function _branch_event_times(t0, branches::Tuple, steps::Tuple)
-    b = first(branches)
-    n = b isa Sequential ? length(b.components) : 1
-    own, others = _split_block(steps, Val(n))
-    return (
-        _step_event_times(t0, own)...,
-        _branch_event_times(t0, Base.tail(branches), others)...,
+function event_record(
+        d::Union{Sequential, Parallel}, draw::NamedTuple; origin::Real = 0.0
     )
+    E = _flat_event_names(d)
+    _check_event_tree(d, first(E))
+    times = NamedTuple{_value_names(d)}(event_times(d, draw))
+    t0 = float(origin)
+    return NamedTuple{E}((t0, _after_origin(t0, values(times)...)...))
 end
-
-# Each step's end time from the time `t` it starts; a final nested outcome
-# record gives each outcome's time, `missing` for those that did not occur.
-_step_event_times(t, ::Tuple{}) = ()
-function _step_event_times(t, steps::Tuple{NamedTuple})
-    return map(v -> t + v, values(only(steps)))
-end
-function _step_event_times(t, steps::Tuple)
-    next = t + first(steps)
-    return (next, _step_event_times(next, Base.tail(steps))...)
-end
+# A nested outcome record gives each outcome's time, `missing` for those that
+# did not occur.
+_after_origin(t0) = ()
+_after_origin(t0, t, later...) = (t0 + t, _after_origin(t0, later...)...)
+_after_origin(t0, t::NamedTuple, later...) =
+    (map(x -> t0 + x, values(t))..., _after_origin(t0, later...)...)
 
 # --- one_of records with windows ----------------------------------------------
 #

@@ -50,6 +50,7 @@ A value on day 3 is in `[3, 4)` and not in `[2, 3)`.
 The observed events (exact or windowed) anchor the likelihood.
 Between two anchors, the steps act as one delay: when an intermediate event is missing, the steps on either side of it are convolved.
 A windowed anchor's time is integrated over its window, and the first anchor's time is taken as uniform on its window.
+A record whose time is integrated over scores `-Inf` once its log-likelihood is below about -700, as its density is then too small for a `Float64`.
 
 For a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) node, the observed outcome's delay links the origin to the outcome.
 For a `Resolve`, that delay is scaled by the outcome's branch probability.
@@ -59,6 +60,19 @@ An observed non-occurrence (a [`no_event`](@ref) outcome) scores its probability
 Branches that start together, such as a report beside an admission that ends in death or discharge, share the first event.
 Its time must be observed, exactly or by a window, and is integrated over once for all of them.
 Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end in one.
+
+Branches can also start at the last event of a chain, as when an admission leads to a test and to a death.
+That event can be missing if one before it was seen.
+
+```@example branches
+using ComposedDistributions, Distributions
+
+tree = sequential(
+    :onset_admit => LogNormal(1.5, 0.5),
+    :after => parallel(:test => LogNormal(0.2, 0.6), :death => Gamma(3.0, 2.5))
+)
+logpdf(tree, (onset = 0.0, admit = missing, test = 3.2, death = 9.1))
+```
 
 ## Many records
 
@@ -73,6 +87,9 @@ It sorts the records by what is missing and counts repeats, so each score and gr
 groups = ComposedDistributions.group_records(tree, records)
 logpdf(tree, groups)    # as often as the sampler asks
 ```
+
+Dates known to the day gain most, as records share the work for steps that take the same number of days.
+Seven thousand people take a few milliseconds.
 
 ## [Follow-up: `obs_time`](@id follow-up)
 

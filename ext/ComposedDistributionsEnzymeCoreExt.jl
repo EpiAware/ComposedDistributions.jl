@@ -10,13 +10,14 @@ checked first and is an error otherwise.
 module ComposedDistributionsEnzymeCoreExt
 
 using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
-    _hazard_marginal_bound, _law_scale, _is_steep,
-    _cut_window, _panel_edges, _deep_quantile, _deep_start,
-    _peak,
-    _hazard_starts, _recorded_outcome, _recorded_outcomes, _recorded_times,
-    _time_at, _settle, _fitted, _tree_index, _parent_events, _data_table,
-    _count_cutoff, _score_type, _DataTable, _TreeIndex, _CountTally,
-    _TreeTable
+    _hazard_marginal_bound, _law_scale, _is_steep, _cut_window, _panel_edges,
+    _narrow_cuts, _own_points, _starts_as_power, _any_ends_as_power,
+    _deep_quantile, _deep_start, _plain_quantile, _peak, _event_days,
+    _event_breaks, _event_breaks_after, _moving_points, _hazard_starts,
+    _recorded_outcome, _recorded_outcomes, _recorded_times, _time_at, _settle,
+    _fitted, _tree_index, _parent_events, _data_table, _count_cutoff,
+    _score_type, _DataTable, _TreeIndex, _CountTally, _Family, _TreeTable,
+    _is_resolved, _run_plan, _plan_gradient, _DatePlan, _DayRecords, _StepDays
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
@@ -35,8 +36,18 @@ EnzymeRules.inactive(::typeof(_law_scale), args...) = nothing
 EnzymeRules.inactive(::typeof(_is_steep), args...) = nothing
 EnzymeRules.inactive(::typeof(_cut_window), args...) = nothing
 EnzymeRules.inactive(::typeof(_panel_edges), args...) = nothing
+EnzymeRules.inactive(::typeof(_narrow_cuts), args...) = nothing
+EnzymeRules.inactive(::typeof(_own_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_starts_as_power), args...) = nothing
+EnzymeRules.inactive(::typeof(_any_ends_as_power), args...) = nothing
 EnzymeRules.inactive(::typeof(_deep_quantile), args...) = nothing
+EnzymeRules.inactive(::typeof(_plain_quantile), args...) = nothing
 EnzymeRules.inactive(::typeof(_deep_start), args...) = nothing
+# Where a parent's event is looked for.
+EnzymeRules.inactive(::typeof(_event_days), args...) = nothing
+EnzymeRules.inactive(::typeof(_event_breaks), args...) = nothing
+EnzymeRules.inactive(::typeof(_event_breaks_after), args...) = nothing
+EnzymeRules.inactive(::typeof(_moving_points), args...) = nothing
 # The largest value of a message only scales it.
 EnzymeRules.inactive(::typeof(_peak), args...) = nothing
 
@@ -112,9 +123,44 @@ EnzymeRules.inactive_type(::Type{<:_DataTable}) = true
 EnzymeRules.inactive_type(::Type{<:_TreeTable{<:Any, <:Any, <:Any, true}}) =
     true
 EnzymeRules.inactive_type(::Type{_TreeIndex}) = true
+# Where an average over an unseen event is in a tree is data.
+EnzymeRules.inactive_type(::Type{<:_Family}) = true
 EnzymeRules.inactive_type(::Type{_CountTally}) = true
 
 # Where a count sum stops is chosen from the parameters, like a node count.
 EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
+
+# Whether a law is scored from a plan is read from its support.
+EnzymeRules.inactive(::typeof(_is_resolved), args...) = nothing
+
+# A plan and the records it is of are data.
+EnzymeRules.inactive_type(::Type{_DatePlan}) = true
+EnzymeRules.inactive_type(::Type{_StepDays}) = true
+EnzymeRules.inactive_type(::Type{<:_DayRecords}) = true
+
+# The score of a plan, whose gradient is worked out by `_plan_gradient`.
+function EnzymeRules.augmented_primal(
+        config::EnzymeRules.RevConfig, ::Const{typeof(_run_plan)},
+        ::Type{<:Annotation}, values::Annotation{<:Tuple}, plan::Annotation
+    )
+    total, slopes = _plan_gradient(values.val, plan.val)
+    primal = EnzymeRules.needs_primal(config) ? total : nothing
+    return EnzymeRules.AugmentedReturn(primal, nothing, slopes)
+end
+function EnzymeRules.reverse(
+        config::EnzymeRules.RevConfig, ::Const{typeof(_run_plan)}, dret,
+        slopes, values::Annotation{<:Tuple}, plan::Annotation
+    )
+    values isa Const || dret isa Const || dret isa Type ||
+        _add_slopes!(values.dval, dret.val, slopes)
+    return (nothing, nothing)
+end
+function _add_slopes!(back::Tuple{Vararg{AbstractVector}}, dy::Real, slopes)
+    foreach((b, slope) -> b .+= dy .* slope, back, slopes)
+    return nothing
+end
+# One of these for each of a batch of derivatives.
+_add_slopes!(backs::Tuple{Vararg{Tuple}}, dys::Tuple, slopes) =
+    foreach((back, dy) -> _add_slopes!(back, dy, slopes), backs, dys)
 
 end

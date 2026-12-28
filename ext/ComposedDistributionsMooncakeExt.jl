@@ -32,25 +32,29 @@ wrong gradient.
 module ComposedDistributionsMooncakeExt
 
 using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
-    _check_parallel_branches, Sequential, Parallel, Compete,
+    _check_flat_chain, _check_parallel_branches, Sequential, Parallel, Compete,
     _hazard_bounds, _hazard_panel_breaks, _hazard_starts, _has_edge,
     _hazard_marginal_bound, _law_scale, _is_steep,
-    _cut_window, _panel_edges, _deep_quantile, _deep_start,
-    _peak,
+    _cut_window, _panel_edges, _narrow_cuts, _own_points, _starts_as_power,
+    _any_ends_as_power, _deep_quantile, _deep_start,
+    _peak, _event_breaks, _event_days, _moving_points,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
     _TreeTable, _TreeIndex, _ChildRows, _DataTable, _trees_as_data,
     _tree_size, _horizon, _course_group_size, _course_group_index,
     _course_group_record, _course_covariates,
     _child_covariates, _child_time, _obs_time, _is_followed, _outcome,
-    _n_child_rows, _child_row, _seed_times, _CountTally,
+    _n_child_rows, _child_row, _seed_times, _CountTally, _family,
+    _has_families, _folded_children, _birth_time, _event_breaks_after,
+    _Family,
     _tally_size, _tally_count, _tally_times, _count_tally, _open_table,
     _rows_table,
     _elapsed_paths,
     AbstractOneOf,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
-    _throw_logpdf_dimmismatch, _count_cutoff
+    _throw_logpdf_dimmismatch, _count_cutoff,
+    _is_resolved, _run_plan, _plan_gradient, _DatePlan
 using Distributions: DiscreteUnivariateDistribution
 using Mooncake: Mooncake
 
@@ -78,7 +82,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # derivative back in `_panel_nodes`.
 for f in (
         _law_scale, _is_steep, _deep_quantile, _deep_start,
-        _peak,
+        _peak, _narrow_cuts, _event_breaks, _event_days,
     )
     @eval Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof($f), Any}
 end
@@ -87,6 +91,18 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_panel_edges), Any, Any, Tuple, Any, Bool,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_own_points), Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_moving_points), Any, Any, Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_starts_as_power), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_any_ends_as_power), Any, Any,
 }
 
 # Where a transmission tree's count sum stops is chosen from the offspring
@@ -106,15 +122,23 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.tangent_type(::Type{_ParentEvents}) = Mooncake.NoTangent
 # A tree's index holds only where its rows are, which carries no derivative.
 Mooncake.tangent_type(::Type{_TreeIndex}) = Mooncake.NoTangent
+Mooncake.tangent_type(::Type{<:_Family}) = Mooncake.NoTangent
 Mooncake.tangent_type(::Type{_ChildRows}) = Mooncake.NoTangent
 Mooncake.tangent_type(::Type{_CountTally}) = Mooncake.NoTangent
-for f in (_is_followed, _outcome, _n_child_rows)
+for f in (_is_followed, _outcome, _n_child_rows, _family, _folded_children)
     Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
         typeof(f), _TreeIndex, Int,
     }
 end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_child_row), _TreeIndex, Int, Int,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_has_families), _TreeIndex,
+}
+# Where the panels past a time go only chooses where to look.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_event_breaks_after), Any, Float64,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_count_tally), Any, Any,
@@ -140,7 +164,10 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 for f in (_tree_size, _obs_time)
     Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(f), _RowsTable}
 end
-for f in (_horizon, _course_covariates, _child_covariates, _child_time)
+for f in (
+        _horizon, _birth_time, _course_covariates, _child_covariates,
+        _child_time,
+    )
     Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
         typeof(f), _RowsTable, Int,
     }
@@ -215,6 +242,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_parallel_branches), Parallel, Symbol,
 }
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_flat_chain), Sequential,
+}
 
 # Which delays lie between two events is found by their names.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
@@ -249,5 +279,33 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_throw_logpdf_dimmismatch), Any, Any, Any,
 }
+
+# Whether a law is scored from a plan is read from its support.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_is_resolved), Any, Any,
+}
+
+# The score of a plan, whose gradient is worked out by `_plan_gradient`.
+const _StepValues = Tuple{Vararg{Vector{Float64}}}
+Mooncake.@is_primitive(
+    Mooncake.DefaultCtx, Mooncake.ReverseMode,
+    Tuple{typeof(_run_plan), _StepValues, _DatePlan}
+)
+function Mooncake.rrule!!(
+        ::Mooncake.CoDual{typeof(_run_plan)},
+        values::Mooncake.CoDual{<:_StepValues},
+        plan::Mooncake.CoDual{_DatePlan}
+    )
+    total, slopes = _plan_gradient(
+        Mooncake.primal(values), Mooncake.primal(plan)
+    )
+    back = Mooncake.tangent(values)
+    no_change = Mooncake.zero_rdata(Mooncake.primal(plan))
+    function run_plan_pullback(dy::Float64)
+        foreach((b, slope) -> b .+= dy .* slope, back, slopes)
+        return Mooncake.NoRData(), Mooncake.NoRData(), no_change
+    end
+    return Mooncake.zero_fcodual(total), run_plan_pullback
+end
 
 end # module

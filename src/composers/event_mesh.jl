@@ -10,8 +10,9 @@
 # and by the longest (`lo_far`, `hi_far`) that the delays in between can be, the
 # scale of those delays, whether a density is infinite where one of them starts,
 # and where between its ends the density of the last one jumps. `NaN` when no
-# event on that side is observed.
-struct _Reach{T, J <: Tuple}
+# event on that side is observed. `beside` is the delay next to the event, with
+# the times and the side it is on.
+struct _Reach{T, J <: Tuple, B}
     lo::T
     hi::T
     lo_far::T
@@ -19,7 +20,10 @@ struct _Reach{T, J <: Tuple}
     scale::Float64
     steep::Bool
     jumps::J
+    beside::B
 end
+_Reach{T, J}(fields...) where {T, J} =
+    _Reach{T, J, Nothing}(fields..., nothing)
 function _no_reach(::Type{T}) where {T}
     return _Reach{T, NTuple{2, T}}(NaN, NaN, NaN, NaN, NaN, false, (NaN, NaN))
 end
@@ -51,9 +55,31 @@ function _with_jumps(r::_Reach{T}, law, sign) where {T}
             (_as_edge(T, from .+ sign .* e), _as_edge(T, to .+ sign .* e))
         end...
     )
-    return _Reach{T, typeof(jumps)}(
-        r.lo, r.hi, r.lo_far, r.hi_far, r.scale, r.steep, jumps
+    beside = (; law, from, to, sign)
+    return _Reach{T, typeof(jumps), typeof(beside)}(
+        r.lo, r.hi, r.lo_far, r.hi_far, r.scale, r.steep, jumps, beside
     )
+end
+# The times that cut a window where a narrow delay from an observed event ends,
+# and the scale the panels between them need for the other delays.
+@noinline function _narrow_cuts(reaches::Tuple)
+    cuts = Float64[]
+    scales = map(r -> _add_cuts!(cuts, r), reaches)
+    return cuts, minimum(scales)
+end
+function _add_cuts!(cuts, r)
+    isnan(r.scale) && return Inf
+    beside = r.beside
+    beside === nothing && return r.scale
+    (; law, from, to, sign) = beside
+    # Wider than its delay, a reach has other missing events within it.
+    r.scale <= 1.001 * _law_scale(law) || return r.scale
+    points = sign .* _law_points(law)
+    isempty(points) && return r.scale
+    for t in unique((_break_value(from), _break_value(to)))
+        isfinite(t) && append!(cuts, t .+ points)
+    end
+    return Inf
 end
 _as_edge(::Type{T}, e::Real) where {T} = T(e)
 _as_edge(::Type{T}, e::AbstractVector) where {T} = convert(Vector{T}, e)
@@ -68,7 +94,7 @@ function _near_end(d)
 end
 # A race or a split is no earlier than the earliest of its delays. Its own
 # quantile is a search that takes Enzyme minutes to compile.
-@noinline _deep_quantile(d) = _break_value(quantile(d, 1.0e-16))
+@noinline _deep_quantile(d) = _plain_quantile(d, 1.0e-16)
 @noinline _deep_start(d)::Float64 = _try_or(() -> _deep_quantile(d), -Inf)
 _deep_start(::NoEvent) = Inf
 _deep_start(d::_OutcomeLaw) = _deep_start(d.dist)
@@ -91,7 +117,29 @@ _inner_edges(c::AbstractOneOf) = _density_edges(c)
     return _try_or(() -> _starts_infinite(_plain(d)), false)
 end
 _plain(d) = EpiAwareADTools.primal_distribution(d)
+# The density at a time `z` after a delay's start. A small `z` is lost when it
+# is added to a start other than zero, so a shifted law is asked without its
+# shift. Where it is lost all the same, an infinite density is left out.
+function _pdf_after_start(d, z)
+    density = pdf_ad_safe(d, _shortest(d) + z)
+    return isinf(density) ? zero(density) : density
+end
+function _pdf_after_start(d::Distributions.AffineDistribution, z)
+    d.σ > 0 || return pdf_ad_safe(d, _shortest(d) + z)
+    return _pdf_after_start(d.ρ, z / d.σ) / d.σ
+end
+# Whether a density goes as a low power of the time since its start, as for a
+# `Gamma` or a `Weibull`, over a panel of about `size`. No polynomial follows
+# one such as 0.3, nor its derivative in the power at a whole number.
+_starts_as_power(d::Union{LogNormal, Normal}, size) = false
+@noinline function _starts_as_power(d, size)
+    start, h = _shortest(d), 1.0e-6 * size
+    density(z) = _break_value(pdf_ad_safe(d, start + z))
+    return log2(density(2h) / density(h)) < 6
+end
 _starts_infinite(d) = isinf(pdf(d, minimum(d)))
+# A wide one has a spike close to zero, which needs the same points.
+_is_steep(d::LogNormal) = _break_value(d.σ) > 1.2
 _is_steep(d::_OutcomeLaw) = _is_steep(d.dist)
 _is_steep(d::_HazardCauseDelay) = _is_steep(d.node.delays[d.cause])
 function _is_steep(c::AbstractOneOf)
@@ -99,40 +147,105 @@ function _is_steep(c::AbstractOneOf)
 end
 
 # The width over which a delay's density changes. It is well below the standard
-# deviation for a skewed delay, whose mass sits near its start.
-@noinline function _law_scale(d)
-    s = _try_or(() -> _break_value(std(d)), NaN)
-    isfinite(s) && s > 0 || return _spread(d)
-    m = _try_or(() -> _break_value(mean(d) - minimum(d)), NaN)
-    return isfinite(m) && m > 0 ? s * m / (s + m) : s
-end
+# deviation for a skewed delay, whose mass sits near its start, and for a
+# mixture with a narrow part.
+@noinline _law_scale(d) =
+    _holds_mixture(d) ? minimum(last, _law_parts(d)) : _whole_scale(d)
 _law_scale(d::_OutcomeLaw) = _law_scale(d.dist)
 _law_scale(d::_HazardCauseDelay) = _law_scale(d.node)
 function _law_scale(c::AbstractOneOf)
     scales = map(d -> _is_no_event(d) ? Inf : _law_scale(d), c.delays)
     return minimum(scales)
 end
+function _whole_scale(d)
+    s = _try_or(() -> _break_value(std(d)), NaN)
+    isfinite(s) && s > 0 || return _spread(d)
+    m = _try_or(() -> _break_value(mean(d) - minimum(d)), NaN)
+    return isfinite(m) && m > 0 ? s * m / (s + m) : s
+end
+# Distributions has no mean for some laws, such as a truncated `Gamma`.
+function _centre(d)
+    m = _try_or(() -> _break_value(mean(d)), NaN)
+    isfinite(m) && return m
+    return _try_or(() -> _plain_quantile(d, _mass_level(d, 0.5)), NaN)
+end
+
+# Where the parts of a delay are, and the scale of each: one part, or those of
+# a mixture, which can be inside another law.
+@noinline function _law_parts(d)
+    parts = NTuple{2, Float64}[]
+    _add_parts!(parts, d)
+    return parts
+end
+_add_parts!(parts, d::MixtureModel) =
+    foreach(c -> _add_parts!(parts, c), components(d))
+_add_parts!(parts, d::_OutcomeLaw) = _add_parts!(parts, d.dist)
+_add_parts!(parts, d::_HazardCauseDelay) = _add_parts!(parts, d.node)
+function _add_parts!(parts, c::AbstractOneOf)
+    return foreach(d -> _is_no_event(d) || _add_parts!(parts, d), c.delays)
+end
+function _add_parts!(parts, d)
+    _holds_mixture(d) || return push!(parts, (_centre(d), _whole_scale(d)))
+    inner = _inner_law(d)
+    from = length(parts) + 1
+    _add_parts!(parts, inner)
+    # A law that moves or stretches another does so to its parts.
+    d isa Truncated && return parts
+    stretch = _try_or(() -> _break_value(std(d) / std(inner)), 1.0)
+    shift = _centre(d) - stretch * _centre(inner)
+    isfinite(stretch) && isfinite(shift) || return parts
+    for i in from:length(parts)
+        centre, scale = parts[i]
+        parts[i] = (shift + stretch * centre, stretch * scale)
+    end
+    return parts
+end
+_inner_law(d) = get_dist(d)
+_inner_law(d::Distributions.AffineDistribution) = d.ρ
+_holds_mixture(d::MixtureModel) = true
+function _holds_mixture(d)
+    inner = _inner_law(d)
+    return inner isa UnivariateDistribution && inner !== d &&
+        _holds_mixture(inner)
+end
+# Times that cut a delay into panels a rule resolves: close together where each
+# part is, and further apart away from it, out to `2^steps` times its scale.
+@noinline function _law_points(d, steps = 13)
+    points = Float64[]
+    for (centre, scale) in _law_parts(d)
+        # Without a place for every part, there are no points.
+        isfinite(centre) && isfinite(scale) || return Float64[]
+        push!(points, centre)
+        for k in 1:steps
+            append!(points, (centre - 2.0^k * scale, centre + 2.0^k * scale))
+        end
+    end
+    return sort!(points)
+end
 function _spread(d)
-    q(p) = _try_or(() -> _break_value(quantile(d, _mass_level(d, p))), NaN)
+    q(p) = _try_or(() -> _plain_quantile(d, _mass_level(d, p)), NaN)
     return q(0.75) - q(0.25)
 end
 
 # The reach of each event from the events before it, and from those after it.
 # Without an observed event after it, the last observed event is held by the
-# follow-up time, by which the next one had not happened.
+# follow-up time, by which the next one had not happened. Where the last event
+# has branches after it, `ending` is what they say about when it was.
 function _reach_forward(::Type{T}, obs::Tuple, steps::Tuple, r) where {T}
     here = first(obs) isa _Unseen ? r : _reach_at(T, first(obs))
     isempty(steps) && return (r,)
     next = _step_reach(here, first(steps), 1)
     return (r, _reach_forward(T, Base.tail(obs), Base.tail(steps), next)...)
 end
-function _reach_back(::Type{T}, obs::Tuple, steps::Tuple, D) where {T}
-    isempty(steps) && return (_no_reach(T),)
-    later = _reach_back(T, Base.tail(obs), Base.tail(steps), D)
+function _reach_back(
+        ::Type{T}, obs::Tuple, steps::Tuple, D, ending = nothing
+    ) where {T}
+    isempty(steps) && return (something(ending, _no_reach(T)),)
+    later = _reach_back(T, Base.tail(obs), Base.tail(steps), D, ending)
     o = obs[2]
     from = if !(o isa _Unseen)
         _reach_at(T, o)
-    elseif _all_unseen(Base.tail(obs))
+    elseif ending === nothing && _all_unseen(Base.tail(obs))
         D === nothing ? _no_reach(T) : _reach_from(T, D, Inf)
     else
         first(later)
@@ -174,6 +287,23 @@ end
 # How many times the scale of the narrowest delay beside it a panel may be.
 const _PANEL_SCALES = 4.0
 const _MAX_PANELS = 64
+# Whether the delay after an event ends at an exact time and starts as a power,
+# so that `_smooth_end!` changes the last panel. It cannot be the first too,
+# whose rule needs a smooth later message.
+_any_ends_as_power(::Tuple{}, size) = false
+_any_ends_as_power(reaches::Tuple, size) =
+    _ends_as_power(first(reaches), size) ||
+    _any_ends_as_power(Base.tail(reaches), size)
+function _ends_as_power(r::_Reach, size)
+    beside = r.beside
+    beside === nothing && return false
+    (; law, from, to, sign) = beside
+    # Wider than its delay, a reach has other missing events within it.
+    return sign == -1 && from == to && _starts_as_power(law, size) &&
+        0 < r.scale <= 1.001 * _law_scale(law)
+end
+# With more even panels than this, a narrow delay has its own.
+const _MANY_PANELS = 16
 
 function _narrowest(reaches::Tuple)
     return minimum(map(r -> isnan(r.scale) ? Inf : r.scale, reaches))
@@ -224,16 +354,23 @@ function _panel_nodes(edges::Vector{Float64}, kinks::Tuple)
     return us, ws
 end
 
-# A window with its nodes placed by the events around it.
+# A window with its nodes placed by the events around it. One that has nodes, as
+# branches share the event they start at, keeps them.
 _with_panels(o, reaches::Tuple) = o
-function _with_panels(o::_Window, reaches::Tuple)
+function _with_panels(o::_Window{<:Any, Nothing}, reaches::Tuple)
     kinks = _all_kinks(reaches)
     a, b = _cut_window(o.lo, o.hi, reaches)
     moving = (o.lo, o.hi, kinks...)
     isfinite(a) && isfinite(b) || _throw_open_event()
-    edges = _panel_edges(
-        a, b, kinks, _narrowest(reaches), any(r -> r.steep, reaches)
-    )
+    scale, steep = _narrowest(reaches), any(r -> r.steep, reaches)
+    edges = if b - a > _MANY_PANELS * _PANEL_SCALES * scale
+        cuts, others = _narrow_cuts(reaches)
+        _panel_edges(a, b, (kinks..., cuts), others, steep)
+    elseif _any_ends_as_power(reaches, b - a)
+        _panel_edges(a, b, (kinks..., ((a + b) / 2,)), scale, steep)
+    else
+        _panel_edges(a, b, kinks, scale, steep)
+    end
     return _Window(o.lo, o.hi, _panel_nodes(edges, moving))
 end
 
@@ -249,7 +386,7 @@ end
 
 # The log-likelihood `f(obs)` of a chain's events, with the nodes of each window
 # placed.
-function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
+function _on_mesh(f::F, steps::Tuple, obs::Tuple, D, ::Nothing) where {F}
     opened = _open_hidden(obs, steps)
     noded = _needing_nodes(opened, D)
     _none_needed(noded) && return f(opened)
@@ -261,6 +398,52 @@ function _on_mesh(f::F, steps::Tuple, obs::Tuple, D) where {F}
             opened, noded, before, after, (nothing, steps...),
             (steps..., nothing)
         )
+    )
+end
+# The same where branches start at the last event, which is integrated over with
+# them. It can be missing, as an event between two others can.
+function _on_mesh(f::F, steps::Tuple, obs::Tuple, D, fork) where {F}
+    seen = Base.front(obs)
+    node = last(obs)
+    if node isa _Unseen
+        _all_unseen(seen) && _throw_unseen_origin()
+        beside = map(b -> b isa Sequential ? b.components[1] : b, fork.branches)
+        _any_points((last(steps), beside...)) &&
+            _throw_hidden_step("whole-valued")
+        node = _Window(-Inf, Inf)
+    end
+    ends = _branch_reaches(fork.branches, node, fork.rest, D)
+    T = promote_type(_reach_type(steps, obs, D), map(_reach_number, ends)...)
+    before = _reach_forward(T, obs, steps, _no_reach(T))
+    after = _reach_back(T, obs, steps, D, _nearest_reach(T, ends))
+    opened = Base.front(_open_hidden((seen..., node), steps))
+    placed = _place_nodes(
+        opened, Base.front(_needing_nodes((opened..., node), D)),
+        Base.front(before), Base.front(after),
+        (nothing, Base.front(steps)...), steps
+    )
+    reaches = (_with_jumps(last(before), last(steps), 1), ends...)
+    meshed = _with_panels(node, reaches)
+    return f((placed..., last(obs) isa _Unseen ? _closed(meshed) : meshed))
+end
+# A window with no ends of its own, given those of its panels, as what follows
+# is timed from them.
+function _closed(o)
+    us, ws = o.mesh
+    x, w = first(_PANEL_RULE.nodes), first(_PANEL_RULE.weights)
+    lo = first(us) - (1 + x) * first(ws) / w
+    return _Window(lo, last(us) + (1 + x) * last(ws) / w, o.mesh)
+end
+_reach_number(::_Reach{T}) where {T} = T
+# Of what several branches say about when they started, the one that needs it to
+# be earliest.
+_nearest_reach(::Type, ::Tuple{}) = nothing
+function _nearest_reach(::Type{T}, ends::Tuple) where {T}
+    latest(r) = isnan(r.hi) ? Inf : _break_value(r.hi)
+    r = argmin(latest, ends)
+    return _Reach{T, NTuple{2, T}}(
+        r.lo, r.hi, r.lo_far, r.hi_far, _narrowest(ends),
+        any(r -> r.steep, ends), (r.lo, r.hi)
     )
 end
 _none_needed(noded::Tuple) = false
