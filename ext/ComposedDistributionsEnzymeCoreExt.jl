@@ -146,6 +146,14 @@ function EnzymeRules.augmented_primal(
         config::EnzymeRules.RevConfig, ::Const{typeof(_run_plan)},
         ::Type{<:Annotation}, values::Annotation{<:Tuple}, plan::Annotation
     )
+    # The slopes are multiplied as numbers, so for ForwardDiff's a second
+    # derivative would be wrong.
+    values.val isa Tuple{Vararg{Vector{<:AbstractFloat}}} || throw(
+        ArgumentError(
+            "Enzyme cannot take a second derivative of dated records that " *
+                "are scored from a plan; use ForwardDiff alone for it"
+        )
+    )
     total, slopes = _plan_gradient(values.val, plan.val)
     primal = EnzymeRules.needs_primal(config) ? total : nothing
     return EnzymeRules.AugmentedReturn(primal, nothing, slopes)

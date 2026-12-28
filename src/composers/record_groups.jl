@@ -153,16 +153,43 @@ function logpdf(tree::_RecordScored, records::RecordGroups)
     isempty(groups) && return 0.0
     return _sum_groups(tree, groups)
 end
+# One step for a reverse pass, which would otherwise be compiled for each
+# pattern of missing dates. It works out a first derivative only, so inside
+# another derivative each record is scored as usual.
+function _sum_groups(tree, groups::Tuple)
+    T = _score_type(typeof(tree))
+    T <: AbstractFloat || return _sum_groups_as(T, tree, groups)
+    _takes_one_step(tree, groups) || return _sum_each(tree, groups)
+    return forward_differentiated(_score_groups, tree, Constant(groups))
+end
+# The step takes time for each number of the tree, 12 of them at once. With more
+# than two lots, or with nothing to integrate over, Enzyme is faster without it.
+_takes_one_step(tree, groups) =
+    sizeof(typeof(tree)) <= 24 * sizeof(Float64) && !_all_seen(groups)
+_all_seen(groups::Tuple) = false
+_all_seen(groups::Tuple{Any}) = _has_exact_dates(eltype(only(groups).rows))
+_has_exact_dates(::Type{R}) where {R <: NamedTuple} =
+    !(:interval in fieldnames(R)) && !(Missing in fieldtypes(R))
+_sum_groups_as(::Type{T}, tree, groups) where {T} = _sum_each(tree, groups)
+function _score_groups(tree, groups)
+    # The type is given, as what a group holds may only be known at run time.
+    T = _score_type(typeof(tree))
+    return convert(T, _sum_each(tree, groups))::T
+end
 # Nothing here starts from a zero: Enzyme's forward mode gives an error, or a
 # wrong gradient without one, when a constant is added to the score.
-_sum_groups(tree, groups::Tuple{Any}) = _sum_group(tree, only(groups))
-function _sum_groups(tree, groups::Tuple)
-    return _sum_group(tree, first(groups)) +
-        _sum_groups(tree, Base.tail(groups))
+_sum_each(tree, groups::Tuple{Any}) = _sum_group(tree, only(groups))
+function _sum_each(tree, groups::Tuple)
+    return _sum_group(tree, first(groups)) + _sum_each(tree, Base.tail(groups))
 end
 function _sum_group(tree, group)
-    group.windows === nothing ||
-        return _chosen_again(_score_windows, _only_step(tree), group.windows)
+    if group.windows !== nothing
+        # Each on its own: Enzyme's forward mode fails on them held together.
+        (; width, edges, upper, lower, counts) = group.windows
+        return _chosen_again(
+            _score_windows, _only_step(tree), width, edges, upper, lower, counts
+        )
+    end
     group.selected === nothing || return _sum_selected(tree, group)
     return _sum_counted(row -> logpdf(tree, row), group.rows, group.counts)
 end

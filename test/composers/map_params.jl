@@ -14,6 +14,8 @@
     for d in (r, c, s, p, u, no_event())
         @test primal_distribution(d) == d
     end
+    seen = truncated(s; on = :y)
+    @test primal_distribution(seen) == seen
 end
 
 @testitem "primal_distribution: strips dual numbers from a Resolve" begin
