@@ -1555,6 +1555,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
     end
 
+    seen_tree(θ) = sequential(
+        :onset_admit => Gamma(θ[1], θ[2]), :admit_death => LogNormal(θ[3], θ[4])
+    )
+    seen_list = [
+        (onset = 0.0, admit = d, death = d + 2.5, obs_time = 9.0)
+            for d in (1.0, 2.5, 4.0)
+    ]
+    _push!(
+        "Grouped records with every date seen",
+        (θ, rows) -> logpdf(seen_tree(θ), rows), [2.0, 1.0, 0.5, 0.8],
+        (Constant(group_records(seen_tree([2.0, 1.0, 0.5, 0.8]), seen_list)),)
+    )
+
     # Daily records that share their days, of one step and of two.
     shared_days = [
         (onset = o, admit = o + d, obs_time = 12.0, interval = 1.0)
