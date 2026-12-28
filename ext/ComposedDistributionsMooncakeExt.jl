@@ -51,12 +51,13 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _tally_size, _tally_count, _tally_times, _count_tally, _open_table,
     _rows_table,
     _elapsed_paths,
-    AbstractOneOf,
+    AbstractOneOf, _follow_groups, _score_groups,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
     _throw_logpdf_dimmismatch, _count_cutoff,
     _is_resolved, _run_plan, _plan_gradient, _DatePlan
 using Distributions: DiscreteUnivariateDistribution
+using EpiAwareADTools: Constant, forward_differentiated
 using Mooncake: Mooncake
 
 # The codec's string-machinery shields (see the module docstring).
@@ -150,6 +151,10 @@ end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_last_group), _TreeGroups, Int, Int,
 }
+# Following grouped records takes Mooncake longer than one step for them all,
+# whatever is in them.
+Mooncake.@mooncake_overlay _follow_groups(tree, groups) =
+    forward_differentiated(_score_groups, tree, Constant(groups))
 # Where the panels past a time go only chooses where to look.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_event_breaks_after), Any, Float64,
