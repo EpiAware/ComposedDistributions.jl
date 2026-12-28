@@ -857,7 +857,7 @@ end
 # `delay` is optionally pre-censored/truncated by the caller (the same delay the
 # top-level path scores), so this is purely the conditioned-branch arithmetic.
 function _one_of_condition_logpdf(probs, delay, gap, i::Int)
-    return log(probs[i]) + logpdf_ad_safe(delay, gap)
+    return log(probs[i]) + _safe_step_logpdf(delay, gap)
 end
 
 # Marginalise an unknown outcome at a resolution time `t`: the branch-prob-
@@ -878,7 +878,7 @@ end
 # is skipped here, leaving the marginal as the sum over the real outcomes.
 function _one_of_logmix(probs, delays, t)
     logs = map(delays) do d
-        _is_no_event(d) ? -Inf : branch_logdensity(d, t)
+        _is_no_event(d) ? -Inf : _branch_gap_logpdf(d, t)
     end
     return _log_weighted_sum(probs, logs)
 end
@@ -1065,8 +1065,9 @@ See also: [`as_mixture`](@ref), [`occurrence_probability`](@ref)
 """
 function logpdf(c::Resolve, x::Real)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
-    return _one_of_logmix(c.branch_probs, c.delays, x)
+    return _chosen_again(_mixed_logpdf, c, x)
 end
+_mixed_logpdf(c::Resolve, x) = _one_of_logmix(c.branch_probs, c.delays, x)
 
 @doc """
 

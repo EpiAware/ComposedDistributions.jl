@@ -149,8 +149,8 @@ _outcome_law(d::_OutcomeTime{<:Resolve}) = d.law
     )
 end
 
-pdf(d::_OutcomeTime, x::Real) = pdf(d.law, x) / d.mass
-logpdf(d::_OutcomeTime, x::Real) = logpdf(d.law, x) - log(d.mass)
+pdf(d::_OutcomeTime, x::Real) = exp(logpdf(d, x))
+logpdf(d::_OutcomeTime, x::Real) = _step_logpdf(d.law, x) - log(d.mass)
 cdf(d::_OutcomeTime, x::Real) = min(cdf_ad_safe(d.law, x) / d.mass, one(d.mass))
 logcdf(d::_OutcomeTime, x::Real) = log(cdf(d, x))
 ccdf(d::_OutcomeTime, x::Real) = exp(logccdf(d, x))

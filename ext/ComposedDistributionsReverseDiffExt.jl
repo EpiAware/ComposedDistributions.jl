@@ -3,7 +3,7 @@ module ComposedDistributionsReverseDiffExt
 import ComposedDistributions: _chosen_again_as, _chosen_again_on_as,
     _chosen_again_tuple_as, _gap_logpdf, _n_times, _score_groups,
     _step_logpdf_as, _sum_groups_as
-using Distributions: AffineDistribution, Dirac
+using Distributions: Dirac
 using EpiAwareADTools: Constant, forward_differentiated, logpdf_ad_safe
 using ReverseDiff: ReverseDiff, TrackedReal
 
@@ -44,10 +44,16 @@ end
 # A tape would keep whether the record could happen, and a zero derivative does
 # no harm in this direction.
 _n_times(n, score::_Tracked) = n * score
-_step_logpdf_as(::Type{<:_Tracked}, L, gap) = logpdf_ad_safe(L, gap)
-# A fitted shift moves when the step can end, which this has no rule for.
-_step_logpdf_as(::Type{<:_Tracked}, L::AffineDistribution, gap) =
-    forward_differentiated(_gap_logpdf, L, gap)
+function _step_logpdf_as(::Type{<:_Tracked}, L, gap, density)
+    _has_fitted_range(typeof(L)) || return logpdf_ad_safe(L, gap)
+    return forward_differentiated(_gap_logpdf, L, gap)
+end
+# Whether a parameter says when a step can end, as a shift does. The tape would
+# keep whether it could end at `gap`.
+_has_fitted_range(::Type{L}) where {L} =
+    _may_be_tracked(Base.promote_op(minimum, L)) ||
+    _may_be_tracked(Base.promote_op(maximum, L))
+_may_be_tracked(::Type{T}) where {T} = typeintersect(T, TrackedReal) !== Union{}
 
 struct _FromFields{F, K} end
 (::_FromFields{F, K})(d, names, fields...) where {F, K} =
