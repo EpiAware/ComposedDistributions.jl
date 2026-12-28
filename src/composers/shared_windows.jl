@@ -82,7 +82,7 @@ end
 
 function _score_windows(step, width, edges, upper, lower, counts)
     F = cdf(convolved(Uniform(0.0, width), step), edges)
-    term(k) = counts[k] * log(
+    term(k) = counts[k] * _log_chance_of(
         _window_difference(
             step, width, edges[upper[k]], edges[lower[k]], F[upper[k]],
             F[lower[k]]
