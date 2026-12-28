@@ -107,7 +107,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-![](khgjzng.png){width=600px height=350px}
+![](vtcyole.png){width=600px height=350px}
 
 The share of dates lost is usually unknown. Cases with an outcome were certainly admitted, so the share of them with no admission date estimates it.
 

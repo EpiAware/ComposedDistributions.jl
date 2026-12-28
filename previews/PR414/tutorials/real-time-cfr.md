@@ -91,9 +91,9 @@ records_at(30)[1:3]
 
 ```ansi
 3-element Vector{NamedTuple{(:origin, :death, :recover, :interval, :obs_time, :count)}}:
- (origin = 23.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 7)
- (origin = 15.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 3)
- (origin = 26.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 17)
+ (origin = 5.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 3)
+ (origin = 1.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 1)
+ (origin = 29.0, death = missing, recover = missing, interval = 1.0, obs_time = 30.0, count = 13)
 ```
 
 ## The likelihood
@@ -137,7 +137,7 @@ fit_at(30)
 ```
 
 ```ansi
-(T = 30, naive = 0.1278538812785388, fitted = 0.2699267695880863, mean_delay = 9.752501782804666)
+(T = 30, naive = 0.1278538812785388, fitted = 0.26992676958808887, mean_delay = 9.752501782804721)
 ```
 
 At day 30 the naive estimate is well below the true 0.3, while the fitted CFR is close to it, and the fitted mean delay is near the true 12 days.
@@ -163,7 +163,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-![](jyxuzft.png){width=700px height=400px}
+![](saaqzpw.png){width=700px height=400px}
 
 The naive estimate is biased low early, when many recent cases are still within the delay to death. The fitted estimate uses each unresolved case's chance of dying later, so it is close to the truth from the first cut-off.
 
@@ -283,7 +283,7 @@ axislegend(ax_age; position = :lt)
 fig_age
 ```
 
-![](ggkfywn.png){width=700px height=400px}
+![](mvdhwpj.png){width=700px height=400px}
 
 ## Summary
 - `resolve(:death => (delay, cfr), :recover => no_event())` is a death that happens with probability `cfr` after a delay.

@@ -99,7 +99,7 @@ draw(
 )
 ```
 
-![](irozcsd.png){width=600px height=450px}
+![](qgmngrq.png){width=600px height=450px}
 
 ## Other pathways
 

@@ -23,25 +23,25 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`ComposedDistributions.Varying`](#ComposedDistributions.Varying)
 - [`ComposedDistributions._AbstractEventSpec`](#ComposedDistributions._AbstractEventSpec)
 - [`ComposedDistributions._ComposedTable`](#ComposedDistributions._ComposedTable)
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Pool})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20Branching})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Parallel})
 - [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose,%20Int64})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Pool,%20Int64})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose,%20ComposedDistributions.AbstractContext})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Sequential})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose})
 - [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.AbstractOneOf})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose,%20ComposedDistributions.AbstractContext})
 - [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Uncertain})
-- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Pool})
-- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Shared})
-- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Parallel})
-- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Sequential})
-- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Choose})
-- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Uncertain})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Pool,%20Int64})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Parallel})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20Union{Branching,%20ComposedDistributions.GroupedBranching}})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Sequential})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Pool})
 - [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Varying})
-- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Resolve})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Sequential})
 - [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Compete})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Uncertain})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Resolve})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Parallel})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Pool})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Choose})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Shared})
 - [`ComposedDistributions._composed_params`](#ComposedDistributions._composed_params)
 - [`ComposedDistributions._composer_rand`](#ComposedDistributions._composer_rand)
 - [`ComposedDistributions._edit_at`](#ComposedDistributions._edit_at)
@@ -52,32 +52,32 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`ConvolvedDistributions.difference`](#ConvolvedDistributions.difference-Tuple{ComposedDistributions.Sequential,%20Any})
 - [`Distributions.ccdf`](#Distributions.ccdf-Tuple{ComposedDistributions.Compete,%20Real})
 - [`Distributions.cdf`](#Distributions.cdf-Tuple{ComposedDistributions.Resolve,%20Real})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{Branching,%20NamedTuple})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Choose,%20NamedTuple})
 - [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
 - [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector{>:Missing}})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector{>:Missing}})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector{<:NamedTuple}})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20NamedTuple})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Resolve,%20Real})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Resolve,%20NamedTuple})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20Real})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 - [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Choose,%20AbstractVector{<:NamedTuple}})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector{>:Missing}})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Resolve,%20Real})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Choose,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20Real})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Resolve,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{Branching,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector{<:NamedTuple}})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Resolve,%20Real})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Choose,%20Real})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
 - [`Distributions.probs`](#Distributions.probs-Tuple{ComposedDistributions.Compete})
 - [`Distributions.probs`](#Distributions.probs-Tuple{ComposedDistributions.Resolve})
-- [`Distributions.truncated`](#Distributions.truncated-Tuple{Branching})
+- [`Distributions.truncated`](#Distributions.truncated-Tuple{Union{Branching,%20ComposedDistributions.GroupedBranching}})
 - [`Statistics.mean`](#Statistics.mean-Tuple{ComposedDistributions.Sequential})
 - [`Statistics.mean`](#Statistics.mean-Tuple{ComposedDistributions.Resolve})
 - [`Statistics.quantile`](#Statistics.quantile-Tuple{ComposedDistributions.AbstractOneOf,%20Real})
 - [`Statistics.std`](#Statistics.std-Tuple{ComposedDistributions.Sequential})
 - [`Statistics.var`](#Statistics.var-Tuple{ComposedDistributions.Sequential})
-- [`StatsAPI.params`](#StatsAPI.params-Tuple{ComposedDistributions.Parallel})
 - [`StatsAPI.params`](#StatsAPI.params-Tuple{ComposedDistributions.Sequential})
+- [`StatsAPI.params`](#StatsAPI.params-Tuple{ComposedDistributions.Parallel})
 
 ## Internal API
 
@@ -898,6 +898,8 @@ Each individual contributes its course, scored with the course tree instantiated
 
 Individual ids can be any distinct values, and the rows can be in any order. An individual's `n_children` is the number of its rows in `children`, or `missing` when its children were not followed. Then only its course is scored, and the individual says nothing about births. An individual that was followed and had no potential children has `n_children = 0`. A tree that contradicts itself is an error: a birth time that its child row does not give, an outcome the child does not have, or ancestors that `seeds` does not allow.
 
+When the law has groups, each individual has a `group`, and each one that is `missing` is averaged over.
+
 **See also**
 - [`branching`](/lib/public#ComposedDistributions.branching)
 
@@ -1363,7 +1365,7 @@ Base.rand
 ```julia
 rand(
     rng::Random.AbstractRNG,
-    b::Branching;
+    b::Union{Branching, ComposedDistributions.GroupedBranching};
     given,
     max_individuals,
     max_generations,
@@ -1384,7 +1386,7 @@ The keywords are sampling budgets, not part of the law: a draw stops at the firs
 
 With `given`, an observed tree, the draw is a forecast that continues it: the observed individuals and children are kept, what each individual had not shown by the observed `obs_time` is drawn given that it happens after it, the children of individuals whose children were not observed are drawn afresh, and the tree then grows as above. `max_time` must not be before the observed `obs_time`.
 
-`individuals` has one row per individual: `id`, `parent` (`missing` for an ancestor), `generation` (0 for an ancestor), `birth_time`, `n_children` (the number of potential children), `open` and `course` (the individual's course, steps not seen by `obs_time` `missing`). `children` has one row per potential child: `parent`, `child` (`missing` unless it was born), `outcome` and `time` (from the parent's birth; both `missing` when not resolved by `obs_time`). Both are tables of data, which read and convert as vectors of named tuples but cannot be changed in place: `collect` one to change it, for example to put fitted times in, and keep fitted times in fields that are never `missing`.
+`individuals` has one row per individual: `id`, `parent` (`missing` for an ancestor), `generation` (0 for an ancestor), `birth_time`, `n_children` (the number of potential children), `open` and `course` (the individual's course, steps not seen by `obs_time` `missing`), and `group` when the law has groups. `children` has one row per potential child: `parent`, `child` (`missing` unless it was born), `outcome` and `time` (from the parent's birth; both `missing` when not resolved by `obs_time`). Both are tables of data, which read and convert as vectors of named tuples but cannot be changed in place: `collect` one to change it, for example to put fitted times in, and keep fitted times in fields that are never `missing`.
 
 With `observed = :births` the record keeps only the children that were born, as when only born individuals are seen, and `n_children` counts those. It carries `observed = :births` so that `logpdf` scores it that way.
 
@@ -1566,7 +1568,11 @@ Overall standard deviation of a composed distribution.
 Distributions.truncated
 
 ```julia
-truncated(b::Branching; on, upper)
+truncated(
+    b::Union{Branching, ComposedDistributions.GroupedBranching};
+    on,
+    upper
+)
 
 ```
 

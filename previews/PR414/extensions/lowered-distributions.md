@@ -36,6 +36,8 @@ The recurrence's input multiplies the birth rate, so `ones(T)` runs the process 
 
 Each lag is a window of `width`, and an individual born on a lag is taken as spread evenly over it, as for every delay `lower(tree, Expectation)` censors. That holds for the births the recurrence makes, but an ancestor at an exact time, such as the one at time 0 that `branching` puts there by default, is not spread: on a grid of whole days the first days then run a few per cent low. For such an ancestor use a smaller `width`; the difference shrinks in proportion. `max_delay` and `cutoff` act as for `lower(tree, Expectation)`: the course kernels have `1 + ceil(max_delay / width)` lags, and so does the birth kernel, whose lag 0 is the recurrence's same-day weight, so the recurrence itself holds one lag fewer. A child can read the time of one event of its parent's course, through a `parent_<event>` covariate, such as contacts blocked when the parent isolates. Its birth kernel is then the average over that time. It is most accurate when births start, or are blocked, a fixed time after the event; when they follow it in another way, such as half as fast or only once it is late enough, a lag can be out by up to about 0.007. On ReverseDiff this is slow when the function that reads the event holds a fitted number, and a compiled tape is an error; other backends are not slow. A child that reads two events is refused, and so is a course that reads its parent's course, as each generation then depends on the one before.
 
+With `groups`, each group is a stratum: the recurrence takes and gives a row for each, `seeds(n)` has a row for each, and the coupling is the chance that a child is in each group by the group of its parent.
+
 **Examples**
 
 ```julia

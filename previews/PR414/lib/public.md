@@ -324,6 +324,23 @@ It is built with [`from_event`](@ref); see there for what is supported.
 
 See also: [`from_event`](@ref)
 
+## `GroupedBranching`
+
+
+    GroupedBranching{L, K, P}
+
+A [`Branching`](@ref) whose individuals are in groups, built with
+[`branching`](@ref) and its `groups` keyword.
+
+# Fields
+- `laws`: the law of an individual of each group.
+- `groups`: the expected number of potential children in each group (rows) of
+  one individual of each group (columns).
+- `start`: the chance that an ancestor is in each group.
+
+# See also
+- [`branching`](@ref): the constructor.
+
 ## `NoPrior`
 
 
@@ -477,6 +494,8 @@ true
 
     branching(offspring, course, child; seeds = nothing)
     branching(offspring, child; seeds = nothing)
+    branching(offspring, course, child; groups, start = 1, seeds = nothing)
+    branching(offspring, child; groups, start = 1, seeds = nothing)
 
 Build a [`Branching`](@ref) distribution over branching trees.
 
@@ -523,18 +542,36 @@ arrived by `obs_time`.
 A draw with a gap law needs a budget (`max_time`, `max_individuals` or
 `max_generations`), since arrivals do not stop on their own.
 
+With `groups`, each individual is in a group, such as an age band or a place.
+`groups[i, j]` is the expected number of potential children in group `i` of one
+individual in group `j`, as for the `coupling` of a ComposableRecurrences
+`Recurrence`, so column `j` adds up to the mean number for group `j`.
+`offspring` is then a function that gives the offspring law from that mean, such
+as `Poisson` or `R -> NegativeBinomial(k, k / (k + R))`, and each potential
+child's group is drawn from the shares of its parent's column.
+A [`varying`](@ref) leaf reads the group's number through the covariate `group`:
+the individual's own in its `course`, and the parent's in `child`.
+Every individual of a drawn tree has a `group`, and `logpdf` averages over each
+one that is `missing`.
+The average over a parent's event not seen by `obs_time` is not available with
+groups.
+
 The composer is the tree law only.
 Right-censoring at an observation time is the tree record's `obs_time`, and
 `truncated(b; on = :birth, upper = T)` is the law of a tree observed to `T`.
 
 # Arguments
-- `offspring`: a discrete distribution of potential children per individual.
+- `offspring`: a discrete distribution of potential children per individual, or,
+  with `groups`, a function that gives one from its mean.
 - `course`: a composed tree, or a plain distribution, for an individual's
   course.
 - `child`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:birth`
   outcome, or a plain distribution of the time from the parent's birth.
 - `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
   gap between ancestor arrivals.
+- `groups`: a square matrix of the expected potential children in each group
+  (rows) of one individual of each group (columns).
+- `start`: the group of an ancestor, or the chance of each group.
 
 # Examples
 ```jldoctest
@@ -549,8 +586,28 @@ tree = rand(MersenneTwister(1), b)
 (true, true)
 ```
 
+Children and adults, whose delays differ:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+scale = [1.5, 2.0]
+outbreak = branching(
+    Poisson, varying(g -> Gamma(2.0, scale[g]); covariate = :group),
+    Gamma(2.0, 2.5); groups = [1.0 0.3; 0.4 0.7], start = 1
+)
+tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
+(tree.individuals[1].group, isfinite(logpdf(outbreak, tree)))
+
+# output
+
+(1, true)
+```
+
 # See also
 - [`Branching`](@ref): the distribution type.
+- [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching): the type
+  with `groups`.
 - [`open_individuals`](@ref ComposedDistributions.open_individuals):
   individuals whose children are not fully seen.
 
@@ -4618,14 +4675,17 @@ Build a [`Varying`](@ref) context-indexed leaf.
 value to a `UnivariateDistribution`) as a leaf that varies with the named
 `covariate`. The `reference` distribution gives the leaf its parameters
 and event names. It is never scored or drawn from. It defaults to `f(0.0)`,
-which suits a `:time` covariate. Pass one for a covariate that is not a number.
+which suits a `:time` covariate, or to `f(1)` for `covariate = :group`, the
+group of an individual in [`branching`](@ref). Pass one for a covariate that is
+not a number.
 
 # Arguments
 - `f`: map from a covariate value to a `UnivariateDistribution`.
 
 # Keyword Arguments
 - `covariate`: the [`Context`](@ref) field name to read (default `:time`).
-- `reference`: a distribution of the shape `f` gives (default `f(0.0)`).
+- `reference`: a distribution of the shape `f` gives (default `f(0.0)`, or
+  `f(1)` for `covariate = :group`).
 
 # Examples
 ```jldoctest
