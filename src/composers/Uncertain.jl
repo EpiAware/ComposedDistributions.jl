@@ -350,6 +350,13 @@ function uncertain(f::Function, arg, args...; keywords...)
         )
         f(filter(!_is_named_spec, all_args)...; named..., keywords...)
     end
+    _is_spec_value(leaf) || throw(
+        ArgumentError(
+            "`$f` gives a $(nameof(typeof(leaf))), and only a parameter of a " *
+                "single distribution can have a prior here. Give the prior " *
+                "inside an argument, as in `$f(LogNormal(mu ~ prior, 0.5))`"
+        )
+    )
     specs = filter(_is_named_spec, collect(Any, all_args))
     for (name, _) in specs
         name in leaf_param_names(leaf) || throw(

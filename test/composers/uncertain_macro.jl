@@ -137,6 +137,14 @@ end
     @test_throws "gives no value to build" @uncertain thin(
         Gamma(2.0, 1.0), thin ~ no_prior()
     )
+    # A function of one's own is called with what its arguments build.
+    pathway(delay; more) = sequential(:a => delay, :b => more)
+    unknown = uncertain(LogNormal; mu = prior, sigma = 0.5)
+    @test (@uncertain pathway(LogNormal(mu ~ prior, 0.5); more = 2.0)) ==
+        sequential(:a => unknown, :b => 2.0)
+    @test_throws "`pathway` gives a Sequential" @uncertain pathway(
+        Gamma(2.0, 1.0); more ~ prior
+    )
     # Errors as the macro is expanded.
     expand(ex) = macroexpand(@__MODULE__, ex)
     @test_throws "write `name ~ prior`" expand(
