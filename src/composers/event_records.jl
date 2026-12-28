@@ -445,6 +445,11 @@ function _gap_logpdf(L, gap)
     _break_value(gap) < _break_value(_shortest(L)) && return T(-Inf)
     return _score_term(T, logpdf(L, gap))
 end
+function _gap_pdf(L, gap)
+    T = _score_type(Tuple{typeof(L), typeof(gap)})
+    _break_value(gap) < _break_value(_shortest(L)) && return zero(T)
+    return _score_term(T, pdf(L, gap))
+end
 
 _log_scale(::_One) = false
 _log_scale(m::Real) = m
@@ -579,7 +584,7 @@ function _smooth_end!(values, L, us, ws, nxt::_Exact)
     return nothing
 end
 # The message at a time `u`, without the scale of `m`.
-_value_at(L, u::Real, nxt::_Exact, m) = pdf(L, nxt.t - u)
+_value_at(L, u::Real, nxt::_Exact, m) = _gap_pdf(L, nxt.t - u)
 function _value_at(L, u::Real, nxt::_Window, ::_One)
     return _mass_in(L, nxt.lo - u, nxt.hi - u)
 end
