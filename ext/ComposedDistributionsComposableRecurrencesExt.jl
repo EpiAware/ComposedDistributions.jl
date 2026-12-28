@@ -27,9 +27,9 @@ using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
     Varying, _HazardCauseDelay, _flat_event_names, component_names,
     has_uncertain, has_varying, observed_distribution, GroupedBranching,
-    _group_shares
+    MovingBranching, _group_shares, _moving_kernels
 using ComposableRecurrences: ComposableRecurrences, Convolution,
-    PerStratum, Recurrence,
+    Pairwise, PerStratum, Recurrence,
     delay_lags
 using Distributions: ContinuousUnivariateDistribution, mean,
     DiscreteUnivariateDistribution
@@ -589,6 +589,32 @@ function ComposedDistributions._branching_expectation(
             end
         )
     )
+end
+# With moves too, a kernel for each pair of groups: the births in group `i` from
+# a parent born in group `j` at each time after its birth, wherever it is then.
+# The rest does not depend on where anyone goes.
+function ComposedDistributions._branching_expectation(
+        b::MovingBranching; max_delay = nothing, cutoff = 1.0e-3, width = 1
+    )
+    (; laws) = b.groups
+    any(law -> has_varying(law.child), laws) && throw(
+        ArgumentError(
+            "a child that reads one of its parent's events has no " *
+                "expected-value lowering with `moves`; draw trees with " *
+                "`rand` and average them instead"
+        )
+    )
+    rule = _lag_rule(max_delay, cutoff, width)
+    ops = ComposedDistributions._branching_expectation(
+        b.groups; max_delay, cutoff, width
+    )
+    lags = maximum(law -> length(_birth_kernel(law, rule)), laws)
+    kernels = _moving_kernels(b, lags, float(width))
+    pairs = [
+        (kernels[:, i, j],)
+            for i in axes(kernels, 2), j in axes(kernels, 3)
+    ]
+    return merge(ops, (; birth = Recurrence(Pairwise(pairs); lags)))
 end
 # `E[offspring]` times the masses of a birth.
 function _birth_kernel(b, rule)

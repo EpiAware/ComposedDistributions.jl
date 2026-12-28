@@ -488,3 +488,74 @@ function _not_born_logpdf(
     weighted = _weighted(born, totals, paths, i, t) / mean_total
     return log(exp(term) + _born_by(born, t) - weighted)
 end
+
+# --- expected births ----------------------------------------------------------
+
+# The expected births on each lag (first) and in each group from a parent born
+# in each group (last), of a parent born at a uniform time on a lag of `width`.
+# With `B` the chance of a birth by each time, `Q` the moves and `K` the groups,
+# that is the integral of `K exp(Qt) dB(t)` over the lag, by parts so that a
+# density that is infinite at its start does no harm.
+function _moving_kernels(b::MovingBranching, lags::Int, width)
+    (; laws, groups) = b.groups
+    n, rates = length(laws), b.moves .* width
+    T = promote_type(_score_type(typeof(b)), typeof(width))
+    kernels = zeros(T, lags, n, n)
+    step = _matrix_exp(rates)
+    crowded, even = map(_LAG_RULES) do rule
+        return map((x, w) -> (x, w, _matrix_exp(rates .* x)), rule...)
+    end
+    for j in 1:n
+        born = _birth_law(laws[j].child)
+        at = T[i == j for i in 1:n]
+        for lag in 1:lags
+            start = (lag - 1) * width
+            before = _born_by(born, start)
+            whole = _born_by(born, start + width) - before
+            next = step * at
+            _add_births!(kernels, lag + 1, j, groups * next, whole)
+            for (x, w, part) in (lag == 1 ? crowded : even)
+                by = w * (_born_by(born, start + x * width) - before)
+                then = part * at
+                value, slope = groups * then, groups * (rates * then)
+                # The chance that the parent was born early enough in its lag
+                # falls from this lag and rises for the next.
+                _add_births!(kernels, lag, j, value .- (1 - x) .* slope, by)
+                _add_births!(kernels, lag + 1, j, value .+ x .* slope, -by)
+            end
+            at = next
+        end
+    end
+    return kernels
+end
+function _add_births!(kernels, lag, j, births, chance)
+    lag > size(kernels, 1) && return nothing
+    for i in axes(kernels, 2)
+        kernels[lag, i, j] += births[i] * chance
+    end
+    return nothing
+end
+# Gauss points and weights on `(0, 1)`, crowded at zero for the first lag, where
+# a birth's density can be infinite, and as they are for the others.
+const _LAG_RULES = let (x, w) = gausslegendre(12)
+    x, w = (x .+ 1) ./ 2, w ./ 2
+    (Tuple(x .^ 6), Tuple(6 .* x .^ 5 .* w)), (Tuple(x), Tuple(w))
+end
+
+# The exponential of a small matrix of any numbers: a Taylor series for a part
+# of it, squared back.
+function _matrix_exp(A)
+    size_of = maximum(sum(abs ∘ _break_value, A; dims = 1))
+    halvings = max(0, ceil(Int, log2(max(size_of, 1.0)))) + 3
+    part = A ./ 2^halvings
+    total = one(part) .+ part
+    term = part
+    for k in 2:12
+        term = term * part ./ k
+        total = total .+ term
+    end
+    for _ in 1:halvings
+        total = total * total
+    end
+    return total
+end
