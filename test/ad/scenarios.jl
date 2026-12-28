@@ -1432,3 +1432,68 @@ end
     using Enzyme
     @test have_gradients(AutoEnzyme(mode = Enzyme.Forward))
 end
+
+# A tape recorded where the record cannot happen and replayed where it can, and
+# the other way round.
+@testitem "ReverseDiff compiled: replays in and out of order" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, Distributions, ForwardDiff, ReverseDiff
+    using ComposedDistributions: group_records
+
+    shifted(θ, start) = sequential(
+        :a_b => LogNormal(θ[1], θ[2]) + start, :b_c => Gamma(θ[3], θ[4])
+    )
+    plain(θ) = sequential(
+        :a_b => LogNormal(θ[1], θ[2]), :b_c => Gamma(θ[3], θ[4])
+    )
+    times = (a = 0.0, b = 2.5, c = 6.0)
+    groups = group_records(
+        plain([1.5, 0.8, 2.0, 1.1]), [times, (a = 0.0, b = missing, c = 5.0)]
+    )
+    # The last number is a fitted time or a fitted shift: the record can happen
+    # with the first of the two given, and not with the second.
+    by_time(record) = (θ -> logpdf(plain(θ), record(θ[5])), 2.0, -3.0)
+    by_shift(record, no) = (θ -> logpdf(shifted(θ, θ[5]), record), 1.0, no)
+    cases = (
+        by_time(t -> (a_b = t, b_c = 1.0)),
+        by_time(t -> (a_b = t, b_c = 1.0, count = 3)),
+        by_time(t -> (a = 0.0, b = t, c = 6.0)),
+        by_time(t -> (a = 0.0, b = t, c = 6.0, count = 3)),
+        by_time(t -> (a = 0.3 * t, b = t + 0.5, c = 6.0, interval = 1.0)),
+        by_time(t -> (a = 0.0, b = missing, c = t)),
+        by_shift(times, 3.0), by_shift((a_b = 2.5, b_c = 1.0), 3.0),
+        by_shift((a = 0.0, b = 2.0, c = 6.0, interval = 1.0), 5.0),
+        by_shift(groups, 3.0),
+    )
+    for (f, can, cannot) in cases
+        possible, impossible =
+            [1.5, 0.8, 2.0, 1.1, can], [1.5, 0.8, 2.0, 1.1, cannot]
+        @test isfinite(f(possible))
+        @test f(impossible) == -Inf
+        tape(θ) = ReverseDiff.compile(ReverseDiff.GradientTape(f, θ))
+        for recorded in (possible, impossible)
+            replayed = ReverseDiff.gradient!(zeros(5), tape(recorded), possible)
+            @test replayed ≈ ForwardDiff.gradient(f, possible)
+            @test all(
+                isfinite, ReverseDiff.gradient!(
+                    zeros(5), tape(recorded), impossible
+                )
+            )
+        end
+    end
+
+    # A step that mixes two families.
+    mixed(θ) = sequential(
+        :a_b => MixtureModel(
+            [Gamma(θ[1], θ[2]), LogNormal(0.5, θ[3])], [0.3, 0.7]
+        ), :b_c => Gamma(2.0, 1.0)
+    )
+    at = [2.0, 1.1, 0.4]
+    for record in ((a_b = 3.0, b_c = 1.0), (a = 0.0, b = 3.0, c = 4.0))
+        f(θ) = logpdf(mixed(θ), record)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, 1.1 .* at))
+        @test ReverseDiff.gradient!(zeros(3), tape, at) ≈
+            ForwardDiff.gradient(f, at)
+    end
+end

@@ -529,7 +529,7 @@ function child_logpdf end
 function child_logpdf(c, x, offset, ::Int)
     v = x[offset + 1]
     v === missing && return zero(nonmissingtype(eltype(x)))
-    return _gap_logpdf(c, v)
+    return _step_logpdf(c, v)
 end
 # A nested child scores its own contiguous slice of the value vector; a `@view`
 # avoids a copy and differentiates on every supported backend.

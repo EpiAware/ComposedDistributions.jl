@@ -443,12 +443,18 @@ _log_chance_of(p) = iszero(_break_value(p)) ? oftype(log(one(p)), -Inf) : log(p)
 function _gap_logpdf(L, gap)
     T = _score_type(Tuple{typeof(L), typeof(gap)})
     _break_value(gap) < _break_value(_shortest(L)) && return T(-Inf)
-    return _score_term(T, logpdf(L, gap))
+    return logpdf(L, gap)
 end
+# The same for a step given by how long it took. Its record is not one
+# instruction on a ReverseDiff tape, which would keep the choice made here (see
+# the extension).
+_step_logpdf(L, gap) =
+    _step_logpdf_as(_score_type(Tuple{typeof(L), typeof(gap)}), L, gap)
+_step_logpdf_as(::Type{T}, L, gap) where {T} = _gap_logpdf(L, gap)
 function _gap_pdf(L, gap)
     T = _score_type(Tuple{typeof(L), typeof(gap)})
     _break_value(gap) < _break_value(_shortest(L)) && return zero(T)
-    return _score_term(T, pdf(L, gap))
+    return pdf(L, gap)
 end
 
 _log_scale(::_One) = false

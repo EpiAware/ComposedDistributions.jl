@@ -64,7 +64,7 @@ Base.@assume_effects :foldable _slot_name(::Val{path}) where {path} =
     _join_value_path(path)
 
 _value_logpdf(c, k, ::Missing) = false
-_value_logpdf(c, k, v::Real) = _gap_logpdf(c, v)
+_value_logpdf(c, k, v::Real) = _step_logpdf(c, v)
 _value_logpdf(c, k, ::NamedTuple) = _throw_not_an_outcome_slot(k)
 function _value_logpdf(c::AbstractOneOf, k, v::NamedTuple)
     t = coalesce(values(v)...)
