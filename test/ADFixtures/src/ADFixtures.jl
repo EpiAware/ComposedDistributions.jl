@@ -445,20 +445,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 0.3], (Constant(hidden_tree),)
     )
-    # A fitted number as a step, first and last, and one read back as a value.
+    # Fitted numbers as leaves: a cut-off that a delay races, first and last
+    # among the causes, and values read back from a tree.
     _push!(
         "Plain numbers as leaves logpdf",
         (θ, obs) -> begin
-            first_fixed = sequential(:a_b => θ[1], :b_c => Gamma(θ[2], 1.5))
-            last_fixed = sequential(:a_b => Gamma(θ[2], 1.5), :b_c => θ[3])
-            parts = compose((level = θ[1], gap = Gamma(θ[2], 1.0), last = θ[3]))
-            level = event(parts, :level).value
-            return sum(obs) do c
-                record = (a = 0.0, b = missing, c = c)
-                logpdf(first_fixed, record) + logpdf(last_fixed, record) +
-                    logpdf(Normal(level, event(parts, :last).value), c)
-            end
-        end, [0.5, 2.0, 1.2], (Constant([3.0, 4.5, 6.0]),)
+            early = compete(:stop => θ[1], :event => Gamma(θ[2], 1.5))
+            late = compete(:event => Gamma(θ[2], 1.5), :stop => θ[3])
+            parts = compose(
+                (level = θ[1], gap = Gamma(θ[2], 1.0), spread = θ[3])
+            )
+            level, spread = event(parts, :level), event(parts, :spread)
+            return log(probs(early).event) + log(probs(late).event) +
+                sum(x -> logpdf(Normal(level.value, spread.value), x), obs) +
+                logpdf(event(parts, :gap), obs[1])
+        end, [2.5, 2.0, 4.0], (Constant([3.0, 4.5, 6.0]),)
     )
     _push!(
         "Branching with groups read once logpdf, births",
