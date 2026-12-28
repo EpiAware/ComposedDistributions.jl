@@ -3,7 +3,7 @@ module ComposedDistributionsReverseDiffExt
 import ComposedDistributions: _chosen_again_as, _chosen_again_on_as,
     _chosen_again_tuple_as, _gap_logpdf, _n_times, _score_groups,
     _step_logpdf_as, _sum_groups_as
-using Distributions: Dirac
+using Distributions: Dirac, Exponential, Gamma, LogNormal, Weibull
 using EpiAwareADTools: Constant, forward_differentiated, logpdf_ad_safe
 using ReverseDiff: ReverseDiff, TrackedReal
 
@@ -48,6 +48,12 @@ function _step_logpdf_as(::Type{<:_Tracked}, L, gap, density)
     _has_fitted_range(typeof(L)) || return logpdf_ad_safe(L, gap)
     return forward_differentiated(_gap_logpdf, L, gap)
 end
+# These start at zero, so at a time that is data there is no choice for a tape
+# to keep, and it is shorter to replay without `logpdf_ad_safe`.
+_step_logpdf_as(
+    ::Type{<:_Tracked}, L::Union{Exponential, Gamma, LogNormal, Weibull},
+    gap::AbstractFloat, density
+) = _gap_logpdf(L, gap, density)
 # Whether a parameter says when a step can end, as a shift does. The tape would
 # keep whether it could end at `gap`.
 _has_fitted_range(::Type{L}) where {L} =
