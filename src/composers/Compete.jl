@@ -270,7 +270,7 @@ function _race_logpdf(c::Compete, t)
     isfinite(m) || return m
     s = zero(m)
     @inbounds for term in terms
-        s += exp(term - m)
+        s += _weighted_term(true, term, m)
     end
     return m + log(s)
 end
