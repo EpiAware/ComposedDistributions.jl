@@ -267,6 +267,37 @@ end
     @test compose(composed_to_table(exotic)) == exotic
 end
 
+@testitem "compose(table): a leaf that holds its family in its type" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: ComposedDistributions as CD
+
+    # The mean and sd of a law of family `D`.
+    struct ByMoments{D} <: ContinuousUnivariateDistribution
+        mean::Float64
+        sd::Float64
+    end
+    Distributions.params(d::ByMoments) = (d.mean, d.sd)
+    Base.minimum(::ByMoments) = 0.0
+    Base.maximum(::ByMoments) = Inf
+    CD.param_names(::ByMoments) = (:mean, :sd)
+    CD.rebuild_leaf(::ByMoments{D}, vals::Tuple) where {D} =
+        ByMoments{D}(vals...)
+    CD.node_kind(::ByMoments{D}) where {D} = ByMoments{D}
+    CD.from_table(::Type{ByMoments{D}}, values::NamedTuple) where {D} =
+        ByMoments{D}(values...)
+
+    law = ByMoments{Gamma}(3.0, 1.0)
+    tree = sequential(
+        :onset_admit => uncertain(law; mean = LogNormal(1.0, 0.2)),
+        :admit_test => shared(:wait, ByMoments{LogNormal}(2.0, 0.5)),
+        :test_report => law
+    )
+    table = composed_to_table(tree)
+    @test ByMoments{Gamma} in table.node
+    @test ByMoments{LogNormal} in table.node
+    @test compose(table) == tree
+end
+
 @testitem "compose(table): the two table shapes are told apart by their columns" begin
     using Distributions
 
