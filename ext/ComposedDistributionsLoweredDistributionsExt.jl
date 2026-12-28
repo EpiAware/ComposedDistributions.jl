@@ -12,7 +12,7 @@ operators are built by the ComposableRecurrences extension.
 module ComposedDistributionsLoweredDistributionsExt
 
 using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
-    Choose, Parallel, Sequential
+    Choose, GroupedBranching, Parallel, Sequential
 using LoweredDistributions: LoweredDistributions, Expectation
 
 @doc raw"""
@@ -184,6 +184,10 @@ fitted number, and a compiled tape is an error; other backends are not slow.
 A child that reads two events is refused, and so is a course that reads its
 parent's course, as each generation then depends on the one before.
 
+With `groups`, each group is a stratum: the recurrence takes and gives a row for
+each, `seeds(n)` has a row for each, and the coupling is the chance that a child
+is in each group by the group of its parent.
+
 # Examples
 ```julia
 using ComposedDistributions, ComposableRecurrences, CensoredDistributions
@@ -197,8 +201,8 @@ births = ops.birth(ones(30); history = [0.0], add = ops.seeds(30))
 ```
 """
 function LoweredDistributions.lower(
-        b::Branching, ::Type{Expectation}; max_delay = nothing,
-        cutoff = 1.0e-3, width = 1
+        b::Union{Branching, GroupedBranching}, ::Type{Expectation};
+        max_delay = nothing, cutoff = 1.0e-3, width = 1
     )
     return ComposedDistributions._branching_expectation(
         b; max_delay, cutoff, width

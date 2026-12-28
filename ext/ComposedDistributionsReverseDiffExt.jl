@@ -3,7 +3,7 @@ module ComposedDistributionsReverseDiffExt
 import ComposedDistributions: _chosen_again_as, _chosen_again_on_as,
     _chosen_again_tuple_as, _gap_logpdf, _n_times, _score_groups,
     _step_logpdf_as, _sum_groups_as
-using Distributions: AffineDistribution
+using Distributions: AffineDistribution, Dirac
 using EpiAwareADTools: Constant, forward_differentiated, logpdf_ad_safe
 using ReverseDiff: ReverseDiff, TrackedReal
 
@@ -15,6 +15,15 @@ function _chosen_again_as(
         ::Type{<:_Tracked}, f::F, d, args::Vararg{Any, N}
     ) where {F, N}
     return forward_differentiated(f, d, args...)
+end
+
+# A choice made from numbers alone, which has no law to rebuild.
+struct _OfNumbers{F} end
+(::_OfNumbers{F})(_, xs...) where {F} = F.instance(xs...)
+function _chosen_again_as(
+        ::Type{<:_Tracked}, ::F, x::Real, args::Vararg{Real, N}
+    ) where {F, N}
+    return forward_differentiated(_OfNumbers{F}(), Dirac(0.0), x, args...)
 end
 
 # `forward_differentiated` takes a function that returns a vector, and arguments

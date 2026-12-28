@@ -27,7 +27,7 @@ tree = rand(MersenneTwister(3), seen)
 ```
 """
 function Distributions.truncated(
-        b::Branching; on::Symbol = :birth, upper::Real
+        b::_TreeLaw; on::Symbol = :birth, upper::Real
     )
     on === :birth || throw(
         ArgumentError(
@@ -49,7 +49,7 @@ A [`Branching`](@ref) observed to a horizon, from
 - `tree`: the tree law.
 - `upper`: the observation horizon.
 """
-struct TruncatedBranching{B <: Branching} <:
+struct TruncatedBranching{B <: _TreeLaw} <:
     Distribution{BranchingTree, Continuous}
     "The tree law."
     tree::B

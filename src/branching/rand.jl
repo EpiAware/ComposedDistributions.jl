@@ -26,7 +26,7 @@ and the tree then grows as above.
 `individuals` has one row per individual: `id`, `parent` (`missing` for an
 ancestor), `generation` (0 for an ancestor), `birth_time`, `n_children` (the
 number of potential children), `open` and `course` (the individual's course,
-steps not seen by `obs_time` `missing`).
+steps not seen by `obs_time` `missing`), and `group` when the law has groups.
 `children` has one row per potential child: `parent`, `child` (`missing`
 unless it was born), `outcome` and `time` (from the parent's birth; both
 `missing` when not resolved by `obs_time`).
@@ -43,7 +43,7 @@ It carries `observed = :births` so that `logpdf` scores it that way.
   [`open_individuals`](@ref ComposedDistributions.open_individuals)
 """
 function Base.rand(
-        rng::AbstractRNG, b::Branching; given = nothing,
+        rng::AbstractRNG, b::_TreeLaw; given = nothing,
         max_individuals::Real = Inf, max_generations::Real = Inf,
         max_time::Real = Inf, observed::Symbol = :children
     )
@@ -82,19 +82,22 @@ function _observe(tree, observed::Symbol)
     individuals = map(tree.individuals, born) do c, n
         merge(c, (n_children = c.n_children isa Missing ? missing : n,))
     end
-    individuals = _individual_rows(individuals)
+    individuals = _individual_rows(
+        individuals, hasfield(eltype(tree.individuals), :group)
+    )
     rows = _child_rows(rows)
     return merge(
         tree, (individuals = individuals, children = rows, observed = :births)
     )
 end
 
-Base.rand(b::Branching; kwargs...) = rand(default_rng(), b; kwargs...)
+Base.rand(b::_TreeLaw; kwargs...) = rand(default_rng(), b; kwargs...)
 
 function _rand_tree(
-        rng, b::Branching, max_individuals, max_generations, horizon
+        rng, b::_TreeLaw, max_individuals, max_generations, horizon
     )
-    _check_budget(b.seeds, max_individuals, max_generations, horizon)
+    seeds = _law_of(b, 1).seeds
+    _check_budget(seeds, max_individuals, max_generations, horizon)
     birth = Float64[]
     parent = Union{Int, Missing}[]
     generation = Int[]
@@ -104,9 +107,9 @@ function _rand_tree(
     # Births waiting to happen, kept sorted by absolute time. An ancestor waits
     # with parent 0.
     pending = Tuple{Float64, Int, Int}[]
-    _enqueue_seeds!(rng, pending, b.seeds, -Inf)
+    _enqueue_seeds!(rng, pending, seeds, -Inf)
     return _grow_tree(
-        rng, b, birth, parent, generation, courses, n_children,
+        rng, b, birth, parent, generation, Int[], courses, n_children,
         children, pending, max_individuals, max_generations, horizon
     )
 end
@@ -155,7 +158,7 @@ end
 # individual's course and children, until none is left or a budget is
 # reached.
 function _grow_tree(
-        rng, b, birth, parent, generation, courses, n_children,
+        rng, b, birth, parent, generation, groups, courses, n_children,
         children, pending, max_individuals, max_generations, horizon
     )
     obs_time = horizon
@@ -163,21 +166,23 @@ function _grow_tree(
         t, from, row = popfirst!(pending)
         t > obs_time && break
         push!(birth, t)
+        push!(groups, _draw_group(rng, b, from == 0 ? 0 : groups[from]))
+        law = _law_of(b, groups[end])
         if from == 0
             push!(parent, missing)
             push!(generation, 0)
             push!(
                 courses, _draw_course(
-                    rng, _course_at(b, (;), 0.0)
+                    rng, _course_at(law, (;), 0.0)
                 )
             )
-            b.seeds isa UnivariateDistribution &&
-                _enqueue_seeds!(rng, pending, b.seeds, t)
+            law.seeds isa UnivariateDistribution &&
+                _enqueue_seeds!(rng, pending, law.seeds, t)
         else
             push!(parent, from)
             push!(generation, generation[from] + 1)
             course = _course_at(
-                b, _course_times(b.course, courses[from]),
+                law, _course_times(law.course, courses[from]),
                 t - birth[from]
             )
             push!(courses, _draw_course(rng, course))
@@ -191,12 +196,12 @@ function _grow_tree(
             break
         end
         _draw_children!(
-            rng, b, id, birth, generation, courses,
+            rng, law, id, birth, generation, courses,
             n_children, children, pending, max_generations
         )
     end
     return _censored_tree(
-        b, birth, parent, generation, courses,
+        b, birth, parent, generation, groups, courses,
         n_children, children, obs_time
     )
 end
@@ -237,7 +242,7 @@ end
 # not seen by `obs_time`, and flag the individuals whose children are not fully
 # seen.
 function _censored_tree(
-        b, birth, parent, generation, courses, n_children,
+        b, birth, parent, generation, groups, courses, n_children,
         children, obs_time
     )
     rows = map(children) do c
@@ -250,15 +255,18 @@ function _censored_tree(
     unresolved = Set(c.parent for c in rows if c.time isa Missing)
     individuals = map(eachindex(birth)) do i
         horizon = obs_time - birth[i]
-        return (
+        row = (
             id = i, parent = parent[i], generation = generation[i],
             birth_time = birth[i], n_children = n_children[i],
             open = n_children[i] isa Missing || i in unresolved,
-            course = _censor_course(b.course, courses[i], horizon),
+            course = _censor_course(
+                _law_of(b, groups[i]).course, courses[i], horizon
+            ),
         )
+        return b isa Branching ? row : merge(row, (group = groups[i],))
     end
     return (;
-        individuals = _individual_rows(individuals),
+        individuals = _individual_rows(individuals, b isa GroupedBranching),
         children = _child_rows(rows), obs_time,
     )
 end
@@ -266,15 +274,19 @@ end
 # Every tree of a law has one type, whatever it holds: a field that can be
 # `missing` always admits it, so that trees can share a vector, and a tree of
 # one individual has the same type as a larger one.
-function _individual_rows(rows::AbstractVector)
+function _individual_rows(rows::AbstractVector, grouped::Bool)
     course = _open_type([row.course for row in rows])
-    R = NamedTuple{
-        (:id, :parent, :generation, :birth_time, :n_children, :open, :course),
-        Tuple{
-            Int, Union{Missing, Int}, Int, Float64, Union{Missing, Int}, Bool,
-            course,
-        },
-    }
+    names = (
+        :id, :parent, :generation, :birth_time, :n_children, :open, :course,
+    )
+    types = (
+        Int, Union{Missing, Int}, Int, Float64, Union{Missing, Int}, Bool,
+        course,
+    )
+    R = grouped ?
+        NamedTuple{
+            (names..., :group), Tuple{types..., Union{Missing, Int}},
+        } : NamedTuple{names, Tuple{types...}}
     return _DataTable(R[R(row) for row in rows])
 end
 const _ChildRow = NamedTuple{
@@ -328,17 +340,18 @@ function _forecast_tree(
                 "1, 2, ... in the order of their rows"
         )
     )
-    index = _tree_index(b, given)
+    groups = _seen_groups(b, individuals)
+    index = _tree_index(_law_of(b, 1), given)
     birth = Float64[c.birth_time for c in individuals]
     parent = Union{Int, Missing}[c.parent for c in individuals]
     generation = Int[c.generation for c in individuals]
     n_children = Union{Int, Missing}[c.n_children for c in individuals]
     courses = Any[]
     for (i, c) in enumerate(individuals)
-        k = index.parents[i]
-        course = k == 0 ? _course_at(b, (;), 0.0) :
+        k, law = index.parents[i], _law_of(b, groups[i])
+        course = k == 0 ? _course_at(law, (;), 0.0) :
             _course_at(
-                b, _course_times(b.course, individuals[k].course),
+                law, _course_times(law.course, individuals[k].course),
                 birth[i] - birth[k]
             )
         push!(
@@ -352,8 +365,9 @@ function _forecast_tree(
     for row in given.children
         i = row.parent
         if row.time isa Missing
+            law = _law_of(b, groups[i])
             child = _child_at(
-                b, _course_times(b.course, courses[i]), 0.0
+                law, _course_times(law.course, courses[i]), 0.0
             )
             outcome, time = _draw_child_beyond(rng, child, seen - birth[i])
             row = merge(row, (outcome = outcome, time = time))
@@ -370,14 +384,16 @@ function _forecast_tree(
     for i in eachindex(individuals)
         n_children[i] isa Missing || continue
         _draw_children!(
-            rng, b, i, birth, generation, courses, n_children,
+            rng, _law_of(b, groups[i]), i, birth, generation, courses,
+            n_children,
             children, pending, max_generations
         )
     end
-    _check_budget(b.seeds, max_individuals, max_generations, horizon)
-    _continue_seeds!(rng, pending, b.seeds, _seed_times(birth, index), seen)
+    seeds = _law_of(b, 1).seeds
+    _check_budget(seeds, max_individuals, max_generations, horizon)
+    _continue_seeds!(rng, pending, seeds, _seed_times(birth, index), seen)
     return _grow_tree(
-        rng, b, birth, parent, generation, courses, n_children,
+        rng, b, birth, parent, generation, groups, courses, n_children,
         children, pending, max_individuals, max_generations, horizon
     )
 end

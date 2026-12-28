@@ -1066,6 +1066,45 @@ end
     end
 end
 
+@testitem "ReverseDiff compiled: groups that become possible" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, Distributions, ForwardDiff, Random, ReverseDiff
+
+    law(θ) = branching(
+        Poisson, Gamma(θ[1], 1.5), Gamma(2.0, 2.5);
+        groups = [1.0 θ[2]; θ[3] 0.7], start = [θ[4], 1 - θ[4]]
+    )
+    at = [2.0, 0.3, 0.4, 0.6]
+    drawn = argmax(
+        tree -> length(tree.individuals),
+        [rand(Xoshiro(s), law(at); max_individuals = 12) for s in 1:20]
+    )
+    @test length(drawn.individuals) >= 10
+    @test Set(r.group for r in drawn.individuals) == Set(1:2)
+    # The group of every other individual is not known.
+    hidden = merge(
+        drawn, (
+            individuals = [
+                (; r..., group = iseven(i) ? missing : r.group)
+                    for (i, r) in enumerate(drawn.individuals)
+            ],
+        )
+    )
+    f(θ) = logpdf(law(θ), hidden)
+    # Groups that never mix, in one way or both, and an ancestor's group.
+    for zero_at in ([2], [2, 3], [4])
+        none = [i in zero_at ? 0.0 : v for (i, v) in enumerate(at)]
+        for (from, to) in ((none, at), (at, none))
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, from))
+            gradient = ReverseDiff.gradient!(zeros(4), tape, to)
+            @test all(isfinite, gradient)
+            isfinite(f(to)) &&
+                @test gradient ≈ ForwardDiff.gradient(f, to)
+        end
+    end
+end
+
 @testitem "ReverseDiff: covariate functions and second derivatives" tags = [
     :ad, :reversediff_compiled,
 ] begin

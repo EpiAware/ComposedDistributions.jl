@@ -215,6 +215,41 @@ draw(
     ) * visual(Lines)
 )
 
+# ## Groups
+#
+# With `groups` each case is in a group, such as an age band, and a matrix gives
+# the infections in each group (rows) from one case in each (columns).
+# The first argument then turns a mean into the offspring law, and a `varying`
+# leaf reads the group of a case.
+
+mixing = [1.0 0.3; 0.4 0.7]
+incubation = [4.0, 6.0]
+by_age = branching(
+    R -> NegativeBinomial(0.5, 0.5 / (0.5 + R)),
+    varying(g -> Gamma(4.0, incubation[g] / 4); covariate = :group),
+    Gamma(2.0, 2.5); groups = mixing, start = 1
+)
+aged = rand(Xoshiro(20), by_age; max_time = 30.0)
+[c.group for c in aged.individuals]
+
+# The group of a case can be `missing`, and the score averages over it.
+
+partly = merge(
+    aged, (
+        individuals = [
+            merge(c, (group = isodd(c.id) ? c.group : missing,))
+                for c in aged.individuals
+        ],
+    )
+)
+(all_known = logpdf(by_age, aged), some_known = logpdf(by_age, partly))
+
+# `lower` gives the expected infections of each group.
+
+grouped = lower(by_age, Expectation)
+by_group = grouped.birth(ones(2, 30); add = grouped.seeds(30))
+sum(by_group; dims = 2)
+
 # ## When only infections are seen
 #
 # Contact tracing is rarely complete.
