@@ -60,9 +60,9 @@ function branching(
     end
     isconcretetype(eltype(laws)) || throw(
         ArgumentError(
-            "the groups of `branching` need laws of one type; the offspring " *
-                "law, the course and the child have to give the same family " *
-                "of distribution for every group"
+            "the groups of `branching` need laws of one type. Give the same " *
+                "family of distribution for every group, or a mixture of the " *
+                "families whose weights depend on the group"
         )
     )
     return GroupedBranching(laws, K, _check_start(start, size(K, 1)))
@@ -117,7 +117,7 @@ function _group_shares(b::GroupedBranching)
     for g in 1:n
         total = sum(@view groups[:, g])
         for h in 1:n
-            iszero(groups[h, g]) || (shares[h, g] = groups[h, g] / total)
+            iszero(total) || (shares[h, g] = groups[h, g] / total)
         end
         shares[g, n + 1] = start[g]
     end
@@ -214,7 +214,7 @@ function _grouped_index(law, tree)
             "`branching` with groups does not average over a parent's event " *
                 "not seen by `obs_time`. A child or a course that only stops " *
                 "at the event can read it as `varying(Dirac; ...)`, which " *
-                "needs no average"
+                "needs no average; otherwise score the tree without groups"
         )
     )
     return index

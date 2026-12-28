@@ -82,6 +82,68 @@ end
     end
 end
 
+@testitem "branching with groups: columns are parents and rows children" setup = [
+    Groups,
+] begin
+    # A case in group 1 infects 2 in group 2, and one in group 2 infects none.
+    b = branching(Poisson, onset, gt; groups = [0.0 0.0; 2.0 0.0])
+    turned = branching(Poisson, onset, gt; groups = [0.0 2.0; 0.0 0.0])
+    tree = drawn(b, 3, 10)
+    @test group_of(tree) == [1; fill(2, length(tree.individuals) - 1)]
+    @test isfinite(logpdf(b, tree))
+    @test logpdf(turned, tree) == -Inf
+    # With every entry possible, each way round has its own score.
+    lopsided = branching(Poisson, onset, gt; groups = [0.2 0.1; 1.2 0.6])
+    other = branching(Poisson, onset, gt; groups = [0.2 1.2; 0.1 0.6])
+    from_one = regroup(drawn(lopsided, 3, 3; from = 5), [1, 2, 2])
+    @test logpdf(lopsided, from_one) > logpdf(other, from_one) + 1
+end
+
+@testitem "branching with groups: groups that never mix are separate" setup = [
+    Groups,
+] begin
+    delays = [Gamma(2.0, 1.0), Gamma(3.0, 1.5)]
+    pick(ds) = varying(g -> ds[g]; covariate = :group)
+    b = branching(
+        Poisson, pick(delays), gt; groups = [1.2 0.0; 0.0 0.9],
+        start = [0.3, 0.7], seeds = [0.0, 1.0]
+    )
+    single(R, course) = branching(Poisson(R), course, gt)
+    alone = [single(1.2, delays[1]), single(0.9, delays[2])]
+    trees = [drawn(alone[1], 3, 9), drawn(alone[2], 3, 9)]
+    later(c) = merge(
+        c, (
+            id = c.id + n, parent = c.parent + n,
+            birth_time = c.birth_time + 1.0,
+        )
+    )
+    # Both in one record, the second a day later, each followed for 12 days.
+    # The first is seen for another day, so its tree is drawn to day 13.
+    first_tree = rand(
+        Xoshiro(3), alone[1]; given = trees[1], max_time = 13.0
+    )
+    n = length(first_tree.individuals)
+    individuals = [
+        [merge(c, (group = 1,)) for c in first_tree.individuals];
+        [merge(later(c), (group = 2,)) for c in trees[2].individuals]
+    ]
+    children = [
+        collect(first_tree.children);
+        [
+            merge(c, (parent = c.parent + n, child = c.child + n))
+                for c in trees[2].children
+        ]
+    ]
+    both = (; individuals, children, obs_time = 13.0)
+    expected = logpdf(alone[1], first_tree) + logpdf(alone[2], trees[2]) +
+        log(0.3) + log(0.7)
+    @test logpdf(b, both) ≈ expected
+    unknown = regroup(both, fill(missing, length(individuals)))
+    @test logpdf(b, unknown) >= logpdf(b, both)
+    @test logpdf(b, regroup(both, [c.id == n ? 2 : 1 for c in individuals])) ==
+        -Inf
+end
+
 @testitem "branching with groups: alike groups give the law without" setup = [
     Groups,
 ] begin

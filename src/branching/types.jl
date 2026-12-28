@@ -137,8 +137,9 @@ A draw with a gap law needs a budget (`max_time`, `max_individuals` or
 `max_generations`), since arrivals do not stop on their own.
 
 With `groups`, each individual is in a group, such as an age band or a place.
-`groups[g, h]` is the expected number of potential children in group `g` of one
-individual in group `h`, so column `h` adds up to the mean number for group `h`.
+`groups[i, j]` is the expected number of potential children in group `i` of one
+individual in group `j`, as for the `coupling` of a ComposableRecurrences
+`Recurrence`, so column `j` adds up to the mean number for group `j`.
 `offspring` is then a function that gives the offspring law from that mean, such
 as `Poisson` or `R -> NegativeBinomial(k, k / (k + R))`, and each potential
 child's group is drawn from the shares of its parent's column.

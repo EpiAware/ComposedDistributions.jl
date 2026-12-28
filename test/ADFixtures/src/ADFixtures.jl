@@ -1844,7 +1844,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     function grouped_births(θ)
         b = branching(
             Poisson, varying(g -> Gamma(2.0, θ[1] * g); covariate = :group),
-            Gamma(θ[2], 2.0); groups = [θ[3] θ[4]; 0.4 0.7]
+            Gamma(θ[2], 2.0); groups = reshape(θ[3:6], 2, 2)
         )
         ops = lower(b, Expectation; max_delay = 20)
         y = ops.birth(
@@ -1855,7 +1855,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     end
     _push!(
         "Expected births of a branching with groups", grouped_births,
-        [1.0, 2.0, 1.0, 0.3], ()
+        [1.0, 2.0, 1.0, 0.4, 0.3, 0.7], ()
     )
 
     # Contacts blocked when their parent isolates, which is an average over the
