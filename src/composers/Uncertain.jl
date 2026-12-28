@@ -703,9 +703,9 @@ One that cannot be written so, such as a truncated delay, is printed as a call t
 """
 function Base.show(io::IO, d::Uncertain)
     family = Base.typename(typeof(d.template)).wrapper
-    if free_leaf(d.template) === d.template && isbits(params(d.template)) &&
-            leaf_param_names(_family_default(family)) ===
-            leaf_param_names(d.template)
+    default = _family_default(family)
+    if default !== nothing && free_leaf(d.template) === d.template &&
+            leaf_param_names(default) === leaf_param_names(d.template)
         print(io, nameof(family), "(")
         named = zip(leaf_param_names(d.template), params(d.template))
         for (i, (name, value)) in enumerate(named)

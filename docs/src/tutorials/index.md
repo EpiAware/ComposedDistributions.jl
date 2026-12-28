@@ -112,7 +112,7 @@ A literature-reported delay rarely comes with exact parameters.
 Write the uncertainty inline with [`@uncertain`](@ref), as `onset_admit` does above: `mu ~ Normal(0.0, 0.2)` gives the parameter `mu` that prior, and the other arguments are fixed.
 The function [`uncertain`](@ref) does the same for names that are only known when the code runs.
 The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call).
-Scoring refuses until concrete values are pinned with [`update`](@ref ComposedDistributions.update), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
+Scoring refuses until concrete values are pinned with [`update`](@ref ComposedDistributions.update), and so do quantiles and moments (check for a forgotten collapse with `has_uncertain`).
 
 An [`uncertain`](@ref) leaf is one of two *deferred leaves*, resolved to a concrete distribution later rather than fixed at build time.
 See [Concepts](@ref concepts) for how it relates to its sibling [`Varying`](@ref ComposedDistributions.Varying).
