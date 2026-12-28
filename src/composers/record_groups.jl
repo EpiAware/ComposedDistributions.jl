@@ -159,13 +159,15 @@ end
 function _sum_groups(tree, groups::Tuple)
     T = _score_type(typeof(tree))
     T <: AbstractFloat || return _sum_groups_as(T, tree, groups)
-    _takes_one_step(tree, groups) || return _sum_each(tree, groups)
+    _takes_one_step(tree, groups) || return _follow_groups(tree, groups)
     return forward_differentiated(_score_groups, tree, Constant(groups))
 end
 # The step takes time for each number of the tree, 12 of them at once. With more
 # than two lots, or with nothing to integrate over, Enzyme is faster without it.
 _takes_one_step(tree, groups) =
     sizeof(typeof(tree)) <= 24 * sizeof(Float64) && !_all_seen(groups)
+# Mooncake is faster with the step here too (see its extension).
+_follow_groups(tree, groups) = _sum_each(tree, groups)
 _all_seen(groups::Tuple) = false
 _all_seen(groups::Tuple{Any}) = _has_exact_dates(eltype(only(groups).rows))
 _has_exact_dates(::Type{R}) where {R <: NamedTuple} =
