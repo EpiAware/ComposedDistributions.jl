@@ -89,6 +89,10 @@ function ConvolvedDistributions.convolved(d::Sequential)
     return observed_distribution(d)
 end
 
+# The time a chain takes in all.
+for f in (:cdf, :logcdf, :ccdf, :logccdf)
+    @eval $f(d::Sequential, x::Real) = $f(observed_distribution(d), x)
+end
 # The quantile of a chain is that of its total: the one leaf of a one-step
 # chain, or a sum, whose cdf is inverted as a one_of node's is.
 quantile(d::Sequential, p::Real) = _total_quantile(observed_distribution(d), p)
