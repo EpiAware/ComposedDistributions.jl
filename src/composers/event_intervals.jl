@@ -115,11 +115,12 @@ end
                     "tree; the events in order are $(collect(enames))"
             )
         )
-        path === nothing && throw(
+        path isa Tuple || throw(
             ArgumentError(
                 "elapsed_between: $(repr(name)) is an outcome of a " *
                     "branching node, or follows one, so its time has no " *
-                    "single law; use `outcome_time` for the time of an outcome"
+                    "single law; use `outcome_time(tree, name)` for the time " *
+                    "of an outcome"
             )
         )
     end
@@ -161,7 +162,12 @@ Base.@assume_effects :foldable function _elapsed_paths(
 end
 
 # The numbers of the delays from the first event to `name`: `missing` when it is
-# not an event, and `nothing` when a branching node is on the way.
+# not an event, an `_OutcomePath` when it is an outcome of a branching node, of
+# which it is the one numbered `outcome`, and `nothing` when it follows one.
+struct _OutcomePath{N}
+    steps::NTuple{N, Int}
+    outcome::Int
+end
 Base.@assume_effects :foldable function _event_path(
         ::Type{T}, name::Symbol
     ) where {T}
@@ -190,7 +196,11 @@ function _walk_paths!(
     count[] += 1
     names = Symbol[]
     _walk_edge!(names, :outcome, T, :origin, Ref(0))
-    append!(paths, map(_ -> nothing, names))
+    outcomes = T <: Union{Resolve, Compete} ? _node_names(T) : ()
+    for name in names
+        k = path === nothing ? nothing : findfirst(==(name), outcomes)
+        push!(paths, k === nothing ? k : _OutcomePath((path..., count[]), k))
+    end
     return nothing
 end
 function _walk_paths!(paths, count, ::Type, path)
