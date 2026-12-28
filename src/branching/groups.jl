@@ -228,11 +228,14 @@ function logpdf(b::GroupedBranching, record::NamedTuple)
     index = _grouped_index(law, record)
     who = _tree_groups(b, record.individuals, index)
     births = Val(_observed(record) === :births)
-    # Two calls, as for a tree without groups.
-    score(table) = _grouped_logpdf(T, b, table, index, who, births)
-    total = iszero(fitted) ? score(_data_table(law, record, index)) :
-        score(_tree_table(law, record, index))
-    return _score_term(T, total)
+    # Two calls, as for a tree without groups, and no closure, which Enzyme fails
+    # on before Julia 1.13.
+    score = iszero(fitted) ? _grouped_logpdf(
+            T, b, _data_table(law, record, index), index, who, births
+        ) : _grouped_logpdf(
+            T, b, _tree_table(law, record, index), index, who, births
+        )
+    return _score_term(T, score)
 end
 
 function group_records(b::GroupedBranching, trees::AbstractVector)
