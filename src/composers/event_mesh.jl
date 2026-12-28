@@ -40,7 +40,7 @@ function _step_reach(r::_Reach{T}, law, sign) where {T}
     return _Reach{T, NTuple{2, T}}(
         r.lo + sign * near, r.hi + sign * near,
         r.lo_far + sign * far, r.hi_far + sign * far,
-        hypot(r.scale, _law_scale(law)), r.steep || _is_steep(law),
+        hypot(r.scale, _law_scale(law)), r.steep || _needs_short_panels(law),
         (r.lo, r.hi)
     )
 end
@@ -138,8 +138,11 @@ _starts_as_power(d::Union{LogNormal, Normal}, size) = false
     return log2(density(2h) / density(h)) < 6
 end
 _starts_infinite(d) = isinf(pdf(d, minimum(d)))
-# A wide one has a spike close to zero, which needs the same points.
+# A wide one has a spike close to zero, which needs the same points. A cut in
+# the middle, as for a power, is enough for the rest of it.
 _is_steep(d::LogNormal) = _break_value(d.σ) > 1.2
+_needs_short_panels(d) = _is_steep(d)
+_needs_short_panels(d::LogNormal) = false
 _is_steep(d::_OutcomeLaw) = _is_steep(d.dist)
 _is_steep(d::_HazardCauseDelay) = _is_steep(d.node.delays[d.cause])
 function _is_steep(c::AbstractOneOf)
@@ -289,7 +292,8 @@ const _PANEL_SCALES = 4.0
 const _MAX_PANELS = 64
 # Whether the delay after an event ends at an exact time and starts as a power,
 # so that `_smooth_end!` changes the last panel. It cannot be the first too,
-# whose rule needs a smooth later message.
+# whose rule needs a smooth later message. A wide `LogNormal` on either side of
+# the event needs the two panels as well.
 _any_ends_as_power(::Tuple{}, size) = false
 _any_ends_as_power(reaches::Tuple, size) =
     _ends_as_power(first(reaches), size) ||
@@ -299,8 +303,9 @@ function _ends_as_power(r::_Reach, size)
     beside === nothing && return false
     (; law, from, to, sign) = beside
     # Wider than its delay, a reach has other missing events within it.
-    return sign == -1 && from == to && _starts_as_power(law, size) &&
-        0 < r.scale <= 1.001 * _law_scale(law)
+    from == to && 0 < r.scale <= 1.001 * _law_scale(law) || return false
+    law isa LogNormal && return _is_steep(law)
+    return sign == -1 && _starts_as_power(law, size)
 end
 # With more even panels than this, a narrow delay has its own.
 const _MANY_PANELS = 16
