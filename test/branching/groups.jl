@@ -82,7 +82,7 @@ end
     end
 end
 
-@testitem "branching with groups: columns are parents and rows children" setup = [
+@testitem "branching with groups: columns are the parents" setup = [
     Groups,
 ] begin
     # A case in group 1 infects 2 in group 2, and one in group 2 infects none.
