@@ -15,6 +15,10 @@ function map_params(g::G, c::Resolve) where {G}
     )
 end
 
+function map_params(g::G, d::TruncatedTree{on}) where {G, on}
+    tree = map_params(g, d.tree)
+    return TruncatedTree{on, typeof(tree)}(tree)
+end
 map_params(::G, d::NoEvent) where {G} = d
 map_params(g::G, d::Uncertain) where {G} =
     Uncertain(map_params(g, d.template), d.specs)

@@ -1,8 +1,8 @@
 module ComposedDistributionsReverseDiffExt
 
 import ComposedDistributions: _chosen_again_as, _chosen_again_on_as,
-    _chosen_again_tuple_as
-using EpiAwareADTools: forward_differentiated
+    _chosen_again_tuple_as, _score_groups, _sum_groups_as
+using EpiAwareADTools: Constant, forward_differentiated
 using ReverseDiff: ReverseDiff, TrackedReal
 
 # A tape of plain numbers. One inside another derivative, as for a Hessian, is
@@ -24,6 +24,10 @@ function _chosen_again_tuple_as(
     ) where {F, N}
     values = forward_differentiated(_Listed{F}(), d)
     return ntuple(i -> values[i], Val(N))
+end
+
+function _sum_groups_as(::Type{T}, tree, groups) where {T <: _Tracked}
+    return forward_differentiated(_score_groups, tree, Constant(groups))
 end
 
 struct _FromFields{F, K} end

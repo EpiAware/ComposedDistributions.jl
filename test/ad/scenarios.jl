@@ -1051,11 +1051,16 @@ end
         gradients = [ForwardDiff.gradient(f, p) for p in points]
         @test all(g -> all(isfinite, g), gradients)
         @test any(g -> maximum(abs, g) > 1.0e-12, gradients)
+        # The tape keeps the points at which it averages over the onset, as the
+        # child's function holds fitted numbers and cannot be run again. They
+        # are less exact far away where a density is infinite at its start.
+        steep = "Branching birth before an unseen onset logpdf"
+        rtol = scenario.name == steep ? 1.0e-4 : 1.0e-7
         for recorded in points
             tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
             for (p, gradient) in zip(points, gradients)
                 replayed = ReverseDiff.gradient!(zero(p), tape, p)
-                @test replayed ≈ gradient rtol = 1.0e-7
+                @test replayed ≈ gradient rtol = rtol
             end
         end
     end
@@ -1184,4 +1189,101 @@ end
     FittedInFunction,
 ] tags = [:ad, :enzyme, :enzyme_forward] begin
     @test right_on("Enzyme forward")
+end
+
+# Grouped records are one step for a reverse pass, which takes a first
+# derivative only. Inside another derivative each record is scored as usual.
+@testsnippet SecondDerivative begin
+    using ADTypes: AutoForwardDiff
+    using ComposedDistributions, ForwardDiff
+    using ComposedDistributions: group_records
+    using DifferentiationInterface: Constant, SecondOrder, hessian
+    using Distributions: Gamma, LogNormal, logpdf
+
+    dated(θ) = sequential(
+        :a_b => LogNormal(θ[1], 0.5), :b_c => Gamma(2.0, θ[2])
+    )
+    score(θ, records) = logpdf(dated(θ), records)
+    θ_dated = [1.0, 1.2]
+    open_dates = group_records(
+        dated(θ_dated), NamedTuple[
+            (a = 0.0, b = missing, c = 3.0), (a = 0.0, b = 1.0, c = 2.5),
+        ]
+    )
+    function second_is_right(backend)
+        found = hessian(
+            score, SecondOrder(backend, AutoForwardDiff()), θ_dated,
+            Constant(open_dates)
+        )
+        right = ForwardDiff.hessian(θ -> score(θ, open_dates), θ_dated)
+        return found ≈ right
+    end
+end
+
+@testitem "ReverseDiff: a second derivative of grouped records" setup = [
+    SecondDerivative,
+] tags = [:ad, :reversediff] begin
+    using ReverseDiff
+    f(θ) = score(θ, open_dates)
+    @test ForwardDiff.jacobian(θ -> ReverseDiff.gradient(f, θ), θ_dated) ≈
+        ForwardDiff.hessian(f, θ_dated)
+end
+
+@testitem "Mooncake reverse: a second derivative of grouped records" setup = [
+    SecondDerivative,
+] tags = [:ad, :mooncake, :mooncake_reverse] begin
+    using ADTypes: AutoMooncake
+    using Mooncake
+    @test second_is_right(AutoMooncake(config = nothing))
+end
+
+@testitem "Enzyme reverse: a second derivative of grouped records" setup = [
+    SecondDerivative,
+] tags = [:ad, :enzyme, :enzyme_reverse] begin
+    using ADTypes: AutoEnzyme
+    using Enzyme
+    @test second_is_right(AutoEnzyme(mode = Enzyme.Reverse))
+
+    # Enough records for a plan, whose rule would be wrong for ForwardDiff's
+    # numbers.
+    planned = group_records(
+        dated(θ_dated), [
+            (a = 0.0, b = 1.0 * b, c = 1.0 * (b + c), interval = 1.0)
+                for b in 0:6 for c in 0:4
+        ]
+    )
+    plan = planned.days.plan
+    laws = ComposedDistributions._step_laws(dated(θ_dated))
+    values = Tuple(
+        map(laws, plan.steps) do law, steps
+            ComposedDistributions._step_values(law, plan.width, steps)
+        end
+    )
+    duals = map(v -> ForwardDiff.Dual{:tag}.(v, 1.0), values)
+    slope(vs, plan) =
+        ForwardDiff.partials(ComposedDistributions._run_plan(vs, plan), 1)
+    @test_throws "second derivative" Enzyme.autodiff(
+        Enzyme.Reverse, Enzyme.Const(slope), Enzyme.Active,
+        Enzyme.Duplicated(duals, Enzyme.make_zero(duals)), Enzyme.Const(plan)
+    )
+end
+
+@testitem "Enzyme reverse: a constant global of records" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] begin
+    using ADTypes: AutoEnzyme
+    using ComposedDistributions, Distributions
+    using DifferentiationInterface: gradient
+    using Enzyme
+    using ForwardDiff: ForwardDiff
+    const RECORDS = [
+        (a = 0.0, b = 1.0, c = 3.0), (a = 0.0, b = 2.0, c = 2.5),
+    ]
+    score(θ) = logpdf(
+        sequential(:a_b => Gamma(θ[1], θ[2]), :b_c => Gamma(θ[3], θ[4])),
+        RECORDS
+    )
+    at = [2.0, 1.5, 1.4, 3.0]
+    @test gradient(score, AutoEnzyme(mode = Enzyme.Reverse), at) ≈
+        ForwardDiff.gradient(score, at)
 end
