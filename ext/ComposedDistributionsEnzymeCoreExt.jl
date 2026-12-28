@@ -18,7 +18,7 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _fitted, _tree_index, _parent_events, _data_table, _count_cutoff,
     _score_type, _DataTable, _TreeIndex, _CountTally, _Family, _TreeTable,
     _is_resolved, _run_plan, _plan_gradient, _DatePlan, _DayRecords, _StepDays,
-    _TreeGroups, _tree_groups
+    _TreeGroups, _tree_groups, _TreePaths, _read_paths
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
@@ -118,6 +118,7 @@ end
 EnzymeRules.inactive(::typeof(_tree_index), args...) = nothing
 EnzymeRules.inactive(::typeof(_data_table), args...) = nothing
 EnzymeRules.inactive(::typeof(_tree_groups), args...) = nothing
+EnzymeRules.inactive(::typeof(_read_paths), args...) = nothing
 EnzymeRules.inactive(::typeof(_parent_events), args...) = nothing
 # The rows of a drawn tree, a table read from them, its index and its tally
 # of counts are data.
@@ -126,6 +127,7 @@ EnzymeRules.inactive_type(::Type{<:_TreeTable{<:Any, <:Any, <:Any, true}}) =
     true
 EnzymeRules.inactive_type(::Type{_TreeIndex}) = true
 EnzymeRules.inactive_type(::Type{_TreeGroups}) = true
+EnzymeRules.inactive_type(::Type{_TreePaths}) = true
 # Where an average over an unseen event is in a tree is data.
 EnzymeRules.inactive_type(::Type{<:_Family}) = true
 EnzymeRules.inactive_type(::Type{_CountTally}) = true

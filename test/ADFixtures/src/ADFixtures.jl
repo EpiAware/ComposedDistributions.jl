@@ -442,6 +442,45 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
     )
 
+    # Groups that individuals move between, with every rate fitted: a whole
+    # tree, whose totals differ, and births alone.
+    moving_rates(θ) = [-θ[1] θ[2]; θ[1] -θ[2]]
+    moving_law(θ) = branching(
+        R -> NegativeBinomial(0.7, 0.7 / (0.7 + R)), Gamma(θ[3], 1.5),
+        compete(:birth => Gamma(2.0, θ[4]), :stop => Gamma(3.0, 2.0));
+        groups = [θ[5] θ[6]; 0.5 0.3], moves = moving_rates(θ)
+    )
+    moving_at = [0.3, 0.1, 2.0, 1.8, 1.0, 0.2]
+    _push!(
+        "Branching with moves logpdf",
+        (θ, tree) -> logpdf(moving_law(θ), tree), moving_at,
+        (
+            Constant(
+                rand(Xoshiro(2), moving_law(moving_at); max_generations = 2)
+            ),
+        )
+    )
+    moving_births(θ) = branching(
+        Poisson, Gamma(θ[3], 1.5), Gamma(2.0, θ[4]);
+        groups = [θ[5] θ[6]; 0.5 0.3], moves = moving_rates(θ)
+    )
+    _push!(
+        "Branching with moves read once logpdf, births",
+        (θ, groups) -> logpdf(moving_births(θ), groups), moving_at,
+        (
+            Constant(
+                group_records(
+                    moving_births(moving_at), [
+                        rand(
+                            Xoshiro(s), moving_births(moving_at);
+                            max_time = 9.0, observed = :births
+                        ) for s in 1:6
+                    ]
+                )
+            ),
+        )
+    )
+
     # Drawn outbreaks of several sizes, a case alone among them, read once with
     # `group_records` so that each score only does the law's arithmetic. A
     # compiled tape is replayed at other parameters, so the trees, being data,
@@ -1870,6 +1909,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     _push!(
         "Expected births of a branching with groups", grouped_births,
         [1.0, 2.0, 1.0, 0.4, 0.3, 0.7], ()
+    )
+
+    function moved_births(θ)
+        ops = lower(moving_births(θ), Expectation; max_delay = 60)
+        y = ops.birth(
+            ones(eltype(θ), 2, 20); history = zeros(eltype(θ), 2, 1),
+            add = ops.seeds(20)
+        )
+        return sum(ops.course(y)[1, :])
+    end
+    _push!(
+        "Expected births of a branching with moves", moved_births, moving_at, ()
     )
 
     # Contacts blocked when their parent isolates, which is an average over the

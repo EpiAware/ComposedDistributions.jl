@@ -40,6 +40,8 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _peak, _event_breaks, _event_days, _moving_points,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
+    _TreePaths, _read_paths, _stays, _last_stay, _stay_group, _stay_start,
+    _stay_end, _seen_until, _group_at,
     _TreeGroups, _tree_groups, _first_group, _last_group, _parent, _in_order,
     _TreeTable, _TreeIndex, _ChildRows, _DataTable, _trees_as_data,
     _tree_size, _horizon, _course_group_size, _course_group_index,
@@ -150,6 +152,22 @@ for f in (_parent, _in_order, _first_group)
 end
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_last_group), _TreeGroups, Int, Int,
+}
+# So is where they move.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_read_paths), Any, Any, Any,
+}
+Mooncake.tangent_type(::Type{_TreePaths}) = Mooncake.NoTangent
+for f in (_stays, _last_stay, _stay_group, _stay_start, _seen_until)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+        typeof(f), _TreePaths, Int,
+    }
+end
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_stay_end), _TreePaths, Int, Int,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_group_at), _TreePaths, Int, Float64,
 }
 # Following grouped records takes Mooncake longer than one step for them all,
 # whatever is in them.

@@ -16,7 +16,8 @@ or the birth time of the `max_individuals`-th individual, returned as
 `max_generations` leaves the children of the last generation undrawn
 (`n_children` is `missing`).
 
-With `given`, an observed tree, the draw is a forecast that continues it: the
+With `given`, an observed tree of a law without `moves`, the draw is a forecast
+that continues it: the
 observed individuals and children are kept, what each individual had not
 shown by the observed `obs_time` is drawn given that it happens after it, the
 children of individuals whose children were not observed are drawn afresh,
@@ -26,7 +27,10 @@ and the tree then grows as above.
 `individuals` has one row per individual: `id`, `parent` (`missing` for an
 ancestor), `generation` (0 for an ancestor), `birth_time`, `n_children` (the
 number of potential children), `open` and `course` (the individual's course,
-steps not seen by `obs_time` `missing`), and `group` when the law has groups.
+steps not seen by `obs_time` `missing`), and `group` and `moves` when
+the law has them.
+A tree with `moves` and no `obs_time` also has `moves_until`, the time that its
+moves are drawn to.
 `children` has one row per potential child: `parent`, `child` (`missing`
 unless it was born), `outcome` and `time` (from the parent's birth; both
 `missing` when not resolved by `obs_time`).

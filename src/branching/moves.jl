@@ -41,9 +41,9 @@ function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
     size(Q) == (n, n) && all(I -> off(Tuple(I)...), CartesianIndices(plain)) &&
         all(j -> total(j) <= 1.0e-8 * (1 + abs(plain[j, j])), 1:n) || throw(
         ArgumentError(
-            "`moves` is a $n by $n matrix of rates: `moves[i, j]` is the rate " *
-                "of moving to group i from group j, and each column adds up " *
-                "to zero"
+            "`moves` is a $n by $n matrix of rates: `moves[i, j]` is the " *
+                "rate of moving to group i from group j, and each column adds " *
+                "up to zero"
         )
     )
     for j in 1:n
@@ -375,8 +375,8 @@ end
 @noinline function _throw_moves_unseen()
     throw(
         ArgumentError(
-            "the number of children of an individual who moves depends on its " *
-                "moves after `obs_time`, as the columns of `groups` have " *
+            "the number of children of an individual who moves depends on " *
+                "its moves after `obs_time`, as the columns of `groups` have " *
                 "different totals. Use columns with one total, or a record " *
                 "of births alone (`observed = :births`) with a `Poisson` " *
                 "offspring law, or give `moves_until` with the moves up to it"
@@ -422,7 +422,8 @@ _mean_total(delay, totals, paths, i::Int) =
         births::Val
     ) where {T}
     child = _instantiate_at(law.child, _child_covariates(table, i))
-    delay, n, h = _birth_delay(child), _n_child_rows(index, i), _horizon(table, i)
+    delay, n = _birth_delay(child), _n_child_rows(index, i)
+    h = _horizon(table, i)
     # Without the whole path the law is `Poisson` and only births are seen. Any
     # number then does here, as it cancels.
     mean_total = level ? totals[1] : whole ?

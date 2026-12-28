@@ -88,8 +88,13 @@ const _Offspring = Distributions.DiscreteUnivariateDistribution
 
     branching(offspring, course, child; seeds = nothing)
     branching(offspring, child; seeds = nothing)
-    branching(offspring, course, child; groups, start = 1, seeds = nothing)
-    branching(offspring, child; groups, start = 1, seeds = nothing)
+    branching(
+        offspring, course, child;
+        groups, start = 1, moves = nothing, seeds = nothing
+    )
+    branching(
+        offspring, child; groups, start = 1, moves = nothing, seeds = nothing
+    )
 
 Build a [`Branching`](@ref) distribution over branching trees.
 
@@ -150,6 +155,28 @@ one that is `missing`.
 The average over a parent's event not seen by `obs_time` is not available with
 groups.
 
+With `moves` as well, individuals move between the groups at constant rates:
+`moves[i, j]` is the rate of moving to group `i` from group `j`, and each column
+adds up to zero, as `move_rates` of ComposableStructure gives.
+A child's group comes from the column of the group its parent is in at that
+birth.
+A parent's mean number of potential children is the mean of the column totals
+over where it goes, weighted by the density of the delay to a birth, and the
+times of births are weighted in the same way.
+The `group` of an individual, and what a leaf reads, is the one it is born in.
+Every individual of a drawn tree has `moves`, a vector of the `time` from its
+birth and the `group` of each, and `logpdf` scores them.
+
+What an individual does after `obs_time` then matters when the columns of
+`groups` have different totals, so `logpdf` takes a tree with one of:
+
+- columns of `groups` with the same total;
+- births alone (`observed = :births`), with a `Poisson` offspring law;
+- `moves_until`, the time that the moves in the record go up to, after which an
+  individual stays where it is. A tree drawn with no end of follow-up has it.
+
+Any other is an error, as are moves or groups that are `missing`.
+
 The composer is the tree law only.
 Right-censoring at an observation time is the tree record's `obs_time`, and
 `truncated(b; on = :birth, upper = T)` is the law of a tree observed to `T`.
@@ -166,6 +193,8 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
 - `groups`: a square matrix of the expected potential children in each group
   (rows) of one individual of each group (columns).
 - `start`: the group of an ancestor, or the chance of each group.
+- `moves`: a square matrix of the rates of moving to each group (rows) from each
+  (columns), or `nothing` when nobody moves.
 
 # Examples
 ```jldoctest
@@ -200,8 +229,9 @@ tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 
 # See also
 - [`Branching`](@ref): the distribution type.
-- [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching): the type
-  with `groups`.
+- [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching) and
+  [`MovingBranching`](@ref ComposedDistributions.MovingBranching): the types
+  with `groups` and with `moves`.
 - [`open_individuals`](@ref ComposedDistributions.open_individuals):
   individuals whose children are not fully seen.
 """
