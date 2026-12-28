@@ -183,7 +183,7 @@ public AbstractContext, NoPrior
 
 # The individuals of a branching tree whose children are not fully seen, the
 # tree variate, and the law of a tree observed to a horizon.
-public open_individuals, BranchingTree, TruncatedBranching
+public open_individuals, BranchingTree, TruncatedBranching, GroupedBranching
 
 # Summaries of observed branching trees: children per individual, the size and
 # fate of a tree, and the share of clusters above a size.

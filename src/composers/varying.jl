@@ -263,14 +263,17 @@ Build a [`Varying`](@ref) context-indexed leaf.
 value to a `UnivariateDistribution`) as a leaf that varies with the named
 `covariate`. The `reference` distribution gives the leaf its parameters
 and event names. It is never scored or drawn from. It defaults to `f(0.0)`,
-which suits a `:time` covariate. Pass one for a covariate that is not a number.
+which suits a `:time` covariate, or to `f(1)` for `covariate = :group`, the
+group of an individual in [`branching`](@ref). Pass one for a covariate that is
+not a number.
 
 # Arguments
 - `f`: map from a covariate value to a `UnivariateDistribution`.
 
 # Keyword Arguments
 - `covariate`: the [`Context`](@ref) field name to read (default `:time`).
-- `reference`: a distribution of the shape `f` gives (default `f(0.0)`).
+- `reference`: a distribution of the shape `f` gives (default `f(0.0)`, or
+  `f(1)` for `covariate = :group`).
 
 # Examples
 ```jldoctest
@@ -309,15 +312,27 @@ round(loglik(0.1); digits = 3)
 - [`Varying`](@ref): the leaf type.
 - [`instantiate`](@ref): resolve against a context.
 """
-function varying(f; covariate::Symbol = :time, reference = f(0.0))
+Base.@constprop :aggressive function varying(
+        f; covariate::Symbol = :time,
+        reference = covariate === :group ? f(1) : f(0.0)
+    )
     is_composable(reference) || throw(
         ArgumentError(
             "varying `reference` must be a distribution-like leaf; got " *
                 "$(typeof(reference))"
         )
     )
+    covariate === :group &&
+        return Varying(_GroupMap(f), covariate, reference)
     return Varying(f, covariate, reference)
 end
+# The map of a leaf that reads the group of an individual. Its type tells it
+# from other leaves, so that `branching` can settle the group alone and the type
+# of the result is known.
+struct _GroupMap{F}
+    f::F
+end
+(m::_GroupMap)(g) = m.f(g)
 
 @doc """
 

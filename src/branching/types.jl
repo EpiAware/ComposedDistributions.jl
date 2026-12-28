@@ -88,6 +88,8 @@ const _Offspring = Distributions.DiscreteUnivariateDistribution
 
     branching(offspring, course, child; seeds = nothing)
     branching(offspring, child; seeds = nothing)
+    branching(offspring, course, child; groups, start = 1, seeds = nothing)
+    branching(offspring, child; groups, start = 1, seeds = nothing)
 
 Build a [`Branching`](@ref) distribution over branching trees.
 
@@ -134,18 +136,35 @@ arrived by `obs_time`.
 A draw with a gap law needs a budget (`max_time`, `max_individuals` or
 `max_generations`), since arrivals do not stop on their own.
 
+With `groups`, each individual is in a group, such as an age band or a place.
+`groups[g, h]` is the expected number of potential children in group `g` of one
+individual in group `h`, so column `h` adds up to the mean number for group `h`.
+`offspring` is then a function that gives the offspring law from that mean, such
+as `Poisson` or `R -> NegativeBinomial(k, k / (k + R))`, and each potential
+child's group is drawn from the shares of its parent's column.
+A [`varying`](@ref) leaf reads the group's number through the covariate `group`:
+the individual's own in its `course`, and the parent's in `child`.
+Every individual of a drawn tree has a `group`, and `logpdf` averages over each
+one that is `missing`.
+The average over a parent's event not seen by `obs_time` is not available with
+groups.
+
 The composer is the tree law only.
 Right-censoring at an observation time is the tree record's `obs_time`, and
 `truncated(b; on = :birth, upper = T)` is the law of a tree observed to `T`.
 
 # Arguments
-- `offspring`: a discrete distribution of potential children per individual.
+- `offspring`: a discrete distribution of potential children per individual, or,
+  with `groups`, a function that gives one from its mean.
 - `course`: a composed tree, or a plain distribution, for an individual's
   course.
 - `child`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:birth`
   outcome, or a plain distribution of the time from the parent's birth.
 - `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
   gap between ancestor arrivals.
+- `groups`: a square matrix of the expected potential children in each group
+  (rows) of one individual of each group (columns).
+- `start`: the group of an ancestor, or the chance of each group.
 
 # Examples
 ```jldoctest
@@ -160,8 +179,28 @@ tree = rand(MersenneTwister(1), b)
 (true, true)
 ```
 
+Children and adults, whose delays differ:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+scale = [1.5, 2.0]
+outbreak = branching(
+    Poisson, varying(g -> Gamma(2.0, scale[g]); covariate = :group),
+    Gamma(2.0, 2.5); groups = [1.0 0.3; 0.4 0.7], start = 1
+)
+tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
+(tree.individuals[1].group, isfinite(logpdf(outbreak, tree)))
+
+# output
+
+(1, true)
+```
+
 # See also
 - [`Branching`](@ref): the distribution type.
+- [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching): the type
+  with `groups`.
 - [`open_individuals`](@ref ComposedDistributions.open_individuals):
   individuals whose children are not fully seen.
 """

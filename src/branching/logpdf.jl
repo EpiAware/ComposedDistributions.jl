@@ -31,20 +31,15 @@ A tree that contradicts itself is an error: a birth time that its child row
 does not give, an outcome the child does not have, or ancestors that `seeds`
 does not allow.
 
+When the law has groups, each individual has a `group`, and each one that is
+`missing` is averaged over.
+
 # See also
 - [`branching`](@ref)
 """
 function logpdf(b::Branching, record::NamedTuple)
     T = _score_type(typeof(b))
-    (; individuals, children, obs_time) = record
-    fitted = _fitted(individuals, children, obs_time)
-    fitted > 1 && throw(
-        ArgumentError(
-            "Enzyme cannot differentiate a fitted time in a branching " *
-                "tree with runtime activity on; turn it off, or, if the tree " *
-                "is data, build it outside the differentiated function"
-        )
-    )
+    fitted = _fitted_times(record)
     index = _tree_index(b, record)
     births = Val(_observed(record) === :births)
     # A tree with an average over an event not seen builds its own table, so
@@ -69,6 +64,20 @@ function logpdf(b::Branching, record::NamedTuple)
         _tree_logpdf(T, b, _data_table(b, record, index), index, births) :
         _tree_logpdf(T, b, _tree_table(b, record, index), index, births)
     return _score_term(T, score)
+end
+
+# Whether a time of a tree is being fitted.
+function _fitted_times(record)
+    (; individuals, children, obs_time) = record
+    fitted = _fitted(individuals, children, obs_time)
+    fitted > 1 && throw(
+        ArgumentError(
+            "Enzyme cannot differentiate a fitted time in a branching " *
+                "tree with runtime activity on; turn it off, or, if the tree " *
+                "is data, build it outside the differentiated function"
+        )
+    )
+    return fitted
 end
 
 # A tree read and checked once, as `group_records` keeps it.
@@ -157,7 +166,7 @@ end
 # to follow (see the Mooncake extension).
 _trees_as_data(trees) = trees
 
-function logpdf(b::Branching, records::RecordGroups)
+function logpdf(b::_TreeLaw, records::RecordGroups)
     isempty(records.groups) && return 0.0
     return _sum_tree_groups(b, records.groups)
 end

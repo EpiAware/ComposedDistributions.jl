@@ -400,6 +400,48 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 5.0], (Constant(infections_tree),)
     )
 
+    # Groups whose numbers, chances and delays are fitted, with a third of the
+    # individuals in a group that is not known.
+    mixed_law(θ) = branching(
+        R -> NegativeBinomial(θ[1], θ[1] / (θ[1] + R)),
+        varying(g -> Gamma(2.0, θ[2] * g); covariate = :group),
+        varying(g -> Gamma(2.0, θ[3] + g); covariate = :group);
+        groups = [θ[4] θ[5]; 0.4 0.7], start = [θ[6], 1 - θ[6]]
+    )
+    mixed_at = [0.8, 1.0, 2.0, 1.0, 0.3, 0.6]
+    mixed_tree = rand(Xoshiro(2), mixed_law(mixed_at); max_individuals = 15)
+    hidden_tree = merge(
+        mixed_tree, (
+            individuals = ComposedDistributions._DataTable(
+                [
+                    i % 3 == 0 ? merge(c, (group = missing,)) : c
+                        for (i, c) in enumerate(mixed_tree.individuals)
+                ]
+            ),
+        )
+    )
+    _push!(
+        "Branching with groups logpdf",
+        (θ, tree) -> logpdf(mixed_law(θ), tree), mixed_at,
+        (Constant(hidden_tree),)
+    )
+    _push!(
+        "Branching with groups read once logpdf, births",
+        (θ, groups) -> logpdf(mixed_law(θ), groups), mixed_at,
+        (
+            Constant(
+                group_records(
+                    mixed_law(mixed_at), [
+                        rand(
+                            Xoshiro(s), mixed_law(mixed_at);
+                            max_individuals = 12, observed = :births
+                        ) for s in 1:6
+                    ]
+                )
+            ),
+        )
+    )
+
     # Drawn outbreaks of several sizes, a case alone among them, read once with
     # `group_records` so that each score only does the law's arithmetic. A
     # compiled tape is replayed at other parameters, so the trees, being data,
@@ -1765,6 +1807,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     _push!(
         "Expected births of a lowered branching", births, [1.5, 4.0, 8.0, 3.0],
         ()
+    )
+
+    function grouped_births(θ)
+        b = branching(
+            Poisson, varying(g -> Gamma(2.0, θ[1] * g); covariate = :group),
+            Gamma(θ[2], 2.0); groups = [θ[3] θ[4]; 0.4 0.7]
+        )
+        ops = lower(b, Expectation; max_delay = 20)
+        y = ops.birth(
+            ones(eltype(θ), 2, 30); history = zeros(eltype(θ), 2, 1),
+            add = ops.seeds(30)
+        )
+        return sum(ops.course(y)[1, :])
+    end
+    _push!(
+        "Expected births of a branching with groups", grouped_births,
+        [1.0, 2.0, 1.0, 0.3], ()
     )
 
     # Contacts blocked when their parent isolates, which is an average over the

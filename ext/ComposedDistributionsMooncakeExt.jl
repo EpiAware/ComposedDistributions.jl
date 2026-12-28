@@ -41,6 +41,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     _peak,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _score_type,
     _settle, _data_term, _tree_index, _parent_events, _ParentEvents,
+    _TreeGroups, _tree_groups, _is_in, _parent, _in_order,
     _TreeTable, _TreeIndex, _ChildRows, _DataTable, _trees_as_data,
     _tree_size, _horizon, _course_group_size, _course_group_index,
     _course_group_record, _course_covariates,
@@ -133,6 +134,19 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_has_families), _TreeIndex,
+}
+# The groups of a tree's individuals are data.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_tree_groups), Any, Any, Any,
+}
+Mooncake.tangent_type(::Type{_TreeGroups}) = Mooncake.NoTangent
+for f in (_parent, _in_order)
+    Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+        typeof(f), _TreeGroups, Int,
+    }
+end
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_is_in), _TreeGroups, Int, Int,
 }
 # Where the panels past a time go only chooses where to look.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
