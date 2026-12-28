@@ -590,7 +590,7 @@ _seen_terms(::Tuple{}, ::Tuple{}, seen::Int, D, spent) = false
 @inline function _seen_terms(steps::Tuple, times::Tuple, seen::Int, D, spent)
     seen == 0 && return logccdf_ad_safe(first(steps), D - spent)
     t = first(times)
-    return logpdf_ad_safe(first(steps), t) + _seen_terms(
+    return logpdf(first(steps), t) + _seen_terms(
         Base.tail(steps), Base.tail(times), seen - 1, D, spent + t
     )
 end
@@ -1088,8 +1088,7 @@ end
     t isa Missing && _throw_average_order()
     return _seen_steps_then(
         f, T, Base.tail(steps), Base.tail(times), step - 1,
-        seen + _score_term(T, logpdf_ad_safe(first(steps), t)), spent + t,
-        args...
+        seen + _score_term(T, logpdf(first(steps), t)), spent + t, args...
     )
 end
 @inline function _seen_steps_then(
