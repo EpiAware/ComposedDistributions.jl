@@ -296,8 +296,8 @@ function _grouped_logpdf(
     return total
 end
 
-# The likelihoods of individual `i` and its descendants in each of the groups `lo`
-# to `hi`, over the largest, whose log is returned as a plain number.
+# The likelihoods of individual `i` and its descendants in each of the groups
+# `lo` to `hi`, over the largest, whose log is returned as a plain number.
 @noinline function _chances!(chances, scores, i, lo, hi)
     top = -Inf
     for g in lo:hi
@@ -311,7 +311,9 @@ end
     return top
 end
 # The log of the average of `chances` for a child of a parent in group `from`.
-@noinline function _log_chance(::Type{T}, chances, shares, from, lo, hi) where {T}
+@noinline function _log_chance(
+        ::Type{T}, chances, shares, from, lo, hi
+    ) where {T}
     total = zero(T)
     for g in lo:hi
         total += _score_term(T, shares[g, from] * chances[g])
