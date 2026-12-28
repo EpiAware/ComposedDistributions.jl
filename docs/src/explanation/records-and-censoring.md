@@ -50,6 +50,7 @@ A value on day 3 is in `[3, 4)` and not in `[2, 3)`.
 The observed events (exact or windowed) anchor the likelihood.
 Between two anchors, the steps act as one delay: when an intermediate event is missing, the steps on either side of it are convolved.
 A windowed anchor's time is integrated over its window, and the first anchor's time is taken as uniform on its window.
+A record whose time is integrated over scores `-Inf` once its log-likelihood is below about -700, as its density is then too small for a `Float64`.
 
 For a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) node, the observed outcome's delay links the origin to the outcome.
 For a `Resolve`, that delay is scaled by the outcome's branch probability.
