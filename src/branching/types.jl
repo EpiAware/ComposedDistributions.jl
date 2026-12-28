@@ -123,6 +123,8 @@ it, plus the chance that it never happens.
 It does so for one such event of a course that is a single delay, or a chain
 whose earlier steps were seen; two such events, an event after a step not seen,
 a race or split as the course, or an average inside another, are errors.
+A compiled ReverseDiff tape keeps the points of that average, so with one its
+gradient is right only near where the tape was recorded.
 Any other covariate is an error.
 
 Ancestors (individuals with no parent) arrive by `seeds`: one at time 0 by

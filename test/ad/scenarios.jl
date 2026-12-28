@@ -1066,6 +1066,96 @@ end
     end
 end
 
+@testitem "ReverseDiff compiled: steps whose range is fitted" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, Distributions, ForwardDiff, Random, ReverseDiff
+    using ComposedDistributions: group_records
+
+    other, onset = Gamma(2.0, 2.5), LogNormal(0.5, 0.6)
+    # Each with the numbers at which it can end after 3 days, and those at which
+    # it cannot. In the first, every step of the drawn trees is possible.
+    steps = (
+        shift = (θ -> Gamma(2.0, θ[1]) + θ[2], [1.2, 0.01], [1.2, 9.0]),
+        uniform = (θ -> Uniform(0.0, θ[1] * θ[2]), [1.2, 20.0], [1.2, 0.1]),
+        cut = (
+            θ -> truncated(Normal(3 * θ[1], 2.0); lower = θ[2]),
+            [1.2, 0.01], [1.2, 9.0],
+        ),
+        mixed_shifts = (
+            θ -> MixtureModel(
+                [Gamma(2.0, θ[1]) + θ[2], Gamma(3.0, θ[1]) + θ[2]], [0.4, 0.6]
+            ), [1.2, 0.01], [1.2, 9.0],
+        ),
+    )
+    race(L) = compete(:x => L, :y => other)
+    split(L) = resolve(:x => (L, 0.3), :y => (other, 0.7))
+    # The largest of some drawn trees.
+    drawn(law) = argmax(
+        tree -> length(tree.individuals),
+        [
+            rand(Xoshiro(i), law; max_time = 12.0, max_individuals = 10)
+                for i in 1:20
+        ]
+    )
+    alike(L, child) = branching(Poisson(1.5), L, child)
+    grouped(L) = branching(
+        Poisson, L, other; groups = [1.0 0.3; 0.4 0.7], start = [0.6, 0.4]
+    )
+    tree = drawn(alike(other, other))
+    trees = group_records(alike(other, other), [tree, tree])
+    raced = drawn(alike(other, compete(:birth => other, :stop => other)))
+    chained = drawn(alike(sequential(:on => other, :off => other), other))
+    in_groups = drawn(grouped(other))
+    hidden = merge(
+        in_groups, (
+            individuals = [
+                (; r..., group = missing) for r in in_groups.individuals
+            ],
+        )
+    )
+    won = (origin = 0.0, x = 3.0, y = missing)
+    scorers = (
+        step = L -> logpdf(
+            sequential(:a_b => L, :b_c => onset), (a_b = 3.0, b_c = 1.0)
+        ),
+        events = L -> logpdf(
+            sequential(:a_b => L, :b_c => onset), (a = 0.0, b = 3.0, c = 5.0)
+        ),
+        chosen = L -> logpdf(choose(:p => L, :q => other), 3.0; kind = :p),
+        chosen_record = L -> logpdf(
+            choose(:p => L, :q => other), (kind = :p, value = 3.0)
+        ),
+        race = L -> logpdf(race(L), won),
+        split = L -> logpdf(split(L), won),
+        any_of_race = L -> logpdf(race(L), 3.0),
+        any_of_split = L -> logpdf(split(L), 3.0),
+        time_in_race = L -> logpdf(outcome_time(race(L), :x), 3.0),
+        time_in_split = L -> logpdf(outcome_time(split(L), :x), 3.0),
+        course = L -> logpdf(alike(L, other), tree),
+        child = L -> logpdf(alike(other, L), tree),
+        read_once = L -> logpdf(alike(L, other), trees),
+        chained = L -> logpdf(
+            alike(sequential(:on => L, :off => other), other), chained
+        ),
+        raced_child = L -> logpdf(
+            alike(other, compete(:birth => L, :stop => other)), raced
+        ),
+        groups = L -> logpdf(grouped(L), hidden),
+    )
+    @testset "$score, $step" for score in keys(scorers), step in keys(steps)
+        law, possible, impossible = steps[step]
+        f(θ) = scorers[score](law(θ))
+        for (from, to) in ((possible, impossible), (impossible, possible))
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, from))
+            gradient = ReverseDiff.gradient!(zeros(2), tape, to)
+            @test all(isfinite, gradient)
+            f(to) == -Inf || @test gradient ≈ ForwardDiff.gradient(f, to)
+        end
+        @test isfinite(f(possible))
+    end
+end
+
 @testitem "ReverseDiff compiled: groups that become possible" tags = [
     :ad, :reversediff_compiled,
 ] begin
