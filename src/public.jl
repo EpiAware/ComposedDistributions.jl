@@ -143,13 +143,12 @@ public TestUtils
 # (`parameter_rows`/`reconstruct`).
 public flat_dimension, flatten, unflatten, reconstruct
 
-# The node-emission half of the single-table contract: the one
-# method a composer node or leaf (wrapper) type defines to control its own
-# `composed_to_table` rows, reporting the fixed, non-parameter structure it
-# carries. A row's `node` label is the type itself and a wrapped leaf's
-# layers are peeled through `get_dist`, so neither is asked of a downstream
-# type. `node_rebuild` (the round-trip half, `public` above alongside
-# `node_children`) is part of the node-extension contract.
+# What a composer node or leaf (wrapper) type defines to control its own
+# `composed_to_table` rows: the fixed, non-parameter structure it carries, and,
+# for a type whose parameters say how to build it, what its `node` label is. A
+# wrapped leaf's layers are peeled through `get_dist`. `node_rebuild` (the
+# round-trip half, `public` above alongside `node_children`) is part of the
+# node-extension contract.
 public node_attributes, node_kind
 
 # The labelled-draw reader DistributionsInference.jl uses to score a record:
