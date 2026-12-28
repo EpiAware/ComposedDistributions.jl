@@ -55,7 +55,8 @@ struct Compete{names, D <: Tuple} <: AbstractOneOf
     "Tuple of the cause-specific delay distributions."
     delays::D
 
-    function Compete{names}(delays::D) where {names, D <: Tuple}
+    function Compete{names}(given::Tuple) where {names}
+        delays = map(_as_leaf, given)
         length(names) >= 2 ||
             throw(ArgumentError("Compete needs at least two outcomes"))
         length(names) == length(delays) || throw(
@@ -85,7 +86,7 @@ struct Compete{names, D <: Tuple} <: AbstractOneOf
             )
         )
         _check_no_fixed_tie(map(_fixed_time, delays), names)
-        return new{names, D}(delays)
+        return new{names, typeof(delays)}(delays)
     end
 end
 
@@ -174,7 +175,7 @@ Base.@constprop :aggressive function Compete(outcomes::Pair...)
     # `Resolve`).
     names = map(o -> o.first, outcomes)
     delays = map(o -> o.second, outcomes)
-    all(is_composable, delays) || throw(
+    all(_is_leaf_value, delays) || throw(
         ArgumentError(
             "each racing-hazard outcome payload must be a bare delay " *
                 "distribution or composer subtree (no branch probability); " *

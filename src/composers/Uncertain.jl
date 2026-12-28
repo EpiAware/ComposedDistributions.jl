@@ -46,16 +46,13 @@
 # the `no_prior()` marker (free, no prior chosen yet). Shared by the
 # `Uncertain` constructor, `uncertain`'s keyword form and `_merge_leaf` so the
 # three accepted kinds cannot drift apart.
-# A prior is drawn and scored exactly as a leaf is, so it is admitted on the
-# same terms a leaf is (`is_composable`) rather than by subtyping. A
-# multivariate composer is excluded: a prior is over ONE scalar parameter, and
-# `is_composable` admits composer nodes as well as leaves.
+# A prior is over one number, so a distribution has to be univariate. A leaf
+# need not be a `Distribution`, so anything else has to have a `logpdf` at a
+# number: a formula, say, would otherwise pass for a prior and fail much later.
 function _is_spec_value(v)
-    return v isa Union{Pool, NoPrior} ||
-        (
-        is_composable(v) &&
-            !(v isa AbstractComposedDistribution{Multivariate})
-    )
+    v isa Union{Pool, NoPrior} && return true
+    v isa Distribution && return v isa Distribution{Univariate}
+    return is_composable(v) && hasmethod(logpdf, Tuple{typeof(v), Float64})
 end
 
 @doc raw"""
@@ -139,11 +136,10 @@ struct Uncertain{VS <: ValueSupport, L, S <: NamedTuple} <:
             )
             _is_spec_value(v) || throw(
                 ArgumentError(
-                    "the spec for $(repr(k)) must be a distribution-like " *
-                        "leaf (a distribution over the parameter), a " *
-                        "`pool(...)` spec (partial pooling across a group), " *
-                        "or `no_prior()` (free, no prior yet); got " *
-                        "$(typeof(v))"
+                    "the spec for $(repr(k)) must be a univariate " *
+                        "distribution (its prior, which may be `uncertain` " *
+                        "itself), `pool(...)` (partial pooling) or " *
+                        "`no_prior()` (free, no prior yet); got a $(typeof(v))"
                 )
             )
         end
@@ -213,6 +209,9 @@ using ComposedDistributions, Distributions
 u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
 rand(u)
 
+# A single number to estimate, as a leaf.
+uncertain(1.5; value = Normal(1.5, 0.5))
+
 # The positional family form: alpha uncertain, theta fixed at 1.0.
 uncertain(Gamma, LogNormal(log(2.0), 0.2), 1.0)
 
@@ -245,10 +244,10 @@ function uncertain(template; kwargs...)
         v isa Real || _is_spec_value(v) ||
             throw(
             ArgumentError(
-                "the value for $(repr(k)) must be a Real (a fixed value), " *
-                    "a distribution-like leaf (an uncertain parameter), a " *
-                    "`pool(...)` spec (partial pooling), or `no_prior()` " *
-                    "(free, no prior yet); got $(typeof(v))"
+                "the value for $(repr(k)) must be a number (a fixed value), " *
+                    "a univariate distribution (its prior, which may be " *
+                    "`uncertain` itself), `pool(...)` (partial pooling) or " *
+                    "`no_prior()` (free, no prior yet); got a $(typeof(v))"
             )
         )
     end
@@ -277,6 +276,9 @@ function uncertain(template; kwargs...)
     end
     return Uncertain(pinned, specs)
 end
+
+# A plain number is the fixed leaf at it, whose parameter is `value`.
+uncertain(x::Real; kwargs...) = uncertain(_as_leaf(x); kwargs...)
 
 # The positional family form: one argument per parameter, in the family's
 # constructor order. A `UnivariateDistribution` argument makes that positional

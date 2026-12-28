@@ -65,8 +65,9 @@ struct Choose{names, A <: Tuple, R} <:
     rules::R
 
     function Choose{names}(
-            alternatives::A, selector::Symbol, rules::R = nothing
-        ) where {names, A <: Tuple, R}
+            given::Tuple, selector::Symbol, rules::R = nothing
+        ) where {names, R}
+        alternatives = map(_as_leaf, given)
         N = length(names)
         N >= 2 ||
             throw(ArgumentError("Choose needs at least two alternatives"))
@@ -87,7 +88,9 @@ struct Choose{names, A <: Tuple, R} <:
             )
         )
         _check_rules(rules, N)
-        return new{names, A, R}(alternatives, selector, rules)
+        return new{names, typeof(alternatives), R}(
+            alternatives, selector, rules
+        )
     end
 end
 
