@@ -92,7 +92,7 @@ using ComposedDistributions, Distributions
 # output
 
 Sequential (2 steps)
-├─ onset: uncertain(Gamma(1.0, 1.0); alpha = LogNormal(0.7, 0.2))
+├─ onset: Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
 └─ admit: LogNormal(0.5, 0.4)
 ```
 

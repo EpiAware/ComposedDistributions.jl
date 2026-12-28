@@ -113,8 +113,19 @@ end
         :a => uncertain(truncated(Gamma(1.0, 1.0); upper = 9.0); alpha = prior),
         :b => uncertain(Gamma(1.0, 1.0); alpha = Normal(4.0, 0.1))
     )
-    # What is printed gives the same leaf back.
-    @test eval(Meta.parse(repr(nested))) == nested
+    # A leaf is printed as it is written here, and one that cannot be as a call
+    # to `uncertain`. Each gives the same leaf back.
+    printed = "Gamma(alpha ~ LogNormal(mu ~ Normal(2.0, 0.2), sigma = 0.1), " *
+        "theta = 3.0)"
+    @test repr(nested) == sprint(show, MIME("text/plain"), nested) == printed
+    tree = compose((onset = nested,))
+    @test occursin("onset: $printed", repr("text/plain", tree))
+    cut = truncated(nested; upper = 9.0)
+    @test startswith(repr(cut), "uncertain(truncated(Gamma(1.0, 3.0)")
+    for leaf in (nested, cut)
+        code = "@uncertain begin $(repr(leaf)) end"
+        @test eval(Meta.parse(code)) == leaf
+    end
 end
 
 @testitem "@uncertain: what it does not take is an error" begin

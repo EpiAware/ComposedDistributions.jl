@@ -162,10 +162,7 @@ uncertain(Gamma(2.0, 1.0);
 
 # output
 
-Uncertain distribution
-Parameters:
-  template = Gamma(2.0, 1.0)
-  specs    = (alpha = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))),)
+Gamma(alpha ~ pool(:district, LogNormal(mu ~ Normal(0.0, 1.0), sigma ~ truncated(Normal(0.0, 1.0), 0.0, nothing))), theta = 1.0)
 ```
 
 reading as: *`alpha` is partially pooled across the `:district` leaves — each
@@ -883,8 +880,8 @@ ComposedDistributions.validate_pool_groups(tree)
 # output
 
 Parallel (2 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
-└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
+├─ north: Gamma(alpha ~ pool(:region, Beta(2.0, 3.0)), theta = 1.0)
+└─ south: Gamma(alpha ~ pool(:region, Beta(2.0, 3.0)), theta = 1.0)
 ```
 
 # See also

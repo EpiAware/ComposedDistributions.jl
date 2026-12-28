@@ -224,10 +224,7 @@ uncertain(Gamma(2.0, 1.0);
 
 # output
 
-Uncertain distribution
-Parameters:
-  template = Gamma(2.0, 1.0)
-  specs    = (alpha = uncertain(LogNormal(0.6931471805599453, 0.2); mu = Normal(0.6931471805599453, 0.1)),)
+Gamma(alpha ~ LogNormal(mu ~ Normal(0.6931471805599453, 0.1), sigma = 0.2), theta = 1.0)
 ```
 
 # See also
@@ -293,7 +290,7 @@ uncertain(x::Real; kwargs...) = uncertain(_as_leaf(x); kwargs...)
 # default instance stands in for the uncertain parameters, whose specs drive the
 # draws.
 function uncertain(::Type{D}, args...; named...) where {D}
-    probe = _try_or(D, nothing)
+    probe = _family_default(D)
     probe === nothing && throw(
         ArgumentError(
             "$(D) has no default template; pass a concrete template " *
@@ -324,6 +321,13 @@ function uncertain(::Type{D}, args...; named...) where {D}
     return uncertain(probe; (p => given[p] for p in pnames)...)
 end
 _is_named_spec(x) = x isa Pair{Symbol}
+function _family_default(D)
+    try
+        return D()
+    catch
+        return nothing
+    end
+end
 @noinline function _throw_not_a_parameter(D, name, pnames)
     throw(
         ArgumentError(
@@ -378,31 +382,6 @@ _start_value(::NoPrior) = throw(
             "and use `uncertain(leaf; name = no_prior())`"
     )
 )
-
-function uncertain(::Type{D}; kwargs...) where {D}
-    probe = try
-        D()
-    catch
-        throw(
-            ArgumentError(
-                "$(D) has no default template; pass a concrete template " *
-                    "instead, e.g. uncertain($(nameof(D))(...); ...)"
-            )
-        )
-    end
-    nt = values(kwargs)
-    pnames = leaf_param_names(probe)
-    for n in pnames
-        haskey(nt, n) || throw(
-            ArgumentError(
-                "uncertain($(nameof(D)); ...) needs every parameter " *
-                    "given explicitly; missing $(repr(n)) (expected " *
-                    "$(collect(pnames)))"
-            )
-        )
-    end
-    return uncertain(probe; kwargs...)
-end
 
 # --- uncertain(tree, ...): the promotion verb over an existing tree ---------
 #
@@ -716,16 +695,34 @@ end
 
 @doc """
 
-Print an [`Uncertain`](@ref) leaf as its constructor form: the template and
-the `name = spec` pairs.
+Print an [`Uncertain`](@ref) leaf as it is written in [`@uncertain`](@ref),
+`Gamma(alpha ~ prior, theta = 1.0)`.
 
-See also: [`uncertain`](@ref)
+One that cannot be written so, such as a truncated delay, is printed as a call to
+[`uncertain`](@ref), whose template holds a stand-in for each unknown value.
 """
 function Base.show(io::IO, d::Uncertain)
+    family = Base.typename(typeof(d.template)).wrapper
+    if free_leaf(d.template) === d.template && isbits(params(d.template)) &&
+            leaf_param_names(_family_default(family)) ===
+            leaf_param_names(d.template)
+        print(io, nameof(family), "(")
+        named = zip(leaf_param_names(d.template), params(d.template))
+        for (i, (name, value)) in enumerate(named)
+            i > 1 && print(io, ", ")
+            print(io, name)
+            haskey(d.specs, name) ? print(io, " ~ ", d.specs[name]) :
+                print(io, " = ", value)
+        end
+        print(io, ")")
+        return nothing
+    end
     specs = join(("$(k) = $(v)" for (k, v) in pairs(d.specs)), ", ")
     print(io, "uncertain(", _leaf_label(d.template), "; ", specs, ")")
     return nothing
 end
+
+Base.show(io::IO, ::MIME"text/plain", d::Uncertain) = show(io, d)
 
 # Structural equality/hash (the composers' equality.jl loads before this type
 # exists, so the methods live here): same template, same specs.

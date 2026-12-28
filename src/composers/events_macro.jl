@@ -139,7 +139,7 @@ end
 # output
 
 Sequential (3 steps)
-├─ onset: uncertain(Gamma(1.0, 1.0); alpha = LogNormal(0.7, 0.2))
+├─ onset: Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
 ├─ admission: LogNormal(0.5, 0.4)
 └─ death_or_discharge: Resolve (2 outcomes)
    ├─ death (p = 0.3): Gamma(1.5, 1.0)
