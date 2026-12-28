@@ -65,7 +65,8 @@ EnzymeRules.inactive(::typeof(_time_at), args...) = nothing
 EnzymeRules.inactive(::typeof(_score_type), args...) = nothing
 
 # Whether any argument is being fitted. Enzyme passes one that holds no
-# parameter as constant, or with itself as its derivative.
+# parameter as constant, or with itself as its derivative. In forward mode it
+# does that with runtime activity off too, so the setting is not asked for.
 # In reverse mode a number read from constant data can still be `Active`, so it
 # is taken for data and its derivative is `NaN`: that goes nowhere if it is
 # data, and shows in the gradient if it is not.
@@ -160,15 +161,24 @@ function EnzymeRules.reverse(
         slopes, values::Annotation{<:Tuple}, plan::Annotation
     )
     values isa Const || dret isa Const || dret isa Type ||
-        _add_slopes!(values.dval, dret.val, slopes)
+        _add_slopes!(
+        values.dval, dret.val, slopes,
+        EnzymeRules.runtime_activity(config) ? values.val : map(_ -> (), slopes)
+    )
     return (nothing, nothing)
 end
-function _add_slopes!(back::Tuple{Vararg{AbstractVector}}, dy::Real, slopes)
-    foreach((b, slope) -> b .+= dy .* slope, back, slopes)
+# With runtime activity on, a vector that is its own derivative is constant, and
+# is the user's own.
+function _add_slopes!(
+        back::Tuple{Vararg{AbstractVector}}, dy::Real, slopes, constant
+    )
+    foreach(back, slopes, constant) do b, slope, c
+        b === c || (b .+= dy .* slope)
+    end
     return nothing
 end
 # One of these for each of a batch of derivatives.
-_add_slopes!(backs::Tuple{Vararg{Tuple}}, dys::Tuple, slopes) =
-    foreach((back, dy) -> _add_slopes!(back, dy, slopes), backs, dys)
+_add_slopes!(backs::Tuple{Vararg{Tuple}}, dys::Tuple, slopes, constant) =
+    foreach((back, dy) -> _add_slopes!(back, dy, slopes, constant), backs, dys)
 
 end
