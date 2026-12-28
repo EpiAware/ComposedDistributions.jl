@@ -1035,7 +1035,11 @@ end
             return false
         end
     end
-    @testset "$(scenario.name)" for scenario in ADFixtures.scenarios()
+    # A tape that keeps the points of an average is an error far away, which
+    # "averages over an event not seen" tests.
+    keeps_points = "Branching birth before an unseen onset logpdf"
+    far = filter(s -> s.name != keeps_points, ADFixtures.scenarios())
+    @testset "$(scenario.name)" for scenario in far
         data = map(c -> c.data, scenario.contexts)
         f = θ -> scenario.f(θ, data...)
         x = scenario.x
@@ -1051,16 +1055,11 @@ end
         gradients = [ForwardDiff.gradient(f, p) for p in points]
         @test all(g -> all(isfinite, g), gradients)
         @test any(g -> maximum(abs, g) > 1.0e-12, gradients)
-        # The tape keeps the points at which it averages over the onset, as the
-        # child's function holds fitted numbers and cannot be run again. They
-        # are less exact far away where a density is infinite at its start.
-        steep = "Branching birth before an unseen onset logpdf"
-        rtol = scenario.name == steep ? 1.0e-4 : 1.0e-7
         for recorded in points
             tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
             for (p, gradient) in zip(points, gradients)
                 replayed = ReverseDiff.gradient!(zero(p), tape, p)
-                @test replayed ≈ gradient rtol = rtol
+                @test replayed ≈ gradient rtol = 1.0e-7
             end
         end
     end
@@ -1159,7 +1158,8 @@ end
 @testitem "ReverseDiff compiled: averages over an event not seen" tags = [
     :ad, :reversediff_compiled,
 ] begin
-    using ComposedDistributions, Distributions, ForwardDiff, ReverseDiff
+    using ADFixtures, ComposedDistributions, Distributions, ForwardDiff
+    using ReverseDiff
 
     # One infection by a case whose onset had not been seen by day 6.
     row(id, parent, birth_time, n_children) = (;
@@ -1207,6 +1207,37 @@ end
     @test replayed(starts, [2.0, 9.0], [2.2, 9.0]) ≈
         ForwardDiff.gradient(starts, [2.2, 9.0]) rtol = 1.0e-6
     @test_throws "keeps the times" replayed(starts, [2.0, 9.0], [2.0, 8.0])
+
+    # The same far points with fitted numbers in the function and without. With
+    # them a replay is right or this error, and never a wrong gradient.
+    function scored(name)
+        scenario = only(s for s in ADFixtures.scenarios() if s.name == name)
+        data = map(c -> c.data, scenario.contexts)
+        return θ -> scenario.f(θ, data...)
+    end
+    onsets = ([1.5, 0.5], [1.9, 0.9], [3.0, 0.5], [1.5, 0.2])
+    again = scored("Branching birth before an unseen fitted onset logpdf")
+    kept = scored("Branching birth before an unseen onset logpdf")
+    function kept_or_refused(from, to)
+        try
+            return replayed(kept, from, to)
+        catch e
+            e isa ArgumentError && occursin("keeps the times", e.msg) ||
+                rethrow()
+            return nothing
+        end
+    end
+    refused = map(Iterators.product(onsets, onsets)) do (from, to)
+        point = [to; 1.3]
+        @test replayed(again, [from; 1.0], point) ≈
+            ForwardDiff.gradient(again, point) rtol = 1.0e-7
+        point = [to; 0.7; 1.2]
+        gradient = kept_or_refused([from; 0.2; 1.5], point)
+        gradient === nothing && return true
+        @test gradient ≈ ForwardDiff.gradient(kept, point) rtol = 1.0e-7
+        return false
+    end
+    @test sum(refused) == 5
 end
 
 @testitem "ReverseDiff compiled: groups that become possible" tags = [
