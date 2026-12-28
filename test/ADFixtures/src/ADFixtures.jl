@@ -1556,7 +1556,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     end
 
     seen_tree(θ) = sequential(
-        :onset_admit => Gamma(θ[1], θ[2]), :admit_death => LogNormal(θ[3], θ[4])
+        :onset_admit => Gamma(θ[1], θ[2]),
+        :admit_death => LogNormal(θ[3], θ[4])
     )
     seen_list = [
         (onset = 0.0, admit = d, death = d + 2.5, obs_time = 9.0)
