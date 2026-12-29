@@ -645,6 +645,9 @@ Each outcome is a name and a delay.
 The chance of each outcome follows from the delays, and so does the time to it.
 To give the chances instead use [`resolve`](@ref).
 
+An outcome can be a chain of delays, such as a move to intensive care and then the stay there: the first steps race, the winner decides which chain is entered, and the rest of that chain follows.
+For a race between whole chains, give the total time of each as one delay, as in `compete(:home => home, :out => convolved(icu, out))`.
+
 # Arguments
 - `outcomes`: two or more `name => delay` pairs, each giving the outcome
   name (a `Symbol`) and the delay to it if nothing else happened first.
@@ -676,6 +679,21 @@ map(p -> round(p; digits = 6), probs(node))
 # output
 
 (death = 0.5248, recover = 0.4752)
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+# A patient goes home, or first gets worse and is in intensive care for a time.
+stay = compete(
+    :home => Gamma(2.0, 2.5),
+    :worse => sequential(:icu => Gamma(2.0, 4.0), :discharge => Gamma(3.0, 2.0))
+)
+event_names(stay)
+
+# output
+
+(:origin, :home, :icu, :discharge)
 ```
 
 # See also
@@ -1150,6 +1168,7 @@ end
 # The time to the end of an outcome that is a chain, from its steps.
 _total_time(t) = t
 _total_time(steps::NamedTuple) = sum(values(steps))
+_total_time(steps::Tuple) = sum(steps; init = 0.0)
 
 _rand_outcome(c::Resolve) = _rand_outcome(default_rng(), c)
 
@@ -1188,16 +1207,17 @@ end
 # The same when an outcome is a chain, whose steps each have an event.
 function _chain_outcome_record(rng::AbstractRNG, c::AbstractOneOf)
     _check_outcomes(c)
-    _check_share_resolved(c)
+    c isa Resolve && _check_share_resolved(c)
     names = _flat_event_names(c)
     T = float(_one_of_record_eltype(c))
     times = Vector{Union{Missing, T}}(missing, length(names))
     times[1] = t = zero(T)
-    i = _sample_branch(rng, c.share)
-    d = c.delays[i]
-    steps = d isa Sequential ? d.components : (d,)
+    name, took = _rand_outcome(rng, _first_steps(c))
+    i = findfirst(==(name), component_names(c))
+    # The first step was drawn with the outcome.
+    steps = (nothing, _later_steps(c.delays[i])...)
     for (k, step) in zip(_outcome_blocks(typeof(c))[i], steps)
-        took = _is_no_event(step) ? missing : rand(rng, step)
+        step === nothing || (took = rand(rng, step))
         # The steps after one that does not happen do not either.
         took === missing && break
         t += took
@@ -1346,7 +1366,10 @@ an error.
 See also: `rand`, [`event_names`](@ref),
 [`reserved_record_fields`](@ref)
 """
-function logpdf(c::Resolve, x::NamedTuple)
+logpdf(c::Resolve, x::NamedTuple) = _one_of_record_logpdf(c, x)
+
+# Score one record of a one_of node, or a table of them.
+function _one_of_record_logpdf(c::AbstractOneOf, x::NamedTuple)
     Tables.istable(x) && return _one_of_columns_logpdf(c, x)
     haskey(x, :count) && return _counted_logpdf(c, x)
     _has_open_field(typeof(x)) && return _settled_logpdf(c, x)

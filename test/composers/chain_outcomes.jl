@@ -181,15 +181,16 @@ end
 @testitem "an outcome that is another tree is a clear error" setup = [
     ChainOutcomes,
 ] begin
-    chain = sequential(:icu => icu, :out => out)
-    race = compete(:home => home, :worse => chain)
-    record = (origin = 0.0, home = 1.0, icu = missing, out = missing)
+    fork = parallel(:a => icu, :b => out)
+    race = compete(:home => home, :worse => fork)
+    record = (origin = 0.0, home = 1.0, a = missing, b = missing)
     @test_throws ":worse of this `compete`" rand(race)
     @test_throws ":worse of this `compete`" logpdf(race, record)
     forked = resolve(
-        :home => home, :worse => parallel(:a => icu, :b => out);
-        share = (home = 0.5, worse = 0.5)
+        :home => home, :worse => fork; share = (home = 0.5, worse = 0.5)
     )
+    unset = uncertain(stay; share = no_prior())
+    @test_throws "no prior" rand(unset)
     @test_throws ":worse of this `resolve`" rand(forked)
     name, time = rand(Xoshiro(3), stay; outcome = true)
     @test time ≈ maximum(skipmissing(values(rand(Xoshiro(3), stay))))
