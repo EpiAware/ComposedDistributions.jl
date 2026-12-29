@@ -1966,7 +1966,13 @@ gradient is well-defined. The probabilities are recovered from any draw: a
 strict `update` from the stick coordinates (as read back from a chain)
 collapses the node to concrete probabilities summing to one (read them with
 `Distributions.probs`). `uncertain(tree)` (bare) marks the simplex
-`no_prior()` per `Resolve`, no prior chosen.
+`no_prior()` per `Resolve`, no prior chosen. Numbers fix them, by outcome or in
+order: `branch_probs = (death = 0.3, disch = 0.7)` or `[0.3, 0.7]`.
+
+The numbers of a [`pool`](@ref)'s population are under the pool's name, at the
+top: `update(tree, (district = (sigma = Exponential(0.1),),))`.
+A name at the top that is not a branch, a shared tag or a pool of the tree is
+an error.
 
 DistributionsInference.jl fits a tree and reads the fitted chain back as a
 NamedTuple that `update` takes.
@@ -2121,7 +2127,41 @@ function update end
 # composer subtype outside it with a live dispatch ambiguity between the table
 # arm and the leaf fallback; typing on the root covers every subtype.
 function update(d::AbstractComposedDistribution, params::NamedTuple)
+    unknown = _unknown_names(typeof(d), params)
+    isempty(unknown) || _throw_unknown_names(d, unknown)
     return _update(d, params, params, _merge_mode(params))
+end
+
+# The entries of an update that are for nothing in the tree. Those of a shared
+# leaf and of a pool are at the top, so nodes below cannot tell a wrong name.
+@generated function _unknown_names(
+        ::Type{T}, ::NamedTuple{K}
+    ) where {T <: AbstractComposedDistribution, K}
+    names = T isa DataType && !isempty(T.parameters) ? T.parameters[1] : ()
+    # A node that keeps its names elsewhere checks its own.
+    _is_name_tuple(names) || return ()
+    known = Set{Symbol}(names)
+    T <: AbstractOneOf && push!(known, :branch_probs)
+    _shared_names!(known, T)
+    return QuoteNode(filter(k -> !(k in known), K))
+end
+# The tags of shared leaves and the groups of pools, which types hold.
+function _shared_names!(names, T)
+    T isa DataType || return nothing
+    T <: Union{Shared, Pool} && push!(names, T.parameters[1])
+    foreach(P -> _shared_names!(names, P), T.parameters)
+    return nothing
+end
+@noinline function _throw_unknown_names(d, unknown)
+    known = Set{Symbol}()
+    _shared_names!(known, typeof(d))
+    names = join(repr.((component_names(d)..., sort!(collect(known))...)), ", ")
+    throw(
+        ArgumentError(
+            "update: $(join(repr.(unknown), ", ")) is not in this tree; its " *
+                "own names, shared tags and pools are $names"
+        )
+    )
 end
 
 function update(leaf, params::NamedTuple)
@@ -2327,7 +2367,7 @@ function _update_branch_probs(
         # uncertain.
         bp isa Union{Distributions.Dirichlet, NoPrior} &&
             return Resolve(names, delays, c.branch_probs, bp)
-        # A concrete `NamedTuple` pins the probabilities, exactly as a `Real`
+        # Concrete values pin the probabilities, exactly as a `Real`
         # value pins a leaf parameter in merge mode: set them from the supplied
         # values (collapsing any prior), reusing the strict-mode handling. This
         # is what makes `update(tree, composed_to_table(tree))` round-trip a
@@ -2335,13 +2375,13 @@ function _update_branch_probs(
         # tree has flipped the whole update into merge mode — the fixed node's
         # `branch_probs` come back as a per-outcome `NamedTuple` unrelated to
         # that leaf.
-        bp isa NamedTuple && return _update_branch_probs_strict(c, delays, bp)
+        bp isa _ProbValues && return _update_branch_probs_strict(c, delays, bp)
         throw(
             ArgumentError(
                 "update(Resolve, ...): a `branch_probs` update in merge " *
                     "mode must be a `Dirichlet` over the outcomes or " *
-                    "`no_prior()` (making the simplex uncertain) or a " *
-                    "per-outcome `NamedTuple` (pinning fixed probabilities); " *
+                    "`no_prior()` (making the simplex uncertain) or the " *
+                    "probability of each outcome (fixing them); " *
                     "got a $(typeof(bp))"
             )
         )
@@ -2351,24 +2391,24 @@ function _update_branch_probs(
         c.branch_probs, nothing
     )
     bp = params.branch_probs
-    bp isa NamedTuple || throw(
+    bp isa _ProbValues || throw(
         ArgumentError(
             "update(Resolve, ...): a strict `branch_probs` update must " *
-                "be a NamedTuple (stick coordinates for an uncertain node, " *
-                "or per-outcome probabilities for a fixed one); got a " *
+                "be the probability of each outcome, or the stick " *
+                "coordinates of an uncertain node by name; got a " *
                 "$(typeof(bp))"
         )
     )
     return _update_branch_probs_strict(c, delays, bp)
 end
 
-# Set the K probabilities from a concrete per-outcome (fixed node) or stick-
-# coordinate (uncertain node) `NamedTuple` and rebuild the node without a prior
-# (a concrete branch_probs collapses any uncertainty). Shared by the strict
-# path and the merge path's concrete-`NamedTuple` pin.
-function _update_branch_probs_strict(c::Resolve, delays, bp::NamedTuple)
-    probs = c.branch_prob_prior !== nothing ?
-        _reconstruct_branch_probs(c, bp) : _replace_branch_probs(c, bp)
+# Set the K probabilities from the value of each outcome, by name or in order,
+# or from the stick coordinates of an uncertain node, and rebuild the node
+# without a prior (a concrete branch_probs collapses any uncertainty). Shared by
+# the strict path and the merge path's concrete pin.
+const _ProbValues = Union{NamedTuple, Tuple, AbstractVector{<:Real}}
+function _update_branch_probs_strict(c::Resolve, delays, bp::_ProbValues)
+    probs = _given_branch_probs(c, bp)
     # `update` is user-facing, so enforce sum-to-one here: the inner `Resolve`
     # constructor deliberately skips it (a prior-sampled/readback weight set is
     # legitimately unnormalised, and `_one_of_logmix` handles it), so a
@@ -2380,8 +2420,28 @@ function _update_branch_probs_strict(c::Resolve, delays, bp::NamedTuple)
     return Resolve(component_names(c), delays, probs, nothing)
 end
 
-# Replace the K probabilities from concrete per-outcome values (a fixed node,
-# keyed by outcome name).
+# An update of an uncertain node by name can be of its coordinates, and not of
+# its outcomes.
+_given_branch_probs(c::Resolve, bp) = _replace_branch_probs(c, bp)
+function _given_branch_probs(c::Resolve, bp::NamedTuple)
+    names = component_names(c)
+    c.branch_prob_prior === nothing || all(k -> k in names, keys(bp)) ||
+        return _reconstruct_branch_probs(c, bp)
+    return _replace_branch_probs(c, bp)
+end
+
+# Replace the K probabilities from concrete per-outcome values, keyed by outcome
+# name or in order.
+function _replace_branch_probs(c::Resolve, bp)
+    names = component_names(c)
+    length(bp) == length(names) || throw(
+        ArgumentError(
+            "update(Resolve, ...): `branch_probs` has $(length(bp)) values, " *
+                "and there are $(length(names)) outcomes, $(collect(names))"
+        )
+    )
+    return ntuple(i -> bp[i], length(names))
+end
 function _replace_branch_probs(c::Resolve, bp::NamedTuple)
     names = component_names(c)
     _check_update_keys(bp, names, Symbol("Resolve branch_probs"))
@@ -2454,7 +2514,7 @@ function _update(leaf, params::NamedTuple, shared, merge::Val)
     tag = shared_tag(leaf)
     if _is(merge)
         updates = tag === nothing ? params : get(shared, tag, NamedTuple())
-        return _merge_leaf(leaf, updates)
+        return _merge_leaf(_merge_pools(leaf, shared), updates)
     end
     leaf_params = tag === nothing ? params : _shared_entry(shared, tag, leaf)
     pnames = leaf_param_names(leaf)

@@ -193,3 +193,101 @@ end
     # clearly (not a bare, unhelpful MethodError).
     @test_throws ArgumentError update(tree, "not a table")
 end
+
+@testitem "update: a pool's own priors" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: update, pool, pool_group
+
+    member() = uncertain(Gamma(2.0, 1.0); alpha = pool(:district))
+    tree = compose((north = member(), east = member(), other = Gamma(1.0)))
+    # The rows of one number of the pool, `district.sigma`.
+    function pooled(tree, name)
+        t = composed_to_table(tree)
+        i = only(findall(t.edge .=== :district .&& t.param .=== name))
+        return t.prior[i], t.value[i]
+    end
+    narrow = update(tree, (; district = (; sigma = Exponential(0.1))))
+    @test pooled(narrow, :sigma)[1] == Exponential(0.1)
+    @test pooled(narrow, :mu) == pooled(tree, :mu)
+    # Beside the prior of another leaf, and through a tie.
+    both = update(
+        tree, (
+            district = (mu = Normal(1.0, 0.5),),
+            other = (alpha = Exponential(2.0),),
+        )
+    )
+    @test pooled(both, :mu)[1] == Normal(1.0, 0.5)
+    @test pooled(both, :sigma) == pooled(tree, :sigma)
+    @test ComposedDistributions.uncertain_specs(both.components[3]) ==
+        (alpha = Exponential(2.0),)
+    tied = compose((a = shared(:rate, member()), b = member()))
+    @test pooled(
+        update(tied, (; district = (; sigma = Exponential(0.1)))), :sigma
+    )[1] == Exponential(0.1)
+    # A number fixes it.
+    fixed = update(
+        tree, (; district = (mu = 0.3, sigma = Exponential(0.1)))
+    )
+    @test :mu ∉ composed_to_table(fixed).param[
+        composed_to_table(fixed).edge .=== :district,
+    ]
+    @test_throws "unexpected parameter :tau" update(
+        tree, (; district = (; tau = Exponential(0.1)))
+    )
+    # The table still gives back the tree it is of.
+    @test update(narrow, composed_to_table(narrow)) == narrow
+end
+
+@testitem "update: a name that is not in the tree" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: update, pool
+
+    tree = compose(
+        (
+            a = shared(:rate, Gamma(2.0, 1.0)), b = shared(:rate, Gamma(2.0)),
+            c = uncertain(Gamma(1.0); alpha = pool(:district)),
+        )
+    )
+    # A prior and a value both say so, and name what there is.
+    for given in ((; alpha = Exponential(1.0)), (; alpha = 1.0))
+        @test_throws ":nosuch is not in this tree" update(
+            tree, (; nosuch = given)
+        )
+    end
+    @test_throws ":a, :b, :c, :district, :rate" update(
+        tree, (; nosuch = (; alpha = Exponential(1.0)))
+    )
+    priors = (; rate = (; alpha = Exponential(1.0)))
+    unknown = @inferred ComposedDistributions._unknown_names(
+        typeof(tree), priors
+    )
+    @test unknown == ()
+end
+
+@testitem "update: branch probabilities as numbers" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: update, event, probs, no_prior
+
+    out = resolve(:death => (Gamma(2.0), 0.3), :disch => Gamma(1.0))
+    fixed = compose((a = Gamma(1.0), out = out))
+    prior = (; a = (; alpha = Exponential(1.0)))
+    free = update(fixed, (; out = (; branch_probs = no_prior())))
+    given = update(fixed, (; out = (; branch_probs = Dirichlet([2.0, 1.0]))))
+    for tree in (fixed, free, given),
+            values in ([0.4, 0.6], (0.4, 0.6), (disch = 0.6, death = 0.4))
+
+        new = event(
+            update(tree, merge(prior, (; out = (; branch_probs = values)))),
+            :out
+        )
+        @test probs(new) == (death = 0.4, disch = 0.6)
+        @test new.branch_prob_prior === nothing
+    end
+    # A draw of the coordinates still gives the probabilities.
+    drawn = merge(prior, (; out = (; branch_probs = (; stick_1 = 0.2))))
+    @test probs(event(update(free, drawn), :out)) == (death = 0.2, disch = 0.8)
+    wrong(v) = update(fixed, merge(prior, (; out = (; branch_probs = v))))
+    @test_throws "3 values, and there are 2 outcomes" wrong([0.2, 0.3, 0.5])
+    @test_throws "sum" wrong([0.2, 0.3])
+    @test_throws "the probability of each outcome" wrong("0.4")
+end
