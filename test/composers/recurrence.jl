@@ -234,7 +234,9 @@ end
     lowered(d) = lower(d, Expectation; max_delay = 20, cutoff = nothing)
     @inferred lowered(root)
     @inferred lowered(tree)
-    split = resolve(:worse => (chain, 0.3), :recover => recover)
+    split = resolve(
+        :worse => chain, :recover => recover; share = (; worse = 0.3)
+    )
     @inferred lowered(
         sequential(:onset => onset, :out => split, :after => Exponential(1.0))
     )
@@ -255,14 +257,16 @@ end
     @test kernel(ops.x) ≈ after
 
     # A first step that may not happen races as one delay.
-    maybe = resolve(:yes => (first_step, 0.6), :no => (no_event(), 0.4))
+    maybe = resolve(
+        :yes => first_step, :no => no_event(); share = (; yes = 0.6)
+    )
     unsure = compete(:worse => maybe, :recover => recover)
     @test keys(expectation(unsure)) == (:worse, :recover)
     @test_throws "is a split" expectation(
         sequential(:onset => onset, :out => unsure)
     )
     nested = compete(
-        :worse => resolve(:a => (chain, 0.5), :b => (onset, 0.5)),
+        :worse => resolve(:a => chain, :b => onset; share = (; a = 0.5)),
         :recover => recover
     )
     @test_throws "a chain that starts with one" expectation(nested)
