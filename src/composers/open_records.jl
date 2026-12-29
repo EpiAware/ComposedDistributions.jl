@@ -1,5 +1,7 @@
 # What a record that is still open says about the outcome to come.
 
+const _HasRecords = Union{Sequential, Parallel, AbstractOneOf}
+
 @doc """
 
 The chance of each outcome for a person whose record is still open.
@@ -40,12 +42,13 @@ map(p -> round(p; digits = 3), probs(ward, patient))
 - `logpdf`: the score of the same record.
 - [`outcome_time`](@ref): the time to an outcome, for those it happens to.
 """
-function probs(tree::Union{Sequential, Parallel, AbstractOneOf}, record::NamedTuple)
-    Tables.istable(record) && return probs(tree, Tables.namedtupleiterator(record))
+function probs(tree::_HasRecords, record::NamedTuple)
+    Tables.istable(record) &&
+        return probs(tree, Tables.namedtupleiterator(record))
     path = _only_split(tree)
     return _open_probs(tree, _child_at(tree, path), path, record)
 end
-probs(tree::Union{Sequential, Parallel, AbstractOneOf}, records) =
+probs(tree::_HasRecords, records) =
     [probs(tree, record) for record in records]
 
 function _open_probs(tree, node, path, given)
@@ -97,7 +100,8 @@ _split_events(node) = Base.tail(_flat_event_names(node))
 # The outcome that was seen, by number, or `nothing`.
 function _seen_outcome(node, events, path, record)
     _check_outcomes(node)
-    slot = isempty(path) ? nothing : get(record, _join_value_path(path), nothing)
+    slot = isempty(path) ? nothing :
+        get(record, _join_value_path(path), nothing)
     given = slot isa NamedTuple ? slot : record
     was_seen(e) = any(
         k -> get(given, k, missing) !== missing,

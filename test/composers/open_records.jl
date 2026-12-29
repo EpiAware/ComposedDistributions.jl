@@ -29,7 +29,8 @@ end
     @test collect(probs(tree, steps)) ≈ collect(p)
     beside = parallel(:onset_test => admit, :stay => ward)
     tested = (
-        onset = 0.0, test = 2.0, death = missing, home = missing, obs_time = 9.0,
+        onset = 0.0, test = 2.0, death = missing, home = missing,
+        obs_time = 9.0,
     )
     @test collect(probs(beside, tested)) ≈ collect(p)
     # Not admitted yet, seen to its end, and with no end of follow-up.
@@ -51,7 +52,7 @@ end
             for _ in 1:200_000
     ]
     like = filter(draws) do x
-        1 <= x.admit < 2 && min(coalesce(x.death, Inf), coalesce(x.home, Inf)) > 6
+        1 <= x.admit < 2 && coalesce(x.death, x.home) > 6
     end
     died = count(x -> x.death !== missing, like) / length(like)
     @test probs(tree, daily).death ≈ died atol = 0.012
