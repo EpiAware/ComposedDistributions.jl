@@ -3118,8 +3118,15 @@ end
 
 # A single name: a dotted `Symbol` (`:a.b`) splits into its steps and descends;
 # a bare name is a single direct-child lookup.
-Base.@constprop :aggressive event(d, name::Symbol) =
-    _event_below(d, _split_edge(name))
+Base.@constprop :aggressive function event(d, name::Symbol)
+    # Only a name that is not a child's is split. Enzyme's forward mode fails on
+    # a tree of one family of steps when the splitting is compiled too.
+    _is_among(name, component_names(d)) && return _event_child(d, name)
+    return _event_below(d, _split_edge(name))
+end
+_is_among(name, ::Tuple{}) = false
+Base.@constprop :aggressive _is_among(name, names::Tuple) =
+    first(names) === name || _is_among(name, Base.tail(names))
 
 # Two or more names descend the tree one step per name.
 Base.@constprop :aggressive event(
