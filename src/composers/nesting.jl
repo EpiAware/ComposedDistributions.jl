@@ -252,7 +252,7 @@ _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 # the verbs that only edit the structure.
 _check_outcomes(c::AbstractOneOf) = _is_ending(c) || _throw_outcomes(c)
 @noinline function _throw_outcomes(c::Resolve)
-    k = findfirst(!_is_outcome_run, collect(c.delays))
+    k = something(findfirst(!_is_outcome_run, collect(c.delays)))
     throw(
         ArgumentError(
             "outcome $(repr(component_names(c)[k])) of this `resolve` is a " *
@@ -263,7 +263,7 @@ _check_outcomes(c::AbstractOneOf) = _is_ending(c) || _throw_outcomes(c)
     )
 end
 @noinline function _throw_outcomes(c::Compete)
-    k = findfirst(_is_composer_outcome, collect(c.delays))
+    k = something(findfirst(_is_composer_outcome, collect(c.delays)))
     throw(
         ArgumentError(
             "outcome $(repr(component_names(c)[k])) of this `compete` is a " *
