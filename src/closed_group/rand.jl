@@ -25,11 +25,12 @@ function Base.rand(rng::AbstractRNG, d::ClosedGroup; start, obs_time)
     laws, exits = d.course.components, values(d.exits)
     state = [_state_code(d, s.state) for s in start]
     group = Int[s.group for s in start]
+    types = _person_types(d.by_type, start)
     foreach(g -> _check_group(d, g), group)
     w = _GroupDraw(
         state, group, zeros(n), [_draw_stay(rng, laws, k) for k in state],
         [_draw_move(rng, d, g, 0.0) for g in group], fill(Inf, n, n),
-        fill(Inf, n), zeros(Int, n), fill(Inf, n), zeros(Int, n)
+        fill(Inf, n), zeros(Int, n), fill(Inf, n), zeros(Int, n), types
     )
     for i in 1:n
         state[i] == 0 && _draw_exit!(rng, w, exits, i, 0.0)
@@ -77,7 +78,7 @@ end
 # stay began and ends, when they would move, each pair's time to catch someone,
 # the earliest such time and its pair for each person who can be caught, and
 # when and by which exit each susceptible person would leave.
-struct _GroupDraw
+struct _GroupDraw{K}
     state::Vector{Int}
     group::Vector{Int}
     began::Vector{Float64}
@@ -88,6 +89,8 @@ struct _GroupDraw
     by::Vector{Int}
     exit_at::Vector{Float64}
     exit_by::Vector{Int}
+    "Each person's type with `by_type`, or `nothing`."
+    types::K
 end
 
 # How a draw's next event happens, besides `_MOVED` and `_OWN`.
@@ -115,7 +118,8 @@ end
 # The time at which `j` would catch `i`, given that they have not by `now`.
 function _pair_time(rng, w, d, i, j, now)
     (i != j && w.state[i] == 0 && w.state[j] == d.passing) || return Inf
-    g = d.groups[w.group[i], w.group[j]]
+    g = d.groups[w.group[i], w.group[j]] *
+        _break_value(_type_factor(d.by_type, w.types, j))
     iszero(g) && return Inf
     return _next_contact(rng, d.pair, w.began[j], now, g, d.by_date)
 end
