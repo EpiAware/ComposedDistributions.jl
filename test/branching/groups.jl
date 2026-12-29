@@ -58,8 +58,8 @@ end
 ] begin
     b = branching(
         R -> NegativeBinomial(0.5, 0.5 / (0.5 + R)),
-        varying(g -> Gamma(2.0, 1.0 * g); covariate = :group),
-        varying(g -> Gamma(2.0, 2.0 + g); covariate = :group);
+        [Gamma(2.0, 1.0), Gamma(2.0, 2.0)],
+        [Gamma(2.0, 3.0), Gamma(2.0, 4.0)];
         groups = [1.0 0.0; 0.4 0.7], start = [0.3, 0.7]
     )
     for observed in (:children, :births)
@@ -102,6 +102,66 @@ end
     end
 end
 
+@testitem "branching with groups: a law for each group" setup = [
+    Groups,
+] begin
+    using ComposedDistributions: event_names
+
+    negbin(k) = R -> NegativeBinomial(k, k / (k + R))
+    tree = drawn(outbreak, 5, 12)
+    births = drawn(outbreak, 5, 12; observed = :births)
+    same(a, b) = all(t -> logpdf(a, t) ≈ logpdf(b, t), (tree, births))
+    # One law, the same law twice, and a function of the mean are alike.
+    build(offspring, course, child; groups = K) =
+        branching(offspring, course, child; groups)
+    @test same(outbreak, build(Poisson, [onset, onset], [gt, gt]))
+    @test same(outbreak, build([Poisson, Poisson], onset, gt))
+    @test same(outbreak, build([Poisson(1.4), Poisson(1.0)], onset, gt))
+    # A law's column holds expected numbers or shares.
+    shares = K ./ sum(K; dims = 1)
+    of_shares = @inferred build(
+        [Poisson(1.4), Poisson(1.0)], onset, gt; groups = shares
+    )
+    @test same(outbreak, of_shares)
+    @test same(
+        build(negbin(0.5), onset, gt; groups = shares .* 1.2),
+        build(negbin(0.5)(1.2), onset, gt; groups = shares)
+    )
+
+    # A tree in one group follows that group's laws, whatever the other's.
+    alone = drawn(branching(negbin(0.5)(1.1), onset, gt), 4, 12)
+    slow = Gamma(3.0, 3.0)
+    for (own, other) in ((1, 2), (2, 1)), offspring in (
+                negbin(0.5)(1.1), Poisson(1.1),
+            )
+        laws = Vector{Any}(undef, 2)
+        laws[own], laws[other] = offspring, NegativeBinomial(3.0, 0.7)
+        pair(mine, theirs) = own == 1 ? [mine, theirs] : [theirs, mine]
+        b = branching(
+            identity.(laws), pair(onset, slow), pair(gt, slow);
+            groups = [1.0 0.0; 0.0 1.0], start = own
+        )
+        grouped = regroup(
+            merge(
+                alone, (
+                    individuals = [
+                        merge(c, (group = own,)) for c in alone.individuals
+                    ],
+                )
+            ), fill(own, length(alone.individuals))
+        )
+        @test logpdf(b, grouped) ≈
+            logpdf(branching(offspring, onset, gt), alone)
+        @test (@inferred logpdf(b, grouped)) isa Float64
+        # A tuple of laws is the same, with a type that is known.
+        from_tuple = @inferred branching(
+            Tuple(laws), pair(onset, slow), pair(gt, slow);
+            groups = [1.0 0.0; 0.0 1.0], start = own
+        )
+        @test logpdf(from_tuple, grouped) == logpdf(b, grouped)
+    end
+end
+
 @testitem "branching with groups: columns are the parents" setup = [
     Groups,
 ] begin
@@ -123,9 +183,8 @@ end
     Groups,
 ] begin
     delays = [Gamma(2.0, 1.0), Gamma(3.0, 1.5)]
-    pick(ds) = varying(g -> ds[g]; covariate = :group)
     b = branching(
-        Poisson, pick(delays), gt; groups = [1.2 0.0; 0.0 0.9],
+        Poisson, delays, gt; groups = [1.2 0.0; 0.0 0.9],
         start = [0.3, 0.7], seeds = [0.0, 1.0]
     )
     single(R, course) = branching(Poisson(R), course, gt)
@@ -202,11 +261,24 @@ end
     @test_throws "square matrix" build(groups = [1.0, 0.2])
     @test_throws "there are 2 groups" build(groups = K, start = 3)
     @test_throws "add up to one" build(groups = K, start = [0.5, 0.2])
-    @test_throws "laws of one type" branching(
-        Poisson, varying(
-            g -> g == 1 ? Gamma(2.0, 1.0) : LogNormal(1.0, 0.5);
-            covariate = :group
-        ), gt; groups = K
+    @test_throws "of one shape" branching(
+        Poisson, [Gamma(2.0, 1.0), LogNormal(1.0, 0.5)], gt; groups = K
+    )
+    @test_throws "2 groups and 3 laws in `child`" branching(
+        Poisson, onset, fill(gt, 3); groups = K
+    )
+    @test_throws "2 groups and 1 laws in `offspring`" branching(
+        [Poisson(1.0)], onset, gt; groups = K
+    )
+    unlike = "group 2 has on average 2.0 children by its law, and 1.5"
+    @test_throws unlike branching(
+        [Poisson(1.4), Poisson(2.0)], gt; groups = [1.0 1.0; 0.4 0.5]
+    )
+    @test_throws "needs a discrete distribution" branching(Poisson, gt)
+    @test_throws "needs `groups`" branching(Poisson(1.0), gt; start = 1)
+    @test_throws "covariate" branching(
+        Poisson, varying(g -> Gamma(2.0, 1.0 + g); covariate = :group), gt;
+        groups = K
     )
     tree = drawn(outbreak, 3, 5)
     n = length(tree.individuals)
@@ -237,8 +309,8 @@ end
     using CensoredDistributions, ComposableRecurrences
     using LoweredDistributions: Expectation, lower
     b = branching(
-        Poisson, varying(g -> Gamma(2.0, 1.0 * g); covariate = :group),
-        varying(g -> Gamma(2.0, 2.0 + g); covariate = :group);
+        Poisson, [Gamma(2.0, 1.0), Gamma(2.0, 2.0)],
+        [Gamma(2.0, 3.0), Gamma(2.0, 4.0)];
         groups = K, start = [0.7, 0.3], seeds = collect(0.05:0.1:0.95)
     )
     ops = lower(b, Expectation)
@@ -257,6 +329,17 @@ end
     end
     @test maximum(abs, cumsum(births; dims = 2) - cumsum(seen; dims = 2)) < 0.3
     @test maximum(abs, cumsum(onsets; dims = 2) - cumsum(ill; dims = 2)) < 0.3
+
+    # Laws of two families have the means of their functions.
+    fixed = branching(
+        [Poisson(1.4), NegativeBinomial(0.5, 1 / 3)],
+        [Gamma(2.0, 1.0), Gamma(2.0, 2.0)],
+        [Gamma(2.0, 3.0), Gamma(2.0, 4.0)];
+        groups = K, start = [0.7, 0.3], seeds = collect(0.05:0.1:0.95)
+    )
+    same = lower(fixed, Expectation)
+    @test same.birth(ones(2, n); history = zeros(2, 1), add = same.seeds(n)) ≈
+        births
 
     # With no difference between groups, the total is that of the law without.
     alike = branching(Poisson, onset, gt; groups = [0.9 0.2; 0.4 1.1])

@@ -143,14 +143,24 @@ A draw with a gap law needs a budget (`max_time`, `max_individuals` or
 `max_generations`), since arrivals do not stop on their own.
 
 With `groups`, each individual is in a group, such as an age band or a place.
-`groups[i, j]` is the expected number of potential children in group `i` of one
-individual in group `j`, as for the `coupling` of a ComposableRecurrences
-`Recurrence`, so column `j` adds up to the mean number for group `j`.
-`offspring` is then a function that gives the offspring law from that mean, such
-as `Poisson` or `R -> NegativeBinomial(k, k / (k + R))`, and each potential
-child's group is drawn from the shares of its parent's column.
-A [`varying`](@ref) leaf reads the group's number through the covariate `group`:
-the individual's own in its `course`, and the parent's in `child`.
+`groups[i, j]` is for the potential children in group `i` of one individual in
+group `j`, as for the `coupling` of a ComposableRecurrences `Recurrence`.
+Each potential child's group is drawn from the shares of its parent's column.
+`offspring`, `course` and `child` are each one law for every group, or a vector
+with a law for each: `offspring[j]` and `child[j]` are for a parent in group
+`j`, and `course[j]` for an individual in it.
+How many children a parent has comes from one of two places:
+
+- `offspring` is a function of the mean, such as `Poisson` or
+  `R -> NegativeBinomial(k, k / (k + R))`: column `j` of `groups` holds expected
+  numbers, and adds up to the mean for group `j`.
+- `offspring` is a distribution, or a vector of them: it has its own mean, and
+  each column of `groups` adds up to 1, or to that mean.
+
+The offspring laws can be of different families.
+Give them as a tuple when their parameters are fitted, so that the type of the
+result is known.
+A `course` or a `child` has the same shape and families in every group.
 Every individual of a drawn tree has a `group`, and `logpdf` averages over each
 one that is `missing`.
 The average over a parent's event not seen by `obs_time` is not available with
@@ -167,11 +177,13 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
   course.
 - `child`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:birth`
   outcome, or a plain distribution of the time from the parent's birth.
+  With `groups`, each of these three can be a vector with one for each group.
 - `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
   gap between ancestor arrivals.
-- `groups`: a square matrix of the expected potential children in each group
-  (rows) of one individual of each group (columns).
-- `start`: the group of an ancestor, or the chance of each group.
+- `groups`: a square matrix of how the potential children of one individual of
+  each group (columns) are spread over the groups (rows).
+- `start`: with `groups`, the group of an ancestor (default 1), or the chance of
+  each group.
 
 # Examples
 ```jldoctest
@@ -191,10 +203,9 @@ Children and adults, whose delays differ:
 ```jldoctest
 using ComposedDistributions, Distributions, Random
 
-scale = [1.5, 2.0]
 outbreak = branching(
-    Poisson, varying(g -> Gamma(2.0, scale[g]); covariate = :group),
-    Gamma(2.0, 2.5); groups = [1.0 0.3; 0.4 0.7], start = 1
+    Poisson, [Gamma(2.0, 1.5), Gamma(2.0, 2.0)], Gamma(2.0, 2.5);
+    groups = [1.0 0.3; 0.4 0.7], start = 1
 )
 tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 (tree.individuals[1].group, isfinite(logpdf(outbreak, tree)))
@@ -211,13 +222,36 @@ tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 - [`open_individuals`](@ref ComposedDistributions.open_individuals):
   individuals whose children are not fully seen.
 """
-function branching(offspring::_Offspring, course, child; seeds = nothing)
+function branching(
+        offspring, course, child; groups = nothing, start = nothing,
+        seeds = nothing
+    )
+    groups === nothing || return _grouped_branching(
+        _as_law_of_mean(offspring), course, child, seeds;
+        groups, start = something(start, 1)
+    )
+    start === nothing && offspring isa _Offspring || _throw_no_groups(start)
     return Branching(
         offspring, _as_leaf(course), _as_leaf(child), _check_seeds(seeds)
     )
 end
-function branching(offspring::_Offspring, child; seeds = nothing)
-    return branching(offspring, nothing, child; seeds)
+branching(offspring, child; keywords...) =
+    branching(offspring, nothing, child; keywords...)
+# A type, such as `Poisson`, is called by a function, so that what it gives is
+# inferred.
+_as_law_of_mean(::Type{T}) where {T} = R -> T(R)
+_as_law_of_mean(law) = law
+@noinline function _throw_no_groups(start)
+    start === nothing || throw(
+        ArgumentError("`start` is the group of an ancestor, and needs `groups`")
+    )
+    throw(
+        ArgumentError(
+            "`branching` needs a discrete distribution of the number of " *
+                "children. A function of their mean, or a vector of laws, " *
+                "goes with `groups`"
+        )
+    )
 end
 
 _check_seeds(::Nothing) = nothing

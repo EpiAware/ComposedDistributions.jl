@@ -404,8 +404,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # individuals in a group that is not known.
     mixed_law(θ) = branching(
         R -> NegativeBinomial(θ[1], θ[1] / (θ[1] + R)),
-        varying(g -> Gamma(2.0, θ[2] * g); covariate = :group),
-        varying(g -> Gamma(2.0, θ[3] + g); covariate = :group);
+        [Gamma(2.0, θ[2] * g) for g in 1:2],
+        [Gamma(2.0, θ[3] + g) for g in 1:2];
         groups = [θ[4] θ[5]; 0.4 0.7], start = [θ[6], 1 - θ[6]]
     )
     mixed_at = [0.8, 1.0, 2.0, 1.0, 0.3, 0.6]
@@ -452,15 +452,28 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ), [1.2, 0.5, 2.5, 0.3], ()
     )
 
+    # A law for each group: two families of offspring, and delays of their own.
+    _push!(
+        "Branching with groups, a law for each, logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                (
+                    NegativeBinomial(θ[1], θ[1] / (θ[1] + θ[2])),
+                    Poisson(θ[3]),
+                ), [Gamma(2.0, θ[4]), Gamma(2.0, 2.0)],
+                [Gamma(2.0, 2.5), Gamma(θ[5], 2.0)];
+                groups = [0.7 0.3; 0.3 0.7], start = [0.6, 0.4]
+            ), tree
+        ),
+        [0.8, 1.2, 0.9, 1.5, 2.0], (Constant(hidden_tree),)
+    )
     # The other numbers of the laws and the matrix are fixed.
     _push!(
         "Branching with groups, some fixed, logpdf",
         (θ, tree) -> logpdf(
             branching(
                 Poisson,
-                varying(
-                    g -> Gamma(2.0, g == 1 ? 1.5 : θ[1]); covariate = :group
-                ), Gamma(2.0, 2.5);
+                [Gamma(2.0, 1.5), Gamma(2.0, θ[1])], Gamma(2.0, 2.5);
                 groups = [1.0 θ[2]; 0.4 0.7], start = [0.6, 0.4]
             ), tree
         ),
@@ -2006,7 +2019,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     function grouped_births(θ)
         b = branching(
-            Poisson, varying(g -> Gamma(2.0, θ[1] * g); covariate = :group),
+            Poisson, [Gamma(2.0, θ[1] * g) for g in 1:2],
             Gamma(θ[2], 2.0); groups = reshape(θ[3:6], 2, 2)
         )
         ops = lower(b, Expectation; max_delay = 60)

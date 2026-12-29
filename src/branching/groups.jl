@@ -13,8 +13,8 @@ A [`Branching`](@ref) whose individuals are in groups, built with
 
 # Fields
 - `laws`: the law of an individual of each group.
-- `groups`: the expected number of potential children in each group (rows) of
-  one individual of each group (columns).
+- `groups`: how the potential children of one individual of each group (columns)
+  are spread over the groups (rows), as expected numbers or as shares.
 - `start`: the chance that an ancestor is in each group.
 
 # See also
@@ -24,7 +24,7 @@ struct GroupedBranching{L <: Branching, K, P} <:
     Distribution{BranchingTree, Continuous}
     "The law of an individual of each group."
     laws::Vector{L}
-    "The expected potential children by group (rows) and parent's (columns)."
+    "The potential children by group (rows) and their parent's (columns)."
     groups::Matrix{K}
     "The chance that an ancestor is in each group."
     start::Vector{P}
@@ -32,37 +32,90 @@ end
 
 const _TreeLaw = Union{Branching, GroupedBranching}
 
-# The context that settles what a tree reads of the group, and leaves the times
-# of the parent's events for later.
-struct _InGroup{C <: Context} <: AbstractContext
-    known::C
-end
-_InGroup(g::Int) = _InGroup(Context(; group = g))
-Base.getproperty(c::_InGroup, name::Symbol) =
-    getproperty(getfield(c, :known), name)
-_has_covariate(c::_InGroup, name::Symbol) =
-    _has_covariate(getfield(c, :known), name)
-_covariate(c::_InGroup, name::Symbol) = _covariate(getfield(c, :known), name)
-instantiate(d::Varying, ::_InGroup) = d
-instantiate(d::Varying{<:_GroupMap}, c::_InGroup) =
-    invoke(instantiate, Tuple{Varying, AbstractContext}, d, c)
-
-function branching(
-        offspring::Function, course, child; groups, start = 1, seeds = nothing
-    )
+# The offspring, course and child of `branching` are each for every group, or a
+# vector with one for each.
+function _grouped_branching(offspring, course, child, seeds; groups, start)
     K, ancestors = _check_groups(groups), _check_seeds(seeds)
-    course, child = _as_leaf(course), _as_leaf(child)
-    laws = map(axes(K, 2)) do g
-        ctx = _InGroup(g)
-        return Branching(
-            offspring(sum(@view K[:, g])), instantiate(course, ctx),
-            instantiate(child, ctx), ancestors
-        )
+    n = size(K, 1)
+    given = _for_each_group(offspring, n, "offspring")
+    counts = map(_group_numbers(given), given) do g, law
+        return _offspring_of_group(law, @view(K[:, g]), g)
     end
-    return GroupedBranching(
-        _of_one_type(laws), K, _check_start(start, size(K, 1))
-    )
+    laws = map(
+        _of_one_family(counts), collect(_for_each_group(course, n, "course")),
+        collect(_for_each_group(child, n, "child"))
+    ) do count, own, birth
+        return Branching(count, _as_leaf(own), _as_leaf(birth), ancestors)
+    end
+    return GroupedBranching(_of_one_type(laws), K, _check_start(start, n))
 end
+_for_each_group(law, n, name) = fill(law, n)
+function _for_each_group(laws::Union{AbstractVector, Tuple}, n, name)
+    length(laws) == n || throw(
+        ArgumentError(
+            "there are $n groups and $(length(laws)) laws in `$name`; give " *
+                "one, or one for each group"
+        )
+    )
+    return laws
+end
+# A tuple stays one, so that laws of different types keep them.
+_group_numbers(laws) = 1:length(laws)
+_group_numbers(::Tuple{Vararg{Any, N}}) where {N} = ntuple(identity, Val(N))
+
+# A function gives the law at a mean, which the column adds up to. A law has its
+# own mean, so the column says only which groups.
+_offspring_of_group(f, column, g) = f(sum(column))
+function _offspring_of_group(law::_Offspring, column, g)
+    total, own = _break_value(sum(column)), _break_value(mean(law))
+    isapprox(total, 1; rtol = 1.0e-8) ||
+        isapprox(total, own; rtol = 1.0e-8) || throw(
+        ArgumentError(
+            "group $g has on average $own children by its law, and $total by " *
+                "its column of `groups`; make each column add up to 1, or to " *
+                "the mean of the law"
+        )
+    )
+    return law
+end
+
+# Offspring laws of different families as one type: each group holds them all,
+# and which is its own.
+struct _OneOfFamilies{T <: Tuple} <:
+    Distributions.DiscreteUnivariateDistribution
+    laws::T
+    at::Int
+end
+_family_of(law) = Base.typename(typeof(law)).wrapper
+_of_one_family(laws::NTuple{N, L}) where {N, L} = collect(laws)
+_of_one_family(laws::Tuple) =
+    [_OneOfFamilies(laws, g) for g in eachindex(laws)]
+function _of_one_family(laws::AbstractVector)
+    isconcretetype(eltype(laws)) && return laws
+    allequal(Iterators.map(_family_of, laws)) && return laws
+    all_laws = Tuple(laws)
+    return [_OneOfFamilies(all_laws, g) for g in eachindex(laws)]
+end
+# `f(law, args...)` for the group's own law, one at a time so that its type is
+# known.
+@inline _own_law(f::F, laws::Tuple{Any}, at, args...) where {F} =
+    f(first(laws), args...)
+@inline _own_law(f::F, laws::Tuple, at, args...) where {F} =
+    at == 1 ? f(first(laws), args...) :
+    _own_law(f, Base.tail(laws), at - 1, args...)
+for f in (:mean, :minimum, :maximum)
+    @eval $f(d::_OneOfFamilies) = _own_law($f, d.laws, d.at)
+end
+for f in (:logpdf, :pdf, :cdf, :quantile)
+    @eval $f(d::_OneOfFamilies, x::Real) = _own_law($f, d.laws, d.at, x)
+end
+Base.rand(rng::AbstractRNG, d::_OneOfFamilies) =
+    _own_law((law, r) -> rand(r, law), d.laws, d.at, rng)
+_thinned_count_logweight(d::_OneOfFamilies, m::Int, p) =
+    _own_law(_thinned_count_logweight, d.laws, d.at, m, p)
+map_params(g::G, d::_OneOfFamilies) where {G} =
+    _OneOfFamilies(map(law -> map_params(g, law), d.laws), d.at)
+
 # A number fitted in one group only makes its law hold another type of number.
 function _of_one_type(laws)
     isconcretetype(eltype(laws)) && return laws
@@ -72,22 +125,13 @@ function _of_one_type(laws)
     alike = map(law -> map_params(as, law), laws)
     isconcretetype(eltype(alike)) || throw(
         ArgumentError(
-            "the groups of `branching` need laws of one type. Give the same " *
-                "family of distribution for every group, or a mixture of the " *
-                "families whose weights depend on the group"
+            "the groups of `branching` need a `course` and a `child` of one " *
+                "shape. Give each the same families of distribution in every " *
+                "group, or a mixture of the families whose weights differ"
         )
     )
     return alike
 end
-function branching(
-        offspring::Function, child; groups, start = 1, seeds = nothing
-    )
-    return branching(offspring, nothing, child; groups, start, seeds)
-end
-# A type, such as `Poisson`, is called by a function, so that what it gives is
-# inferred.
-branching(::Type{T}, trees...; keywords...) where {T <: _Offspring} =
-    branching(R -> T(R), trees...; keywords...)
 
 function _check_groups(K::AbstractMatrix{<:Real})
     n, m = size(K)
