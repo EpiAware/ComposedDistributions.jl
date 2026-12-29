@@ -687,6 +687,7 @@ function _child_row(index::_TreeIndex, i::Int, k::Int)
 end
 
 function _tree_index(b::Branching, tree)
+    _check_shows_births(b.child, tree)
     (; individuals, children, obs_time) = tree
     row_of = _rows_by_id([c.id for c in individuals])
     parents = Int[
@@ -1179,7 +1180,9 @@ function _family_cuts(
         ::Type{T}, b, table, index, births, k, e, spent, after
     ) where {T}
     cuts = Float64[]
-    if !_is_followed(index, k)
+    # A stay `during` which children are born is seen only up to the follow-up,
+    # whenever the event comes after it.
+    if !_is_followed(index, k) || b.child isa During
         _watch_points(T, after, ())
         return cuts
     end

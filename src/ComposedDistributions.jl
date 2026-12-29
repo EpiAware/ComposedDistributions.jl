@@ -132,7 +132,7 @@ export shared
 export from_event
 
 # A distribution over branching trees: offspring, course and child.
-export branching, Branching
+export branching, Branching, during
 
 # Parameter uncertainty: a leaf whose parameters are themselves distributions
 # (nestable). `rand` draws the marginal; `update(tree, params)` collapses an
@@ -314,6 +314,7 @@ include("branching/groups.jl")
 include("branching/sizes.jl")
 include("branching/moves.jl")
 include("branching/courses.jl")
+include("branching/during.jl")
 include("branching/rand.jl")
 include("branching/logpdf.jl")
 include("branching/truncated.jl")

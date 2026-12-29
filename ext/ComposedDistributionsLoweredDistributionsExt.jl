@@ -12,7 +12,7 @@ operators are built by the ComposableRecurrences extension.
 module ComposedDistributionsLoweredDistributionsExt
 
 using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
-    Choose, GroupedBranching, MovingBranching, Parallel, Sequential
+    Choose, During, GroupedBranching, MovingBranching, Parallel, Sequential
 using LoweredDistributions: LoweredDistributions, Expectation
 
 @doc raw"""
@@ -209,6 +209,12 @@ function LoweredDistributions.lower(
         b::Union{Branching, GroupedBranching, MovingBranching},
         ::Type{Expectation};
         max_delay = nothing, cutoff = 1.0e-3, width = 1
+    )
+    ComposedDistributions._law_of(b, 1).child isa During && throw(
+        ArgumentError(
+            "a child born `during` a step has no expected-value lowering; " *
+                "draw trees with `rand` and average them instead"
+        )
     )
     return ComposedDistributions._branching_expectation(
         b; max_delay, cutoff, width

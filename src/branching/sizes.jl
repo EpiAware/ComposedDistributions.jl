@@ -53,16 +53,16 @@ function _by_birth!(order, b::GroupedBranching, groups, individuals, index)
     )
     born = [_data_float(c.birth_time) for c in individuals]
     sort!(order; by = i -> born[i])
-    last = fill(NaN, length(b.laws))
+    latest = fill(NaN, length(b.laws))
     for i in order
-        last[groups[i]] == born[i] && index.parents[i] != 0 && throw(
+        latest[groups[i]] == born[i] && index.parents[i] != 0 && throw(
             ArgumentError(
                 "two births into group $(groups[i]) are at $(born[i]). With " *
                     "`sizes` which came first matters, so give times that " *
                     "differ"
             )
         )
-        last[groups[i]] = born[i]
+        latest[groups[i]] = born[i]
     end
     return order
 end

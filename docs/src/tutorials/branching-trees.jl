@@ -16,6 +16,7 @@
 # | potential children per individual | an offspring law, e.g. `Poisson` |
 # | an individual's own course | a composed tree, or a single delay |
 # | a child is born unless blocked first | `compete(:birth => delay, :blocked => blocker)` |
+# | a child is born only while its parent is in one step | `during(event)` |
 # | a child's timing read from its parent's course | a `varying` leaf on `parent_<event>` |
 # | ancestors arriving over time | `branching(...; seeds = gap_law)` |
 # | follow-up ends at a cut-off time | the tree record's `obs_time` |
@@ -156,6 +157,36 @@ length(ComposedDistributions.open_individuals(tree))
 # by `obs_time`.
 
 logpdf(b, tree)
+
+# ## Children during one step of a course
+#
+# In many epidemic models a person infects others at a constant rate while
+# infectious.
+# [`during`](@ref) says that: it names the event that starts the step, which
+# lasts until the next event.
+
+person = sequential(
+    :infectious => Gamma(2.0, 1.5), :recovered => Gamma(3.0, 1.6)
+)
+outbreak = branching(Poisson(2.0), person, during(:infectious))
+spread = rand(Xoshiro(4), outbreak; max_time = 15.0)
+logpdf(outbreak, spread)
+
+# Two people are infected on average over an average infectious period, so
+# someone infectious for twice as long infects twice as many on average.
+# With a delay such as `Gamma(2.0, 2.5)` in the place of `during(:infectious)`,
+# the number of infections and their times would not depend on when the person
+# was infectious.
+# Someone still infectious at `obs_time` counts for the days seen so far.
+#
+# The same law describes a yeast cell, which buds only while it is mature.
+
+yeast = sequential(:mature => Gamma(4.0, 0.5), :old => Gamma(8.0, 2.0))
+budding = branching(Poisson(9.0), yeast, during(:mature))
+length(rand(Xoshiro(1), budding; max_time = 6.0).individuals)
+
+# The cells above that divide in two need no `during`, as both daughters are
+# born at the end of the cycle.
 
 # ## Introductions over time
 #
