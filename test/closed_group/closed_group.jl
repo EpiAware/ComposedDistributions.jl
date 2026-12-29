@@ -628,10 +628,52 @@ end
         (f(θ + e) - f(θ - e)) / 2.0e-6
     end
     @test g ≈ fd rtol = 1.0e-5
+    @test all(!iszero, g)
     # map_params reaches the exits.
     twice = ComposedDistributions.map_params(x -> 2x, law(; exits))
     @test twice.exits.vaccinated == Exponential(16.0)
     @test twice.exits.left == Gamma(6.0, 4.0)
+end
+
+@testitem "closed_group: the names of exits are in the law's type" setup = [
+    ClosedGroupSetup,
+] begin
+    # Built as in a fit, with the laws' numbers given, so that the type of the
+    # law, and so the score, are known in advance.
+    one(θ, c) = closed_group(
+        Gamma(2.0, θ), c, during(:infectious);
+        exits = :vaccinated => Exponential(θ)
+    )
+    two(θ, c) = closed_group(
+        Gamma(2.0, θ), c, during(:infectious);
+        exits = (:vaccinated => Exponential(θ), :left => Gamma(3.0, θ))
+    )
+    named(θ, c) = closed_group(
+        Gamma(2.0, θ), c, during(:infectious);
+        exits = (; vaccinated = Exponential(θ), left = Gamma(3.0, θ))
+    )
+    none(θ, c) = closed_group(Gamma(2.0, θ), c, during(:infectious))
+    for build in (one, two, named, none)
+        d = @inferred build(2.0, course)
+        @test isconcretetype(typeof(d))
+    end
+    @test keys(two(2.0, course).exits) == (:vaccinated, :left)
+    @test named(2.0, course).exits == two(2.0, course).exits
+    one_group = [(; s..., group = 1) for s in start]
+    x = rand(
+        Xoshiro(3), two(8.0, course); start = one_group, obs_time = 12.0
+    )
+    @test any(e -> e.event in (:vaccinated, :left), x.events)
+    score(θ, c, x) = logpdf(two(θ, c), x)
+    @inferred score(8.0, course, x)
+    # A vector of pairs is the same law, though its names are only known when
+    # it runs.
+    listed = closed_group(
+        Gamma(2.0, 8.0), course, during(:infectious);
+        exits = [:vaccinated => Exponential(8.0), :left => Gamma(3.0, 8.0)]
+    )
+    @test listed.exits == two(8.0, course).exits
+    @test logpdf(listed, x) == score(8.0, course, x)
 end
 
 @testitem "closed_group: exits, clear errors" setup = [ClosedGroupSetup] begin

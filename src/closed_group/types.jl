@@ -263,7 +263,10 @@ group, are errors.
 - `by_date`: `(; breaks, multipliers)`, the factor on every pair rate by
   date, or `nothing` for none.
 - `exits`: the other ways out of susceptible, `event => law` pairs, or `()`
-  for none.
+  for none, or a named tuple of laws. For a fit, the names need to be in the
+  law's type: a named tuple, such as `(; vaccinated = Exponential(θ))`, always
+  puts them there, and pairs written in the call to `closed_group` do too, but
+  not pairs passed on through another function's keywords, or a vector.
 - `by_type`: `(; passes_on)`, the factor on the pair rate from a person of
   each type, or `nothing` for none.
 
@@ -307,7 +310,9 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
 - [`branching`](@ref): the same contact interval with an open group, as a
   branching process.
 """
-function closed_group(
+# The exits' names reach the law's type from a literal at the call through
+# constant propagation, which a body this size would otherwise not get.
+Base.@constprop :aggressive function closed_group(
         pair::UnivariateDistribution, course::Sequential, stay::During;
         returns::Bool = false, groups = nothing, moves = nothing,
         by_date = nothing, exits = (), by_type = nothing
@@ -426,13 +431,31 @@ _type_factor(::Nothing, types, j) = true
 _type_factor(d::_ByType, types, j) = d.passes_on[types[j]]
 
 # The exits as a named tuple of laws, by the names of their events, which are
-# not those of anything else in a history.
-_check_exits(x::Pair, course) = _check_exits((x,), course)
-_check_exits(x::NamedTuple, course) = _check_exits(collect(pairs(x)), course)
-function _check_exits(x, course)
-    x isa Union{Tuple, AbstractVector} && all(_is_exit, x) ||
+# not those of anything else in a history. The names are read from a tuple or
+# named tuple with `map`, so that they are part of the law's type; from a
+# vector they can only be values, so the law's type is not known in advance.
+Base.@constprop :aggressive _check_exits(x::Pair, course) =
+    _check_exits((x,), course)
+function _check_exits(x::NamedTuple, course)
+    all(l -> l isa UnivariateDistribution, values(x)) ||
         _throw_exits("got $(repr(x))")
+    _check_exit_names(keys(x), course)
+    return x
+end
+Base.@constprop :aggressive function _check_exits(x::Tuple, course)
+    all(_is_exit, x) || _throw_exits("got $(repr(x))")
+    names = map(first, x)
+    _check_exit_names(names, course)
+    return NamedTuple{names}(map(last, x))
+end
+function _check_exits(x::AbstractVector, course)
+    all(_is_exit, x) || _throw_exits("got $(repr(x))")
     names = Tuple(first.(x))
+    _check_exit_names(names, course)
+    return NamedTuple{names}(Tuple(last.(x)))
+end
+_check_exits(x, course) = _throw_exits("got $(repr(x))")
+function _check_exit_names(names, course)
     taken = (:susceptible, _BIRTH, :moved, _value_names(course)...)
     for name in names
         name in taken && _throw_exits(
@@ -441,7 +464,7 @@ function _check_exits(x, course)
         )
     end
     allunique(names) || _throw_exits("each exit has its own name; got $names")
-    return NamedTuple{names}(Tuple(last.(x)))
+    return nothing
 end
 _is_exit(p) = p isa Pair{Symbol} && p.second isa UnivariateDistribution
 @noinline _throw_exits(why) = throw(

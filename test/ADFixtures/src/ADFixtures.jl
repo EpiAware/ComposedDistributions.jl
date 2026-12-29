@@ -1053,17 +1053,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # A closed group in which every event is seen, scored by pairs: a contact
     # interval by time since infection, waning immunity, two groups that meet
-    # a little and moves, every number fitted.
+    # a little and moves, every number fitted: the contact law, each stay's
+    # law, every entry of the group matrix and both rates of moving.
     closed(θ) = ComposedDistributions.closed_group(
         Gamma(θ[1], θ[2]),
         sequential(
-            :infectious => Gamma(2.0, θ[3]), :recovered => Gamma(2.0, 1.5),
-            :waned => Gamma(2.0, θ[4])
+            :infectious => Gamma(θ[3], θ[4]),
+            :recovered => Gamma(θ[5], θ[6]),
+            :waned => Gamma(θ[7], θ[8])
         ), during(:infectious);
         returns = true,
-        groups = [1.0 θ[5]; 0.2 0.8], moves = [-θ[6] 0.1; θ[6] -0.1]
+        groups = [θ[9] θ[10]; θ[11] θ[12]],
+        moves = [-θ[13] θ[14]; θ[13] -θ[14]]
     )
-    closed_at = [2.0, 2.0, 1.0, 0.8, 0.3, 0.2]
+    closed_at = [
+        2.0, 2.0, 2.0, 1.0, 2.0, 1.5, 2.0, 0.8, 1.0, 0.3, 0.2, 0.8, 0.2, 0.1,
+    ]
     closed_start = [
         (state = i <= 2 ? :infectious : :susceptible, group = isodd(i) ? 1 : 2)
             for i in 1:8
@@ -1077,10 +1082,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (Constant(closed_history),)
     )
     # A fit with only some numbers unknown: the contact interval's scale and
-    # the rate of moving.
+    # the rate of moving out of the first group.
     _push!(
         "Closed group, some fixed, logpdf",
-        (θ, x) -> logpdf(closed([2.0, θ[1], 1.0, 0.8, 0.3, θ[2]]), x),
+        (θ, x) -> logpdf(
+            closed(
+                [
+                    2.0, θ[1], 2.0, 1.0, 2.0, 1.5, 2.0, 0.8, 1.0, 0.3, 0.2,
+                    0.8, θ[2], 0.1,
+                ]
+            ), x
+        ),
         [2.0, 0.2], (Constant(closed_history),)
     )
     # The same group with a factor on every pair rate by date, the factors
@@ -1104,11 +1116,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (m, x) -> logpdf(dated(m), x), dated_at, (Constant(dated_history),)
     )
     # The same group with two other ways out of susceptible, their laws
-    # fitted.
+    # fitted with the contact law and the infectious stay's.
     exiting(θ) = ComposedDistributions.closed_group(
-        Gamma(2.0, 2.0),
+        Gamma(θ[4], θ[5]),
         sequential(
-            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :infectious => Gamma(θ[6], 1.0), :recovered => Gamma(2.0, 1.5),
             :waned => Gamma(2.0, 0.8)
         ), during(:infectious);
         returns = true, groups = [1.0 0.3; 0.2 0.8],
@@ -1117,7 +1129,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             :vaccinated => Exponential(θ[1]), :left => Gamma(θ[2], θ[3]),
         )
     )
-    exiting_at = [8.0, 3.0, 2.0]
+    exiting_at = [8.0, 3.0, 2.0, 2.0, 2.0, 2.0]
     exiting_history = rand(
         Xoshiro(3), exiting(exiting_at); start = closed_start, obs_time = 12.0
     )
