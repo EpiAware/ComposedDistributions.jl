@@ -128,12 +128,13 @@ _close_window(o, D) = o
 function _close_window(o::_Window{<:Any, Nothing}, D::Real)
     return isinf(o.hi) ? _Window(o.lo, D) : o
 end
-# The windows after the first, each cut to where the events seen before and after
-# it leave a time for it, so that no nodes are spent on times with no chance. The
-# first keeps its length, which its own time is uniform on.
+# The windows after the first, each cut to where the events seen before and
+# after it leave a time for it, so that no nodes are spent on times with no
+# chance. The first keeps its length, which its own time is uniform on.
 function _cut_windows(obs::Tuple, steps::Tuple)
     all(_only_forward, steps) || return obs
-    return (first(obs), _cut_from(_earliest(first(obs), -Inf), Base.tail(obs))...)
+    before = _earliest(first(obs), -Inf)
+    return (first(obs), _cut_from(before, Base.tail(obs))...)
 end
 _only_forward(::NoEvent) = true
 _only_forward(step::AbstractOneOf) = all(_only_forward, step.delays)
