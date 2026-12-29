@@ -58,7 +58,8 @@ using ComposedDistributions, Distributions
 pathway = sequential(
     :onset_admit => Gamma(2.0, 1.0),
     :admit_outcome => resolve(
-        :death => (Gamma(3.0, 2.0), 0.2), :discharge => Gamma(4.0, 2.0)
+        :death => Gamma(3.0, 2.0), :discharge => Gamma(4.0, 2.0);
+        share = (; death = 0.2)
     )
 )
 mean(outcome_time(pathway, :death))

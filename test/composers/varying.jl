@@ -39,7 +39,7 @@ end
     laws = (
         leaf, truncated(leaf; upper = 5.0), censored(leaf; upper = 5.0),
         ComposedDistributions.shared(:tie, leaf),
-        resolve(:x => (leaf, 0.3), :y => fixed),
+        resolve(:x => leaf, :y => fixed; share = (; x = 0.3)),
         compete(:x => leaf, :y => fixed), compete(:x => fixed, :y => cut),
         truncated(chain; upper = 10.0),
     )
@@ -183,12 +183,14 @@ end
         Parallel((Gamma(1.0, 2.0), Gamma(3.0, 2.0)), (:a, :b))
 
     # A Resolve node: its varying delays resolve, branch probs preserved.
-    res = resolve(:death => (v(1.5), 0.3), :disch => Gamma(2.0, 1.5))
+    res = resolve(
+        :death => v(1.5), :disch => Gamma(2.0, 1.5); share = (; death = 0.3)
+    )
     rres = instantiate(res; time = 10.0)
     @test rres isa ComposedDistributions.Resolve
     @test rres == resolve(
-        :death => (Gamma(1.5, 2.0), 0.3),
-        :disch => Gamma(2.0, 1.5)
+        :death => Gamma(1.5, 2.0), :disch => Gamma(2.0, 1.5);
+        share = (; death = 0.3)
     )
 
     # A Choose node: the selected alternative resolves.
@@ -227,8 +229,8 @@ end
     # It sees a Varying nested inside a one_of node.
     @test has_varying(
         resolve(
-            :death => (varying(t -> Gamma(1.5, 1.0 + 0.1 * t)), 0.3),
-            :disch => Gamma(2.0, 1.5)
+            :death => varying(t -> Gamma(1.5, 1.0 + 0.1 * t)),
+            :disch => Gamma(2.0, 1.5); share = (; death = 0.3)
         )
     )
 end
@@ -262,14 +264,14 @@ end
 
     # A Varying leaf nested inside a Resolve outcome is still found.
     nested = resolve(
-        :death => (varying(t -> Gamma(1.5, 1.0 + 0.1 * t)), 0.3),
-        :disch => Gamma(2.0, 1.5)
+        :death => varying(t -> Gamma(1.5, 1.0 + 0.1 * t)),
+        :disch => Gamma(2.0, 1.5); share = (; death = 0.3)
     )
     @test required_covariates(nested) == Dict(:time => [:death])
 
     # A data-selected `Choose` reads its own `selector` covariate, labelled
     # with a `:selector` suffix (mirroring how `composed_to_table` labels a
-    # `Resolve`'s own `branch_probs` row), in addition to whatever its
+    # `Resolve`'s own `share` row), in addition to whatever its
     # alternatives read.
     ch = choose(:index => Gamma(2.0, 1.0), :sourced => Gamma(4.0, 1.5))
     @test required_covariates(ch) == Dict(:kind => [:selector])
@@ -402,27 +404,33 @@ end
     cfr(t) = 0.2 + 0.02 * t
     node = varying(
         t -> resolve(
-            :death => (Gamma(1.5, 1.0), cfr(t)),
-            :disch => Gamma(2.0, 1.5)
+            :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (; death = cfr(t))
         )
     )
 
     # The reference is the node at t = 0 (CFR 0.2, residual 0.8).
     @test node.reference == resolve(
-        :death => (Gamma(1.5, 1.0), 0.2),
-        :disch => Gamma(2.0, 1.5)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (; death = 0.2)
     )
 
     # Resolving at t = 10 gives the concrete Resolve with CFR 0.4.
     @test instantiate(node; time = 10.0) ==
-        resolve(:death => (Gamma(1.5, 1.0), 0.4), :disch => Gamma(2.0, 1.5))
+        resolve(
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (; death = 0.4)
+    )
 
     # It nests as a univariate child of a chain and resolves in place.
     chain = Sequential(Gamma(2.0, 1.0), node)
     @test instantiate(chain; time = 10.0) ==
         Sequential(
         Gamma(2.0, 1.0),
-        resolve(:death => (Gamma(1.5, 1.0), 0.4), :disch => Gamma(2.0, 1.5))
+        resolve(
+            :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (; death = 0.4)
+        )
     )
 end
 
@@ -498,8 +506,8 @@ end
 
     node_v = varying(
         t -> resolve(
-            :death => (Gamma(1.5, 1.0), 0.2 + 0.02 * t),
-            :disch => Gamma(2.0, 1.5)
+            :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (; death = 0.2 + 0.02 * t)
         )
     )
     ref_node = node_v.reference
@@ -528,8 +536,8 @@ end
 
     v_node = varying(
         t -> resolve(
-            :death => (Gamma(1.5, 1.0), 0.2 + 0.02 * t),
-            :disch => Gamma(2.0, 1.5)
+            :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (; death = 0.2 + 0.02 * t)
         )
     )
     bare_node = v_node.reference
@@ -564,16 +572,16 @@ end
     inner(t) = varying(s -> Gamma(1.5, 1.0 + 0.05 * s); covariate = :extra)
     outer = varying(
         t -> resolve(
-            :death => (inner(t), 0.2 + 0.02 * t),
-            :disch => Gamma(2.0, 1.5)
+            :death => inner(t), :disch => Gamma(2.0, 1.5);
+            share = (; death = 0.2 + 0.02 * t)
         )
     )
 
     ctx = with_covariates(Context(time = 10.0); extra = 4.0)
     resolved = instantiate(outer, ctx)
     @test resolved == resolve(
-        :death => (Gamma(1.5, 1.2), 0.4),
-        :disch => Gamma(2.0, 1.5)
+        :death => Gamma(1.5, 1.2), :disch => Gamma(2.0, 1.5);
+        share = (; death = 0.4)
     )
     @test !has_varying(resolved)
 end
@@ -606,7 +614,9 @@ end
     # `varying`, which already admits a univariate composer).
     swc = ComposedDistributions.threshold(
         :x, 10.0;
-        below = resolve(:a => (Gamma(1.0, 1.0), 0.5), :b => Gamma(2.0, 1.0)),
+        below = resolve(
+            :a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0); share = (; a = 0.5)
+        ),
         above = Gamma(3.0, 1.0)
     )
     @test instantiate(swc; x = 0.0) isa ComposedDistributions.Resolve
@@ -618,8 +628,12 @@ end
 
     v_leaf = varying(t -> Gamma(1.5, 1.0 + 0.05 * t))
     bare = v_leaf.reference
-    res_v = resolve(:death => (v_leaf, 0.3), :disch => Gamma(2.0, 1.5))
-    res_bare = resolve(:death => (bare, 0.3), :disch => Gamma(2.0, 1.5))
+    res_v = resolve(
+        :death => v_leaf, :disch => Gamma(2.0, 1.5); share = (; death = 0.3)
+    )
+    res_bare = resolve(
+        :death => bare, :disch => Gamma(2.0, 1.5); share = (; death = 0.3)
+    )
 
     # A `Varying` OUTCOME wrapping a plain leaf is a TERMINAL outcome occupying
     # one event slot, exactly as the bare reference is — not a composer outcome
@@ -660,13 +674,17 @@ end
 
     node_v = varying(
         t -> resolve(
-            :icu => (Gamma(1.5, 1.0), 0.4),
-            :ward => Gamma(2.0, 1.0)
+            :icu => Gamma(1.5, 1.0), :ward => Gamma(2.0, 1.0);
+            share = (; icu = 0.4)
         )
     )
     bare = node_v.reference
-    res_v = resolve(:admit => (node_v, 0.3), :disch => Gamma(2.0, 1.5))
-    res_bare = resolve(:admit => (bare, 0.3), :disch => Gamma(2.0, 1.5))
+    res_v = resolve(
+        :admit => node_v, :disch => Gamma(2.0, 1.5); share = (; admit = 0.3)
+    )
+    res_bare = resolve(
+        :admit => bare, :disch => Gamma(2.0, 1.5); share = (; admit = 0.3)
+    )
 
     # The composite side of the terminal/composer outcome split the
     # plain-leaf case above covers: a wrapped composite outcome is
@@ -740,7 +758,9 @@ end
         instantiate(tree, Context(time = 5.0, region = :south))
     @test missing_covariates(tree, (:region,)) == [:time]
     @test isempty(missing_covariates(tree, [:time, :region]))
-    @test resolve(:a => (Gamma(2.0, 1.0), 0.4), :b => no_event()).delays[2] ===
+    @test resolve(
+        :a => Gamma(2.0, 1.0), :b => no_event(); share = (; a = 0.4)
+    ).delays[2] ===
         no_event()
 end
 

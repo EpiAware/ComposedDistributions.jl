@@ -55,7 +55,9 @@ death = [d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies)]
 # The record's fields are the node's [`event_names`](@ref): the origin
 # `origin` (onset) and one field per outcome.
 
-model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => no_event())
+model_of(cfr, delay) = resolve(
+    :death => delay, :recover => no_event(); share = (; death = cfr)
+)
 event_names(model_of(true_cfr, true_delay))
 
 function records_at(T)
@@ -160,8 +162,8 @@ death_by_age = [
 
 function age_model_of(α, β, delay)
     return resolve(
-        :death => (delay, age -> cfr_at(age, α, β)), :recover => no_event();
-        covariate = :age
+        :death => delay, :recover => no_event();
+        share = (; death = age -> cfr_at(age, α, β)), covariate = :age
     )
 end
 node = age_model_of(true_α, true_β, true_delay)

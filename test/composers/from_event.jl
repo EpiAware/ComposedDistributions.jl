@@ -68,8 +68,9 @@ end
         (
             infection_onset = onset,
             outcome = resolve(
-                :death => (from_event(:onset, Gamma(2.0, 3.0)), 0.3),
-                :recover => (Gamma(3.0, 2.0), 0.7),
+                :death => from_event(:onset, Gamma(2.0, 3.0)),
+                :recover => Gamma(3.0, 2.0);
+                share = (death = 0.3, recover = 0.7)
             ),
         )
     )

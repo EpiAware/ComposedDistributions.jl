@@ -8,10 +8,8 @@
 # Implementation notes (the user-facing contract is the docstring below).
 # Every method returns a literal, so `all(is_composable, children)` folds to
 # `true` at compile time and the composer constructors on the `reconstruct`
-# gradient path keep no branch. Used both to validate a child and to
-# discriminate a one_of payload shape (`_is_prob_payload` in `Resolve.jl`),
-# so a duck-typed leaf gets the right `resolve` / `compete` error rather
-# than a misleading one.
+# gradient path keep no branch. It also decides whether an
+# outcome of `resolve` or `compete` is a delay.
 @doc """
 
 Whether a value is admissible as a composer child.

@@ -172,16 +172,14 @@ end
     # timing (the fixed-probability mixture).
     cfr = 0.3
     res = resolve(
-        :death => (Gamma(1.5, 1.0), cfr),
-        :disch => (Gamma(2.0, 1.5), 1 - cfr)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = cfr, disch = 1 - cfr)
     )
 
     # Both spellings; probs reads back the declared branch split.
     @test res == resolve(
-        (
-            death = (Gamma(1.5, 1.0), cfr),
-            disch = (Gamma(2.0, 1.5), 1 - cfr),
-        )
+        (death = Gamma(1.5, 1.0), disch = Gamma(2.0, 1.5));
+        share = (death = cfr, disch = 1 - cfr)
     )
     @test probs(res) == (death = 0.3, disch = 0.7)
     @test occurrence_probability(res) ≈ 1.0
@@ -213,9 +211,9 @@ end
 
     # prune drops an arm and renormalises the survivors proportionally.
     three = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.5),
-        :transfer => (Gamma(1.0, 1.0), 0.2)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5),
+        :transfer => Gamma(1.0, 1.0);
+        share = (death = 0.3, disch = 0.5, transfer = 0.2)
     )
     pruned = prune(three, :transfer)
     @test sum(values(probs(pruned))) ≈ 1.0
@@ -232,7 +230,7 @@ end
         (
             death = (alpha = 1.5, theta = 1.0),
             disch = (alpha = 2.0, theta = 1.5),
-            branch_probs = (death = 0.6, disch = 0.4),
+            share = (death = 0.6, disch = 0.4),
         )
     )
     @test probs(reweighted) == (death = 0.6, disch = 0.4)
@@ -307,8 +305,8 @@ end
     stack = sequential(
         :onset_admit => Gamma(2.0, 1.0),
         :admit_out => resolve(
-            :death => (Gamma(1.5, 1.0), 0.4),
-            :disch => Gamma(2.0, 1.5)
+            :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (; death = 0.4)
         )
     )
 
@@ -336,11 +334,11 @@ end
     @test var(total) ≈ var(stack) rtol = 0.06
 
     # composed_to_table descends into the nested Resolve (delay params plus the
-    # branch-probability rows).
+    # share rows).
     tbl = composed_to_table(stack)
     @test :onset_admit in tbl.edge
     @test Symbol("admit_out.death") in tbl.edge
-    @test Symbol("admit_out.branch_probs") in tbl.edge
+    @test Symbol("admit_out.share") in tbl.edge
 
     # update descends by path into the nested Resolve to replace a cause's
     # delay (prune of a Resolve arm is covered in the case-fatality scenario).
@@ -425,8 +423,8 @@ end
             branches = parallel(
                 :hosp => sequential(:admit_disch => LogNormal(0.6, 0.3)),
                 :fatal => resolve(
-                    :death => (Gamma(1.5, 1.0), 0.4),
-                    :disch => Gamma(2.0, 1.5)
+                    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+                    share = (; death = 0.4)
                 )
             ),
         )
@@ -450,7 +448,7 @@ end
     @test :incubation in edges
     @test Symbol("branches.hosp.admit_disch") in edges
     @test Symbol("branches.fatal.death") in edges
-    @test Symbol("branches.fatal.branch_probs") in edges
+    @test Symbol("branches.fatal.share") in edges
 
     # update node-replace keeps the shape and swaps the incubation leaf.
     edited = update(deep, :incubation => Gamma(3.0, 0.7))

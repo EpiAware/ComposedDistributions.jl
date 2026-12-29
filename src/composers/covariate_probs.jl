@@ -25,28 +25,11 @@ end
 
 _covariate_name(::_CovariateResolve{n, D, P, cov}) where {n, D, P, cov} = cov
 
-_has_callable_prob(payloads::Tuple) = any(_is_callable_payload, payloads)
-_is_callable_payload(p::Tuple{Any, Function}) = true
-_is_callable_payload(p) = false
-
-_payload_delay(payload::Tuple{Any, Any}) = _as_leaf(payload[1])
-_payload_delay(delay) = delay
-_payload_prob(payload::Tuple{Any, Any}) = payload[2]
-_payload_prob(delay) = nothing
-
-function _covariate_resolve(outcomes::Tuple, covariate::Symbol)
-    names = map(first, outcomes)
-    delays = map(o -> _payload_delay(o.second), outcomes)
-    probs = map(o -> _payload_prob(o.second), outcomes)
-    count(isnothing, probs) <= 1 || throw(
-        ArgumentError(
-            "only one outcome can leave its probability out, taking what " *
-                "the others leave; got $(count(isnothing, probs))"
-        )
-    )
+function _covariate_resolve(names::Tuple, covariate::Symbol, delays, share)
+    count(isnothing, share) <= 1 || _throw_no_share(names)
     # A plain node checks the names and the delays.
     Resolve(names, delays, map(_ -> 1 / length(names), names))
-    return _covariate_node(names, covariate, delays, probs)
+    return _covariate_node(names, covariate, delays, share)
 end
 
 # The plain node at covariate value `x`.
@@ -59,7 +42,7 @@ _prob_at(p, x) = p
 
 # Fill a residual outcome (a bare delay) with `1 - sum(others)`, or else scale
 # the probabilities to sum to one. The checks carry the same small tolerance
-# as the branch-probability bounds, so a saturated probability under AD (a
+# as the share bounds, so a saturated probability under AD (a
 # `Dual` of value one) is accepted.
 function _to_simplex(raw::Tuple)
     tol = 1.0e-6
@@ -94,7 +77,7 @@ function instantiate(c::_CovariateResolve, ctx::AbstractContext)
 end
 function _walk_covariates!(acc, c::_CovariateResolve, path)
     cov = _covariate_name(c)
-    push!(get!(acc, cov, Symbol[]), _join_path((path..., :branch_probs)))
+    push!(get!(acc, cov, Symbol[]), _join_path((path..., :share)))
     for (name, delay) in zip(component_names(c), c.delays)
         _is_no_event(delay) && continue
         _walk_covariates!(acc, delay, (path..., name))
@@ -134,13 +117,13 @@ function node_rebuild(c::_CovariateResolve, delays::Tuple)
     )
 end
 function node_attributes(c::_CovariateResolve)
-    return (; covariate = _covariate_name(c), branch_probs = c.probs)
+    return (; covariate = _covariate_name(c), share = c.probs)
 end
 function from_table(
         ::Type{<:_CovariateResolve}, names::Tuple, children::Tuple,
         attrs::NamedTuple
     )
-    return _covariate_node(names, attrs.covariate, children, attrs.branch_probs)
+    return _covariate_node(names, attrs.covariate, children, attrs.share)
 end
 function _walk_rows!(sink, seen, c::_CovariateResolve, path)
     edge = _join_path(path)

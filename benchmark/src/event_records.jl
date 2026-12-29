@@ -42,7 +42,9 @@ let
                 :onset_report => l,
                 :path => sequential(
                     :onset_admit => g,
-                    :admit_out => resolve(:death => (g, 0.3), :discharge => l)
+                    :admit_out => resolve(
+                        :death => g, :discharge => l; share = (; death = 0.3)
+                    )
                 )
             ),
             (

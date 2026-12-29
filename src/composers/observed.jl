@@ -248,7 +248,7 @@ function _log_happens_after(d::_OneOfTime{<:Resolve}, x::Real)
     logs = map(c.delays) do delay
         _is_no_event(delay) ? -Inf : _log_happens_after(delay, x)
     end
-    return _log_weighted_sum(c.branch_probs, logs)
+    return _log_weighted_sum(c.share, logs)
 end
 _log_happens_after(d::_OneOfTime, x::Real) = _log_happens_after(d.node, x)
 function _log_happens_after(d, x::Real)
@@ -430,7 +430,7 @@ function _with_drawn_priors(rng::AbstractRNG, d)
 end
 
 # One draw of a tree's uncertain parameters: each uncertain leaf (and each
-# uncertain branch-probability simplex) is replaced by a concrete draw. A tied
+# uncertain share simplex) is replaced by a concrete draw. A tied
 # leaf, and the population of a pool, is drawn once for every place it appears;
 # `memo` holds those by name.
 function _draw_concrete(rng::AbstractRNG, d::AbstractComposedDistribution, memo)
@@ -438,10 +438,10 @@ function _draw_concrete(rng::AbstractRNG, d::AbstractComposedDistribution, memo)
     return node_rebuild(d, map(draw, node_children(d)))
 end
 function _draw_concrete(rng::AbstractRNG, c::Resolve, memo)
-    _check_branch_probs_resolved(c)
+    _check_share_resolved(c)
     delays = map(x -> _draw_concrete(rng, x, memo), c.delays)
-    prior = c.branch_prob_prior
-    probs = prior === nothing ? c.branch_probs : Tuple(rand(rng, prior))
+    prior = c.share_prior
+    probs = prior === nothing ? c.share : Tuple(rand(rng, prior))
     return Resolve(component_names(c), delays, probs, nothing)
 end
 function _draw_concrete(rng::AbstractRNG, u::Uncertain, memo)

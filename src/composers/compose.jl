@@ -19,9 +19,9 @@ composers, not a new tree type.
 - Tables.jl AUTHORING table, with `name` and `dist` columns: a
   [`Parallel`](@ref) over the rows, the column-table equivalent of a flat
   `NamedTuple`. An optional `chain` column folds rows sharing a non-zero group
-  id into a [`Sequential`](@ref) branch, and an optional `compete`/`prob`
+  id into a [`Sequential`](@ref) branch, and an optional `compete`/`share`
   column pair folds rows sharing a non-zero `compete` id into a
-  [`Resolve`](@ref) node whose `prob` entries are the branch probabilities
+  [`Resolve`](@ref) node whose `share` entries are the branch probabilities
   (each in ``[0, 1]`` and summing to one per group). One row per branch, a
   whole distribution per `dist` cell: the shape for writing a tree by hand.
 - Tables.jl ROUND-TRIP table, with the `edge`/`param`/`node`/`role`/`value`
@@ -186,9 +186,9 @@ end
 # column-table equivalent of a flat NamedTuple of leaves. An optional `chain`
 # column groups consecutive rows that share a non-zero group id into one
 # Sequential branch, so a table can also express the nested chain a NamedTuple
-# encodes with a vector value. An optional `compete`/`prob` column pair folds
+# encodes with a vector value. An optional `compete`/`share` column pair folds
 # the rows sharing a non-zero `compete` group id into one `Resolve` node (the
-# `prob` entries its branch probabilities), so the table can also express a
+# `share` entries its branch probabilities), so the table can also express a
 # one_of-outcome set. The generic method accepts any Tables.jl source (a
 # column table is also matched by the NamedTuple method, which delegates here);
 # the `_compose_table` worker does the shared build.
@@ -206,7 +206,7 @@ end
 # a separate verb, and they are deliberately different because they do
 # different jobs:
 #
-#   - the AUTHORING table (`name`/`dist`, optional `chain`/`compete`/`prob`):
+#   - the AUTHORING table (`name`/`dist`, optional `chain`/`compete`/`share`):
 #     one row per branch, a whole distribution in the `dist` cell, the
 #     `chain`/`compete` ids a compact grouping notation. For writing a tree by
 #     hand or from a spreadsheet.
@@ -267,19 +267,19 @@ function _compose_table(table)
             "every `dist` entry must be a distribution-like leaf"
         )
     )
-    # A `prob` column only makes sense alongside `compete`, which marks the rows
+    # A `share` column only makes sense alongside `compete`, which marks the rows
     # the probabilities apply to; reject it alone rather than silently ignoring.
-    (:prob in names && !(:compete in names)) &&
+    (:share in names && !(:compete in names)) &&
         throw(
         ArgumentError(
-            "a `prob` column needs a `compete` column to mark its outcome set"
+            "a `share` column needs a `compete` column to mark its outcome set"
         )
     )
     if :compete in names
         return _compose_table_one_of(
             dists, row_names,
             Tables.getcolumn(cols, :compete),
-            :prob in names ? Tables.getcolumn(cols, :prob) : nothing,
+            :share in names ? Tables.getcolumn(cols, :share) : nothing,
             :chain in names ? Tables.getcolumn(cols, :chain) : nothing
         )
     end
@@ -295,12 +295,12 @@ function _compose_table(table)
 end
 
 # Fold the rows sharing a non-zero `compete` group id into one `Resolve` node
-# (its `prob` entries the branch probabilities); rows with a zero/`missing`
+# (its `share` entries the branch probabilities); rows with a zero/`missing`
 # `compete` id stay ordinary leaf branches (or, with a `chain` column, fold into
 # Sequential branches by chain id). Branches appear in first-seen order — the
 # row order of each group's first member — so the Parallel reads down the table,
 # named by that first row, mirroring `_compose_table_chained`.
-function _compose_table_one_of(dists, row_names, compete, prob, chain)
+function _compose_table_one_of(dists, row_names, compete, share, chain)
     all(g -> g === missing || g >= 0, compete) || throw(
         ArgumentError(
             "`compete` group ids must be non-negative or missing"
@@ -336,7 +336,7 @@ function _compose_table_one_of(dists, row_names, compete, prob, chain)
     branches = map(order) do key
         idx = members[key]
         if key[1] === :compete
-            _one_of_from_rows(dists, row_names, prob, idx, key[2])
+            _one_of_from_rows(dists, row_names, share, idx, key[2])
         elseif length(idx) == 1
             dists[idx[1]]
         else
@@ -348,26 +348,26 @@ function _compose_table_one_of(dists, row_names, compete, prob, chain)
     return Parallel(Tuple(branches), branch_names)
 end
 
-# Build one `Resolve` node from a compete group's rows: `name => (dist, prob)`
-# per row. The constructor validates the branch probabilities sum to one and lie
-# in `[0, 1]`; a missing `prob` in a compete row is an error (it is required).
-function _one_of_from_rows(dists, row_names, prob, idx, gid)
-    prob === nothing && throw(
+# Build one `Resolve` node from a compete group's rows, each with its share.
+function _one_of_from_rows(dists, row_names, share, idx, gid)
+    share === nothing && throw(
         ArgumentError(
-            "a `compete` group needs a `prob` column of branch probabilities"
+            "a `compete` group needs a `share` column"
         )
     )
     outcomes = map(idx) do i
-        p = prob[i]
-        p === missing && throw(
+        share[i] === missing && throw(
             ArgumentError(
                 "row $(row_names[i]) is in compete group $gid but has a " *
-                    "missing `prob`"
+                    "missing `share`"
             )
         )
-        Symbol(row_names[i]) => (dists[i], p)
+        Symbol(row_names[i]) => dists[i]
     end
-    return Resolve(outcomes...)
+    names = Tuple(map(first, outcomes))
+    return resolve(
+        outcomes...; share = NamedTuple{names}(Tuple(share[idx]))
+    )
 end
 
 # Group rows by the `chain` column: rows sharing a non-zero group id fold into

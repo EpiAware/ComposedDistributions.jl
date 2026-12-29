@@ -10,13 +10,13 @@
 _node_header(d::Sequential) = "Sequential ($(length(d.components)) steps)"
 _node_header(d::Parallel) = "Parallel ($(length(d.components)) branches)"
 function _node_header(c::Resolve)
-    prior = c.branch_prob_prior
+    prior = c.share_prior
     shown = prior === nothing ? "" : ", p ~ $(_prior_label(c))"
     return "Resolve ($(_n_branches(c)) outcomes$shown)"
 end
 # The prior of a `Resolve`'s probabilities, with two outcomes that of the first.
 function _prior_label(c::Resolve)
-    prior = c.branch_prob_prior
+    prior = c.share_prior
     prior isa Distributions.Dirichlet || return repr(prior)
     weights = Tuple(prior.alpha)
     length(weights) == 2 && return "Beta($(join(weights, ", ")))"
@@ -48,9 +48,9 @@ function _named_children(d::AbstractComposedDistribution)
 end
 
 function _named_children(c::Resolve)
-    names, known = component_names(c), c.branch_prob_prior === nothing
+    names, known = component_names(c), c.share_prior === nothing
     return ntuple(length(names)) do i
-        p = known ? "p = $(c.branch_probs[i])" :
+        p = known ? "p = $(c.share[i])" :
             i == 1 && length(names) == 2 ? "p" :
             length(names) == 2 ? "1 - p" : "p[$i]"
         (names[i], c.delays[i], p)
@@ -260,7 +260,7 @@ Nested, name-keyed parameters of a composed distribution.
 Returns a `NamedTuple` keyed by the node names, each value the `params` of that
 child (recursing into nested composers; a leaf delegates to its standard/
 extended `Distributions.params`). A `Resolve` node contributes a name-keyed
-NamedTuple of its outcomes plus a `branch_probs` entry. This nested form is for
+NamedTuple of its outcomes plus a `share` entry. This nested form is for
 prior introspection via [`composed_to_table`](@ref); a composed distribution
 reconstructs through [`compose`](@ref), not through `Distribution(params...)`.
 
@@ -290,32 +290,32 @@ function params(d::AbstractComposedDistribution)
 end
 
 # A racing-hazard node's nested params: each outcome name -> its delay's params.
-# There is no `branch_probs` entry (the winning probability is derived).
+# There is no `share` entry (the winning probability is derived).
 function _hazard_one_of_params(c::Compete)
     return NamedTuple{component_names(c)}(map(params, c.delays))
 end
 
 # A `Resolve` node's nested params: each outcome name -> its delay's params,
-# plus a `branch_probs` entry carrying the outcome probabilities (a fixed node)
+# plus a `share` entry carrying the outcome probabilities (a fixed node)
 # or the K-1 stick coordinates (an uncertain node), so the codec flattens the
 # same estimated representation the table lists.
 function _one_of_params(c::Resolve)
     outcome_vals = map(params, c.delays)
     outcomes = NamedTuple{component_names(c)}(outcome_vals)
-    return merge(outcomes, (; branch_probs = _branch_prob_params(c)))
+    return merge(outcomes, (; share = _share_params(c)))
 end
 
 # The nested-params entry for the branch probabilities: the raw probability
 # tuple for a fixed node, or the K-1 stick coordinates (keyed `:stick_k`) when
 # the node carries an attached `Dirichlet` or `no_prior()` marker, so
 # `flatten`/`unflatten` round-trip the estimated stick subset.
-_branch_prob_params(c::Resolve) = _branch_prob_params(c, c.branch_prob_prior)
-_branch_prob_params(c::Resolve, ::Nothing) = c.branch_probs
-function _branch_prob_params(
+_share_params(c::Resolve) = _share_params(c, c.share_prior)
+_share_params(c::Resolve, ::Nothing) = c.share
+function _share_params(
         c::Resolve,
         ::Union{Distributions.Dirichlet, NoPrior}
     )
-    v = _simplex_to_stick(collect(c.branch_probs))
+    v = _simplex_to_stick(collect(c.share))
     names = _stick_param_names(length(component_names(c)))
     return NamedTuple{names}(Tuple(v))
 end
@@ -1610,7 +1610,7 @@ point at the one set of param rows. So a node row and a `:param` row at the
 same object can
 legitimately disagree on `edge` — do not join the two by `edge` alone; join a
 leaf's node rows to its param rows by path prefix instead. A `Resolve`'s own
-`branch_probs` param rows are emitted after its children's rows (not
+`share` param rows are emitted after its children's rows (not
 immediately after its own node/attribute rows), so a node's rows are not
 generally contiguous in the table.
 
@@ -1718,7 +1718,7 @@ Tables.rows(d::AbstractComposedDistribution) = Tables.rows(composed_to_table(d))
 # `:root` which would collide with a depth-1 child actually called `root`). A
 # composer node emits its own `:node` row, then one `:attribute` row per
 # `node_attributes` entry, then recurses into its named children, then any of
-# its OWN param rows (a `Resolve`'s `branch_probs`, emitted last — see below).
+# its OWN param rows (a `Resolve`'s `share`, emitted last — see below).
 # A leaf emits one `:node`/`:attribute` row per `_leaf_layers` layer, then one
 # `:param` row per scalar free parameter. Hand-rolled recursion to stay
 # type-stable.
@@ -1748,7 +1748,7 @@ function _walk_rows!(sink, seen, d::Choose, path)
     return nothing
 end
 
-# A `Resolve`'s own `branch_probs` rows are emitted AFTER its children's rows
+# A `Resolve`'s own `share` rows are emitted AFTER its children's rows
 # (parity with the codec's type-level walk beats a tidy "node, then its own
 # rows" ordering — see `_walk_rows!`'s header comment). A `NoEvent` branch
 # gets its own `:node` row (so it is visible in `composed_to_table`) and then
@@ -1766,31 +1766,31 @@ function _walk_rows!(sink, seen, c::Resolve, path)
         end
         _walk_rows!(sink, seen, delay, child_path)
     end
-    bp_edge = _join_path((path..., :branch_probs))
-    _branch_prob_rows!(sink, c, bp_edge, c.branch_prob_prior)
+    bp_edge = _join_path((path..., :share))
+    _share_rows!(sink, c, bp_edge, c.share_prior)
     return nothing
 end
 
-# The branch-probability rows. A fixed node lists one informational row per
+# The share rows. A fixed node lists one informational row per
 # outcome probability (no attached prior, so it is not estimated). An uncertain
 # node (an attached `Dirichlet`, or the `no_prior()` marker) lists its K-1
 # stick coordinates instead: each a scalar estimated parameter `:stick_k` in
 # (0, 1) carrying its stick-breaking `Beta` prior (or `no_prior()`, unresolved),
 # so the codec flattens the simplex through the existing per-row scoring with
 # no special-casing.
-function _branch_prob_rows!(sink, c::Resolve, edge, ::Nothing)
-    sup = (zero(eltype(c.branch_probs)), one(eltype(c.branch_probs)))
+function _share_rows!(sink, c::Resolve, edge, ::Nothing)
+    sup = (zero(eltype(c.share)), one(eltype(c.share)))
     cnames = component_names(c)
-    for (k, p) in enumerate(c.branch_probs)
+    for (k, p) in enumerate(c.share)
         _push_param!(sink, edge, Symbol(cnames[k]), Resolve, p, sup, nothing)
     end
     return nothing
 end
 
-function _branch_prob_rows!(
+function _share_rows!(
         sink, c::Resolve, edge, prior::Distributions.Dirichlet
     )
-    v = _simplex_to_stick(collect(c.branch_probs))
+    v = _simplex_to_stick(collect(c.share))
     betas = _dirichlet_stick_betas(prior)
     names = _stick_param_names(length(component_names(c)))
     for k in eachindex(names)
@@ -1802,8 +1802,8 @@ end
 # The marker case: same stick-coordinate rows, but with no `Dirichlet` to
 # factor into per-stick `Beta`s, so every row's `prior` is the marker itself
 # (free, no prior chosen yet).
-function _branch_prob_rows!(sink, c::Resolve, edge, ::NoPrior)
-    v = _simplex_to_stick(collect(c.branch_probs))
+function _share_rows!(sink, c::Resolve, edge, ::NoPrior)
+    v = _simplex_to_stick(collect(c.share))
     names = _stick_param_names(length(component_names(c)))
     for k in eachindex(names)
         _push_param!(sink, edge, names[k], Resolve, v[k], (0.0, 1.0), NoPrior())
@@ -1812,7 +1812,7 @@ function _branch_prob_rows!(sink, c::Resolve, edge, ::NoPrior)
 end
 
 # A racing-hazard node emits only its outcome delays' parameter rows; there is
-# no branch-probability block (the winning probability is derived, not free).
+# no share block (the winning probability is derived, not free).
 function _walk_rows!(sink, seen, c::Compete, path)
     edge = _join_path(path)
     kind = node_kind(c)
@@ -1946,7 +1946,7 @@ For topology edits that change the tree shape, use [`prune`](@ref) or
 its parameters set from `params`, a nested NamedTuple mirroring the tree: a
 [`Sequential`](@ref)/[`Parallel`](@ref) is keyed by its edge names, a leaf by
 its parameter names (as in [`composed_to_table`](@ref)'s `param` column), and a
-[`Resolve`](@ref) by its outcome names plus an optional `branch_probs` entry. A
+[`Resolve`](@ref) by its outcome names plus an optional `share` entry. A
 censored leaf is transparent: supply only the inner delay's parameters and the
 censoring is carried through.
 
@@ -1964,15 +1964,15 @@ spelling of \"distribution in the slot = estimate, value = fix\"):
 - an **[`no_prior`](@ref)`()` marker** makes the parameter uncertain with no
   prior chosen yet. `uncertain(tree)` (bare) is the whole-tree escape hatch
   built on this: it marks every currently-fixed free parameter this way,
-  including a [`Resolve`](@ref)'s branch-probability simplex;
+  including a [`Resolve`](@ref)'s share simplex;
 - a **[`pool`](@ref) spec** makes the parameter partially pooled across the
   leaves that name the same group (also a partial update), e.g.
   `update(tree, (onset = (alpha = pool(:district),),))`.
 
-A [`Resolve`](@ref) node's `branch_probs` are a node-level parameter, not a
+A [`Resolve`](@ref) node's `share` are a node-level parameter, not a
 leaf: attach a simplex-valued `Distributions.Dirichlet` (or the
-[`no_prior`](@ref)`()` marker) at the `branch_probs` slot to make them
-uncertain, `update(node, (branch_probs = Dirichlet(ones(K)),))`. The
+[`no_prior`](@ref)`()` marker) at the `share` slot to make them
+uncertain, `update(node, (share = Dirichlet(ones(K)),))`. The
 `Dirichlet` is the prior you write; the codec estimates the node through the
 `Dirichlet`'s K-1 stick-breaking coordinates (labelled `:stick_1 …
 :stick_{K-1}` in [`composed_to_table`](@ref) and a fitted chain), each a
@@ -1982,7 +1982,7 @@ strict `update` from the stick coordinates (as read back from a chain)
 collapses the node to concrete probabilities summing to one (read them with
 `Distributions.probs`). `uncertain(tree)` (bare) marks the simplex
 `no_prior()` per `Resolve`, no prior chosen. Numbers fix them, by outcome or in
-order: `branch_probs = (death = 0.3, disch = 0.7)` or `[0.3, 0.7]`.
+order: `share = (death = 0.3, disch = 0.7)` or `[0.3, 0.7]`.
 
 The numbers of a [`pool`](@ref)'s population are under the pool's name, at the
 top: `update(tree, (district = (sigma = Exponential(0.1),),))`.
@@ -2156,7 +2156,7 @@ end
     # A node that keeps its names elsewhere checks its own.
     _is_name_tuple(names) || return ()
     known = Set{Symbol}(names)
-    T <: AbstractOneOf && push!(known, :branch_probs)
+    T <: AbstractOneOf && push!(known, :share)
     _shared_names!(known, T)
     return QuoteNode(filter(k -> !(k in known), K))
 end
@@ -2229,7 +2229,7 @@ its full table) is filtered to its `role == :param` rows first, so passing
 the whole tree straight to `update` still only writes parameters, never a
 `:node`/`:attribute` row. The two exceptions are the parameters that live at
 node level rather than at a leaf: a pooled parameter and an uncertain
-[`Resolve`](@ref)'s branch-probability simplex are both written from their
+[`Resolve`](@ref)'s share simplex are both written from their
 `:attribute` row (which carries the [`pool`](@ref) spec and the `Dirichlet`
 respectively), because their `:param` rows are a projection — a `z` latent,
 a `CentredPoolPrior` marker, stick coordinates — that is not what `update`
@@ -2303,8 +2303,8 @@ end
 # replacement (*strict* mode, exact cover). Any spec
 # counts: a `UnivariateDistribution`/`no_prior()` makes a leaf parameter
 # uncertain, and a multivariate simplex prior (a `Dirichlet`/`no_prior()` at a
-# `Resolve`'s `branch_probs`) makes the branch probabilities uncertain, so a
-# lone `branch_probs` update also switches to merge mode. `Pool`/`NoPrior`
+# `Resolve`'s `share`) makes the branch probabilities uncertain, so a
+# lone `share` update also switches to merge mode. `Pool`/`NoPrior`
 # extend this generic (their own files, `Pool.jl`/`no_prior.jl`) rather than
 # widening the `Union` here, since neither is a `Distribution`.
 _has_distribution_value(x::Distribution) = true
@@ -2342,24 +2342,24 @@ _is(::Val{b}) where {b} = b
 # with the shared tags excluded. `merge` carries the mode (see
 # `_has_distribution_value`); the composer recursion is mode-agnostic (it
 # already tolerates absent children), only the leaf method and the `Resolve`
-# branch-probability block branch on it.
+# share block branch on it.
 
 function _update(c::Resolve, params::NamedTuple, shared, merge::Val)
     names = component_names(c)
     _check_child_keys(
         params, names, :Resolve, shared;
-        optional = (:branch_probs,)
+        optional = (:share,)
     )
     delays = _update_children(c.delays, Val(names), params, shared, merge)
-    return _update_branch_probs(c, delays, params, merge)
+    return _update_share(c, delays, params, merge)
 end
 
 # Rebuild the `Resolve` with updated delays, resolving the branch probabilities
 # and their attached prior from the update NamedTuple:
 #
-# - *merge* mode with a `branch_probs = Dirichlet(...)` or
-#   `branch_probs = no_prior()` entry attaches that spec, making the simplex
-#   uncertain (the probabilities stay as the point). Without a `branch_probs`
+# - *merge* mode with a `share = Dirichlet(...)` or
+#   `share = no_prior()` entry attaches that spec, making the simplex
+#   uncertain (the probabilities stay as the point). Without a `share`
 #   entry the node's probabilities and prior are kept.
 # - *strict* mode on a node that carries a prior/marker reconstructs the
 #   probabilities from the stick coordinates supplied (a draw from the
@@ -2367,33 +2367,33 @@ end
 #   prior/marker), mirroring a leaf collapse.
 # - *strict* mode on a fixed node replaces the probabilities from concrete
 #   per-outcome values.
-function _update_branch_probs(
+function _update_share(
         c::Resolve, delays, params::NamedTuple,
         merge::Val
     )
     names = component_names(c)
     if _is(merge)
-        haskey(params, :branch_probs) || return Resolve(
+        haskey(params, :share) || return Resolve(
             names, delays,
-            c.branch_probs, c.branch_prob_prior
+            c.share, c.share_prior
         )
-        bp = params.branch_probs
+        bp = params.share
         # A `Dirichlet`/`no_prior()` attaches a spec, making the simplex
         # uncertain.
         bp isa Union{Distributions.Dirichlet, NoPrior} &&
-            return Resolve(names, delays, c.branch_probs, bp)
+            return Resolve(names, delays, c.share, bp)
         # Concrete values pin the probabilities, exactly as a `Real`
         # value pins a leaf parameter in merge mode: set them from the supplied
         # values (collapsing any prior), reusing the strict-mode handling. This
         # is what makes `update(tree, composed_to_table(tree))` round-trip a
         # fixed-probability `Resolve` when an uncertain leaf elsewhere in the
         # tree has flipped the whole update into merge mode — the fixed node's
-        # `branch_probs` come back as a per-outcome `NamedTuple` unrelated to
+        # `share` come back as a per-outcome `NamedTuple` unrelated to
         # that leaf.
-        bp isa _ProbValues && return _update_branch_probs_strict(c, delays, bp)
+        bp isa _ProbValues && return _update_share_strict(c, delays, bp)
         throw(
             ArgumentError(
-                "update(Resolve, ...): a `branch_probs` update in merge " *
+                "update(Resolve, ...): a `share` update in merge " *
                     "mode must be a `Dirichlet` over the outcomes or " *
                     "`no_prior()` (making the simplex uncertain) or the " *
                     "probability of each outcome (fixing them); " *
@@ -2401,29 +2401,29 @@ function _update_branch_probs(
             )
         )
     end
-    haskey(params, :branch_probs) || return Resolve(
+    haskey(params, :share) || return Resolve(
         names, delays,
-        c.branch_probs, nothing
+        c.share, nothing
     )
-    bp = params.branch_probs
+    bp = params.share
     bp isa _ProbValues || throw(
         ArgumentError(
-            "update(Resolve, ...): a strict `branch_probs` update must " *
+            "update(Resolve, ...): a strict `share` update must " *
                 "be the probability of each outcome, or the stick " *
                 "coordinates of an uncertain node by name; got a " *
                 "$(typeof(bp))"
         )
     )
-    return _update_branch_probs_strict(c, delays, bp)
+    return _update_share_strict(c, delays, bp)
 end
 
 # Set the K probabilities from the value of each outcome, by name or in order,
 # or from the stick coordinates of an uncertain node, and rebuild the node
-# without a prior (a concrete branch_probs collapses any uncertainty). Shared by
+# without a prior (a concrete share collapses any uncertainty). Shared by
 # the strict path and the merge path's concrete pin.
 const _ProbValues = Union{NamedTuple, Tuple, AbstractVector{<:Real}}
-function _update_branch_probs_strict(c::Resolve, delays, bp::_ProbValues)
-    probs = _given_branch_probs(c, bp)
+function _update_share_strict(c::Resolve, delays, bp::_ProbValues)
+    probs = _given_share(c, bp)
     # `update` is user-facing, so enforce sum-to-one here: the inner `Resolve`
     # constructor deliberately skips it (a prior-sampled/readback weight set is
     # legitimately unnormalised, and `_one_of_logmix` handles it), so a
@@ -2431,44 +2431,44 @@ function _update_branch_probs_strict(c::Resolve, delays, bp::_ProbValues)
     # `logpdf` silently scores an unnormalised mixture. A stick-reconstructed
     # simplex already sums to one, so a readback round-trip still passes; a
     # hand-supplied fixed set that does not — e.g. `(0.9, 0.9)` — is rejected.
-    _validate_branch_probs_sum(probs)
+    _validate_share_sum(probs)
     return Resolve(component_names(c), delays, probs, nothing)
 end
 
 # An update of an uncertain node by name can be of its coordinates, and not of
 # its outcomes.
-_given_branch_probs(c::Resolve, bp) = _replace_branch_probs(c, bp)
-function _given_branch_probs(c::Resolve, bp::NamedTuple)
+_given_share(c::Resolve, bp) = _replace_share(c, bp)
+function _given_share(c::Resolve, bp::NamedTuple)
     names = component_names(c)
-    c.branch_prob_prior === nothing || all(k -> k in names, keys(bp)) ||
-        return _reconstruct_branch_probs(c, bp)
-    return _replace_branch_probs(c, bp)
+    c.share_prior === nothing || all(k -> k in names, keys(bp)) ||
+        return _reconstruct_share(c, bp)
+    return _replace_share(c, bp)
 end
 
 # Replace the K probabilities from concrete per-outcome values, keyed by outcome
 # name or in order.
-function _replace_branch_probs(c::Resolve, bp)
+function _replace_share(c::Resolve, bp)
     names = component_names(c)
     length(bp) == length(names) || throw(
         ArgumentError(
-            "update(Resolve, ...): `branch_probs` has $(length(bp)) values, " *
+            "update(Resolve, ...): `share` has $(length(bp)) values, " *
                 "and there are $(length(names)) outcomes, $(collect(names))"
         )
     )
     return ntuple(i -> bp[i], length(names))
 end
-function _replace_branch_probs(c::Resolve, bp::NamedTuple)
+function _replace_share(c::Resolve, bp::NamedTuple)
     names = component_names(c)
-    _check_update_keys(bp, names, Symbol("Resolve branch_probs"))
+    _check_update_keys(bp, names, Symbol("Resolve share"))
     return ntuple(i -> bp[names[i]], length(names))
 end
 
 # Reconstruct the K probabilities from the K-1 stick coordinates supplied (keyed
 # `:stick_k`), read in coordinate order so the mapping is independent of the
 # NamedTuple's key order.
-function _reconstruct_branch_probs(c::Resolve, sticks::NamedTuple)
+function _reconstruct_share(c::Resolve, sticks::NamedTuple)
     names = _stick_param_names(length(component_names(c)))
-    _check_update_keys(sticks, names, Symbol("Resolve branch_probs"))
+    _check_update_keys(sticks, names, Symbol("Resolve share"))
     v = ntuple(k -> sticks[names[k]], length(names))
     return _stick_to_simplex(v)
 end
@@ -2684,8 +2684,8 @@ function node_rebuild(::Parallel{names}, components::Tuple) where {names}
 end
 function node_rebuild(c::Resolve, delays::Tuple)
     return Resolve(
-        component_names(c), delays, c.branch_probs,
-        c.branch_prob_prior
+        component_names(c), delays, c.share,
+        c.share_prior
     )
 end
 node_rebuild(c::Compete, delays::Tuple) = Compete(component_names(c), delays)
@@ -2785,7 +2785,7 @@ _edge_path(edge::Symbol) = edge === Symbol("") ? () : _split_edge(edge)
 # `_table_to_nested_updates`): insert each pooled parameter's `pool(...)` spec
 # and each uncertain `Resolve`'s simplex prior into `tree` from its own
 # `:attribute` row, and return the set of edges whose `:param` rows the caller
-# must therefore skip (an uncertain `Resolve`'s `<edge>.branch_probs` stick
+# must therefore skip (an uncertain `Resolve`'s `<edge>.share` stick
 # block; a pooled parameter's rows are skipped by their `node` column instead,
 # which catches the group's hyperparameter rows too). A table with no
 # `role`/`node` column carries no `:attribute` rows at all and gets an empty
@@ -2805,9 +2805,9 @@ function _node_level_updates!(
             # parameterisation and the whole population in one value, which is
             # exactly what `update` takes at a leaf parameter.
             _nest_insert!(tree, path, params_col[i], values_col[i].spec)
-        elseif node_col[i] === Resolve && params_col[i] === :branch_prob_prior
-            _nest_insert!(tree, path, :branch_probs, values_col[i])
-            push!(skip, _join_path((path..., :branch_probs)))
+        elseif node_col[i] === Resolve && params_col[i] === :share_prior
+            _nest_insert!(tree, path, :share, values_col[i])
+            push!(skip, _join_path((path..., :share)))
         end
     end
     return skip
@@ -2942,35 +2942,35 @@ function _estimate_all(d::AbstractComposedDistribution)
         _nest_insert!(tree, _split_edge(edges[i]), params_col[i], NoPrior())
     end
     nt = _freeze_tree(tree)
-    return _attach_branch_prob_estimates(nt, d)
+    return _attach_share_estimates(nt, d)
 end
 
-# A `Resolve`'s `branch_probs` is a node-level parameter, not a leaf row: the
+# A `Resolve`'s `share` is a node-level parameter, not a leaf row: the
 # generic per-row walk above marks its per-outcome informational rows
 # individually (one `no_prior()` per outcome, mirroring how a fixed node's
-# rows are laid out — see `_branch_prob_rows!`), which is the wrong SHAPE for
+# rows are laid out — see `_share_rows!`), which is the wrong SHAPE for
 # `update`'s merge mode (it expects one marker/prior at the whole
-# `branch_probs` slot, not a NamedTuple keyed by outcome). This pass walks the
+# `share` slot, not a NamedTuple keyed by outcome). This pass walks the
 # tree alongside the assembled NamedTuple and replaces that sub-object with
 # the single `no_prior()` marker at each `Resolve` with no attached spec,
-# leaving an already-uncertain node's spec (and hence no `branch_probs` key in
+# leaving an already-uncertain node's spec (and hence no `share` key in
 # `nt` at all, since none of its stick rows are unset) untouched. `Compete`
 # (winning probability derived) and `Choose` (data-selected) have no
 # node-level probability parameter, so nothing is touched for them.
-function _attach_branch_prob_estimates(nt::NamedTuple, d)
+function _attach_share_estimates(nt::NamedTuple, d)
     ks = keys(nt)
     vals = map(ks) do k
-        if k === :branch_probs && d isa Resolve
-            d.branch_prob_prior === nothing ? NoPrior() : nt[k]
+        if k === :share && d isa Resolve
+            d.share_prior === nothing ? NoPrior() : nt[k]
         else
             child = _composer_child_node(d, k)
             child === nothing ? nt[k] :
-                _attach_branch_prob_estimates(nt[k], child)
+                _attach_share_estimates(nt[k], child)
         end
     end
     return NamedTuple{ks}(vals)
 end
-_attach_branch_prob_estimates(x, d) = x
+_attach_share_estimates(x, d) = x
 
 # The child tree node under name `k`, or `nothing` when `k` is a leaf
 # parameter name (not a child node), so the estimate-everything walk above

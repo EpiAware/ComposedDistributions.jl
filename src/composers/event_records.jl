@@ -276,7 +276,7 @@ function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
 end
 
 function _outcome_sublaw(c::Resolve, ::Val{i}) where {i}
-    return _OutcomeLaw(c.delays[i], c.branch_probs[i])
+    return _OutcomeLaw(c.delays[i], c.share[i])
 end
 _outcome_sublaw(c::Compete, ::Val{i}) where {i} = _HazardCauseDelay(c, i)
 
@@ -989,13 +989,13 @@ function _outcome_path(
         leaves, node, chain_obs, outcome_obs, D, ::Val{i}
     ) where {i}
     node isa Resolve && node.delays[i] isa NoEvent &&
-        return _path(leaves, chain_obs, nothing, log(node.branch_probs[i]))
+        return _path(leaves, chain_obs, nothing, log(node.share[i]))
     seen = (chain_obs..., _outcome_block(node, outcome_obs, Val(i))...)
     outcome = node.delays[i]
     if outcome isa Sequential
         # As for a single delay, an outcome with no event before it to time it
         # from says nothing of its probability.
-        logp = _all_unseen(chain_obs) ? nothing : log(node.branch_probs[i])
+        logp = _all_unseen(chain_obs) ? nothing : log(node.share[i])
         return _path((leaves..., outcome.components...), seen, D, logp)
     end
     return _path((leaves..., _outcome_sublaw(node, Val(i))), seen, D)
@@ -1007,7 +1007,7 @@ _first_steps(c::Compete) = c
 function _first_steps(c::Resolve{names}) where {names}
     _is_nonterminal(c) || return c
     delays = map(d -> d isa Sequential ? first(d.components) : d, c.delays)
-    return Resolve{names}(delays, c.branch_probs, nothing)
+    return Resolve{names}(delays, c.share, nothing)
 end
 
 # A chain of leaves, optionally ending in a terminal Resolve or Compete or in

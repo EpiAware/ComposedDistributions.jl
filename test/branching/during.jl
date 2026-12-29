@@ -279,7 +279,10 @@ end
     @test_throws ":x is not one event or step" law(
         person, during(:infectious; until = :x)
     )
-    maybe = resolve(:recovered => (Gamma(1.0), 0.5), :never => no_event())
+    maybe = resolve(
+        :recovered => Gamma(1.0), :never => no_event();
+        share = (; recovered = 0.5)
+    )
     @test_throws "may never end" law(
         sequential(:infectious => Gamma(1.0), :out => maybe)
     )

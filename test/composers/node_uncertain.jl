@@ -3,109 +3,108 @@
 # stick-breaking codec, and the deliberate absence of a node-level free
 # parameter on `Compete` / `Choose`.
 
-@testitem "branch_probs: update attaches a Dirichlet spec" begin
+@testitem "share: update attaches a Dirichlet spec" begin
     using ComposedDistributions: event
     using ComposedDistributions: update
     using Distributions
 
     r = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     @test !has_uncertain(r)
 
-    ur = update(r, (branch_probs = Dirichlet([1.0, 1.0]),))
+    ur = update(r, (share = Dirichlet([1.0, 1.0]),))
     @test has_uncertain(ur)
     # The current probabilities stay as the point; the delays are untouched.
-    @test ur.branch_probs == r.branch_probs
+    @test ur.share == r.share
     @test event(ur, :death) == Gamma(1.5, 1.0)
     @test event(ur, :disch) == Gamma(2.0, 1.5)
 
     # A Dirichlet whose length does not match the outcome count is rejected.
     @test_throws "must have one weight per outcome" update(
-        r, (branch_probs = Dirichlet([1.0, 1.0, 1.0]),)
+        r, (share = Dirichlet([1.0, 1.0, 1.0]),)
     )
 
     # Attaching also works on a named node inside a tree.
     tree = compose((resolution = r, tail = LogNormal(0.5, 0.4)))
     utree = update(
-        tree, (resolution = (branch_probs = Dirichlet([1.0, 1.0]),),)
+        tree, (resolution = (share = Dirichlet([1.0, 1.0]),),)
     )
     @test has_uncertain(utree)
     @test has_uncertain(event(utree, :resolution))
     @test !has_uncertain(event(utree, :tail))
 end
 
-@testitem "branch_probs: a prior given to resolve" begin
+@testitem "share: a prior given to resolve" begin
     using ComposedDistributions: event, update
     using Distributions
     using Random: Xoshiro
 
     death, disch, stay = Gamma(1.5, 1.0), Gamma(2.0, 1.5), Gamma(1.0, 1.0)
-    fixed = resolve(:death => (death, 0.3), :disch => disch)
-    build(d) = resolve(:death => (d, Beta(3, 7)), :disch => Gamma())
+    fixed = resolve(:death => death, :disch => disch; share = (; death = 0.3))
+    build(d) = resolve(
+        :death => d, :disch => Gamma(); share = (; death = Beta(3, 7))
+    )
     node = @inferred build(death)
-    @test node.branch_probs == (0.3, 0.7)
+    @test node.share == (0.3, 0.7)
 
     # One prior, written as a `Beta`, as a `Dirichlet`, or attached later.
-    node = resolve(:death => (death, Beta(3, 7)), :disch => disch)
+    node = resolve(
+        :death => death, :disch => disch; share = (; death = Beta(3, 7))
+    )
     prior = Dirichlet([3.0, 7.0])
-    @test node.branch_prob_prior == prior
-    whole = resolve(:death => death, :disch => disch; branch_probs = prior)
-    attached = update(fixed, (branch_probs = prior,))
+    @test node.share_prior == prior
+    whole = resolve(:death => death, :disch => disch; share = prior)
+    attached = update(fixed, (share = prior,))
     for other in (whole, attached)
-        @test other.branch_prob_prior == prior
-        @test collect(other.branch_probs) ≈ collect(node.branch_probs)
+        @test other.share_prior == prior
+        @test collect(other.share) ≈ collect(node.share)
     end
     @test has_uncertain(node)
 
     named = resolve(
         (death = death, disch = disch, stay = stay);
-        branch_probs = Dirichlet([1.0, 2.0, 1.0])
+        share = Dirichlet([1.0, 2.0, 1.0])
     )
-    @test named.branch_probs == (0.25, 0.5, 0.25)
+    @test named.share == (0.25, 0.5, 0.25)
 
-    @test_throws "a `Beta` on the first of two" resolve(
-        :death => (death, Uniform()), :disch => disch
+    @test_throws "a `Beta` for one of two outcomes" resolve(
+        :death => death, :disch => disch; share = (; death = Uniform())
     )
-    @test_throws "a `Beta` on the first of two" resolve(
-        :death => (death, Beta(1, 1)), :disch => disch, :stay => stay
+    @test_throws "a `Beta` for one of two outcomes" resolve(
+        :death => death, :disch => disch, :stay => stay;
+        share = (; death = Beta(1, 1))
     )
-    for own in (0.3, Beta(3, 7))
-        @test_throws "no probability of its own" resolve(
-            :death => (death, own), :disch => disch; branch_probs = prior
-        )
-    end
-    @test_throws "no probabilities to start from" resolve(
-        :death => death, :disch => disch; branch_probs = no_prior()
+    @test_throws "no shares to start from" resolve(
+        :death => death, :disch => disch; share = no_prior()
     )
     # No array is held, so a model need not copy the tree.
     @test isbits(node)
     @test isbits(attached)
-    held = node.branch_prob_prior
+    held = node.share_prior
     @test mean(held) == mean(prior)
     @test logpdf(held, [0.2, 0.8]) == logpdf(prior, [0.2, 0.8])
     @test rand(Xoshiro(1), held) == rand(Xoshiro(1), prior)
     @test_throws "must have one weight per outcome" resolve(
-        :death => death, :disch => disch; branch_probs = Dirichlet(ones(3))
+        :death => death, :disch => disch; share = Dirichlet(ones(3))
     )
 end
 
-@testitem "branch_probs: parameter walk emits stick rows with Beta priors" begin
+@testitem "share: parameter walk emits stick rows with Beta priors" begin
     using ComposedDistributions: update, _param_rows
     using Distributions
     using ComposedDistributions: flat_dimension
 
     # probs = (0.2, 0.3, 0.5); K = 3 => two stick coordinates.
     r = resolve(
-        :death => (Gamma(1.5, 1.0), 0.2),
-        :disch => (Gamma(2.0, 1.5), 0.3),
-        :recover => Gamma(1.0, 1.0)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5),
+        :recover => Gamma(1.0, 1.0); share = (death = 0.2, disch = 0.3)
     )
-    ur = update(r, (branch_probs = Dirichlet([1.0, 1.0, 1.0]),))
+    ur = update(r, (share = Dirichlet([1.0, 1.0, 1.0]),))
 
     tbl = _param_rows(ur)
-    stick = findall(==(:branch_probs), tbl.edge)
+    stick = findall(==(:share), tbl.edge)
     @test length(stick) == 2
     @test tbl.param[stick] == [:stick_1, :stick_2]
 
@@ -127,17 +126,16 @@ end
     @test !any(==(:stick_1), ptbl.param)
 end
 
-@testitem "branch_probs: codec round-trip and collapse to a simplex" begin
+@testitem "share: codec round-trip and collapse to a simplex" begin
     using ComposedDistributions: update
     using Distributions
     using ComposedDistributions: flatten, unflatten, flat_dimension
 
     r = resolve(
-        :death => (Gamma(1.5, 1.0), 0.2),
-        :disch => (Gamma(2.0, 1.5), 0.3),
-        :recover => Gamma(1.0, 1.0)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5),
+        :recover => Gamma(1.0, 1.0); share = (death = 0.2, disch = 0.3)
     )
-    ur = update(r, (branch_probs = Dirichlet([1.0, 1.0, 1.0]),))
+    ur = update(r, (share = Dirichlet([1.0, 1.0, 1.0]),))
 
     # Round-trip over the estimated (stick) subset.
     x = [0.3, 0.6]
@@ -162,22 +160,20 @@ end
     )
 end
 
-@testitem "branch_probs: stick Betas reproduce the Dirichlet" begin
+@testitem "share: stick Betas reproduce the Dirichlet" begin
     using ComposedDistributions: update, _param_rows
     using Distributions, Random, Statistics
     using ComposedDistributions: unflatten
 
     alpha = [2.0, 3.0, 1.5, 4.0]
     r = resolve(
-        :a => (Gamma(1.0, 1.0), 0.25),
-        :b => (Gamma(1.0, 1.0), 0.25),
-        :c => (Gamma(1.0, 1.0), 0.25),
-        :d => Gamma(1.0, 1.0)
+        :a => Gamma(1.0, 1.0), :b => Gamma(1.0, 1.0), :c => Gamma(1.0, 1.0),
+        :d => Gamma(1.0, 1.0); share = (a = 0.25, b = 0.25, c = 0.25)
     )
-    ur = update(r, (branch_probs = Dirichlet(alpha),))
+    ur = update(r, (share = Dirichlet(alpha),))
 
     tbl = _param_rows(ur)
-    stick = findall(==(:branch_probs), tbl.edge)
+    stick = findall(==(:share), tbl.edge)
     betas = tbl.prior[stick]
 
     # Draw sticks from the Beta priors, collapse, and compare the mean simplex
@@ -194,7 +190,7 @@ end
     @test acc ./ N ≈ alpha ./ sum(alpha) atol = 0.02
 end
 
-@testitem "branch_probs: bare uncertain(tree) marks simplex no_prior()" begin
+@testitem "share: bare uncertain(tree) marks simplex no_prior()" begin
     using ComposedDistributions: event
     using ComposedDistributions: update, _param_rows
     using Distributions
@@ -203,8 +199,8 @@ end
     tree = compose(
         (
             resolution = resolve(
-                :death => (Gamma(1.5, 1.0), 0.3),
-                :disch => (Gamma(2.0, 1.5), 0.7)
+                :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+                share = (death = 0.3, disch = 0.7)
             ),
         )
     )
@@ -216,35 +212,35 @@ end
     # The two delays' params (2 each) plus one stick coordinate (K - 1 = 1).
     @test flat_dimension(promoted) == 5
 
-    # No prior is guessed: the branch-prob stick row carries the no_prior()
+    # No prior is guessed: the share stick row carries the no_prior()
     # marker, not a real distribution.
     tbl = _param_rows(promoted)
     stick = findall(
-        i -> tbl.edge[i] == Symbol("resolution.branch_probs"),
+        i -> tbl.edge[i] == Symbol("resolution.share"),
         eachindex(tbl.edge)
     )
     @test length(stick) == 1
     @test tbl.prior[stick[1]] == no_prior()
 end
 
-@testitem "branch_probs: rand refuses when the prior is unresolved" begin
+@testitem "share: rand refuses when the prior is unresolved" begin
     using ComposedDistributions: update
     using Distributions, Random
 
     r = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
-    ur = update(r, (branch_probs = no_prior(),))
+    ur = update(r, (share = no_prior(),))
     @test has_uncertain(ur)
 
     # Both standalone draw shapes (the named event record and the compact
     # (name, time) pair) refuse, naming the node, rather than silently
-    # drawing from the fixed branch_probs the no_prior() marker was meant to
+    # drawing from the fixed share the no_prior() marker was meant to
     # override — the same class of silence Uncertain's leaf-level guard
     # refuses.
     @test_throws ArgumentError rand(Xoshiro(1), ur)
-    @test_throws "branch_probs" rand(Xoshiro(1), ur)
+    @test_throws "share" rand(Xoshiro(1), ur)
     @test_throws "no_prior()" rand(Xoshiro(1), ur)
     @test_throws "update(tree, params)" rand(Xoshiro(1), ur)
     @test_throws ArgumentError rand(Xoshiro(1), ur; outcome = true)
@@ -265,11 +261,11 @@ end
     using ComposedDistributions: flat_dimension
 
     # A racing-hazard node's winning probability is derived from the hazards,
-    # not a free parameter, so it has no branch-probability row and promote adds
+    # not a free parameter, so it has no share row and promote adds
     # only the causes' own delay parameters.
     c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     tbl = _param_rows(c)
-    @test !any(==(:branch_probs), tbl.edge)
+    @test !any(==(:share), tbl.edge)
     @test !any(==(:stick_1), tbl.param)
 
     promoted = uncertain(c)
@@ -287,14 +283,14 @@ end
     # estimated.
     ch = choose(:index => Gamma(2.0, 1.0), :sourced => Gamma(3.0, 1.5))
     tbl = _param_rows(ch)
-    @test !any(==(:branch_probs), tbl.edge)
+    @test !any(==(:share), tbl.edge)
     @test !any(==(:weights), tbl.param)
 
     promoted = uncertain(ch)
     @test flat_dimension(promoted) == 4
 end
 
-@testitem "branch_probs: promote across a mixed tree with a composite leaf" begin
+@testitem "share: promote across a mixed tree with a composite leaf" begin
     using ComposedDistributions: event
     using ComposedDistributions: update, _param_rows
     using Distributions
@@ -305,16 +301,16 @@ end
         AbstractSolverMethod
     using ComposedDistributions: flat_dimension
 
-    # A mixed tree: a Resolve (uncertain branch_probs via promote), a Convolved
+    # A mixed tree: a Resolve (uncertain share via promote), a Convolved
     # composite leaf (see-through component fitting), and a plain leaf.
     # Promote must make all three estimable together, descending past the
-    # composite without disturbing the branch-probability marker.
+    # composite without disturbing the share marker.
     total = convolved(Gamma(2.0, 1.0), Gamma(1.0, 1.5))
     tree = compose(
         (
             resolution = resolve(
-                :death => (Gamma(1.5, 1.0), 0.3),
-                :disch => (Gamma(2.0, 1.5), 0.7)
+                :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+                share = (death = 0.3, disch = 0.7)
             ),
             total = total,
             report = LogNormal(0.5, 0.4),
@@ -326,7 +322,7 @@ end
     @test has_uncertain(event(promoted, :resolution))
     tbl = _param_rows(promoted)
     # The Resolve contributes exactly one stick coordinate (K = 2).
-    @test count(==(Symbol("resolution.branch_probs")), tbl.edge) == 1
+    @test count(==(Symbol("resolution.share")), tbl.edge) == 1
     # The composite's components are inventoried and estimated.
     @test Symbol("total.component_1") in tbl.edge
     # Promote estimates every row (leaves, composite components, and the stick),
@@ -334,39 +330,39 @@ end
     @test flat_dimension(promoted) == length(tbl.edge)
 end
 
-@testitem "branch_probs: update rejects ill-typed branch_probs values" begin
+@testitem "share: update rejects ill-typed share values" begin
     using ComposedDistributions: Resolve
     using ComposedDistributions: update, _param_rows
     using Distributions
 
     r = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
-    # Merge mode (partial): a non-Dirichlet distribution at the branch_probs
+    # Merge mode (partial): a non-Dirichlet distribution at the share
     # slot errors.
     @test_throws "merge mode must be a `Dirichlet`" update(
-        r, (branch_probs = Beta(1.0, 1.0),)
+        r, (share = Beta(1.0, 1.0),)
     )
-    # A strict update covers every leaf; a non-NamedTuple branch_probs errors.
+    # A strict update covers every leaf; a non-NamedTuple share errors.
     full = (
         death = (alpha = 1.5, theta = 1.0),
         disch = (alpha = 2.0, theta = 1.5),
     )
     @test_throws "must be the probability of each outcome" update(
-        r, merge(full, (branch_probs = 0.5,))
+        r, merge(full, (share = 0.5,))
     )
     # A fixed node accepts a concrete per-outcome replacement (strict).
-    r2 = update(r, merge(full, (branch_probs = (death = 0.4, disch = 0.6),)))
+    r2 = update(r, merge(full, (share = (death = 0.4, disch = 0.6),)))
     @test !has_uncertain(r2)
     @test collect(values(probs(r2))) ≈ [0.4, 0.6]
     # Direct construction with a non-Dirichlet, non-marker prior is rejected.
-    @test_throws "branch-probability prior must be a `Dirichlet`" Resolve(
+    @test_throws "share prior must be a `Dirichlet`" Resolve(
         (:a, :b), (Gamma(1.0, 1.0), Gamma(1.0, 1.0)), (0.3, 0.7),
         Normal(0.0, 1.0)
     )
     # The no_prior() marker attaches in merge mode exactly like a Dirichlet.
-    ur = update(r, (branch_probs = no_prior(),))
+    ur = update(r, (share = no_prior(),))
     @test has_uncertain(ur)
     tbl = _param_rows(ur)
     stick = findall(==(:stick_1), tbl.param)

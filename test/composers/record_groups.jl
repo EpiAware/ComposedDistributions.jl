@@ -3,7 +3,8 @@
     using ComposedDistributions: group_records
 
     split = resolve(
-        :death => (LogNormal(1.8, 0.5), 0.3), :leave => LogNormal(2.2, 0.4)
+        :death => LogNormal(1.8, 0.5), :leave => LogNormal(2.2, 0.4);
+        share = (; death = 0.3)
     )
     chain = sequential(:onset_admit => LogNormal(1.2, 0.6), :admit_out => split)
     tree = parallel(:onset_report => LogNormal(1.0, 0.5), :path => chain)

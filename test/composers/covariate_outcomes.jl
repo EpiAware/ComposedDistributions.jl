@@ -7,7 +7,9 @@
     cfr(age) = 1 / (1 + exp(-(age - 60) / 10))
     death, recover = Gamma(2.0, 3.0), Gamma(4.0, 2.0)
     node = varying(
-        age -> resolve(:death => (death, cfr(age)), :recover => recover);
+        age -> resolve(
+            :death => death, :recover => recover; share = (; death = cfr(age))
+        );
         covariate = :age
     )
     tree = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => node)
@@ -29,7 +31,8 @@ end
 
     node = varying(
         age -> resolve(
-            :death => (Gamma(2.0, 3.0), age / 100), :recover => Gamma(4.0, 2.0)
+            :death => Gamma(2.0, 3.0), :recover => Gamma(4.0, 2.0);
+            share = (; death = age / 100)
         );
         covariate = :age
     )
@@ -48,7 +51,8 @@ end
     cfr(age) = 1 / (1 + exp(-(age - 60) / 10))
     death, recover = Gamma(2.0, 3.0), Gamma(4.0, 2.0)
     node = resolve(
-        :death => (death, cfr), :recover => recover; covariate = :age
+        :death => death, :recover => recover;
+        share = (; death = cfr), covariate = :age
     )
     @test event_names(node) == (:origin, :death, :recover)
     @test has_varying(node)
@@ -70,13 +74,17 @@ end
 
     # Probabilities that do not sum to one are renormalised.
     split = resolve(
-        :a => (death, x -> 2.0), :b => (recover, x -> 6.0); covariate = :x
+        :a => death, :b => recover;
+        share = (a = x -> 2.0, b = x -> 6.0), covariate = :x
     )
     @test collect(probs(instantiate(split; x = 1.0))) ≈ [0.25, 0.75]
-    over = resolve(:a => (death, x -> 1.5), :b => recover; covariate = :x)
+    over = resolve(
+        :a => death, :b => recover; share = (; a = x -> 1.5), covariate = :x
+    )
     @test_throws "cannot be renormalised" instantiate(over; x = 1.0)
-    @test_throws "only one outcome" resolve(
-        :a => (death, x -> 0.5), :b => recover, :c => recover; covariate = :x
+    @test_throws "but one needs its share" resolve(
+        :a => death, :b => recover, :c => recover;
+        share = (; a = x -> 0.5), covariate = :x
     )
 end
 
@@ -85,8 +93,8 @@ end
 
     risk = Dict(:young => 0.01, :old => 0.2)
     node = resolve(
-        :death => (Gamma(2.0, 3.0), age -> risk[age]),
-        :recover => Gamma(4.0, 2.0); covariate = :age
+        :death => Gamma(2.0, 3.0), :recover => Gamma(4.0, 2.0);
+        share = (; death = age -> risk[age]), covariate = :age
     )
     tree = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => node)
     @test probs(instantiate(tree; age = :old).components[2]).death == 0.2
@@ -99,8 +107,8 @@ end
     rec = (origin = 0.0, death = 5.0, recover = missing)
     function score(b)
         node = resolve(
-            :death => (Gamma(2.0, 3.0), age -> 1 / (1 + exp(-b * age))),
-            :recover => no_event(); covariate = :age
+            :death => Gamma(2.0, 3.0), :recover => no_event();
+            share = (; death = age -> 1 / (1 + exp(-b * age))), covariate = :age
         )
         return logpdf(instantiate(node; age = 40.0), rec)
     end
@@ -116,8 +124,8 @@ end
     tree = compose(
         (
             outcome = resolve(
-                :death => (death, cfr), :recover => no_event();
-                covariate = :age
+                :death => death, :recover => no_event();
+                share = (; death = cfr), covariate = :age
             ),
         )
     )

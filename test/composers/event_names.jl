@@ -2,7 +2,7 @@
     using ComposedDistributions, Distributions, Test
 
     g = Gamma(2.0, 1.0)
-    ends = resolve(:death => (g, 0.3), :discharge => g)
+    ends = resolve(:death => g, :discharge => g; share = (; death = 0.3))
     path = sequential(:admit => g, :outcome => ends)
     for (tree, names) in (
             parallel(:report => g, :path => path) =>

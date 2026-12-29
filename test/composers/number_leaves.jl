@@ -14,10 +14,10 @@
         x -> choose(:a => x, :b => g),
         x -> choose(:a => (x, c -> c.age > 1), :b => g),
         x -> compete(:a => x, :b => g), x -> compete((a = g, b = x)),
-        x -> resolve(:a => (x, 0.3), :b => g),
-        x -> resolve(:a => (g, 0.3), :b => (x, 0.7)),
-        x -> resolve(:a => x, :b => g; branch_probs = Dirichlet([1.0, 2.0])),
-        x -> resolve(:a => (x, t -> 0.3), :b => g),
+        x -> resolve(:a => x, :b => g; share = (; a = 0.3)),
+        x -> resolve(:a => g, :b => x; share = (a = 0.3, b = 0.7)),
+        x -> resolve(:a => x, :b => g; share = Dirichlet([1.0, 2.0])),
+        x -> resolve(:a => x, :b => g; share = (; a = t -> 0.3)),
         x -> shared(:tag, x), x -> from_event(:onset, x),
         x -> splice(compose((a = g, b = g)), :a; after = :c => x),
         x -> update(compose((a = g, b = g)), :b => x),
@@ -39,7 +39,7 @@
     @test fill_events(skeleton; fills...) == sequential(
         :onset => Dirac(2.0),
         :death_or_discharge => resolve(
-            :death => (Dirac(3), 0.2), :discharge => g
+            :death => Dirac(3), :discharge => g; share = (; death = 0.2)
         )
     )
 
@@ -54,10 +54,7 @@ end
     using ComposedDistributions: update
 
     g = Gamma(2.0, 1.0)
-    @test_throws "could be a fixed time or a probability" resolve(
-        :a => (g, 0.3), :b => 0.7
-    )
-    @test_throws "could be a fixed time or a probability" resolve(
+    @test_throws "needs its share" resolve(
         :a => 0.3, :b => 0.7
     )
     @test_throws "every outcome of `compete` is a number" compete(

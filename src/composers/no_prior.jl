@@ -4,7 +4,7 @@
 #
 # `no_prior()` is a spec value alongside a `Distribution` and a `pool(...)`
 # spec wherever `uncertain`/`update` accept one (`Uncertain.jl`'s `specs`, a
-# `Resolve`'s `branch_prob_prior`): it says "this parameter is estimated" with
+# `Resolve`'s `share_prior`): it says "this parameter is estimated" with
 # no opinion on what its prior should be. ComposedDistributions describes
 # structure — supports and which parameters are free (see the package
 # docstring) — choosing a prior is DistributionsInference.jl's job, not this
@@ -12,7 +12,7 @@
 # rather than guessing a default.
 #
 # Defined first, before any composer type, so every file below (`Resolve.jl`'s
-# `branch_prob_prior`, `introspection.jl`'s row walk, `Uncertain.jl`'s specs,
+# `share_prior`, `introspection.jl`'s row walk, `Uncertain.jl`'s specs,
 # `codec_gen.jl`'s generated codec) can dispatch on it directly rather than
 # widening a `Union` at the call site.
 #
@@ -22,8 +22,8 @@
 # outside the `Pool` case, so a marker needs no codec change at all). What it
 # cannot do is draw a value: `Uncertain`'s `rand` refuses it, naming the
 # parameter, and `Resolve`'s `rand` (`Resolve.jl`'s
-# `_check_branch_probs_resolved`) carries the same guard on its
-# `branch_prob_prior`.
+# `_check_share_resolved`) carries the same guard on its
+# `share_prior`.
 
 @doc raw"""
 
@@ -44,8 +44,8 @@ collapse first with [`update`](@ref)).
 Bare `uncertain(tree)` (no `params`/keywords) is built on this marker: it
 promotes every currently-fixed free parameter to `no_prior()`, the explicit
 estimate-everything path with no guessed prior anywhere — including a
-[`Resolve`](@ref)'s branch-probability simplex, which accepts `no_prior()` at
-its `branch_probs` slot exactly like an attached `Dirichlet`.
+[`Resolve`](@ref)'s share simplex, which accepts `no_prior()` at
+its `share` slot exactly like an attached `Dirichlet`.
 
 # Examples
 ```jldoctest

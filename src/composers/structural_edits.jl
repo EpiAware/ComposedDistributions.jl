@@ -138,9 +138,11 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 using ComposedDistributions, Distributions
 using ComposedDistributions: event, prune
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-    :disch => (Gamma(2.0, 1.5), 0.5),
-    :transfer => (Gamma(1.0, 1.0), 0.2))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5),
+    :transfer => Gamma(1.0, 1.0);
+    share = (death = 0.3, disch = 0.5, transfer = 0.2)
+)
 tree = compose((resolution = node, onset = Gamma(1.0, 1.0)))
 tree2 = prune(tree, :resolution, :transfer)
 event_names(event(tree2, :resolution))
@@ -202,7 +204,7 @@ function _drop_child(c::Resolve, name::Symbol)
         )
     )
     keep = filter(!=(idx), 1:length(names))
-    kept_probs = Tuple(c.branch_probs[i] for i in keep)
+    kept_probs = Tuple(c.share[i] for i in keep)
     total = sum(kept_probs)
     total > 0 || throw(
         ArgumentError(
@@ -213,7 +215,7 @@ function _drop_child(c::Resolve, name::Symbol)
     return Resolve(
         Tuple(names[i] for i in keep),
         Tuple(c.delays[i] for i in keep), probs,
-        _keep_prior(c.branch_prob_prior, keep)
+        _keep_prior(c.share_prior, keep)
     )
 end
 

@@ -15,7 +15,7 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 death = Gamma(4.0, 3.0)
 recovery = Gamma(5.0, 2.0)
 
-fixed = resolve(:death => (death, 0.3), :recovery => recovery)
+fixed = resolve(:death => death, :recovery => recovery; share = (; death = 0.3))
 
 #-
 
@@ -60,7 +60,10 @@ shares = (
     mean_recovery = repeat(5 .* 2 .* speed, 2),
     share = [
         [die_if(compete(:death => death, :recovery => Gamma(5.0, 2s))) for s in speed];
-        [die_if(resolve(:death => (death, 0.3), :recovery => Gamma(5.0, 2s))) for s in speed]
+        [die_if(resolve(
+            :death => death, :recovery => Gamma(5.0, 2s);
+            share = (; death = 0.3)
+        )) for s in speed]
     ],
     node = repeat(["compete", "resolve"]; inner = length(speed)),
 )
@@ -79,7 +82,9 @@ draw(
 #
 # Give the first outcome a `Beta` prior when the split is not known, and leave the second with its delay alone.
 
-unknown = resolve(:death => (death, Beta(3, 7)), :recovery => recovery)
+unknown = resolve(
+    :death => death, :recovery => recovery; share = (; death = Beta(3, 7))
+)
 probs(unknown)
 
 # The probabilities shown are the means of the prior, which allows a wide range of fatality ratios.
@@ -97,14 +102,16 @@ draw(
 
 resolve(
     :death => death, :recovery => recovery, :transfer => Gamma(2.0, 2.0);
-    branch_probs = Dirichlet([2, 6, 2])
+    share = Dirichlet([2, 6, 2])
 )
 
 # ## An outcome that may never happen
 #
 # [`no_event`](@ref) is an outcome with no time, for the patients who never have the event.
 
-with_survivors = resolve(:death => (death, 0.3), :survive => no_event())
+with_survivors = resolve(
+    :death => death, :survive => no_event(); share = (; death = 0.3)
+)
 rand(Xoshiro(4), with_survivors)
 
 # ## An outcome with steps of its own
@@ -113,8 +120,9 @@ rand(Xoshiro(4), with_survivors)
 # Here one in five patients on a ward goes on to intensive care.
 
 ward = resolve(
-    :home => (Gamma(2.0, 2.5), 0.8),
-    :worse => sequential(:icu => Gamma(2.0, 1.0), :discharge => Gamma(3.0, 2.0))
+    :home => Gamma(2.0, 2.5),
+    :worse => sequential(:icu => Gamma(2.0, 1.0), :discharge => Gamma(3.0, 2.0));
+    share = (; home = 0.8)
 )
 rand(Xoshiro(5), ward)
 

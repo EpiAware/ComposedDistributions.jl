@@ -411,7 +411,7 @@ end
     # its marginal (`as_mixture`) needs `Uncertain` to report a concrete
     # `ValueSupport` (not the abstract type) to dispatch correctly when a branch
     # sits alongside a differently-typed sibling.
-    r = resolve(:death => (u, 0.3), :disch => Gamma(2.0, 1.5))
+    r = resolve(:death => u, :disch => Gamma(2.0, 1.5); share = (; death = 0.3))
     @test_throws ArgumentError logpdf(r, rand(Xoshiro(1), r))
     @test isfinite(rand(Xoshiro(1), as_mixture(r)))
     rc = update(
@@ -459,7 +459,7 @@ end
     p = parallel(:admit => u, :notif => LogNormal(1.0, 0.5))
     @test has_uncertain(p)
 
-    r = resolve(:death => (u, 0.3), :disch => Gamma(2.0, 1.5))
+    r = resolve(:death => u, :disch => Gamma(2.0, 1.5); share = (; death = 0.3))
     @test has_uncertain(r)
 
     c = compete(:death => u, :recover => Gamma(3.0, 2.0))
@@ -717,7 +717,10 @@ end
     # dispatches to the tree-level promotion, not the leaf-construction
     # method — the two never collide because AbstractComposedDistribution is
     # a strict subtype of UnivariateDistribution for this arm.
-    r = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => Gamma(2.0, 1.5))
+    r = resolve(
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (; death = 0.3)
+    )
     ru = uncertain(r; death = (alpha = LogNormal(log(1.5), 0.2),))
     @test has_uncertain(ru)
 end

@@ -11,12 +11,12 @@
     function round_trip_fixtures()
         inc = shared(:inc, Gamma(2.0, 1.0))
         pair = resolve(
-            :mild => (Gamma(2.0, 1.0), 0.7),
-            :severe => (LogNormal(0.5, 0.4), 0.3)
+            :mild => Gamma(2.0, 1.0), :severe => LogNormal(0.5, 0.4);
+            share = (mild = 0.7, severe = 0.3)
         )
         triple = resolve(
-            :a => (Gamma(2.0, 1.0), 0.5),
-            :b => (LogNormal(0.5, 0.4), 0.2), :c => (Gamma(1.0, 2.0), 0.3)
+            :a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4),
+            :c => Gamma(1.0, 2.0); share = (a = 0.5, b = 0.2, c = 0.3)
         )
         return [
             :sequential => sequential(
@@ -74,16 +74,16 @@
             # its probabilities have to survive by another route.
             :resolve_dirichlet => update(
                 pair,
-                (branch_probs = Dirichlet([1.0, 1.0]),)
+                (share = Dirichlet([1.0, 1.0]),)
             ),
-            :resolve_no_prior => update(pair, (branch_probs = no_prior(),)),
+            :resolve_no_prior => update(pair, (share = no_prior(),)),
             :resolve_three_outcomes => update(
                 triple,
-                (branch_probs = Dirichlet(ones(3)),)
+                (share = Dirichlet(ones(3)),)
             ),
             :no_event => resolve(
-                :event => (Gamma(1.5, 1.0), 0.4),
-                :none => (no_event(), 0.6)
+                :event => Gamma(1.5, 1.0), :none => no_event();
+                share = (event = 0.4, none = 0.6)
             ),
             :uncertain => compose(
                 (

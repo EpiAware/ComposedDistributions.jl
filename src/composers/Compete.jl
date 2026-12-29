@@ -177,9 +177,8 @@ Base.@constprop :aggressive function Compete(outcomes::Pair...)
     delays = map(o -> o.second, outcomes)
     all(_is_leaf_value, delays) || throw(
         ArgumentError(
-            "each racing-hazard outcome payload must be a bare delay " *
-                "distribution or composer subtree (no branch probability); " *
-                "got a `(delay, prob)` tuple? use `Resolve`"
+            "each outcome of `Compete` is a delay alone; to give the " *
+                "chances use `resolve`, with `share`"
         )
     )
     return Compete(names, delays)
@@ -393,7 +392,7 @@ _one_of_logsurvival(c::Compete, t::Real) = _hazard_logsurvival(c, t)
 Score a standalone [`Compete`](@ref) cause record (the shape a bare `rand(c)`
 returns): the cause-resolved sub-density `f_j(t) ∏_{k≠j} S_k(t)` of the winning
 cause `j` at time `t` (the winning probability is derived from the hazards, so
-there is no branch-probability term), so `logpdf(c, rand(c))` round-trips. A
+there is no share term), so `logpdf(c, rand(c))` round-trips. A
 column table (a `NamedTuple` of vectors) is a multi-record source, summed per
 row.
 
