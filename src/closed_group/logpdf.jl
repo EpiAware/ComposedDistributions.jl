@@ -10,7 +10,8 @@
 # 1. for each susceptible spell of `i` from `a` to `b`, and each spell of `j`
 #    passing it on, minus the pair's cumulative hazard over the time they
 #    overlap, measured from when `j` started passing it on, and the log of the
-#    total hazard at `b` when `i` is caught then;
+#    total hazard at `b` when `i` is caught then, each pair's times the
+#    factors by group, date and the type of `j`;
 # 2. for each timed stay with `u` since it began, `log f(u)` if it ended and
 #    `log S(u)` if not; a move does not restart `u`;
 # 3. for each spell, its rate of moving times its length, and the log of the
@@ -109,6 +110,7 @@ function _group_spells(d::ClosedGroup, x)
     rows = collect(x.events)
     any(e -> any(ismissing, values(e)), rows) && _throw_unseen()
     order = sortperm(rows; by = e -> _data_float(e.time))
+    types = _person_types(d.by_type, x.start)
     for k in order
         e = rows[k]
         t, i = _data_float(e.time), e.id
@@ -170,7 +172,7 @@ function _group_spells(d::ClosedGroup, x)
     for i in 1:n
         push!(spells, _spell(since, T, i, state, group, began, _OPEN))
     end
-    return spells, T
+    return spells, T, types
 end
 
 _check_own_group(e, group, i, t) = e.group == group[i] || throw(
@@ -255,13 +257,13 @@ function _exit_term(::Type{T}, laws::Tuple, k, lo, hi) where {T}
 end
 
 function Distributions.logpdf(d::ClosedGroup, x)
-    spells, _ = _group_spells(d, x)
+    spells, _, types = _group_spells(d, x)
     T = _score_type(typeof(d))
-    return _group_logpdf(T, d, spells)
+    return _group_logpdf(T, d, spells, types)
 end
 
-function _group_logpdf(::Type{T}, d::ClosedGroup, spells) where {T}
-    (; pair, groups, moves, passing, by_date) = d
+function _group_logpdf(::Type{T}, d::ClosedGroup, spells, types) where {T}
+    (; pair, groups, moves, passing, by_date, by_type) = d
     exits = values(d.exits)
     laws = d.course.components
     m = length(laws)
@@ -285,7 +287,8 @@ function _group_logpdf(::Type{T}, d::ClosedGroup, spells) where {T}
                 q.person == s.person && continue
                 by_q = s.how == _OWN && q.a < s.b <= q.b
                 passed_on |= by_q
-                g = groups[s.group, q.group]
+                g = groups[s.group, q.group] *
+                    _type_factor(by_type, types, q.person)
                 iszero(g) && continue
                 exposure = _dated_exposure(
                     pair, by_date, max(s.a, q.a), min(s.b, q.b), q.entered
