@@ -269,6 +269,28 @@ journeys = rand(
 
 logpdf(travelling, journeys)
 
+# ## Groups that run out
+#
+# In a household, or a school, a case can only infect those who have not been
+# infected.
+# `sizes` holds how many can be infected in each group, the first cases among
+# them.
+# Here 30 of the 300 in the first group are immune, so 270 can be infected, and
+# one contact in ten with that group is with someone immune.
+
+closed = branching(
+    Poisson, Gamma(4.0, 1.25), Gamma(2.0, 2.5);
+    groups = [0.9, 1.0] .* 1.8 .* mixing, sizes = [270, 100],
+    seeds = zeros(3)
+)
+spread = rand(Xoshiro(5), closed)
+[count(c -> c.group == g, spread.individuals) for g in 1:2]
+
+# The record holds the infections alone, and its score takes in how many were
+# left at each time.
+
+logpdf(closed, spread)
+
 # ## When only infections are seen
 #
 # Contact tracing is rarely complete.

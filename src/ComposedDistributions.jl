@@ -311,6 +311,7 @@ include("composers/map_params.jl")
 # tree law, its draws and its scores.
 include("branching/types.jl")
 include("branching/groups.jl")
+include("branching/sizes.jl")
 include("branching/moves.jl")
 include("branching/courses.jl")
 include("branching/rand.jl")

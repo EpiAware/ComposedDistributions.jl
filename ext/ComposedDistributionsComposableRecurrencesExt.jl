@@ -28,7 +28,7 @@ using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
     Varying, _HazardCauseDelay, _flat_event_names, component_names,
     has_uncertain, has_varying, observed_distribution, GroupedBranching,
     MovingBranching, _group_shares, _moving_kernels, _steps_differ
-using ComposableRecurrences: ComposableRecurrences, Convolution,
+using ComposableRecurrences: ComposableRecurrences, Convolution, Depletion,
     Pairwise, PerStratum, Recurrence,
     delay_lags
 using Distributions: ContinuousUnivariateDistribution, mean,
@@ -580,7 +580,9 @@ function ComposedDistributions._branching_expectation(
             birth = Recurrence(
                 rows(map(k -> k[2:end], kernels));
                 same_day = PerStratum(map(first, kernels)),
-                coupling = _group_shares(b)[:, 1:(end - 1)]
+                coupling = _group_shares(b)[:, 1:(end - 1)],
+                modifiers = b.sizes === nothing ? () :
+                    (Depletion(PerStratum(b.sizes)),)
             ),
             seeds = n -> b.start .* transpose(seeds(n)),
         ), NamedTuple{names}(

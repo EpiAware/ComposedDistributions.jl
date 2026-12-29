@@ -111,10 +111,11 @@ const _Offspring = Distributions.DiscreteUnivariateDistribution
     branching(offspring, child; seeds = nothing)
     branching(
         offspring, course, child;
-        groups, start = 1, moves = nothing, seeds = nothing
+        groups, start = 1, moves = nothing, sizes = nothing, seeds = nothing
     )
     branching(
-        offspring, child; groups, start = 1, moves = nothing, seeds = nothing
+        offspring, child;
+        groups, start = 1, moves = nothing, sizes = nothing, seeds = nothing
     )
 
 Build a [`Branching`](@ref) distribution over branching trees.
@@ -212,6 +213,23 @@ What an individual does after `obs_time` then matters when the columns of
 
 Any other is an error, as are moves or groups that are `missing`.
 
+With `sizes`, only so many can ever be born into each group, as when a case can
+be infected once.
+A potential child of group `i` is born with the chance `left / sizes[i]`, where
+`left` is how many of the `sizes[i]` have not been born, and is not seen
+otherwise.
+An ancestor counts towards the size of its group.
+`sizes[i]` is how many can be infected, and row `i` of `groups` is for a group
+where all of them still can be.
+With 30 of a group's 300 immune at the start, `sizes[i]` is 270, and row `i` is
+0.9 times what it is with no immunity, as one contact in ten is with someone
+immune.
+A tree of such a law is a record of births alone (`observed = :births`), with
+every group known.
+`sizes` does not go with `moves`, nor with a forecast from `given`.
+`lower` draws from a pool of each size, which is what a large group does on
+average; the ancestors passed as `add` are drawn from it too.
+
 The composer is the tree law only.
 Right-censoring at an observation time is the tree record's `obs_time`, and
 `truncated(b; on = :birth, upper = T)` is the law of a tree observed to `T`.
@@ -232,6 +250,8 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
   each group.
 - `moves`: with `groups`, a square matrix of the rates of moving to each group
   (rows) from each (columns), or `nothing` when nobody moves.
+- `sizes`: with `groups`, a vector of how many can ever be born into each, or
+  `nothing` for no limit.
 
 # Examples
 ```jldoctest
@@ -263,6 +283,23 @@ tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 (1, true)
 ```
 
+A household of four, each infected at most once:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+contacts = [i == j ? 0.0 : 0.5 for i in 1:4, j in 1:4]
+household = branching(
+    Poisson, Gamma(2.0, 1.5); groups = contacts, sizes = ones(4)
+)
+tree = rand(Xoshiro(1), household)
+(length(tree.individuals) <= 4, isfinite(logpdf(household, tree)))
+
+# output
+
+(true, true)
+```
+
 # See also
 - [`Branching`](@ref): the distribution type.
 - [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching) and
@@ -273,14 +310,14 @@ tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 """
 function branching(
         offspring, course, child; groups = nothing, start = nothing,
-        moves = nothing, seeds = nothing
+        moves = nothing, sizes = nothing, seeds = nothing
     )
     groups === nothing || return _grouped_branching(
         _as_law_of_mean(offspring), course, child, seeds;
-        groups, start = something(start, 1), moves
+        groups, start = something(start, 1), moves, sizes
     )
-    start === nothing && moves === nothing && offspring isa _Offspring ||
-        _throw_no_groups(start, moves)
+    all(isnothing, (start, moves, sizes)) && offspring isa _Offspring ||
+        _throw_no_groups(start, moves, sizes)
     return Branching(
         offspring, _as_leaf(course), _as_leaf(child), _check_seeds(seeds)
     )
@@ -291,7 +328,10 @@ branching(offspring, child; keywords...) =
 # inferred.
 _as_law_of_mean(::Type{T}) where {T} = R -> T(R)
 _as_law_of_mean(law) = law
-@noinline function _throw_no_groups(start, moves)
+@noinline function _throw_no_groups(start, moves, sizes)
+    sizes === nothing || throw(
+        ArgumentError("`sizes` is of each group, and needs `groups`")
+    )
     moves === nothing || throw(
         ArgumentError("`moves` is between groups, and needs `groups`")
     )
