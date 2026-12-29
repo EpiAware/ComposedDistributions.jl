@@ -190,7 +190,7 @@ _unrealised(v) = v === missing
 _unrealised(v::NamedTuple) = all(ismissing, v)
 # Whether a step reached its end, for the next step of a chain to start from.
 _has_ended(c, v) = !_unrealised(v)
-function _has_ended(c::Resolve, v::NamedTuple)
+function _has_ended(c::AbstractOneOf, v::NamedTuple)
     _is_nonterminal(c) || return !_unrealised(v)
     ends = map(last, _outcome_blocks(typeof(c)))
     times = values(NamedTuple{Base.tail(_flat_event_names(c))}(v))
