@@ -772,7 +772,7 @@ end
     chain = sequential(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0))
     root = resolve(:death => (chain, 0.2), :recover => (Gamma(3.0, 1.0), 0.8))
     ops = expectation(root)
-    @test keys(ops) == Base.tail(event_names(root))
+    @test keys(ops) == (:death, :recover)
     two = masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags)
     @test kernel(ops.death) ≈ 0.2 .* two
     @test kernel(ops.recover) ≈ 0.8 .* masses(Gamma(3.0, 1.0), lags)

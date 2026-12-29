@@ -107,6 +107,22 @@ resolve(
 with_survivors = resolve(:death => (death, 0.3), :survive => no_event())
 rand(Xoshiro(4), with_survivors)
 
+# ## An outcome with steps of its own
+#
+# An outcome of `resolve` can be a chain.
+# Here one in five patients on a ward goes on to intensive care.
+
+ward = resolve(
+    :home => (Gamma(2.0, 2.5), 0.8),
+    :worse => sequential(:icu => Gamma(2.0, 1.0), :discharge => Gamma(3.0, 2.0))
+)
+rand(Xoshiro(5), ward)
+
+# A record has a time for each step.
+# This patient went to intensive care on day 2 and was still there on day 6.
+
+logpdf(ward, (origin = 0.0, home = missing, icu = 2.0, discharge = missing, obs_time = 6.0))
+
 # ## At the end of a longer path
 #
 # Either kind can be the last step of a chain.

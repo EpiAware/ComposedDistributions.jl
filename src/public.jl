@@ -189,6 +189,10 @@ public open_individuals, BranchingTree, TruncatedBranching, GroupedBranching,
 # fate of a tree, and the share of clusters above a size.
 public offspring_counts, chain_summary, cluster_share
 
+# A closed group in which every event is seen, scored by pairs of people: its
+# constructor, the law and its variate.
+public closed_group, ClosedGroup, GroupHistory
+
 # A record with its times measured from its first event, so that records of the
 # same delays on different dates are equal.
 public since_first_event

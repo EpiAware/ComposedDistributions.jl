@@ -935,11 +935,27 @@ function _split_block(xs::Tuple, ::Val{N}) where {N}
 end
 
 # The index of the observed outcome, settled from the observation types: `0`
-# when none is observed.
-@generated function _observed_outcome(outcome_obs::Tuple)
-    seen = findall(T -> T !== _Unseen, collect(outcome_obs.parameters))
-    length(seen) <= 1 || return :(_throw_two_outcomes())
-    return :(Val($(isempty(seen) ? 0 : only(seen))))
+# when none is observed. An outcome that is a chain has an event for each step.
+@generated function _observed_outcome(node::AbstractOneOf, outcome_obs::Tuple)
+    seen = [T !== _Unseen for T in outcome_obs.parameters]
+    outcomes = findall(block -> any(seen[block]), _outcome_blocks(node))
+    length(outcomes) <= 1 || return :(_throw_two_outcomes())
+    return :(Val($(isempty(outcomes) ? 0 : only(outcomes))))
+end
+# Which of a node's events each outcome has.
+function _outcome_blocks(::Type{T}) where {T}
+    stop = 0
+    return map(collect(_outcome_types(T))) do D
+        from = stop + 1
+        stop += D <: Sequential ? length(_child_types(D)) : 1
+        return from:stop
+    end
+end
+# What was seen of outcome `i`.
+@generated function _outcome_block(
+        node::AbstractOneOf, outcome_obs::Tuple, ::Val{i}
+    ) where {i}
+    return :(($((:(outcome_obs[$k]) for k in _outcome_blocks(node)[i])...),))
 end
 @noinline function _throw_two_outcomes()
     throw(
@@ -951,7 +967,8 @@ end
 
 function _one_of_tail_logpdf(leaves, node, chain_obs, outcome_obs, D)
     path = _outcome_path(
-        leaves, node, chain_obs, outcome_obs, D, _observed_outcome(outcome_obs)
+        leaves, node, chain_obs, outcome_obs, D,
+        _observed_outcome(node, outcome_obs)
     )
     return _add_log(_anchored_loglik(path.steps, path.obs, path.D), path.logp)
 end
@@ -966,15 +983,31 @@ _add_log(total, ::Nothing) = total
 _add_log(total, logp::Real) = total + logp
 
 function _outcome_path(leaves, node, chain_obs, outcome_obs, D, ::Val{0})
-    return _path((leaves..., node), (chain_obs..., _Unseen()), D)
+    return _path((leaves..., _first_steps(node)), (chain_obs..., _Unseen()), D)
 end
 function _outcome_path(
         leaves, node, chain_obs, outcome_obs, D, ::Val{i}
     ) where {i}
     node isa Resolve && node.delays[i] isa NoEvent &&
         return _path(leaves, chain_obs, nothing, log(node.branch_probs[i]))
-    law = _outcome_sublaw(node, Val(i))
-    return _path((leaves..., law), (chain_obs..., outcome_obs[i]), D)
+    seen = (chain_obs..., _outcome_block(node, outcome_obs, Val(i))...)
+    outcome = node.delays[i]
+    if outcome isa Sequential
+        # As for a single delay, an outcome with no event before it to time it
+        # from says nothing of its probability.
+        logp = _all_unseen(chain_obs) ? nothing : log(node.branch_probs[i])
+        return _path((leaves..., outcome.components...), seen, D, logp)
+    end
+    return _path((leaves..., _outcome_sublaw(node, Val(i))), seen, D)
+end
+
+# The node as it is until its first event: an outcome that is a chain is at its
+# first step.
+_first_steps(c::Compete) = c
+function _first_steps(c::Resolve{names}) where {names}
+    _is_nonterminal(c) || return c
+    delays = map(d -> d isa Sequential ? first(d.components) : d, c.delays)
+    return Resolve{names}(delays, c.branch_probs, nothing)
 end
 
 # A chain of leaves, optionally ending in a terminal Resolve or Compete or in
@@ -1005,10 +1038,12 @@ function _check_flat_steps(steps::Tuple)
     c, later = first(steps), Base.tail(steps)
     _check_resolved_node(c)
     flat = isempty(later) ? _is_ending(c) : _is_leaf_step(c)
-    flat || _throw_nested_step(nameof(typeof(c)))
+    flat || _throw_nested_step(c)
     return _check_flat_steps(later)
 end
-@noinline function _throw_nested_step(kind)
+_throw_nested_step(c::AbstractOneOf) = _check_outcomes(c)
+_throw_nested_step(c) = _throw_nested_kind(nameof(typeof(c)))
+@noinline function _throw_nested_kind(kind)
     throw(
         ArgumentError(
             "an event-time record is scored for a chain of leaf " *
@@ -1086,7 +1121,7 @@ end
 _branch_path(b, origin, block::Tuple, D) = _path((b,), (origin, block...), D)
 function _branch_path(b::AbstractOneOf, origin, block::Tuple, D)
     return _outcome_path(
-        (), b, (origin,), block, D, _observed_outcome(block)
+        (), b, (origin,), block, D, _observed_outcome(b, block)
     )
 end
 function _branch_path(b::Sequential, origin, block::Tuple, D)
@@ -1098,7 +1133,8 @@ function _chain_path(b, node::AbstractOneOf, obs::Tuple, D)
     leaves = Base.front(Tuple(b.components))
     chain_obs, outcome_obs = _split_block(obs, Val(length(leaves) + 1))
     return _outcome_path(
-        leaves, node, chain_obs, outcome_obs, D, _observed_outcome(outcome_obs)
+        leaves, node, chain_obs, outcome_obs, D,
+        _observed_outcome(node, outcome_obs)
     )
 end
 
@@ -1129,7 +1165,7 @@ _log_message(::Nothing) = _One()
 _log_message(logp::Real) = logp
 
 _branch_nevents(b) = 1
-_branch_nevents(b::AbstractOneOf) = length(b.delays)
+_branch_nevents(b::AbstractOneOf) = sum(_branch_nevents, b.delays)
 _branch_nevents(b::Union{Sequential, Parallel}) =
     sum(_branch_nevents, b.components)
 
@@ -1191,9 +1227,14 @@ Base.@assume_effects :foldable function _starts_elsewhere(
     return split !== nothing && split[1] !== origin
 end
 _is_leaf_step(c) = !(c isa AbstractComposedDistribution)
-# What a run of steps can end in: a leaf, or a one_of node of leaves.
+# What a run of steps can end in: a leaf, a one_of node of leaves, or a
+# `Resolve` whose outcomes are leaves and chains of leaves.
 _is_ending(c) = _is_leaf_step(c)
 _is_ending(c::AbstractOneOf) = !_is_nonterminal(c)
+_is_ending(c::Resolve) = all(_is_outcome_run, c.delays)
+_is_outcome_run(d) = _is_leaf_step(d)
+_is_outcome_run(d::AbstractOneOf) = false
+_is_outcome_run(d::Sequential) = all(_is_leaf_step, d.components)
 @noinline function _throw_parallel_branch(name)
     throw(
         ArgumentError(
@@ -1283,14 +1324,22 @@ function _branch_term(step, v, D)
     _unrealised(v) && return _step_survival(step, D)
     t = _step_time(v)
     t <= D || _throw_after_follow_up(t, D)
-    return _value_logpdf(step, nothing, v)
+    return _followed_logpdf(step, v, D)
 end
 
 # A step's own time: that of the outcome seen, for a nested outcome record.
 _step_time(v::Real) = v
-_step_time(v::NamedTuple) = coalesce(values(v)...)
+_step_time(v::NamedTuple) = _occurred(values(v))
 _step_survival(step, t) = logccdf_ad_safe(step, t)
-_step_survival(step::AbstractOneOf, t) = _one_of_logsurvival(step, t)
+_step_survival(step::AbstractOneOf, t) =
+    _one_of_logsurvival(_first_steps(step), t)
+# A step seen to happen, `D` after it began. An outcome that is a chain can have
+# steps left.
+_followed_logpdf(step, v, D) = _value_logpdf(step, nothing, v)
+function _followed_logpdf(c::Resolve, v::NamedTuple, D)
+    _is_nonterminal(c) || return _value_logpdf(c, nothing, v)
+    return _event_record_logpdf(c, v, (obs_time = D,))
+end
 
 # A chain's steps run one after another: the steps before the first missing one
 # are observed, that step had not finished by `D` (less the time already
@@ -1305,10 +1354,15 @@ function _chain_terms(steps::Tuple, vals::Tuple, D, spent)
         all(_unrealised, Base.tail(vals)) || _throw_gap_in_steps()
         return _step_survival(first(steps), D - spent)
     end
+    left = D - spent
     spent += _step_time(v)
     spent <= D || _throw_after_follow_up(spent, D)
-    return _value_logpdf(first(steps), nothing, v) +
-        _chain_terms(Base.tail(steps), Base.tail(vals), D, spent)
+    here = _followed_logpdf(first(steps), v, left)
+    if !_has_ended(first(steps), v)
+        all(_unrealised, Base.tail(vals)) || _throw_gap_in_steps()
+        return here
+    end
+    return here + _chain_terms(Base.tail(steps), Base.tail(vals), D, spent)
 end
 
 # Follow-up on a step-keyed record needs each step to be a leaf delay, or a
@@ -1317,7 +1371,8 @@ function _check_leaf_steps(d::Union{Sequential, Parallel})
     all(_is_ending, d.components) || throw(
         ArgumentError(
             "obs_time on a step-keyed record needs every step to be a leaf " *
-                "delay, or a resolve or compete node of leaf delays; this " *
+                "delay, a resolve node whose outcomes are delays or chains " *
+                "of them, or a compete node of leaf delays; this " *
                 "$(nameof(typeof(d))) has another nested node. Score it with " *
                 "an event-keyed record instead"
         )
@@ -1348,8 +1403,9 @@ later event at its absolute time. It is the record shape that
 The branches of a [`Parallel`](@ref) tree all start at the same event: the
 origin, or the last event of a chain that ends in them.
 A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
-a nested record for that node; each of its outcomes becomes an event, at its
-time if it occurred and `missing` otherwise.
+a nested record for that node; each of its outcomes, or each step of an outcome
+that is a chain, becomes an event, at its time if it occurred and `missing`
+otherwise.
 
 # Arguments
 - `d`: the tree the draw came from: a chain of leaf delays that may end in a
