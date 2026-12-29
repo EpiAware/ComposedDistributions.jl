@@ -214,7 +214,7 @@ end
     chances = resolve(
         :x => Gamma(), :y => Gamma(); share = (; x = Beta(3, 7))
     )
-    @test draw_priors(chances).branch_prob_prior === nothing
+    @test draw_priors(chances).share_prior === nothing
     @test_throws "no prior chosen yet" draw_priors(
         uncertain(Gamma(2.0, 1.0); alpha = no_prior())
     )
