@@ -98,13 +98,15 @@ function _sized_logpdf(
     end
     return total
 end
-@noinline _throw_not_births() = throw(
-    ArgumentError(
-        "`branching` with `sizes` scores a record of births alone, " *
-            "`observed = :births`, as a potential child that found no place " *
-            "is not seen"
+@noinline function _throw_not_births()
+    throw(
+        ArgumentError(
+            "`branching` with `sizes` scores a record of births alone, " *
+                "`observed = :births`, as a potential child that found no " *
+                "place is not seen"
+        )
     )
-)
+end
 
 # The children of individual `i`, the `k`-th to be born. The chance that a
 # potential child is born by the end is that with the places left at the end,
