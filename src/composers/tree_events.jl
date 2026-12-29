@@ -86,7 +86,6 @@ end
 
 # A one_of node on its own has no step to name its origin; nested, its outcomes
 # anchor at the parent event (see `_walk_edge!` below).
-_flat_event_names(c::AbstractOneOf) = _event_names_of(typeof(c))
 _root_origin_name(::Type{<:AbstractOneOf}) = nothing
 function _walk_targets!(
         names, ::Type{T}, origin::Symbol, counter
@@ -270,6 +269,12 @@ end
 
 _nested_terminal_name(::Type{<:Parallel}, names, origin::Symbol) = origin
 _nested_terminal_name(::Type{<:Sequential}, names, origin::Symbol) = names[end]
+
+# Generated, so that no backend meets the string work of the walk above, and
+# after it, so that it is seen.
+@generated function _flat_event_names(::T) where {T <: AbstractOneOf}
+    return QuoteNode(_event_names_of(T))
+end
 
 # Allocate the next positional event name `:event_i`.
 function _next_event_name(counter)
