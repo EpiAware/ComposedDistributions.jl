@@ -598,3 +598,33 @@ end
             ForwardDiff.derivative(f, s + 1.0e-9) atol = 5.0e-4
     end
 end
+
+@testitem "windows that reach past those of the events around them" begin
+    using ComposedDistributions, Distributions
+
+    tree = sequential(
+        :a_b => LogNormal(1.5, 0.5), :b_c => Gamma(2.0, 1.5),
+        :c_d => Gamma(2.0, 1.2)
+    )
+    day(times) = logpdf(
+        tree, NamedTuple{(:a, :b, :c, :d, :interval)}((times..., 1.0))
+    )
+    log_sum(v) = maximum(v) + log(sum(exp.(v .- maximum(v))))
+    # Each window is the sum of its days, with the first uniform on its own.
+    for (lo, width) in (
+            ((0, -8, -7, 0), (3, 22, 29, 1)),
+            ((0, -17, -18, 2), (10, 21, 26, 1)),
+            ((-4, 5, -17, 6), (7, 6, 31, 1)),
+        )
+        days = Iterators.product(
+            (float.(l:(l + w - 1)) for (l, w) in zip(lo, width))...
+        )
+        by_day = log_sum([day(t) for t in days if issorted(t)])
+        bounds = [
+            (Symbol(e, :_lower) => float(l), Symbol(e, :_upper) => float(l + w))
+                for (e, l, w) in zip((:a, :b, :c, :d), lo, width)
+        ]
+        record = (; Iterators.flatten(bounds)...)
+        @test logpdf(tree, record) ≈ by_day - log(width[1]) atol = 2.0e-5
+    end
+end

@@ -22,6 +22,18 @@ end
     @test shifted == (onset = 4.0, admit = 6.5, death = 7.5)
 end
 
+@testitem "event records: event_record for a node or a delay alone" begin
+    using ComposedDistributions, Distributions
+    race = compete(:home => Gamma(2.0, 1.0), :died => Gamma(3.0, 1.0))
+    draw = (origin = 0.0, home = 2.0, died = missing)
+    @test isequal(
+        event_record(race, draw; origin = 3.0),
+        (origin = 3.0, home = 5.0, died = missing)
+    )
+    @test event_record(Gamma(2.0, 1.0), 1.5; origin = 3) == 4.5
+    @test event_record(Gamma(2.0, 1.0), missing; origin = 3) === missing
+end
+
 @testitem "event records: event_record converts a chain ending in a race" setup = [
     EventRecordFixture,
 ] begin
