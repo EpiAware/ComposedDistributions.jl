@@ -181,20 +181,19 @@ function _grow_tree(
             push!(parent, missing)
             push!(generation, 0)
             push!(
-                courses, _draw_course(
-                    rng, _course_at(law, (;), 0.0)
-                )
+                courses,
+                _draw_course_of(rng, b, law, paths, length(birth), (;), 0.0)
             )
             law.seeds isa UnivariateDistribution &&
                 _enqueue_seeds!(rng, pending, law.seeds, t)
         else
             push!(parent, from)
             push!(generation, generation[from] + 1)
-            course = _course_at(
-                law, _course_times(law.course, courses[from]),
-                t - birth[from]
+            course = _draw_course_of(
+                rng, b, law, paths, length(birth),
+                _course_times(law.course, courses[from]), t - birth[from]
             )
-            push!(courses, _draw_course(rng, course))
+            push!(courses, course)
         end
         push!(n_children, missing)
         id = length(birth)
@@ -222,6 +221,8 @@ end
 _group_now(b, group, paths, i, age) = group
 _start_path!(rng, b, paths, group) = nothing
 _with_paths(rng, b, tree, paths) = tree
+_draw_course_of(rng, b, law, paths, id, times, shift) =
+    _draw_course(rng, _course_at(law, times, shift))
 
 function _draw_children!(
         rng, b, id, birth, generation, courses,

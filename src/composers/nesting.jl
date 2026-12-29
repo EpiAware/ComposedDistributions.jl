@@ -21,7 +21,8 @@ A leaf must *implement* the univariate `Distributions` interface (`params`,
 `UnivariateDistribution`, so this is a blacklist rather than a whitelist: only
 the shapes the [`compose`](@ref) front ends already spend on something else are
 rejected, and any other object composes with no method defined here. A `Real`
-is a one_of branch probability, a `Tuple`/`AbstractVector` is a chain to lower
+can be a one_of branch probability, so it is not a child itself; given as a step
+it becomes a `Dirac`, a `Tuple`/`AbstractVector` is a chain to lower
 and a `NamedTuple` a subtree to recurse, a `Pair` is an unsplatted outcome, a
 `Symbol`/`AbstractString` is a label, a `Type` is a distribution left
 unconstructed and a `Function` a [`varying`](@ref) body left unwrapped.
@@ -68,6 +69,28 @@ is_composable(
     }
 ) = false
 is_composable(::Any) = true
+
+# What a composer holds for `x`: a plain number is a fixed value, so `1.5` is
+# `Dirac(1.5)`. A leaf that is a `Number` and says it composes stays
+# as it is.
+_as_leaf(x) = x
+_as_leaf(x::Real) = is_composable(x) ? x : _fixed_leaf(x)
+_as_leaf(x::Union{Bool, Missing}) = _throw_not_a_value(x)
+function _fixed_leaf(x)
+    isfinite(x) || _throw_not_a_value(x)
+    return Dirac(x)
+end
+@noinline function _throw_not_a_value(x)
+    throw(
+        ArgumentError(
+            "a step can be a plain number, which is a fixed value and has " *
+                "to be finite; got $x. An outcome that never happens is " *
+                "`no_event()`"
+        )
+    )
+end
+# Whether `_as_leaf(x)` composes.
+_is_leaf_value(x) = x isa Union{Real, Missing} || is_composable(x)
 
 @doc """
 

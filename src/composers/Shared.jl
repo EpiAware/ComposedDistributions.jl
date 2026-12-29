@@ -80,7 +80,7 @@ event_names(d)
 - [`Shared`](@ref): the tagged-leaf type.
 - [`tie`](@ref): the tree-level, path-based spelling of the same tie.
 """
-shared(name::Symbol, dist) = Shared(name, dist)
+shared(name::Symbol, dist) = Shared(name, _as_leaf(dist))
 
 @doc raw"""
 The shared tag of a (possibly wrapped) leaf, or `nothing` when untagged.

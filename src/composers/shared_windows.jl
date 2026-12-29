@@ -82,19 +82,21 @@ end
 
 function _score_windows(step, width, edges, upper, lower, counts)
     F = cdf(convolved(Uniform(0.0, width), step), edges)
-    term(k) = _n_times(
-        counts[k], _log_chance_of(
-            _window_difference(
-                step, width, edges[upper[k]], edges[lower[k]], F[upper[k]],
-                F[lower[k]]
-            )
-        )
-    )
-    total = term(1)
+    total = _score_window(step, width, edges, F, upper[1], lower[1], counts[1])
     for k in 2:length(counts)
-        total += term(k)
+        total += _score_window(
+            step, width, edges, F, upper[k], lower[k], counts[k]
+        )
     end
     return total
+end
+# Not a closure, as Enzyme's forward mode refuses one that holds the edges,
+# which are data, with a fitted step.
+function _score_window(step, width, edges, F, upper, lower, n)
+    mass = _window_difference(
+        step, width, edges[upper], edges[lower], F[upper], F[lower]
+    )
+    return _n_times(n, _log_chance_of(mass))
 end
 
 # The selections of a truncated tree's records, which depend only on when the

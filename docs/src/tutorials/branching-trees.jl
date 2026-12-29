@@ -219,14 +219,14 @@ draw(
 #
 # With `groups` each case is in a group, such as an age band, and a matrix gives
 # the infections in each group (rows) from one case in each (columns).
-# The first argument then turns a mean into the offspring law, and a `varying`
-# leaf reads the group of a case.
+# The first argument then turns a mean into the offspring law.
+# Each argument can be a vector with a law for each group, as the incubation
+# period is here.
 
 mixing = [1.0 0.3; 0.4 0.7]
-incubation = [4.0, 6.0]
 by_age = branching(
     R -> NegativeBinomial(0.5, 0.5 / (0.5 + R)),
-    varying(g -> Gamma(4.0, incubation[g] / 4); covariate = :group),
+    [Gamma(4.0, 1.0), Gamma(4.0, 1.5)],
     Gamma(2.0, 2.5); groups = mixing, start = 1
 )
 aged = rand(Xoshiro(20), by_age; max_time = 30.0)

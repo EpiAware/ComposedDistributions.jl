@@ -27,7 +27,7 @@ using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
     Compete, NoEvent, Parallel, Resolve, Sequential, Shared, Uncertain,
     Varying, _HazardCauseDelay, _flat_event_names, component_names,
     has_uncertain, has_varying, observed_distribution, GroupedBranching,
-    MovingBranching, _group_shares, _moving_kernels
+    MovingBranching, _group_shares, _moving_kernels, _steps_differ
 using ComposableRecurrences: ComposableRecurrences, Convolution,
     Pairwise, PerStratum, Recurrence,
     delay_lags
@@ -602,6 +602,14 @@ function ComposedDistributions._branching_expectation(
             "a child that reads one of its parent's events has no " *
                 "expected-value lowering with `moves`; draw trees with " *
                 "`rand` and average them instead"
+        )
+    )
+    _steps_differ(laws) && throw(
+        ArgumentError(
+            "a chain as the `course` of each group has no expected-value " *
+                "lowering with `moves`, as each step depends on where its " *
+                "individual is; draw trees with `rand` and average them " *
+                "instead"
         )
     )
     rule = _lag_rule(max_delay, cutoff, width)

@@ -214,4 +214,8 @@ function _sum_counted(score::F, rows, counts) where {F}
 end
 # Without the product for a record that cannot happen, whose derivative would be
 # zero times `-Inf`.
-_n_times(n, score) = _break_value(score) == -Inf ? score : n * score
+function _n_times(n, score)
+    _break_value(score) == -Inf || return n * score
+    # The chance of a selection is taken off, with a count below zero.
+    return n < 0 ? -score : score
+end

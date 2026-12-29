@@ -14,7 +14,8 @@ composers, not a new tree type.
 - `NamedTuple` (named, recursive): a [`Parallel`](@ref) over the named children.
   A child that is itself a `NamedTuple` nests as a `Parallel`, a child that is a
   `Vector` or `Tuple` of distributions nests as a [`Sequential`](@ref), and a
-  bare `UnivariateDistribution` is a leaf branch.
+  bare `UnivariateDistribution` is a leaf branch. A plain number is a fixed
+  value, so `level = 1.5` is `level = Dirac(1.5)`.
 - Tables.jl AUTHORING table, with `name` and `dist` columns: a
   [`Parallel`](@ref) over the rows, the column-table equivalent of a flat
   `NamedTuple`. An optional `chain` column folds rows sharing a non-zero group
@@ -107,7 +108,7 @@ end
 function _is_authoring_column_table(nt::NamedTuple)
     return haskey(nt, :name) && haskey(nt, :dist) &&
         nt.name isa AbstractVector && nt.dist isa AbstractVector &&
-        all(is_composable, nt.dist) && !any(is_composable, nt.name)
+        all(_is_leaf_value, nt.dist) && !any(is_composable, nt.name)
 end
 
 # The round-trip shape as a `NamedTuple` of columns, which is what
@@ -135,7 +136,21 @@ end
 _compose_child(x) = x
 _compose_child(nt::NamedTuple) = compose(nt)
 function _compose_child(v::Union{AbstractVector, Tuple})
+    _check_not_data(v)
     return Sequential(map(_compose_child, Tuple(v)))
+end
+
+# Several numbers and nothing else are more likely data than a chain of fixed
+# steps.
+function _check_not_data(xs)
+    length(xs) > 1 && all(x -> x isa Real, xs) && throw(
+        ArgumentError(
+            "compose got $(length(xs)) numbers with no distribution among " *
+                "them, which look like data. For a chain of fixed steps use " *
+                "`sequential($(join(first(xs, 2), ", ")), ...)`"
+        )
+    )
+    return nothing
 end
 
 # --- nested Matrix front-end -----------------------------------------------
@@ -156,6 +171,7 @@ function compose(
     nrows, ncols = size(m)
     (nrows >= 1 && ncols >= 1) ||
         throw(ArgumentError("the matrix needs at least one row and column"))
+    _check_not_data(m)
     branch_names = _coerce_names(names, :branch, nrows)
     col_names = ncols == 1 ? nothing : _coerce_names(step_names, :step, ncols)
     branches = ntuple(nrows) do i
@@ -245,7 +261,7 @@ function _compose_table(table)
     )
     dists = Tables.getcolumn(cols, :dist)
     row_names = Tables.getcolumn(cols, :name)
-    all(is_composable, dists) ||
+    all(_is_leaf_value, dists) ||
         throw(
         ArgumentError(
             "every `dist` entry must be a distribution-like leaf"

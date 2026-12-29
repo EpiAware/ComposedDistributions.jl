@@ -13,8 +13,8 @@ A [`Branching`](@ref) whose individuals are in groups, built with
 
 # Fields
 - `laws`: the law of an individual of each group.
-- `groups`: the expected number of potential children in each group (rows) of
-  one individual of each group (columns).
+- `groups`: how the potential children of one individual of each group (columns)
+  are spread over the groups (rows), as expected numbers or as shares.
 - `start`: the chance that an ancestor is in each group.
 
 # See also
@@ -24,59 +24,115 @@ struct GroupedBranching{L <: Branching, K, P} <:
     Distribution{BranchingTree, Continuous}
     "The law of an individual of each group."
     laws::Vector{L}
-    "The expected potential children by group (rows) and parent's (columns)."
+    "The potential children by group (rows) and their parent's (columns)."
     groups::Matrix{K}
     "The chance that an ancestor is in each group."
     start::Vector{P}
 end
 
-# The context that settles what a tree reads of the group, and leaves the times
-# of the parent's events for later.
-struct _InGroup{C <: Context} <: AbstractContext
-    known::C
-end
-_InGroup(g::Int) = _InGroup(Context(; group = g))
-Base.getproperty(c::_InGroup, name::Symbol) =
-    getproperty(getfield(c, :known), name)
-_has_covariate(c::_InGroup, name::Symbol) =
-    _has_covariate(getfield(c, :known), name)
-_covariate(c::_InGroup, name::Symbol) = _covariate(getfield(c, :known), name)
-instantiate(d::Varying, ::_InGroup) = d
-instantiate(d::Varying{<:_GroupMap}, c::_InGroup) =
-    invoke(instantiate, Tuple{Varying, AbstractContext}, d, c)
-
-function branching(
-        offspring::Function, course, child; groups, start = 1, moves = nothing,
-        seeds = nothing
+# The offspring, course and child of `branching` are each for every group, or a
+# vector with one for each.
+function _grouped_branching(
+        offspring, course, child, seeds; groups, start, moves
     )
     K, ancestors = _check_groups(groups), _check_seeds(seeds)
-    laws = map(axes(K, 2)) do g
-        ctx = _InGroup(g)
-        return Branching(
-            offspring(sum(@view K[:, g])), instantiate(course, ctx),
-            instantiate(child, ctx), ancestors
-        )
+    n = size(K, 1)
+    given = _for_each_group(offspring, n, "offspring")
+    counts = map(_group_numbers(given), given) do g, law
+        return _offspring_of_group(law, @view(K[:, g]), g)
     end
-    isconcretetype(eltype(laws)) || throw(
-        ArgumentError(
-            "the groups of `branching` need laws of one type. Give the same " *
-                "family of distribution for every group, or a mixture of the " *
-                "families whose weights depend on the group"
-        )
-    )
-    grouped = GroupedBranching(laws, K, _check_start(start, size(K, 1)))
+    laws = map(
+        _of_one_family(counts), collect(_for_each_group(course, n, "course")),
+        collect(_for_each_group(child, n, "child"))
+    ) do count, own, birth
+        return Branching(count, _as_leaf(own), _as_leaf(birth), ancestors)
+    end
+    grouped = GroupedBranching(_of_one_type(laws), K, _check_start(start, n))
     return _with_moves(grouped, offspring, moves)
 end
-function branching(
-        offspring::Function, child; groups, start = 1, moves = nothing,
-        seeds = nothing
+_for_each_group(law, n, name) = fill(law, n)
+function _for_each_group(laws::Union{AbstractVector, Tuple}, n, name)
+    length(laws) == n || throw(
+        ArgumentError(
+            "there are $n groups and $(length(laws)) laws in `$name`; give " *
+                "one, or one for each group"
+        )
     )
-    return branching(offspring, nothing, child; groups, start, moves, seeds)
+    return laws
 end
-# A type, such as `Poisson`, is called by a function, so that what it gives is
-# inferred.
-branching(::Type{T}, trees...; keywords...) where {T <: _Offspring} =
-    branching(R -> T(R), trees...; keywords...)
+# A tuple stays one, so that laws of different types keep them.
+_group_numbers(laws) = 1:length(laws)
+_group_numbers(::Tuple{Vararg{Any, N}}) where {N} = ntuple(identity, Val(N))
+
+# A function gives the law at a mean, which the column adds up to. A law has its
+# own mean, so the column says only which groups.
+_offspring_of_group(f, column, g) = f(sum(column))
+function _offspring_of_group(law::_Offspring, column, g)
+    total, own = _break_value(sum(column)), _break_value(mean(law))
+    isapprox(total, 1; rtol = 1.0e-8) ||
+        isapprox(total, own; rtol = 1.0e-8) || throw(
+        ArgumentError(
+            "group $g has on average $own children by its law, and $total by " *
+                "its column of `groups`; make each column add up to 1, or to " *
+                "the mean of the law"
+        )
+    )
+    return law
+end
+
+# Offspring laws of different families as one type: each group holds them all,
+# and which is its own.
+struct _OneOfFamilies{T <: Tuple} <:
+    Distributions.DiscreteUnivariateDistribution
+    laws::T
+    at::Int
+end
+_family_of(law) = Base.typename(typeof(law)).wrapper
+_of_one_family(laws::NTuple{N, L}) where {N, L} = collect(laws)
+_of_one_family(laws::Tuple) =
+    [_OneOfFamilies(laws, g) for g in eachindex(laws)]
+function _of_one_family(laws::AbstractVector)
+    isconcretetype(eltype(laws)) && return laws
+    allequal(Iterators.map(_family_of, laws)) && return laws
+    all_laws = Tuple(laws)
+    return [_OneOfFamilies(all_laws, g) for g in eachindex(laws)]
+end
+# `f(law, args...)` for the group's own law, one at a time so that its type is
+# known.
+@inline _own_law(f::F, laws::Tuple{Any}, at, args...) where {F} =
+    f(first(laws), args...)
+@inline _own_law(f::F, laws::Tuple, at, args...) where {F} =
+    at == 1 ? f(first(laws), args...) :
+    _own_law(f, Base.tail(laws), at - 1, args...)
+for f in (:mean, :minimum, :maximum)
+    @eval $f(d::_OneOfFamilies) = _own_law($f, d.laws, d.at)
+end
+for f in (:logpdf, :pdf, :cdf, :quantile)
+    @eval $f(d::_OneOfFamilies, x::Real) = _own_law($f, d.laws, d.at, x)
+end
+Base.rand(rng::AbstractRNG, d::_OneOfFamilies) =
+    _own_law((law, r) -> rand(r, law), d.laws, d.at, rng)
+_thinned_count_logweight(d::_OneOfFamilies, m::Int, p) =
+    _own_law(_thinned_count_logweight, d.laws, d.at, m, p)
+map_params(g::G, d::_OneOfFamilies) where {G} =
+    _OneOfFamilies(map(law -> map_params(g, law), d.laws), d.at)
+
+# A number fitted in one group only makes its law hold another type of number.
+function _of_one_type(laws)
+    isconcretetype(eltype(laws)) && return laws
+    T = mapreduce(law -> _score_type(typeof(law)), promote_type, laws)
+    # A sum and not a conversion, which a ReverseDiff tape would not replay.
+    as(x) = x isa Integer ? x : zero(T) + x
+    alike = map(law -> map_params(as, law), laws)
+    isconcretetype(eltype(alike)) || throw(
+        ArgumentError(
+            "the groups of `branching` need a `course` and a `child` of one " *
+                "shape. Give each the same families of distribution in every " *
+                "group, or a mixture of the families whose weights differ"
+        )
+    )
+    return alike
+end
 
 function _check_groups(K::AbstractMatrix{<:Real})
     n, m = size(K)
@@ -276,7 +332,7 @@ function _grouped_logpdf(
     ) where {T}
     n, shares = length(b.laws), _group_shares(b)
     scores = zeros(T, n, _tree_size(table))
-    _add_courses!(scores, T, b.laws, table, who, Val(1))
+    _add_courses!(scores, T, b.laws, table, who, nothing, Val(1))
     total = _score_term(T, _seeds_logpdf(first(b.laws).seeds, table, index))
     # What is done for each individual is in calls that are not inlined, as
     # Enzyme then keeps less for its reverse pass.
@@ -313,12 +369,13 @@ end
         top = max(top, scores[g, i])
     end
     for g in lo:hi
-        # One that is impossible is left out, as its derivative can be `NaN`.
-        chances[g] = _break_value(scores[g, i]) > -Inf ?
-            exp(scores[g, i] - top) : zero(eltype(chances))
+        chances[g] = _chosen_again(_chance_over, scores[g, i], top)
     end
     return top
 end
+# One that is impossible is left out, as its derivative can be `NaN`.
+_chance_over(score, top) = _break_value(score) > -Inf ? exp(score - top) :
+    zero(score - top)
 # The log of the average of `chances` for a child of a parent in group `from`.
 @noinline function _log_chance(
         ::Type{T}, chances, shares, from, lo, hi
@@ -327,7 +384,7 @@ end
     for g in lo:hi
         total += _score_term(T, shares[g, from] * chances[g])
     end
-    return iszero(_break_value(total)) ? T(-Inf) : log(total)
+    return _chosen_again(_log_chance_of, total)
 end
 
 @noinline function _own_children(
@@ -345,20 +402,23 @@ end
 
 # As `_courses_logpdf`, one type of record at a time, but kept apart.
 function _add_courses!(
-        scores, ::Type{T}, laws, table, who, ::Val{k}
+        scores, ::Type{T}, laws, table, who, paths, ::Val{k}
     ) where {T, k}
     k > _n_course_groups(table) && return nothing
     for r in 1:_course_group_size(table, Val(k))
         i = _course_group_index(table, Val(k), r)
         record = _course_group_record(table, Val(k), r)
         for g in _first_group(who, i):_last_group(who, i, length(laws))
-            course = _instantiate_at(
-                laws[g].course, _course_covariates(table, i)
+            course = _course_of(
+                laws, g, paths, i, record, _course_covariates(table, i)
             )
             scores[g, i] += _course_logpdf(
                 T, course, record, _horizon(table, i)
             )
         end
     end
-    return _add_courses!(scores, T, laws, table, who, Val(k + 1))
+    return _add_courses!(scores, T, laws, table, who, paths, Val(k + 1))
 end
+# Only a law with moves reads where the individual goes (see `moves.jl`).
+_course_of(laws, g, ::Nothing, i, record, covs) =
+    _instantiate_at(laws[g].course, covs)

@@ -1035,7 +1035,11 @@ end
             return false
         end
     end
-    @testset "$(scenario.name)" for scenario in ADFixtures.scenarios()
+    # A tape that keeps the points of an average is an error far away, which
+    # "averages over an event not seen" tests.
+    keeps_points = "Branching birth before an unseen onset logpdf"
+    far = filter(s -> s.name != keeps_points, ADFixtures.scenarios())
+    @testset "$(scenario.name)" for scenario in far
         data = map(c -> c.data, scenario.contexts)
         f = θ -> scenario.f(θ, data...)
         x = scenario.x
@@ -1051,17 +1055,226 @@ end
         gradients = [ForwardDiff.gradient(f, p) for p in points]
         @test all(g -> all(isfinite, g), gradients)
         @test any(g -> maximum(abs, g) > 1.0e-12, gradients)
-        # The tape keeps the points at which it averages over the onset, as the
-        # child's function holds fitted numbers and cannot be run again. They
-        # are less exact far away where a density is infinite at its start.
-        steep = "Branching birth before an unseen onset logpdf"
-        rtol = scenario.name == steep ? 1.0e-4 : 1.0e-7
         for recorded in points
             tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
             for (p, gradient) in zip(points, gradients)
                 replayed = ReverseDiff.gradient!(zero(p), tape, p)
-                @test replayed ≈ gradient rtol = rtol
+                @test replayed ≈ gradient rtol = 1.0e-7
             end
+        end
+    end
+end
+
+@testitem "ReverseDiff compiled: steps whose range is fitted" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, Distributions, ForwardDiff, Random, ReverseDiff
+    using ComposedDistributions: group_records
+
+    other, onset = Gamma(2.0, 2.5), LogNormal(0.5, 0.6)
+    # Each with the numbers at which it can end after 3 days, and those at which
+    # it cannot. In the first, every step of the drawn trees is possible.
+    steps = (
+        shift = (θ -> Gamma(2.0, θ[1]) + θ[2], [1.2, 0.01], [1.2, 9.0]),
+        uniform = (θ -> Uniform(0.0, θ[1] * θ[2]), [1.2, 20.0], [1.2, 0.1]),
+        cut = (
+            θ -> truncated(Normal(3 * θ[1], 2.0); lower = θ[2]),
+            [1.2, 0.01], [1.2, 9.0],
+        ),
+        mixed_shifts = (
+            θ -> MixtureModel(
+                [Gamma(2.0, θ[1]) + θ[2], Gamma(3.0, θ[1]) + θ[2]], [0.4, 0.6]
+            ), [1.2, 0.01], [1.2, 9.0],
+        ),
+    )
+    race(L) = compete(:x => L, :y => other)
+    split(L) = resolve(:x => (L, 0.3), :y => (other, 0.7))
+    # The largest of some drawn trees.
+    drawn(law) = argmax(
+        tree -> length(tree.individuals),
+        [
+            rand(Xoshiro(i), law; max_time = 12.0, max_individuals = 10)
+                for i in 1:20
+        ]
+    )
+    alike(L, child) = branching(Poisson(1.5), L, child)
+    grouped(L) = branching(
+        Poisson, L, other; groups = [1.0 0.3; 0.4 0.7], start = [0.6, 0.4]
+    )
+    tree = drawn(alike(other, other))
+    trees = group_records(alike(other, other), [tree, tree])
+    raced = drawn(alike(other, compete(:birth => other, :stop => other)))
+    chained = drawn(alike(sequential(:on => other, :off => other), other))
+    in_groups = drawn(grouped(other))
+    hidden = merge(
+        in_groups, (
+            individuals = [
+                (; r..., group = missing) for r in in_groups.individuals
+            ],
+        )
+    )
+    won = (origin = 0.0, x = 3.0, y = missing)
+    scorers = (
+        step = L -> logpdf(
+            sequential(:a_b => L, :b_c => onset), (a_b = 3.0, b_c = 1.0)
+        ),
+        events = L -> logpdf(
+            sequential(:a_b => L, :b_c => onset), (a = 0.0, b = 3.0, c = 5.0)
+        ),
+        chosen = L -> logpdf(choose(:p => L, :q => other), 3.0; kind = :p),
+        chosen_record = L -> logpdf(
+            choose(:p => L, :q => other), (kind = :p, value = 3.0)
+        ),
+        race = L -> logpdf(race(L), won),
+        split = L -> logpdf(split(L), won),
+        any_of_race = L -> logpdf(race(L), 3.0),
+        any_of_split = L -> logpdf(split(L), 3.0),
+        time_in_race = L -> logpdf(outcome_time(race(L), :x), 3.0),
+        time_in_split = L -> logpdf(outcome_time(split(L), :x), 3.0),
+        course = L -> logpdf(alike(L, other), tree),
+        child = L -> logpdf(alike(other, L), tree),
+        read_once = L -> logpdf(alike(L, other), trees),
+        chained = L -> logpdf(
+            alike(sequential(:on => L, :off => other), other), chained
+        ),
+        raced_child = L -> logpdf(
+            alike(other, compete(:birth => L, :stop => other)), raced
+        ),
+        groups = L -> logpdf(grouped(L), hidden),
+    )
+    @testset "$score, $step" for score in keys(scorers), step in keys(steps)
+        law, possible, impossible = steps[step]
+        f(θ) = scorers[score](law(θ))
+        for (from, to) in ((possible, impossible), (impossible, possible))
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, from))
+            gradient = ReverseDiff.gradient!(zeros(2), tape, to)
+            @test all(isfinite, gradient)
+            f(to) == -Inf || @test gradient ≈ ForwardDiff.gradient(f, to)
+        end
+        @test isfinite(f(possible))
+    end
+end
+
+@testitem "ReverseDiff compiled: averages over an event not seen" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ADFixtures, ComposedDistributions, Distributions, ForwardDiff
+    using ReverseDiff
+
+    # One infection by a case whose onset had not been seen by day 6.
+    row(id, parent, birth_time, n_children) = (;
+        id, parent, birth_time, n_children, course = missing,
+    )
+    tree = (;
+        individuals = [row(1, missing, 0.0, 1), row(2, 1, 2.0, missing)],
+        children = [(; parent = 1, child = 2, outcome = :birth, time = 2.0)],
+        obs_time = 6.0,
+    )
+    by_onset(f) = varying(f; covariate = :parent_course)
+    law(course, child) = branching(Poisson(1.5), course, by_onset(child))
+    replayed(f, from, to) = ReverseDiff.gradient!(
+        zero(to), ReverseDiff.compile(ReverseDiff.GradientTape(f, from)), to
+    )
+
+    # No function holds a fitted number, so the average is worked out again.
+    spread = 2.0
+    fixed(θ) = law(Gamma(2.0, θ[1]) + θ[2], onset -> Normal(onset, spread))
+    capped(θ) = law(Uniform(0.0, θ[1] * θ[2]), onset -> Normal(onset, spread))
+    for (b, points) in (
+            fixed => ([1.2, 0.1], [1.5, 9.0], [4.0, 3.0]),
+            capped => ([1.0, 9.0], [1.0, 5.0], [2.0, 20.0]),
+        )
+        f(θ) = logpdf(b(θ), tree)
+        for from in points, to in points
+            gradient = replayed(f, from, to)
+            @test all(isfinite, gradient)
+            f(to) == -Inf || @test gradient ≈ ForwardDiff.gradient(f, to)
+        end
+    end
+
+    # One that does keeps the points, and says so where they do not serve.
+    held(θ) = logpdf(
+        law(Gamma(2.0, θ[1]), onset -> Normal(onset + θ[2], 2.0)), tree
+    )
+    at = [2.5, 0.5]
+    near = replayed(held, 1.05 .* at, at)
+    @test near ≈ ForwardDiff.gradient(held, at) rtol = 1.0e-6
+    @test_throws "keeps the times" replayed(held, [0.4, 0.5], at)
+    # The birth starts at a fitted time from the onset, which moves.
+    starts(θ) = logpdf(
+        law(Gamma(2.0, 2.5), onset -> Gamma(θ[1], 2.0) + (onset - θ[2])), tree
+    )
+    @test replayed(starts, [2.0, 9.0], [2.2, 9.0]) ≈
+        ForwardDiff.gradient(starts, [2.2, 9.0]) rtol = 1.0e-6
+    @test_throws "keeps the times" replayed(starts, [2.0, 9.0], [2.0, 8.0])
+
+    # The same far points with fitted numbers in the function and without. With
+    # them a replay is right or this error, and never a wrong gradient.
+    function scored(name)
+        scenario = only(s for s in ADFixtures.scenarios() if s.name == name)
+        data = map(c -> c.data, scenario.contexts)
+        return θ -> scenario.f(θ, data...)
+    end
+    onsets = ([1.5, 0.5], [1.9, 0.9], [3.0, 0.5], [1.5, 0.2])
+    again = scored("Branching birth before an unseen fitted onset logpdf")
+    kept = scored("Branching birth before an unseen onset logpdf")
+    function kept_or_refused(from, to)
+        try
+            return replayed(kept, from, to)
+        catch e
+            e isa ArgumentError && occursin("keeps the times", e.msg) ||
+                rethrow()
+            return nothing
+        end
+    end
+    refused = map(Iterators.product(onsets, onsets)) do (from, to)
+        point = [to; 1.3]
+        @test replayed(again, [from; 1.0], point) ≈
+            ForwardDiff.gradient(again, point) rtol = 1.0e-7
+        point = [to; 0.7; 1.2]
+        gradient = kept_or_refused([from; 0.2; 1.5], point)
+        gradient === nothing && return true
+        @test gradient ≈ ForwardDiff.gradient(kept, point) rtol = 1.0e-7
+        return false
+    end
+    @test sum(refused) == 5
+end
+
+@testitem "ReverseDiff compiled: groups that become possible" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ComposedDistributions, Distributions, ForwardDiff, Random, ReverseDiff
+
+    law(θ) = branching(
+        Poisson, Gamma(θ[1], 1.5), Gamma(2.0, 2.5);
+        groups = [1.0 θ[2]; θ[3] 0.7], start = [θ[4], 1 - θ[4]]
+    )
+    at = [2.0, 0.3, 0.4, 0.6]
+    drawn = argmax(
+        tree -> length(tree.individuals),
+        [rand(Xoshiro(s), law(at); max_individuals = 12) for s in 1:20]
+    )
+    @test length(drawn.individuals) >= 10
+    @test Set(r.group for r in drawn.individuals) == Set(1:2)
+    # The group of every other individual is not known.
+    hidden = merge(
+        drawn, (
+            individuals = [
+                (; r..., group = iseven(i) ? missing : r.group)
+                    for (i, r) in enumerate(drawn.individuals)
+            ],
+        )
+    )
+    f(θ) = logpdf(law(θ), hidden)
+    # Groups that never mix, in one way or both, and an ancestor's group.
+    for zero_at in ([2], [2, 3], [4])
+        none = [i in zero_at ? 0.0 : v for (i, v) in enumerate(at)]
+        for (from, to) in ((none, at), (at, none))
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, from))
+            gradient = ReverseDiff.gradient!(zeros(4), tape, to)
+            @test all(isfinite, gradient)
+            isfinite(f(to)) &&
+                @test gradient ≈ ForwardDiff.gradient(f, to)
         end
     end
 end

@@ -104,7 +104,7 @@ function update(
     )
     out = d
     for (path, new_node) in edits
-        out = _edit_at(out, _as_path(path), _ -> new_node)
+        out = _edit_at(out, _as_path(path), _ -> _as_leaf(new_node))
     end
     return out
 end

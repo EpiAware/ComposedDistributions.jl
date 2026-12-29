@@ -80,7 +80,7 @@ end
 # The joint density of outcome `j` occurring at time `t`, as the node's own
 # record scorer computes it, without building the record's event vector.
 _outcome_logpdf(c::Compete, j, t) =
-    _hazard_cause_logpdf(c, j, t, logpdf_ad_safe)
+    _hazard_cause_logpdf(c, j, t, _safe_step_logpdf)
 function _outcome_logpdf(c::Resolve, j, t)
     _is_no_event(c.delays[j]) && return log(c.branch_probs[j])
     return _one_of_condition_logpdf(c.branch_probs, c.delays[j], t, j)

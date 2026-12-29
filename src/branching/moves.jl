@@ -14,7 +14,8 @@ with [`branching`](@ref) and its `groups` and `moves` keywords.
 
 # Fields
 - `groups`: the law of the individuals, by the group they are born in.
-- `offspring`: the function that gives the offspring law from its mean.
+- `offspring`: the function that gives the offspring law from its mean, or the
+  law itself.
 - `moves`: the rates of moving to each group (rows) from each (columns).
 
 # See also
@@ -33,6 +34,25 @@ end
 const _TreeLaw = Union{Branching, GroupedBranching, MovingBranching}
 
 _with_moves(b, offspring, ::Nothing) = b
+_with_moves(b, offspring::Union{AbstractVector, Tuple}, ::AbstractMatrix{<:Real}) =
+    throw(
+    ArgumentError(
+        "with `moves`, `offspring` is one law, or one function of the mean " *
+            "such as `Poisson`, for every group. The columns of `groups` " *
+            "hold the mean of each"
+    )
+)
+# A law keeps its mean wherever its individual goes, so each column adds up to
+# it.
+function _with_moves(b, offspring::_Offspring, Q::AbstractMatrix{<:Real})
+    K = b.groups .* (mean(offspring) ./ sum(b.groups; dims = 1))
+    grouped = GroupedBranching(b.laws, K, b.start)
+    return _with_moves(grouped, _Always(offspring), Q)
+end
+struct _Always{L}
+    law::L
+end
+(f::_Always)(R) = f.law
 function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
     n = length(b.laws)
     plain = map(_break_value, Q)
@@ -57,10 +77,84 @@ function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
             )
         )
     end
+    _check_steps(b.laws)
     return MovingBranching(b, offspring, convert(Matrix, float.(Q)))
 end
 function _with_moves(b, offspring, Q)
     throw(ArgumentError("`moves` is a matrix of rates; got $(typeof(Q))"))
+end
+
+# --- the group a step of a course starts in -----------------------------------
+
+# Each step of a course has the law of the group its individual is in when the
+# step starts. All but the later steps of a chain start at the birth.
+_is_plain_chain(d::Sequential) =
+    length(_value_names(d)) == length(d.components)
+_is_plain_chain(d) = false
+_has_chain(d::Sequential) = true
+_has_chain(d::Parallel) = any(_has_chain, d.components)
+_has_chain(d) = false
+# Whether some step has another law in another group, and starts after the birth.
+_steps_differ(laws) = _has_chain(first(laws).course) &&
+    !all(law -> law.course === first(laws).course, laws)
+function _check_steps(laws)
+    _is_plain_chain(first(laws).course) || !_steps_differ(laws) || throw(
+        ArgumentError(
+            "with `moves`, a `course` for each group is a delay, a race, a " *
+                "split or a chain of these, as each step of it is read from " *
+                "the group its individual is in when the step starts. Give " *
+                "one `course` for every group to nest a chain in it"
+        )
+    )
+    return nothing
+end
+
+function _course_of(laws, g, paths, i, record, covs)
+    own = _instantiate_at(laws[g].course, covs)
+    return _course_on(own, laws, paths, i, record, covs)
+end
+_course_on(own, laws, paths, i, record, covs) = own
+function _course_on(own::Sequential, laws, paths, i, record, covs)
+    _is_plain_chain(own) || return own
+    steps = _steps_on(
+        laws, paths, i, _step_starts(own, record), covs, Val(1)
+    )
+    return node_rebuild(own, steps)
+end
+_steps_on(laws, paths, i, ::Tuple{}, covs, ::Val) = ()
+function _steps_on(laws, paths, i, starts::Tuple, covs, ::Val{k}) where {k}
+    g = _group_at(paths, i, first(starts))
+    step = _instantiate_at(laws[g].course, covs).components[k]
+    return (
+        step,
+        _steps_on(laws, paths, i, Base.tail(starts), covs, Val(k + 1))...,
+    )
+end
+# When each step starts, from the birth. After one not seen it does not matter.
+# (`logpdf.jl` has the method for the steps of a chain read once.)
+function _step_starts(course, record)
+    times = _course_times(course, record)
+    return (0.0, map(_data_float, Base.front(values(times)))...)
+end
+
+# A course is drawn as in the group of the birth, and what is left of it again
+# whenever a step starts in another group.
+function _draw_course_of(
+        rng, b::MovingBranching, law, paths, id, times, shift
+    )
+    draw = _draw_course(rng, _course_at(law, times, shift))
+    _is_plain_chain(law.course) || return draw
+    path, own = paths[id], first(paths[id].groups)
+    for k in 2:length(law.course.components)
+        start = _course_times(law.course, draw)[k - 1]
+        isfinite(start) || break
+        g = _group_then(_follow!(rng, b, path, start), start)
+        g == own && continue
+        own = g
+        left = rand(rng, _course_at(b.groups.laws[g], times, shift))
+        draw = merge(draw, NamedTuple{keys(draw)[k:end]}(left))
+    end
+    return draw
 end
 
 _law_of(b::MovingBranching, g::Int) = b.groups.laws[g]
@@ -349,7 +443,7 @@ function _moving_logpdf(
     level || whole || births isa Val{true} &&
         first(laws).offspring isa Distributions.Poisson || _throw_moves_unseen()
     courses = zeros(T, n, _tree_size(table))
-    _add_courses!(courses, T, laws, table, who, Val(1))
+    _add_courses!(courses, T, laws, table, who, paths, Val(1))
     total = _score_term(T, _seeds_logpdf(first(laws).seeds, table, index))
     for i in 1:_tree_size(table)
         g, p = _first_group(who, i), _parent(who, i)

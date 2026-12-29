@@ -2439,6 +2439,17 @@ _update(d::NoEvent, ::NamedTuple, shared, ::Val) = d
 # top-level `shared` under its tag; in merge mode an absent tag entry is a no-op
 # (an empty merge keeps the leaf), so a partial merge leaves untouched leaves
 # be.
+# A leaf's own parameters are given by name, and a new leaf by its path.
+@noinline function _update(leaf, given, shared, ::Val)
+    throw(
+        ArgumentError(
+            "update takes the parameters of a leaf by name, such as " *
+                "`(; $(first(leaf_param_names(leaf))) = ...)`; got $(given). " *
+                "To put another leaf in its place use " *
+                "`update(tree, :name => leaf)`"
+        )
+    )
+end
 function _update(leaf, params::NamedTuple, shared, merge::Val)
     tag = shared_tag(leaf)
     if _is(merge)
@@ -2477,9 +2488,9 @@ function _check_merge_keys(updates::NamedTuple, expected::Tuple, what)
             throw(
             ArgumentError(
                 "update($what, ...): the value for $(repr(k)) must be a " *
-                    "Real (a fixed value), a UnivariateDistribution (an " *
-                    "uncertain spec), a `pool(...)` spec (partial pooling), " *
-                    "or `no_prior()` (free, no prior yet); got $(typeof(v))"
+                    "number (a fixed value), a univariate distribution " *
+                    "(its prior), `pool(...)` (partial pooling) or " *
+                    "`no_prior()` (free, no prior yet); got a $(typeof(v))"
             )
         )
     end

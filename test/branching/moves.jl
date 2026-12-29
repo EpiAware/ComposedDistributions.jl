@@ -90,6 +90,102 @@ end
     end
 end
 
+# Case 1 is born in group 1 and moves to group 2 after 3 days, so its first
+# step is of group 1 and its second of group 2.
+@testitem "branching with moves: a law for each group" setup = [
+    Moves,
+] begin
+    chain(a, r) = sequential(:onset => Gamma(2.0, a), :report => Gamma(r, 1.0))
+    courses = [chain(1.5, 1.0), chain(2.5, 3.0)]
+    births = [Gamma(2.0, 2.0), Gamma(3.0, 1.0)]
+    level = [0.6 0.3; 0.4 0.7]
+    offspring = NegativeBinomial(0.5, 0.25)
+    b = branching(offspring, courses, births; groups = level, moves = Q)
+    @test (
+        @inferred branching(
+            offspring, courses, births; groups = level, moves = Q
+        )
+    ) isa ComposedDistributions.MovingBranching
+    row(id, parent, birth_time, n_children, group, moves, course) = (;
+        id, parent, birth_time, n_children, course, group, moves,
+    )
+    individuals = [
+        row(
+            1, missing, 0.0, 1, 1, [(3.0, 2)], (onset = 3.5, report = 1.0)
+        ),
+        row(2, 1, 4.0, 0, 2, [], (onset = 1.0, report = missing)),
+    ]
+    children = [(parent = 1, child = 2, outcome = :birth, time = 4.0)]
+    tree = (; individuals, children, obs_time = 6.0)
+    paths = -0.3 * 3.0 + log(0.3) - 0.1 * 3.0 - 0.1 * 2.0
+    expected = paths + logpdf(offspring, 1) + logpdf(offspring, 0) +
+        logpdf(Gamma(2.0, 2.0), 4.0) + log(0.7) +
+        logpdf(Gamma(2.0, 1.5), 3.5) + logpdf(Gamma(3.0, 1.0), 1.0) +
+        logpdf(Gamma(2.0, 2.5), 1.0) + logccdf(Gamma(3.0, 1.0), 1.0)
+    @test logpdf(b, tree) ≈ expected
+    @test logpdf(b, group_records(b, [tree, tree])) ≈ 2 * expected
+    @test (@inferred logpdf(b, tree)) isa Float64
+
+    # The second step can be a race.
+    race(a, r) = sequential(
+        :onset => Gamma(2.0, a),
+        :exit => compete(:report => Gamma(r, 1.0), :recover => Gamma(3.0, 2.0))
+    )
+    races = [race(1.5, 1.0), race(2.5, 3.0)]
+    raced = branching(offspring, races, births; groups = level, moves = Q)
+    seen = merge(
+        individuals[1], (
+            course = (
+                onset = 3.5, exit = (report = missing, recover = 1.0),
+            ), n_children = 0,
+        )
+    )
+    alone = (; individuals = [seen], children = children[1:0], obs_time = 6.0)
+    @test logpdf(raced, alone) ≈ -0.3 * 3.0 + log(0.3) - 0.1 * 3.0 +
+        logpdf(offspring, 0) + logpdf(Gamma(2.0, 1.5), 3.5) +
+        logpdf(Gamma(3.0, 2.0), 1.0) + logccdf(Gamma(3.0, 1.0), 1.0)
+
+    # Draws have the density scored.
+    others = [chain(1.6, 1.1), chain(2.3, 2.8)]
+    a = b
+    b2 = branching(
+        NegativeBinomial(0.6, 0.27), others,
+        [Gamma(2.0, 2.2), Gamma(3.0, 1.1)];
+        groups = [0.55 0.35; 0.45 0.65], moves = 1.1 .* Q
+    )
+    ratios = map(1:6000) do s
+        tree = rand(Xoshiro(s), a; max_time = 6.0)
+        return exp(logpdf(b2, tree) - logpdf(a, tree))
+    end
+    @test abs(mean(ratios) - 1) < 3.5 * std(ratios) / sqrt(length(ratios))
+    late = map(1:3000) do s
+        tree = rand(Xoshiro(s), a; max_generations = 0)
+        c = only(tree.individuals)
+        then = filter(m -> m.time <= c.course.onset, c.moves)
+        g = isempty(then) ? c.group : last(then).group
+        return (g, c.course.report)
+    end
+    for (g, r) in ((1, 1.0), (2, 3.0))
+        reports = [t for (h, t) in late if h == g]
+        @test length(reports) > 300
+        @test mean(reports) ≈ r atol = 4 * sqrt(r / length(reports))
+    end
+
+    @test_throws "`offspring` is one law, or one function" branching(
+        [Poisson(1.0), Poisson(2.0)], courses, births;
+        groups = level, moves = Q
+    )
+    nested = [
+        parallel(:a => chain(1.0, k), :b => Gamma(k, 1.0)) for k in (1.0, 2.0)
+    ]
+    @test_throws "a chain of these" branching(
+        offspring, nested, births; groups = level, moves = Q
+    )
+    @test_throws "needs `groups`" branching(
+        offspring, onset, gt; moves = Q
+    )
+end
+
 @testitem "branching with moves: nobody moves" setup = [
     Moves,
 ] begin
@@ -194,6 +290,21 @@ end
     end
     @test gap(0.25) < 2.0e-4
     @test 3 < gap(0.5) / gap(0.25) < 5
+
+    # A law has its own mean, as the function of it does.
+    one_law = branching(
+        few(0.7)(1.5), onset, gt; groups = [0.6 0.3; 0.4 0.7], moves = Q
+    )
+    by_mean = branching(
+        few(0.7), onset, gt; groups = 1.5 .* [0.6 0.3; 0.4 0.7], moves = Q
+    )
+    @test run(one_law, 12) ≈ run(by_mean, 12)
+    chain(k) = sequential(:a => Gamma(k, 1.0), :b => Gamma(2.0, k))
+    @test_throws "a chain as the `course` of each group" lower(
+        branching(
+            Poisson, [chain(1.0), chain(2.0)], gt; groups = K, moves = Q
+        ), Expectation
+    )
 
     blocked = varying(
         Dirac; covariate = :parent_course, reference = Dirac(Inf)

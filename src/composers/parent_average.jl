@@ -81,7 +81,7 @@ function _law_at(d, c)
     return law isa AbstractComposedDistribution ? observed_distribution(law) :
         law
 end
-_law_at(d::_Read, c) = _one_time(d.f(c))
+_law_at(d::_Read, c) = _one_time(_as_leaf(d.f(c)))
 _one_time(d) = d
 _one_time(d::AbstractComposedDistribution) = observed_distribution(d)
 _chance_at(p, c) = p
@@ -285,7 +285,8 @@ function _event_times_after(g, from::Real)
     masses = map(c -> pdf_ad_safe(g, c), times)
     steep = breaks[1] == _shortest(_plain(g)) && _is_steep(g)
     steep && _steep_start!(times, masses, g, breaks)
-    T = promote_type(eltype(masses), typeof(never))
+    # Not the type of `masses`, which is not known where no time is left.
+    T = _score_type(Tuple{typeof(g), typeof(from)})
     return _EventsAfter(
         from, g,
         _EventTimes(
@@ -293,6 +294,10 @@ function _event_times_after(g, from::Real)
         )
     )
 end
+# Called with the points of an average and where what reads the event starts and
+# ends, from the event. A compiled ReverseDiff tape keeps the points, so its
+# extension checks on each replay that they still serve.
+_watch_points(::Type, after, offsets) = nothing
 # The breaks past `from`, by the quantiles of what is left of the law there.
 @noinline function _event_breaks_after(g, from::Float64)
     plain = _plain(g)
@@ -352,7 +357,7 @@ _term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
     end
     if isempty(breaks)
         return [
-            log(m) + log_factor(c, args...)
+            _log_chance_of(m) + log_factor(c, args...)
                 for (c, m) in zip(times.times, times.masses)
         ]
     end
@@ -368,7 +373,7 @@ _term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
             for i in axes(times.times, 1)
                 c = times.times[i, p]
                 push!(
-                    logs, log(
+                    logs, _log_chance_of(
                         width / 2 * _PANEL_POINTS.weights[i] *
                             times.masses[i, p]
                     ) + log_factor(c, args...)
@@ -389,8 +394,9 @@ _term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
                     for (gap, w) in zip(_CUT_GAPS...)
                         c = to - width * gap
                         push!(
-                            logs, log(width * w * pdf_ad_safe(law, c)) +
-                                log_factor(c, args...)
+                            logs, _log_chance_of(
+                                width * w * pdf_ad_safe(law, c)
+                            ) + log_factor(c, args...)
                         )
                     end
                 end
@@ -431,7 +437,7 @@ end
     return nothing
 end
 @inline _log_beside(c, law, log_factor::F, args::Vararg{Any, N}) where {F, N} =
-    log(pdf_ad_safe(law, c)) + log_factor(c, args...)
+    _log_chance_of(pdf_ad_safe(law, c)) + log_factor(c, args...)
 # The cuts strictly inside `(lo, hi)`, in order.
 function _cuts_in(cuts, lo, hi)
     inside = [c for c in cuts if lo < _break_value(c) < hi]
@@ -544,8 +550,8 @@ function _cause_panels(Y::_ParentAverage)
         _flatten_edges(map(_factor_edges, fixed)...)...,
     )
     T = promote_type(
-        eltype(event.masses), Base.promote_op(_product, typeof(low), Float64),
-        Base.promote_op(_product, typeof(fixed), Float64)
+        eltype(event.masses), _product_type(low, Float64(c)),
+        _product_type(fixed, Float64(c))
     )
     return (;
         reading, fixed, event, offsets, narrow, lag, births, exact, edges,
@@ -559,6 +565,12 @@ function _cause_panels(Y::_ParentAverage)
         jumping = _flatten_edges(map(_waiting_laws, fixed)...),
         shift = zero(lag),
     )
+end
+# The number a product is. A mixture of different families does not say, so one
+# is worked out.
+function _product_type(factors, t)
+    T = Base.promote_op(_product, typeof(factors), typeof(t))
+    return isconcretetype(T) ? T : typeof(_product(factors, t))
 end
 _reads_birth(reading) = any(f -> f isa _Wins, reading)
 # The first time a birth can come over all the event's times, and whether it is
