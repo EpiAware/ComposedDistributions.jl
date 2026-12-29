@@ -412,7 +412,7 @@ end
     # `ValueSupport` (not the abstract type) to dispatch correctly when a branch
     # sits alongside a differently-typed sibling.
     r = resolve(:death => u, :disch => Gamma(2.0, 1.5); share = (; death = 0.3))
-    @test_throws ArgumentError logpdf(r, rand(Xoshiro(1), r))
+    @test_throws ArgumentError logpdf(r, (death = 2.0, disch = missing))
     @test isfinite(rand(Xoshiro(1), as_mixture(r)))
     rc = update(
         r, (
