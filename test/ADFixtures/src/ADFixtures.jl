@@ -612,12 +612,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             quiet(uneven, quiet_at); max_generations = 2, observed = :births
         ),
         stays(quiet(Poisson, quiet_at); max_time = 9.0, observed = :births),
+        stays(quiet(Poisson, quiet_at); max_generations = 2),
     )
     _push!(
         "Branching with moves, a group that infects nobody, logpdf",
         (θ, trees) -> logpdf(quiet(uneven, θ), trees[1]) +
             logpdf(quiet(uneven, θ), trees[2]) +
-            logpdf(quiet(Poisson, θ), trees[3]),
+            logpdf(quiet(Poisson, θ), trees[3]) +
+            logpdf(quiet(Poisson, θ), trees[4]),
         quiet_at, (Constant(quiet_trees),)
     )
     # Totals that are alike at this point and not elsewhere.

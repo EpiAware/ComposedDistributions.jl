@@ -217,12 +217,17 @@ _tally_size(t::_CountTally) = length(t.counts)
 _tally_count(t::_CountTally, k::Int) = t.counts[k]
 _tally_times(t::_CountTally, k::Int) = t.times[k]
 
+# None at all from a `Poisson` whose mean is zero has a derivative too, which
+# its `logpdf` gives as `NaN` in some backends.
+_count_logpdf(offspring, n::Int) = logpdf(offspring, n)
+_count_logpdf(offspring::Distributions.Poisson, n::Int) =
+    n == 0 ? -mean(offspring) : logpdf(offspring, n)
 function _offspring_logpdf(::Type{T}, offspring, tally) where {T}
     total = zero(T)
     for k in 1:_tally_size(tally)
         m = _tally_times(tally, k)
         m == 0 && continue
-        term = logpdf(offspring, _tally_count(tally, k))
+        term = _count_logpdf(offspring, _tally_count(tally, k))
         total += m * _score_term(T, term)
     end
     return total
@@ -245,7 +250,7 @@ function _tree_logpdf(
         )
         if each_count && births isa Val{false}
             n = _n_child_rows(index, i)
-            total += _score_term(T, logpdf(b.offspring, n))
+            total += _score_term(T, _count_logpdf(b.offspring, n))
         end
     end
     return total
@@ -296,7 +301,7 @@ end
         end
         if each_count && births isa Val{false}
             n = _n_child_rows(index, i)
-            total += _score_term(T, logpdf(b.offspring, n))
+            total += _score_term(T, _count_logpdf(b.offspring, n))
         end
     end
     return _add_families(T, b, table, index, births, total)
