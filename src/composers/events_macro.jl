@@ -77,8 +77,8 @@ end
 function _use!(used, name)
     name in used && error(
         "@events: `$name` is in the diagram twice. Two events need two " *
-            "names; for someone who can go back to a place use `branching`, with " *
-            "`groups` by name"
+            "names; for someone who can go back to a place use " *
+            "`branching`, with `groups` by name"
     )
     return push!(used, name)
 end
