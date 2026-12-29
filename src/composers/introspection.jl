@@ -2439,6 +2439,17 @@ _update(d::NoEvent, ::NamedTuple, shared, ::Val) = d
 # top-level `shared` under its tag; in merge mode an absent tag entry is a no-op
 # (an empty merge keeps the leaf), so a partial merge leaves untouched leaves
 # be.
+# A leaf's own parameters are given by name, and a new leaf by its path.
+@noinline function _update(leaf, given, shared, ::Val)
+    throw(
+        ArgumentError(
+            "update takes the parameters of a leaf by name, such as " *
+                "`(; $(first(leaf_param_names(leaf))) = ...)`; got $(given). " *
+                "To put another leaf in its place use " *
+                "`update(tree, :name => leaf)`"
+        )
+    )
+end
 function _update(leaf, params::NamedTuple, shared, merge::Val)
     tag = shared_tag(leaf)
     if _is(merge)
@@ -2477,9 +2488,9 @@ function _check_merge_keys(updates::NamedTuple, expected::Tuple, what)
             throw(
             ArgumentError(
                 "update($what, ...): the value for $(repr(k)) must be a " *
-                    "Real (a fixed value), a UnivariateDistribution (an " *
-                    "uncertain spec), a `pool(...)` spec (partial pooling), " *
-                    "or `no_prior()` (free, no prior yet); got $(typeof(v))"
+                    "number (a fixed value), a univariate distribution " *
+                    "(its prior), `pool(...)` (partial pooling) or " *
+                    "`no_prior()` (free, no prior yet); got a $(typeof(v))"
             )
         )
     end
@@ -2665,7 +2676,7 @@ node_children(d::Choose) = d.alternatives
 # Split a dotted edge `Symbol` (`:a.b`) back into its name path (`(:a, :b)`).
 # The dotted ("." separator) parameter-path namespace (inverse of `_join_path`),
 # distinct from the underscored event/value namespace (`_split_edge_name`).
-function _split_edge(edge::Symbol)
+Base.@assume_effects :foldable function _split_edge(edge::Symbol)
     parts = split(string(edge), '.')
     return Tuple(Symbol.(parts))
 end
@@ -3043,27 +3054,20 @@ function _no_event_child_error(d, name::Symbol, names::Tuple)
     )
 end
 
-# Direct-child lookup by a single (un-dotted) name. Internal so the public
-# `event` can split a dotted path before descending.
-function _event_child(d::Union{Sequential, Parallel}, name::Symbol)
-    names = component_names(d)
-    idx = findfirst(==(name), names)
-    idx === nothing && _no_event_child_error(d, name, names)
-    return d.components[idx]
+# Direct-child lookup by a single (un-dotted) name, one child at a time so that
+# the type of the child under a name known when compiled is known too.
+Base.@constprop :aggressive function _event_child(
+        d::AbstractComposedDistribution, name::Symbol
+    )
+    return _child_named(d, name, component_names(d), node_children(d))
 end
-
-function _event_child(c::AbstractOneOf, name::Symbol)
-    names = component_names(c)
-    idx = findfirst(==(name), names)
-    idx === nothing && _no_event_child_error(c, name, names)
-    return c.delays[idx]
-end
-
-function _event_child(d::Choose, name::Symbol)
-    names = component_names(d)
-    idx = findfirst(==(name), names)
-    idx === nothing && _no_event_child_error(d, name, names)
-    return d.alternatives[idx]
+_child_named(d, name, ::Tuple{}, ::Tuple{}) =
+    _no_event_child_error(d, name, component_names(d))
+Base.@constprop :aggressive function _child_named(
+        d, name, names::Tuple, children::Tuple
+    )
+    first(names) === name && return first(children)
+    return _child_named(d, name, Base.tail(names), Base.tail(children))
 end
 
 @doc """
@@ -3114,20 +3118,13 @@ end
 
 # A single name: a dotted `Symbol` (`:a.b`) splits into its steps and descends;
 # a bare name is a single direct-child lookup.
-function event(d, name::Symbol)
-    steps = _split_edge(name)
-    node = d
-    for step in steps
-        node = _event_child(node, step)
-    end
-    return node
-end
+Base.@constprop :aggressive event(d, name::Symbol) =
+    _event_below(d, _split_edge(name))
 
 # Two or more names descend the tree one step per name.
-function event(d, name1::Symbol, name2::Symbol, rest::Symbol...)
-    node = _event_child(d, name1)
-    for name in (name2, rest...)
-        node = _event_child(node, name)
-    end
-    return node
-end
+Base.@constprop :aggressive event(
+    d, name1::Symbol, name2::Symbol, rest::Symbol...
+) = _event_below(d, (name1, name2, rest...))
+_event_below(node, ::Tuple{}) = node
+Base.@constprop :aggressive _event_below(node, names::Tuple) =
+    _event_below(_event_child(node, first(names)), Base.tail(names))

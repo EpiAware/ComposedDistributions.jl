@@ -466,6 +466,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 0.3], (Constant(hidden_tree),)
     )
+    # Fitted numbers as leaves: a cut-off that a delay races, first and last
+    # among the causes, and values read back from a tree.
+    _push!(
+        "Plain numbers as leaves logpdf",
+        (θ, obs) -> begin
+            early = compete(:stop => θ[1], :event => Gamma(θ[2], 1.5))
+            late = compete(:event => Gamma(θ[2], 1.5), :stop => θ[3])
+            parts = compose(
+                (level = θ[1], gap = Gamma(θ[2], 1.0), spread = θ[3])
+            )
+            level, spread = event(parts, :level), event(parts, :spread)
+            return log(probs(early).event) + log(probs(late).event) +
+                sum(x -> logpdf(Normal(level.value, spread.value), x), obs) +
+                logpdf(event(parts, :gap), obs[1])
+        end, [2.5, 2.0, 4.0], (Constant([3.0, 4.5, 6.0]),)
+    )
     # The second group infects nobody in the first, which one of a missing group
     # did, so that person was in the first.
     barred_row(id, parent, birth_time, n_children, group) = (;

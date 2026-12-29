@@ -43,7 +43,7 @@
     @test_throws "unknown parameter :rate" uncertain(
         delay; rate = LogNormal(0.0, 1.0)
     )
-    @test_throws "the value for :alpha must be a Real" uncertain(
+    @test_throws "the value for :alpha must be a number" uncertain(
         delay; alpha = "no"
     )
     @test_throws "needs at least one distribution-valued parameter" uncertain(

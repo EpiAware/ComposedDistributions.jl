@@ -316,16 +316,18 @@ Base.@constprop :aggressive function varying(
         f; covariate::Symbol = :time,
         reference = covariate === :group ? f(1) : f(0.0)
     )
-    is_composable(reference) || throw(
+    _is_leaf_value(reference) || throw(
         ArgumentError(
             "varying `reference` must be a distribution-like leaf; got " *
                 "$(typeof(reference))"
         )
     )
     covariate === :group &&
-        return Varying(_GroupMap(f), covariate, reference)
-    return Varying(f, covariate, reference)
+        return Varying(_GroupMap(f), covariate, _as_leaf(reference))
+    return Varying(f, covariate, _as_leaf(reference))
 end
+# The law at a value of the covariate. A number is a fixed step, as elsewhere.
+_law_at_value(d::Varying, x) = _as_leaf(d.f(x))
 # The map of a leaf that reads the group of an individual. Its type tells it
 # from other leaves, so that `branching` can settle the group alone and the type
 # of the result is known.
@@ -420,7 +422,8 @@ end
 # gives.
 function _truncated_varying(d::Varying, l, u)
     return Varying(
-        x -> truncated(d.f(x), l, u), d.covariate, truncated(d.reference, l, u)
+        x -> truncated(_law_at_value(d, x), l, u), d.covariate,
+        truncated(d.reference, l, u)
     )
 end
 Distributions.truncated(d::Varying, l::T, u::T) where {T <: Real} =
@@ -583,7 +586,7 @@ instantiate(d, ::AbstractContext) = d
 # goes. A no-op for the common case where `f` returns an
 # already-stationary subtree.
 function instantiate(d::Varying, ctx::AbstractContext)
-    leaf = d.f(_covariate(ctx, d.covariate))
+    leaf = _law_at_value(d, _covariate(ctx, d.covariate))
     has_uncertain(leaf) && !has_uncertain(d.reference) &&
         _throw_undeclared_uncertain(d)
     return instantiate(leaf, ctx)

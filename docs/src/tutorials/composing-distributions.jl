@@ -106,6 +106,11 @@ composed_to_table(tree)
 
 splice(tree, (:path, :onset_admit); after = :bed_wait => Exponential(0.5))
 
+# A plain number is a step of fixed length.
+# Here every report comes two days after onset.
+
+update(tree, :onset_report => 2.0)
+
 # [`prune`](@ref ComposedDistributions.prune) removes a branch.
 
 prune(
