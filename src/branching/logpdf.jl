@@ -299,7 +299,7 @@ end
             total += _score_term(T, logpdf(b.offspring, n))
         end
     end
-    return _families_logpdf(T, b, table, index, births, total)
+    return _add_families(T, b, table, index, births, total)
 end
 # The courses, but those in an average, which are scored there.
 function _averaged_courses_logpdf(
@@ -349,7 +349,7 @@ end
     )
     for k in 1:n
         j = _child_row(index, i, k)
-        total += _score_term(T, logpdf_ad_safe(law, _child_time(table, j)))
+        total += _score_term(T, _safe_step_logpdf(law, _child_time(table, j)))
     end
     return total
 end
@@ -362,8 +362,10 @@ _born_by(law, h) = isinf(h) ? occurrence_probability(law) :
 @inline function _course_logpdf(::Type{T}, law, course, horizon) where {T}
     law === nothing && return zero(T)
     course === missing && return _score_term(T, logccdf_ad_safe(law, horizon))
-    return _score_term(T, logpdf(law, course))
+    return _score_term(T, _course_density(law, course))
 end
+_course_density(law, course) = logpdf(law, course)
+_course_density(law, time::Real) = _step_logpdf(law, time)
 
 # A potential child that had outcome `k` at `time` or, when `k` is zero, no
 # outcome by `horizon`, each from its parent's birth.
@@ -373,7 +375,8 @@ end
         _one_of_times_logpdf(c, k, 0.0, time, horizon)
 end
 @inline function _child_logpdf(c, k::Int, time, horizon)
-    return k == 0 ? _unresolved_logpdf(c, horizon) : logpdf_ad_safe(c, time)
+    return k == 0 ? _unresolved_logpdf(c, horizon) :
+        _safe_step_logpdf(c, time)
 end
 # Calls of their own, which the compiler cannot run ahead of the test above.
 # With no end of follow-up their derivative can be infinite, and Enzyme would
@@ -599,7 +602,7 @@ _seen_terms(::Tuple{}, ::Tuple{}, seen::Int, D, spent) = false
 @inline function _seen_terms(steps::Tuple, times::Tuple, seen::Int, D, spent)
     seen == 0 && return logccdf_ad_safe(first(steps), D - spent)
     t = first(times)
-    return logpdf(first(steps), t) + _seen_terms(
+    return _step_logpdf(first(steps), t) + _seen_terms(
         Base.tail(steps), Base.tail(times), seen - 1, D, spent + t
     )
 end
@@ -926,14 +929,16 @@ function _thinned_count_logweight(
         offspring::Distributions.Poisson, m::Int, p
     )
     λ = mean(offspring)
-    return m * log(λ) - λ * p
+    return _times_log(m, λ) - λ * p
 end
+# `m * log(p)`, which is zero without a birth, even where none can happen.
+_times_log(m::Int, p) = m == 0 ? zero(p) : m * _log_chance_of(p)
 function _thinned_count_logweight(
         offspring::Distributions.NegativeBinomial, m::Int, p
     )
     r, s = params(offspring)
     rising = sum(k -> log(r + k), 0:(m - 1); init = zero(log(r)))
-    return rising + m * log1p(-s) + r * log(s) -
+    return rising + _times_log(m, 1 - s) + r * log(s) -
         (r + m) * log(s + (1 - s) * p)
 end
 function _thinned_count_logweight(offspring, m::Int, p)
@@ -999,6 +1004,8 @@ end
 # Each individual whose event not seen by `obs_time` is read: its course, with
 # the step that ends in the event averaged over its time past the follow-up,
 # jointly with its children and the courses of theirs that read it.
+_add_families(::Type{T}, b, table, index, births, total) where {T} =
+    _families_logpdf(T, b, table, index, births, total)
 function _families_logpdf(::Type{T}, b, table, index, births, total) where {T}
     for k in 1:_tree_size(table)
         step = _family(index, k)
@@ -1041,7 +1048,7 @@ function _family_after_seen(
     ) where {T}
     (; index, births, k, event) = family
     after = _event_times_after(wait, _horizon(table, k) - spent)
-    cuts = _family_cuts(b, table, index, births, k, event, spent, after)
+    cuts = _family_cuts(T, b, table, index, births, k, event, spent, after)
     average = _log_average(
         _family_terms_after, after, cuts, T, b, table, family, spent
     )
@@ -1098,7 +1105,8 @@ end
     t isa Missing && _throw_average_order()
     return _seen_steps_then(
         f, T, Base.tail(steps), Base.tail(times), step - 1,
-        seen + _score_term(T, logpdf(first(steps), t)), spent + t, args...
+        seen + _score_term(T, _step_logpdf(first(steps), t)), spent + t,
+        args...
     )
 end
 @inline function _seen_steps_then(
@@ -1156,9 +1164,14 @@ end
 
 # Where a child's law changes as the event moves: an edge of its birth law that
 # moves one for one with the event, at the time of each child row.
-function _family_cuts(b, table, index, births, k, e, spent, after)
+function _family_cuts(
+        ::Type{T}, b, table, index, births, k, e, spent, after
+    ) where {T}
     cuts = Float64[]
-    _is_followed(index, k) || return cuts
+    if !_is_followed(index, k)
+        _watch_points(T, after, ())
+        return cuts
+    end
     covs = _child_covariates(table, k)
     events = b.parent_events.child
     c = _break_value(spent) + _break_value(after.start) + 1.0
@@ -1168,6 +1181,7 @@ function _family_cuts(b, table, index, births, k, e, spent, after)
     offsets = (
         _offset(_shortest, low, high, c, d), _offset(_longest, low, high, c, d),
     )
+    _watch_points(T, after, offsets)
     narrow = _moving_points(low, high, c, d, after.law)
     horizon = _break_value(_horizon(table, k))
     for o in map(_break_value, (offsets..., narrow...))

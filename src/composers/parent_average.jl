@@ -285,7 +285,8 @@ function _event_times_after(g, from::Real)
     masses = map(c -> pdf_ad_safe(g, c), times)
     steep = breaks[1] == _shortest(_plain(g)) && _is_steep(g)
     steep && _steep_start!(times, masses, g, breaks)
-    T = promote_type(eltype(masses), typeof(never))
+    # Not the type of `masses`, which is not known where no time is left.
+    T = _score_type(Tuple{typeof(g), typeof(from)})
     return _EventsAfter(
         from, g,
         _EventTimes(
@@ -293,6 +294,10 @@ function _event_times_after(g, from::Real)
         )
     )
 end
+# Called with the points of an average and where what reads the event starts and
+# ends, from the event. A compiled ReverseDiff tape keeps the points, so its
+# extension checks on each replay that they still serve.
+_watch_points(::Type, after, offsets) = nothing
 # The breaks past `from`, by the quantiles of what is left of the law there.
 @noinline function _event_breaks_after(g, from::Float64)
     plain = _plain(g)
@@ -352,7 +357,7 @@ _term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
     end
     if isempty(breaks)
         return [
-            log(m) + log_factor(c, args...)
+            _log_chance_of(m) + log_factor(c, args...)
                 for (c, m) in zip(times.times, times.masses)
         ]
     end
@@ -368,7 +373,7 @@ _term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
             for i in axes(times.times, 1)
                 c = times.times[i, p]
                 push!(
-                    logs, log(
+                    logs, _log_chance_of(
                         width / 2 * _PANEL_POINTS.weights[i] *
                             times.masses[i, p]
                     ) + log_factor(c, args...)
@@ -389,8 +394,9 @@ _term(l, top) = isfinite(_break_value(l)) ? exp(l - top) : zero(l)
                     for (gap, w) in zip(_CUT_GAPS...)
                         c = to - width * gap
                         push!(
-                            logs, log(width * w * pdf_ad_safe(law, c)) +
-                                log_factor(c, args...)
+                            logs, _log_chance_of(
+                                width * w * pdf_ad_safe(law, c)
+                            ) + log_factor(c, args...)
                         )
                     end
                 end
@@ -431,7 +437,7 @@ end
     return nothing
 end
 @inline _log_beside(c, law, log_factor::F, args::Vararg{Any, N}) where {F, N} =
-    log(pdf_ad_safe(law, c)) + log_factor(c, args...)
+    _log_chance_of(pdf_ad_safe(law, c)) + log_factor(c, args...)
 # The cuts strictly inside `(lo, hi)`, in order.
 function _cuts_in(cuts, lo, hi)
     inside = [c for c in cuts if lo < _break_value(c) < hi]

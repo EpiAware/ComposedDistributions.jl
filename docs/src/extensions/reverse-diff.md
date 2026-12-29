@@ -10,6 +10,11 @@ The gradient of a tape that is not compiled is the same, and faster to work out.
 
 A compiled tape that is itself differentiated, as for a Hessian, keeps the choices it was recorded with.
 
+Two kinds of score need `AutoReverseDiff(compile = false)` away from where the tape was recorded:
+
+- a [`branching`](@ref) tree whose `logpdf` averages over a parent's event that was not seen by its `obs_time`, where a function in `varying` holds a fitted number; a replay too far away is an error that says so.
+- a step that is a mixture of different families, where a parameter says when one of them can end, as in `MixtureModel([Gamma(a, b) + shift, LogNormal(m, s)])`; a replay is then wrong with no error.
+
 ## Public API
 
 ```@autodocs

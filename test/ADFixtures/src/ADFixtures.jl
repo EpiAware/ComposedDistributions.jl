@@ -431,6 +431,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, tree) -> logpdf(mixed_law(θ), tree), mixed_at,
         (Constant(hidden_tree),)
     )
+    # A cause that cannot happen before a fitted time: a race that starts at a
+    # date not seen, and the time to any outcome before then.
+    late_cause(θ) = Gamma(2.0, θ[1]) + θ[2]
+    _push!(
+        "Compete after a hidden date, a shifted cause, logpdf",
+        θ -> logpdf(
+            sequential(
+                :a_b => LogNormal(θ[3], 0.6),
+                :o => compete(:x => late_cause(θ), :y => Gamma(2.0, 2.5))
+            ), (a = 0.0, b = missing, x = 4.0, y = missing)
+        ), [1.2, 0.5, 0.5], ()
+    )
+    _push!(
+        "Any outcome before a shifted one can happen, logpdf",
+        θ -> logpdf(
+            compete(:x => late_cause(θ), :y => Gamma(2.0, θ[3])), 0.3
+        ) + logpdf(
+            resolve(:x => (late_cause(θ), θ[4]), :y => Gamma(2.0, θ[3])), 0.3
+        ), [1.2, 0.5, 2.5, 0.3], ()
+    )
+
     # The other numbers of the laws and the matrix are fixed.
     _push!(
         "Branching with groups, some fixed, logpdf",
@@ -478,6 +499,31 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Branching with a race from a function of the onset logpdf",
         (θ, tree) -> logpdf(stops_after(θ), tree), stops_at,
         (Constant(drawn_from(stops_after(stops_at))),)
+    )
+    # The second group infects nobody in the first, which one of a missing group
+    # did, so that person was in the first.
+    barred_row(id, parent, birth_time, n_children, group) = (;
+        id, parent, birth_time, course = missing, n_children, group,
+    )
+    barred_tree = (;
+        individuals = [
+            barred_row(1, missing, 0.0, 1, 1),
+            barred_row(2, 1, 3.0, 1, missing), barred_row(3, 2, 5.0, 0, 1),
+        ],
+        children = [
+            (; parent = 1, child = 2, outcome = :birth, time = 3.0),
+            (; parent = 2, child = 3, outcome = :birth, time = 2.0),
+        ],
+        obs_time = Inf,
+    )
+    _push!(
+        "Branching with groups, one barred, logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson, Gamma(2.0, θ[3]);
+                groups = [exp(θ[1]) 0.0; 0.4 exp(θ[2])]
+            ), tree
+        ), [0.1, 0.2, 2.5], (Constant(barred_tree),)
     )
     _push!(
         "Branching with groups read once logpdf, births",
@@ -582,6 +628,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Branching birth before an unseen onset logpdf",
         (θ, tree) -> logpdf(early_law(θ), tree), [1.5, 0.5, 0.2, 1.5],
         (Constant(early_tree),)
+    )
+    # The same with no fitted number in the function of the onset.
+    _push!(
+        "Branching birth before an unseen fitted onset logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson(θ[3]), LogNormal(θ[1], θ[2]),
+                compete(
+                    :birth => varying(
+                        onset -> Gamma(0.2, 1.5) + (onset - 3.0);
+                        covariate = :parent_course, reference = Dirac(Inf)
+                    ),
+                    :stop => Exponential(9.0)
+                )
+            ), tree
+        ), [1.5, 0.5, 1.0], (Constant(early_tree),)
     )
 
     # A finished outbreak where only infections are seen, and one whose second
@@ -2122,10 +2184,11 @@ function replay_points()
             [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 1.0, 0.5],
             [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 2.5, 0.05],
         ],
-        # The onset is not far out in its tail, and the birth's density is
-        # infinite at its start at each point, as it is where a tape is made.
+        # The function of the onset holds fitted numbers, so a tape is good for
+        # onsets like the one it was recorded with. Others are an error, which
+        # "averages over an event not seen" tests.
         "Branching birth before an unseen onset logpdf" => [
-            [1.9, 0.9, 0.6, 1.9], [3.0, 0.5, 0.2, 1.5], [1.5, 0.2, 0.7, 1.2],
+            [1.55, 0.5, 0.6, 1.9], [1.5, 0.48, 0.3, 1.2],
         ],
         "Moments of truncated and censored steps" => [
             [-1.0, 0.1, 0.5], [1.5, 1.2, 4.0], [0.0, 0.8, 1.0],
