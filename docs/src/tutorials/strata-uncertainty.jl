@@ -11,7 +11,7 @@
 # | is similar, but not the same, across groups | [`pool`](@ref ComposedDistributions.pool) |
 
 using ComposedDistributions
-using ComposedDistributions: draw_priors, event, pool, reconstruct, update
+using ComposedDistributions: draw_priors, event, pool, update
 using Distributions
 using Random
 using AlgebraOfGraphics, CairoMakie
@@ -108,8 +108,7 @@ separate = compose((north = alone(), east = alone(), south = alone()))
 # Draws from the two priors show the difference: with pooling, a district with a high shape tends to have neighbours with a high shape.
 
 function prior_shapes(tree, label; n = 400)
-    priors = filter(p -> p isa Distribution, composed_to_table(tree).prior)
-    trees = [reconstruct(tree, rand.(Xoshiro(i), priors)) for i in 1:n]
+    trees = [draw_priors(Xoshiro(i), tree) for i in 1:n]
     return (
         north = [shape(event(t, :north)) for t in trees],
         east = [shape(event(t, :east)) for t in trees],
