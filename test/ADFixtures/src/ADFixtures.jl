@@ -717,7 +717,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         return branching(Poisson(θ[1]), stays, during(:infectious))
     end
     lasting_groups(θ) = branching(
-        Poisson, sequential(:well => Gamma(θ[2], 1.5)), during(:origin);
+        Poisson, sequential(:well => Gamma(θ[2], 1.5)), during(:birth);
         groups = [θ[1] θ[3]; 0.9 1.4], sizes = [θ[4], 8.0]
     )
     for (what, lasts, lasts_at) in (

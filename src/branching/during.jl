@@ -30,8 +30,8 @@ branching(Poisson(2.0), person, during(:infectious))
 ```
 
 The course is a [`sequential`](@ref) or [`parallel`](@ref) tree, and its events
-are named as in [`event_names`](@ref), so `during(:origin)` starts at birth when
-the course does not name its first event.
+are named as in [`event_names`](@ref).
+`during(:birth)` starts at the start of the course.
 A stay can end in a `resolve` or `compete` step, at whichever outcome happens.
 `until` names such a step, and not one of its outcomes.
 The steps of the stay have to be certain to end.
@@ -59,7 +59,7 @@ person = sequential(
     :infectious => Gamma(2.0, 1.5), :recovered => Gamma(3.0, 1.6)
 )
 outbreak = branching(Poisson(2.0), person, during(:infectious))
-tree = rand(Xoshiro(2), outbreak; max_time = 20.0)
+tree = rand(Xoshiro(4), outbreak; max_time = 20.0)
 (length(tree.individuals) > 1, isfinite(logpdf(outbreak, tree)))
 
 # output
@@ -176,7 +176,10 @@ end
 end
 # A stay, or what is wrong.
 function _find_stay(::Type{T}, from, until) where {T}
-    events, slots = _event_names_of(T), _value_names_of(T)
+    events, slots = collect(_event_names_of(T)), _value_names_of(T)
+    # The start of a course is `:birth`, beside a name that its steps give it.
+    events[1] === :origin && (events[1] = :birth)
+    from === :birth && (from = events[1])
     count(==(from), events) == 1 || return :no_start
     before, step_of = _steps_before(T), _event_steps(T)
     start = step_of[findfirst(==(from), events)]
@@ -242,7 +245,9 @@ function _push_ends!(steps, count, ::Type{T}) where {T}
     return nothing
 end
 @noinline function _throw_no_stay(why, course, from, until)
-    events, name = join(repr.(event_names(course)), ", "), repr(from)
+    first_event, later = Iterators.peel(event_names(course))
+    first_event === :origin && (first_event = :birth)
+    events, name = join(repr.((first_event, later...)), ", "), repr(from)
     what = why === :no_start ? "$name is not one event of the course" :
         why === :start_is_outcome ? "$name is one outcome of a step, " *
         "and no step follows it alone" :
