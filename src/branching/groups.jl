@@ -118,6 +118,8 @@ for f in (:logpdf, :pdf, :cdf, :quantile)
 end
 Base.rand(rng::AbstractRNG, d::_OneOfFamilies) =
     _own_law((law, r) -> rand(r, law), d.laws, d.at, rng)
+_count_logpdf(d::_OneOfFamilies, n::Int) =
+    _own_law(_count_logpdf, d.laws, d.at, n)
 _thinned_count_logweight(d::_OneOfFamilies, m::Int, p) =
     _own_law(_thinned_count_logweight, d.laws, d.at, m, p)
 map_params(g::G, d::_OneOfFamilies) where {G} =
@@ -405,7 +407,7 @@ end
     )
     births isa Val{true} && return total
     return total +
-        _score_term(T, logpdf(law.offspring, _n_child_rows(index, i)))
+        _score_term(T, _count_logpdf(law.offspring, _n_child_rows(index, i)))
 end
 
 # As `_courses_logpdf`, one type of record at a time, but kept apart.

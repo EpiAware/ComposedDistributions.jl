@@ -349,3 +349,26 @@ end
     parts = two.birth(ones(2, n); history = zeros(2, 1), add = two.seeds(n))
     @test vec(sum(parts; dims = 1)) ≈ total
 end
+
+@testitem "branching with groups: a gradient where nobody infects" begin
+    using ComposedDistributions, Distributions, ForwardDiff
+
+    law(x) = branching(
+        Poisson, Gamma(x[1], 1.5), Gamma(2.0, x[2]);
+        groups = [x[3] 0.0; 0.8 0.0], start = [0.6, 0.4]
+    )
+    row(id, parent, birth_time, n_children, group) =
+        (; id, parent, birth_time, n_children, course = 1.0, group)
+    tree = (;
+        individuals = [
+            row(1, missing, 0.0, 1, 1), row(2, 1, 3.0, 0, 2),
+        ],
+        children = [(parent = 1, child = 2, outcome = :birth, time = 3.0)],
+        obs_time = Inf,
+    )
+    score(x) = logpdf(law(x), tree)
+    x, h = [2.0, 1.8, 1.2], 1.0e-6
+    shifted(i, by) = [x[j] + by * (i == j) for j in 1:3]
+    slopes = [(score(shifted(i, h)) - score(shifted(i, -h))) / 2h for i in 1:3]
+    @test ForwardDiff.gradient(score, x) ≈ slopes rtol = 1.0e-6
+end

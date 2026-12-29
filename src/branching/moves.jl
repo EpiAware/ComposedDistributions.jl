@@ -487,9 +487,10 @@ function _none_if_level(R, other)
     return zero(R * other)
 end
 # The share `part` is of `total`, and its log. A group that infects nobody has a
-# total of zero, and gives no share.
-_share_of(part, total) = iszero(_break_value(total)) ?
-    zero(part / one(total)) : part / total
+# total of zero, and gives no share. The division is never of zero by zero, as
+# the compiler can work it out before the test, and Enzyme then gives `NaN`.
+_share_of(part, total) =
+    part / (iszero(_break_value(total)) ? one(total) : total)
 _log_share_of(part, total) = iszero(_break_value(part)) ?
     oftype(log(one(part) / one(total)), -Inf) : log(part / total)
 @noinline function _throw_moves_unseen()
@@ -565,7 +566,7 @@ _mean_total(delay, totals, paths, i::Int) =
         end
         return total
     end
-    total = _score_term(T, logpdf(offspring, n))
+    total = _score_term(T, _count_logpdf(offspring, n))
     for k in 1:n
         j = _child_row(index, i, k)
         outcome, t = _outcome(index, j), _child_time(table, j)

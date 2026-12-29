@@ -612,13 +612,38 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             quiet(uneven, quiet_at); max_generations = 2, observed = :births
         ),
         stays(quiet(Poisson, quiet_at); max_time = 9.0, observed = :births),
+        stays(quiet(Poisson, quiet_at); max_generations = 2),
     )
     _push!(
         "Branching with moves, a group that infects nobody, logpdf",
         (θ, trees) -> logpdf(quiet(uneven, θ), trees[1]) +
             logpdf(quiet(uneven, θ), trees[2]) +
-            logpdf(quiet(Poisson, θ), trees[3]),
+            logpdf(quiet(Poisson, θ), trees[3]) +
+            logpdf(quiet(Poisson, θ), trees[4]),
         quiet_at, (Constant(quiet_trees),)
+    )
+    # The same with nobody moving.
+    quiet_still(offspring, θ) = branching(
+        offspring, Gamma(θ[1], 1.5), Gamma(2.0, θ[2]);
+        groups = [θ[3] 0.0; θ[4] 0.0], start = [0.6, 0.4]
+    )
+    still_row(id, parent, birth_time, n_children, group) =
+        (; id, parent, birth_time, n_children, course = 1.0, group)
+    still_tree = (;
+        individuals = [
+            still_row(1, missing, 0.0, 1, 1), still_row(2, 1, 3.0, 0, 2),
+        ],
+        children = [(parent = 1, child = 2, outcome = :birth, time = 3.0)],
+        obs_time = 9.0,
+    )
+    still_births = merge(still_tree, (observed = :births,))
+    _push!(
+        "Branching with groups, one that infects nobody, logpdf",
+        (θ, tree, births) -> logpdf(quiet_still(uneven, θ), tree) +
+            logpdf(quiet_still(uneven, θ), births) +
+            logpdf(quiet_still(Poisson, θ), tree) +
+            logpdf(quiet_still(Poisson, θ), births),
+        [2.0, 1.8, 1.2, 0.8], (Constant(still_tree), Constant(still_births))
     )
     # Totals that are alike at this point and not elsewhere.
     alike_at = [0.3, 0.1, 2.0, 1.8, 1.0, 1.2]
