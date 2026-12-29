@@ -481,6 +481,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 sum(x -> logpdf(Normal(level.value, spread.value), x), obs) +
                 logpdf(event(parts, :gap), obs[1])
         end, [2.5, 2.0, 4.0], (Constant([3.0, 4.5, 6.0]),)
+    )
     # The second group infects nobody in the first, which one of a missing group
     # did, so that person was in the first.
     barred_row(id, parent, birth_time, n_children, group) = (;
