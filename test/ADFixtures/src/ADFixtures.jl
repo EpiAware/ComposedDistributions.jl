@@ -2573,6 +2573,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.2, 0.5, 0.2, 0.6, 1.5, 1.1, 1.4], (Constant(split_rows),)
     )
 
+    # A step on whole days, in a window wider than the next delay allows, and
+    # one that can end at exactly the next event.
+    function whole_days(θ)
+        days = sequential(:a_b => Poisson(θ[1]), :b_c => Gamma(θ[2], θ[3]))
+        fixed = sequential(:a_b => Dirac(3.0), :b_c => Exponential(θ[4]))
+        wide = (a = 0.0, b_lower = 1.0, b_upper = 40.0, c = 25.3)
+        tied = (a = 0.0, b_lower = 1.0, b_upper = 5.0, c = 3.0)
+        return logpdf(days, wide) + logpdf(fixed, tied)
+    end
+    _push!(
+        "Records with a wide window on whole days logpdf", whole_days,
+        [20.0, 100.0, 0.05, 2.0], ()
+    )
+
     # Records with dates missing beside a narrow delay, a mixture with a narrow
     # part and densities that are infinite at zero. The last has two in a row.
     unseen = (onset = 0.0, admit = m, death = 11.0)

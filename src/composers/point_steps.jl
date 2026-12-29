@@ -15,7 +15,8 @@ _takes_points(d::_HazardCauseDelay) = _takes_points(d.node.delays[d.cause])
 # subtracted, so that a value on the end of a window falls on the right side.
 _nudge(x) = 1.0e-9 * max(1.0, abs(_break_value(x)))
 _just_before(x) = isfinite(_break_value(x)) ? x - _nudge(x) : x
-_just_after(x) = isfinite(_break_value(x)) ? x + _nudge(x) : x
+# Twice as far, as the end of a window is moved back when it is compared.
+_just_after(x) = isfinite(_break_value(x)) ? x + 2 * _nudge(x) : x
 
 # The end of a window that closes at the time `D` a record was followed to. What
 # happened at `D` had happened by then, which matters to a step that can take
@@ -95,12 +96,25 @@ function _point_value(L, u, nxt::_Window, m::_Series)
         _series_at_time(m, nxt.mesh, u + x)
     end
 end
+#
+# The panels hold every time that the later events leave a chance, so there is
+# none outside them. Where two meet the value can jump to zero, and as a delay
+# can take the ends of its range, a time there has the larger of the two.
 function _series_at_time(m, (vs, ws), v)
     N = length(_PANEL_RULE.nodes)
     first = length(vs) - N + 1
-    while first > 1 && _break_value(v) < _panel_start(vs, ws, first)
+    at, near = _break_value(v), _nudge(v)
+    at > _panel_end(vs, ws, first) + near && return zero(_on_panel(m, vs, ws, v, 1))
+    while first > 1 && at < _panel_start(vs, ws, first) - near
         first -= N
     end
+    value = _on_panel(m, vs, ws, v, first)
+    start = _panel_start(vs, ws, first)
+    at < start - near && return zero(value)
+    first > 1 && at <= start + near || return value
+    return max(value, _on_panel(m, vs, ws, v, first - N))
+end
+function _on_panel(m, vs, ws, v, first)
     half = ws[first] / _PANEL_RULE.weights[1]
     middle = vs[first] - half * _PANEL_RULE.nodes[1]
     return _series_value(_series_at(m, first), (v - middle) / half)
@@ -108,6 +122,10 @@ end
 function _panel_start(vs, ws, first)
     half = ws[first] / _PANEL_RULE.weights[1]
     return _break_value(vs[first] - half * (1 + _PANEL_RULE.nodes[1]))
+end
+function _panel_end(vs, ws, first)
+    half = ws[first] / _PANEL_RULE.weights[1]
+    return _panel_start(vs, ws, first) + 2 * _break_value(half)
 end
 
 @noinline function _throw_exact_after_points()
