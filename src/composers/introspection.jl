@@ -2408,8 +2408,7 @@ end
 # the strict path and the merge path's concrete pin.
 const _ProbValues = Union{NamedTuple, Tuple, AbstractVector{<:Real}}
 function _update_branch_probs_strict(c::Resolve, delays, bp::_ProbValues)
-    probs = _has_sticks(c, bp) ? _reconstruct_branch_probs(c, bp) :
-        _replace_branch_probs(c, bp)
+    probs = _given_branch_probs(c, bp)
     # `update` is user-facing, so enforce sum-to-one here: the inner `Resolve`
     # constructor deliberately skips it (a prior-sampled/readback weight set is
     # legitimately unnormalised, and `_one_of_logmix` handles it), so a
@@ -2421,13 +2420,14 @@ function _update_branch_probs_strict(c::Resolve, delays, bp::_ProbValues)
     return Resolve(component_names(c), delays, probs, nothing)
 end
 
-# Whether an update of the probabilities is of an uncertain node's coordinates,
-# and not of its outcomes.
-_has_sticks(c::Resolve, bp) = false
-function _has_sticks(c::Resolve, bp::NamedTuple)
-    c.branch_prob_prior === nothing && return false
+# An update of an uncertain node by name can be of its coordinates, and not of
+# its outcomes.
+_given_branch_probs(c::Resolve, bp) = _replace_branch_probs(c, bp)
+function _given_branch_probs(c::Resolve, bp::NamedTuple)
     names = component_names(c)
-    return !all(k -> k in names, keys(bp))
+    c.branch_prob_prior === nothing || all(k -> k in names, keys(bp)) ||
+        return _reconstruct_branch_probs(c, bp)
+    return _replace_branch_probs(c, bp)
 end
 
 # Replace the K probabilities from concrete per-outcome values, keyed by outcome
