@@ -218,38 +218,58 @@ minimum(d::_OutcomeTime) = minimum(d.law)
 maximum(d::_OutcomeTime) = maximum(d.law)
 insupport(d::_OutcomeTime, x::Real) = minimum(d) <= x <= maximum(d)
 
-# The mean time to the outcome, given that it happens. A race integrates the
-# cause's sub-density over the race's quadrature window; a point-mass cause
-# wins only at its point.
+# The mean and variance of the time, given that the outcome happens. A race
+# integrates the cause's sub-density over the race's quadrature window; a
+# point-mass cause wins only at its point.
 mean(d::_OutcomeTime{<:Compete}) = _chosen_again(_outcome_mean, d)
+var(d::_OutcomeTime{<:Compete}) = _chosen_again(_outcome_var, d)
 function _outcome_mean(d::_OutcomeTime{<:Compete})
-    c, k = d.node, d.cause
-    point = _point_mass(c.delays[k])
+    point = _point_mass(d.node.delays[d.cause])
     point === nothing || return float(point)
+    return _outcome_moment(identity, d)
+end
+function _outcome_var(d::_OutcomeTime{<:Compete})
+    m = _outcome_mean(d)
+    _point_mass(d.node.delays[d.cause]) === nothing || return zero(m)
+    return _outcome_moment(u -> (u - m)^2, d)
+end
+function _outcome_moment(f::F, d::_OutcomeTime{<:Compete}) where {F}
+    c, k = d.node, d.cause
     lo, hi = _hazard_window(c)
-    first_moment = _hazard_panelled_integrate(
-        u -> u * exp(_hazard_cause_logpdf(c, k, u)), lo, hi, c,
+    total = _hazard_panelled_integrate(
+        u -> f(u) * exp(_hazard_cause_logpdf(c, k, u)), lo, hi, c,
         _hazard_starts(c)[k]
     )
-    return first_moment / d.mass
+    return total / d.mass
 end
-# A sum's mean is that of its parts, each given that it happens.
+# Those of a sum are from its parts, each given that it happens.
 mean(d::_OutcomeTime{<:Union{Sequential, Parallel}}) =
-    sum(_mean_if_it_happens, d.law.components)
-_mean_if_it_happens(d) =
-    mean(_OutcomeTime(nothing, 1, d, occurrence_probability(d)))
-# A law that always happens keeps its own mean.
+    sum(p -> mean(_if_it_happens(p)), d.law.components)
+var(d::_OutcomeTime{<:Union{Sequential, Parallel}}) =
+    sum(p -> var(_if_it_happens(p)), d.law.components)
+_if_it_happens(d) = _OutcomeTime(nothing, 1, d, occurrence_probability(d))
+# A law that always happens keeps its own.
 function mean(d::_OutcomeTime{<:_ByItsLaw})
     occurrence_probability(d.law) == 1 && return mean(d.law)
     return _chosen_again(_survival_mean, d)
 end
+function var(d::_OutcomeTime{<:_ByItsLaw})
+    occurrence_probability(d.law) == 1 && return var(d.law)
+    return _chosen_again(_survival_var, d)
+end
 
-# The mean of a law on `[lo, ∞)` from its survival: `lo + ∫ S(t) dt`, over
-# doubling panels until the survival is negligible.
-function _survival_mean(d)
+# The mean of a law on `[lo, ∞)` from its survival, `lo + ∫ S(t) dt`, and the
+# variance from `E[(T - lo)²] = 2 ∫ (t - lo) S(t) dt`.
+_survival_mean(d) = float(minimum(d)) + _survival_moment(one, d)
+_survival_var(d) =
+    2 * _survival_moment(identity, d) - _survival_moment(one, d)^2
+# `∫ f(t - lo) S(t) dt` over doubling panels until the survival is negligible.
+function _survival_moment(f::F, d) where {F}
     lo = float(minimum(d))
     isfinite(lo) || throw(
-        ArgumentError("the mean of $(d) needs a finite lower support bound")
+        ArgumentError(
+            "the moments of $(d) need a finite lower support bound"
+        )
     )
     # The first panel is on the scale of the law, so short delays are resolved.
     width = one(lo)
@@ -258,11 +278,13 @@ function _survival_mean(d)
     end
     total, a = zero(lo), lo
     for _ in 1:60
-        total += integrate(_HAZARD_PANEL_GL, t -> ccdf(d, t), a, a + width)
+        total += integrate(
+            _HAZARD_PANEL_GL, t -> f(t - lo) * ccdf(d, t), a, a + width
+        )
         ccdf(d, a + width) < 1.0e-12 && break
         a, width = a + width, 2 * width
     end
-    return lo + total
+    return total
 end
 
 # The quantile by bisection on the cdf: the upper bracket doubles until it holds

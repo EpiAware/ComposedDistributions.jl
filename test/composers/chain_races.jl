@@ -111,6 +111,7 @@ end
             took = collect(skipmissing(map(x -> x[name], draws)))
             law = outcome_time(d, name)
             @test mean(law) ≈ mean(took) rtol = 0.05
+            @test std(law) ≈ std(took) rtol = 0.07
             @test cdf(law, 6.0) ≈ mean(<=(6.0), took) atol = 0.04
         end
         @test mean(outcome_time(node, :worse)) ≈
