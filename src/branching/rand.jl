@@ -514,35 +514,22 @@ end
 _draw_step(rng, d) = rand(rng, d)
 _draw_step(rng, c::AbstractOneOf) = _settle(Base.tail(rand(rng, c)))
 
-# A draw of `d` given that it had not happened by `h`, by rejection.
-const _MAX_REJECTIONS = 100_000
-
-function _draw_beyond(rng, d, h)
-    h <= 0 && return _draw_step(rng, d)
-    for _ in 1:_MAX_REJECTIONS
-        x = _draw_step(rng, d)
-        _slot_time(x) > h && return x
-    end
-    return _rejection_error(h)
+# A draw of a step given that it had not happened by `h`.
+_draw_beyond(rng, d, h) = _draw_after(rng, d, h)
+function _draw_beyond(rng, c::AbstractOneOf, h)
+    h <= 0 && return _draw_step(rng, c)
+    k, time = _draw_outcome_after(rng, c, h)
+    names = component_names(c)
+    times = ntuple(i -> i == k ? time : missing, length(names))
+    return _settle(NamedTuple{names}(times))
 end
 
 function _draw_child_beyond(rng, c, h)
     h <= 0 && return _draw_child(rng, c)
-    for _ in 1:_MAX_REJECTIONS
-        outcome, time = _draw_child(rng, c)
-        time > h && return (outcome, time)
-    end
-    return _rejection_error(h)
-end
-
-function _rejection_error(h)
-    throw(
-        ArgumentError(
-            "could not draw an event after $(h) from the birth in " *
-                "$(_MAX_REJECTIONS) tries: the chance it had not happened by " *
-                "then is too small"
-        )
-    )
+    k, time = c isa AbstractOneOf ? _draw_outcome_after(rng, c, h) :
+        (0, _draw_after(rng, c, h))
+    outcome = k == 0 ? :birth : component_names(c)[k]
+    return (outcome, coalesce(time, Inf))
 end
 
 @doc """
