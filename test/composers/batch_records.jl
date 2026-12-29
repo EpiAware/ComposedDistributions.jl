@@ -281,3 +281,18 @@ end
     total(t, r) = @inferred logpdf(t, r)
     @test total(tree, rows) ≈ by_row
 end
+
+@testitem "no outcome records score zero" begin
+    using ComposedDistributions, Distributions
+
+    seen = Union{Missing, Float64}
+    Record = NamedTuple{(:origin, :death, :recover), NTuple{3, seen}}
+    delays = (death = Gamma(2.0, 3.0), recover = Gamma(3.0, 2.0))
+    race = compete(:death => delays.death, :recover => delays.recover)
+    split = resolve(:death => (delays.death, 0.3), :recover => delays.recover)
+    columns = (origin = seen[], death = seen[], recover = seen[])
+    for node in (race, split)
+        @test logpdf(node, Record[]) === 0.0
+        @test logpdf(node, columns) === 0.0
+    end
+end

@@ -84,10 +84,7 @@ uncertain(Gamma(2.0, 1.0); alpha = no_prior())
 
 # output
 
-Uncertain distribution
-Parameters:
-  template = Gamma(2.0, 1.0)
-  specs    = (alpha = no_prior(),)
+Gamma(alpha ~ no_prior(), theta = 1.0)
 ```
 
 # See also

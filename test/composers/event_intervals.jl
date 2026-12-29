@@ -53,7 +53,7 @@ end
     # An uncertain-leaf chain must be pinned first (the template is not the
     # marginal).
     uncertain_chain = sequential(
-        :a_b => (@uncertain Gamma(Normal(2.0, 0.3), 1.0)),
+        :a_b => (@uncertain Gamma(alpha ~ Normal(2.0, 0.3), 1.0)),
         :b_c => Gamma(1.0, 1.0)
     )
     @test_throws ArgumentError elapsed_between(uncertain_chain, :b, :c)

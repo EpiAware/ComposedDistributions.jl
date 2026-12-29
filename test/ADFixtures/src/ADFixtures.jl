@@ -479,6 +479,40 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 0.3], (Constant(hidden_tree),)
     )
+    # A child whose timing, or whose outcomes, come from a function of its
+    # parent's course, in a tree where every course was seen.
+    follows(θ) = varying(
+        onset -> Normal(onset + θ[3], θ[4]); covariate = :parent_course
+    )
+    follows_in_groups(θ) = branching(
+        Poisson, LogNormal(θ[1], θ[2]), follows(θ);
+        groups = [θ[5] 0.3; 0.4 0.7], start = 1
+    )
+    stops_after(θ) = branching(
+        Poisson(1.2), LogNormal(θ[1], θ[2]), varying(
+            onset -> compete(
+                :birth => Gamma(2.0, θ[3]),
+                :stop => Exponential(θ[4] + min(onset, 20.0))
+            ); covariate = :parent_course
+        )
+    )
+    # The first drawn tree of 8 to 15 individuals.
+    drawn_from(law) = first(
+        tree for tree in (
+                rand(Xoshiro(s), law; max_time = 200.0) for s in 1:500
+            ) if 8 <= length(tree.individuals) <= 15
+    )
+    follows_at, stops_at = [1.0, 0.5, 0.2, 1.5, 0.6], [1.0, 0.5, 1.5, 2.0]
+    _push!(
+        "Branching with groups, timing from the onset, logpdf",
+        (θ, tree) -> logpdf(follows_in_groups(θ), tree), follows_at,
+        (Constant(drawn_from(follows_in_groups(follows_at))),)
+    )
+    _push!(
+        "Branching with a race from a function of the onset logpdf",
+        (θ, tree) -> logpdf(stops_after(θ), tree), stops_at,
+        (Constant(drawn_from(stops_after(stops_at))),)
+    )
     # Fitted numbers as leaves: a cut-off that a delay races, first and last
     # among the causes, and values read back from a tree.
     _push!(
@@ -519,40 +553,6 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 groups = [exp(θ[1]) 0.0; 0.4 exp(θ[2])]
             ), tree
         ), [0.1, 0.2, 2.5], (Constant(barred_tree),)
-    )
-    # A child whose timing, or whose outcomes, come from a function of its
-    # parent's course, in a tree where every course was seen.
-    follows(θ) = varying(
-        onset -> Normal(onset + θ[3], θ[4]); covariate = :parent_course
-    )
-    follows_in_groups(θ) = branching(
-        Poisson, LogNormal(θ[1], θ[2]), follows(θ);
-        groups = [θ[5] 0.3; 0.4 0.7], start = 1
-    )
-    stops_after(θ) = branching(
-        Poisson(1.2), LogNormal(θ[1], θ[2]), varying(
-            onset -> compete(
-                :birth => Gamma(2.0, θ[3]),
-                :stop => Exponential(θ[4] + min(onset, 20.0))
-            ); covariate = :parent_course
-        )
-    )
-    # The first drawn tree of 8 to 15 individuals.
-    drawn_from(law) = first(
-        tree for tree in (
-                rand(Xoshiro(s), law; max_time = 200.0) for s in 1:500
-            ) if 8 <= length(tree.individuals) <= 15
-    )
-    follows_at, stops_at = [1.0, 0.5, 0.2, 1.5, 0.6], [1.0, 0.5, 1.5, 2.0]
-    _push!(
-        "Branching with groups, timing from the onset, logpdf",
-        (θ, tree) -> logpdf(follows_in_groups(θ), tree), follows_at,
-        (Constant(drawn_from(follows_in_groups(follows_at))),)
-    )
-    _push!(
-        "Branching with a race from a function of the onset logpdf",
-        (θ, tree) -> logpdf(stops_after(θ), tree), stops_at,
-        (Constant(drawn_from(stops_after(stops_at))),)
     )
     _push!(
         "Branching with groups read once logpdf, births",
@@ -2109,8 +2109,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             :death => Gamma(θ[3], θ[4]), :test => LogNormal(θ[5], θ[6])
         )
     )
+    # The same dates to a range of days, the onset's too.
+    date_ranges = map(enumerate(dated_rows)) do (i, r)
+        (;
+            onset_lower = -1.0 * (i % 2), onset_upper = 1.0 + i % 3,
+            admit_lower = r.admit - i % 2, admit_upper = r.admit + 2.0,
+            death_lower = r.death, death_upper = r.death + 1.0 + i % 4,
+            test_lower = r.test, test_upper = r.test + 1.0, r.obs_time,
+        )
+    end
     for (name, tree, θ, rows) in (
             ("two branches", plain_dates, delays, some_missing),
+            ("ranges of days", plain_dates, delays, date_ranges),
             ("a split after a later event", later_split, delays, dated_rows),
             (
                 "a step cut at a fitted time", cut_dates, [delays; 8.0],

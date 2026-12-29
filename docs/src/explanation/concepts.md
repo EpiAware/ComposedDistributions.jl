@@ -20,10 +20,10 @@ Each names its children as `name => dist` pairs or as one named tuple `(name = d
 | A data field picks the branch | `choose` | [`Choose`](@ref ComposedDistributions.Choose) |
 | A step that starts from an earlier event | [`from_event`](@ref) | a leaf of a `sequential` |
 | Any of these, from a named tuple, table or matrix | [`compose`](@ref) | a tree |
-| A tree drawn as a diagram and filled in later | [`@events`](@ref) and [`fill_events`](@ref ComposedDistributions.fill_events) | a tree |
+| A tree drawn as a diagram, with its delays or filled in later | [`@events`](@ref) and [`fill_events`](@ref ComposedDistributions.fill_events) | a tree |
 | Cases that start other cases | [`branching`](@ref) | a [`Branching`](@ref) process |
 
-See [Event skeletons](@ref event-skeletons), [Timing a delay from another event](@ref delays-from-another-event) and [Branching trees](@ref branching-trees).
+See [Drawing a tree](@ref event-skeletons), [Timing a delay from another event](@ref delays-from-another-event) and [Branching trees](@ref branching-trees).
 
 ## Records
 
