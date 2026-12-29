@@ -122,6 +122,21 @@ end
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
+# A tree for each day, by a trend in one delay and a scale in the other that
+# falls with the day. Both are a fitted number and a range of whole days, which
+# Base makes from fractions when the number is a simple one, such as 0.05.
+function trending_delays(θ)
+    centres = θ[1] .+ θ[2] .* (1:12)
+    spreads = (1:12) ./ θ[3]
+    return sum(1:12) do day
+        tree = sequential(
+            :onset_admit => LogNormal(centres[day], 0.5),
+            :admit_death => Gamma(2.0, spreads[day])
+        )
+        logpdf(tree, [2.5, 3.0])
+    end
+end
+
 @doc raw"""
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
@@ -1128,6 +1143,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Closed group with exits logpdf",
         (θ, x) -> logpdf(exiting(θ), x), exiting_at,
         (Constant(exiting_history),)
+    )
+    # The same group with a factor on the pair rate by the type of the one
+    # passing it on, the factors fitted.
+    typed(m) = ComposedDistributions.closed_group(
+        Gamma(2.0, 2.0),
+        sequential(
+            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :waned => Gamma(2.0, 0.8)
+        ), during(:infectious);
+        returns = true, groups = [1.0 0.3; 0.2 0.8],
+        moves = [-0.2 0.1; 0.2 -0.1], by_type = (; passes_on = m)
+    )
+    typed_at = [1.0, 3.0]
+    typed_start = [
+        (; s..., type = i % 3 == 0 ? 2 : 1)
+            for (i, s) in enumerate(closed_start)
+    ]
+    typed_history = rand(
+        Xoshiro(3), typed(typed_at); start = typed_start, obs_time = 6.0
+    )
+    _push!(
+        "Closed group by type logpdf",
+        (m, x) -> logpdf(typed(m), x), typed_at, (Constant(typed_history),)
     )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
@@ -2274,6 +2312,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0], (Constant(1.5),)
     )
 
+    _push!(
+        "Delays with a trend by day logpdf", trending_delays, [0.5, 0.05, 3.0],
+        ()
+    )
+
     # The kernels of `lower(tree, Expectation)`, weighted by lag so that a
     # gradient sees where the mass sits as well as how much there is. A
     # `max_delay` fixes every kernel's length, so a compiled tape can be
@@ -2306,6 +2349,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.4))
         ),
         [2.0, 1.1, 0.5], ()
+    )
+    _push!(
+        "Expectation kernels of a race with a chain",
+        θ -> expected(
+            sequential(
+                :onset => Exponential(2.0),
+                :out => compete(
+                    :worse => sequential(
+                        :icu => Gamma(θ[1], θ[2]), :death => Gamma(2.0, θ[4])
+                    ),
+                    :better => LogNormal(θ[3], 0.4)
+                )
+            )
+        ),
+        [2.0, 1.1, 0.5, 1.3], ()
     )
     _push!(
         "Expectation kernels of a race with a cause on whole days",

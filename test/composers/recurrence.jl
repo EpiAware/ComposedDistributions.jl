@@ -199,16 +199,74 @@ end
     @test kernel(ops.death) ≈ masses(cause, lags)
     @test sum(kernel(ops.death)) < sum(masses(node, lags))
 
-    # A cause that is a chain races on its total time, censored once.
-    using ComposedDistributions: observed_distribution
-    chain = sequential(:a => Gamma(1.0, 1.0), :b => Gamma(1.0, 1.0))
-    nested = compete(:death => chain, :recover => Gamma(3.0, 2.0))
-    total = compete(
-        :death => observed_distribution(chain), :recover => Gamma(3.0, 2.0)
+end
+
+@testitem "Expectation lowering: a race with chains" setup = [
+    RecurrenceTrees,
+] begin
+    # The first steps race, and the winner goes on to its next step.
+    first_step, last_step = Gamma(1.0, 1.0), Gamma(2.0, 1.5)
+    chain = sequential(:icu => first_step, :death => last_step)
+    recover = Gamma(3.0, 2.0)
+    race = compete(:icu => first_step, :recover => recover)
+    wins = expectation(race)
+    after = masses((kernel(wins.icu), last_step), lags)
+
+    # At the root each outcome is keyed by its end.
+    root = compete(:worse => chain, :recover => recover)
+    ops = expectation(root)
+    @test keys(ops) == (:worse, :recover)
+    @test kernel(ops.worse) ≈ after
+    @test kernel(ops.recover) ≈ kernel(wins.recover)
+    @test masses(root, lags) ≈ after .+ kernel(wins.recover)
+
+    # Inside a tree every event has its own, by name.
+    onset = Gamma(2.0, 1.0)
+    tree = sequential(:onset => onset, :out => root, :after => Exponential(1.0))
+    ops = expectation(tree)
+    @test keys(ops) == Base.tail(event_names(tree))
+    @test kernel(ops.icu) ≈ masses((onset, kernel(wins.icu)), lags)
+    @test kernel(ops.death) ≈ masses((onset, after), lags)
+    @test kernel(ops.recover) ≈ masses((onset, kernel(wins.recover)), lags)
+    @test kernel(ops[end]) ≈
+        masses((onset, masses(root, lags), Exponential(1.0)), lags)
+    @test masses(tree, lags) ≈ kernel(ops[end])
+    lowered(d) = lower(d, Expectation; max_delay = 20, cutoff = nothing)
+    @inferred lowered(root)
+    @inferred lowered(tree)
+    split = resolve(:worse => (chain, 0.3), :recover => recover)
+    @inferred lowered(
+        sequential(:onset => onset, :out => split, :after => Exponential(1.0))
     )
-    @test keys(expectation(nested)) == (:death, :recover)
-    @test kernel(expectation(nested).death) ≈ kernel(expectation(total).death)
-    @test masses(nested, lags) ≈ masses(total, lags)
+
+    # Its mass is the chance that the first step wins.
+    @test sum(ops.icu.kernel) ≈ probs(race)[1] rtol = 2.0e-3
+    @test sum(ops.death.kernel) ≈ probs(race)[1] rtol = 5.0e-3
+
+    # A cause that ends in several places at once gives its own events.
+    several = compete(
+        :worse => sequential(
+            :icu => first_step,
+            :both => parallel(:x => last_step, :y => Exponential(1.0))
+        ), :recover => recover
+    )
+    ops = expectation(several)
+    @test keys(ops) == (:icu, :x, :y, :recover)
+    @test kernel(ops.x) ≈ after
+
+    # A first step that may not happen races as one delay.
+    maybe = resolve(:yes => (first_step, 0.6), :no => (no_event(), 0.4))
+    unsure = compete(:worse => maybe, :recover => recover)
+    @test keys(expectation(unsure)) == (:worse, :recover)
+    @test_throws "is a split" expectation(
+        sequential(:onset => onset, :out => unsure)
+    )
+    nested = compete(
+        :worse => resolve(:a => (chain, 0.5), :b => (onset, 0.5)),
+        :recover => recover
+    )
+    @test_throws "a chain that starts with one" expectation(nested)
+    @test_throws "a chain that starts with one" masses(nested, lags)
 end
 
 @testitem "Expectation lowering: rejected trees" setup = [RecurrenceTrees] begin

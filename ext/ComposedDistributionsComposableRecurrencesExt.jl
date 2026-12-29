@@ -146,28 +146,47 @@ end
 const _CHOOSE_WHY =
     "its alternative is data-selected; select one with `event(d, name)` first"
 
-# A Compete's marginal takes CR's own continuous path, once its causes are
-# checked and any tree cause is read as its total time.
+# A race of single delays takes CR's own continuous path, once its causes are
+# checked. With a chain as a cause it is the sum of the causes, each its win
+# and then its later steps.
 function ComposableRecurrences.delay_masses(d::Compete, lags; width = 1)
     _check_fixed(d)
-    race = _leaf_race(d)
-    return invoke(
+    race = _first_race(d)
+    any(c -> c isa Sequential, d.delays) || return invoke(
         ComposableRecurrences.delay_masses,
         Tuple{ContinuousUnivariateDistribution, Any}, race, lags; width
     )
+    wins = ntuple(k -> _HazardCauseDelay(race, k), Val(length(d.delays)))
+    masses = map(wins, d.delays) do won, cause
+        links = map(
+            l -> _with_fixed_time(l, lags, width), (won, _later_links(cause)...)
+        )
+        ComposableRecurrences.delay_masses(links, lags; width)
+    end
+    return reduce(+, masses)
 end
+_later_links(c) = ()
+_later_links(c::Sequential) = _chain_links(c, Base.tail(c.components)...)
 
-# The race is on each cause's total time, so a tree cause takes part as the law
-# of that time, and its kernels are censored once on the total. A cause whose
-# total has no single law, such as a Parallel, is refused by
-# `observed_distribution`.
-function _leaf_race(d::Compete)
+# The race itself, which is between the causes' first steps. One that is a
+# split of single delays, such as a delay that may not happen, takes part as
+# the time to whichever happens.
+function _first_race(d::Compete)
     any(_is_tree, d.delays) || return _check_leaf_causes(d)
-    causes = map(_race_cause, d.delays)
+    causes = map(_race_cause, ComposedDistributions._first_steps(d).delays)
     return _check_leaf_causes(Compete{component_names(d)}(causes))
 end
 _is_tree(c) = c isa ComposedDistributions.AbstractComposedDistribution
-_race_cause(c) = _is_tree(c) ? observed_distribution(c) : c
+_race_cause(c) = c
+function _race_cause(c::Union{Sequential, Parallel, Choose, AbstractOneOf})
+    c isa AbstractOneOf && !any(_is_tree, c.delays) &&
+        return observed_distribution(c)
+    return _no_masses(
+        c,
+        "a cause of a race is a delay, or a chain that starts with one; " *
+            "give each path as a cause of its own"
+    )
+end
 
 function _check_leaf_causes(d::Compete)
     _check_causes(d, 1, d.delays...)
@@ -273,23 +292,38 @@ function _convolutions(d, rule)
     return _named_ops(_event_names_val(d), map(_op, events))
 end
 
-# A root split names its outcomes, not the events of an outcome tree: each is
-# keyed by its last event, as `delay_masses` of the node sums them. An outcome
-# with several endpoints has no last event, so it gives its own events.
+# A root split or race names its outcomes, not the events of an outcome tree:
+# each is keyed by its last event, as `delay_masses` of the node sums them. An
+# outcome with several endpoints has no last event, so it gives its own events.
 function _convolutions(d::Resolve, rule)
     _check_fixed(d)
     outs = map(_outcome_names(d), d.delays, d.share) do name, delay, p
         delay isa NoEvent && return (;)
-        events, ends = _checked_walk(delay, _thinned(_ORIGIN, p), rule)
-        ends === nothing &&
-            return _named_ops(_event_names_val(delay), map(_op, events))
-        return _named_ops(name, (_op(_single(ends, delay, _ORIGIN)),))
+        walked = _checked_walk(delay, _thinned(_ORIGIN, p), rule)
+        return _outcome_ops(name, delay, walked...)
     end
+    return _merge_outcomes(outs)
+end
+function _convolutions(d::Compete, rule)
+    _check_fixed(d)
+    walked = _walk_causes(d, _ORIGIN, rule)
+    _check_left_out(d, _ORIGIN, _concat(map(first, walked)...), rule)
+    outs = map(_outcome_names(d), d.delays, walked) do name, delay, parts
+        _outcome_ops(name, delay, parts...)
+    end
+    return _merge_outcomes(outs)
+end
+function _outcome_ops(name, delay, events, ends)
+    ends === nothing &&
+        return _named_ops(_event_names_val(delay), map(_op, events))
+    return _named_ops(name, (_op(_single(ends, delay, _ORIGIN)),))
+end
+function _merge_outcomes(outs)
     ops = merge(outs...)
     length(ops) == sum(length, outs) || _throw_same_name(outs)
     return ops
 end
-@generated function _outcome_names(d::Resolve)
+@generated function _outcome_names(d::AbstractOneOf)
     names = ComposedDistributions._node_names(d)
     return :(($((:(Val(($(QuoteNode(n)),))) for n in names)...),))
 end
@@ -298,7 +332,7 @@ end
     twice = unique(filter(n -> count(==(n), names) > 1, names))
     throw(
         ArgumentError(
-            "the outcomes of this split give more than one event named " *
+            "the outcomes of this node give more than one event named " *
                 "$(join(repr.(twice), ", ")); rename them"
         )
     )
@@ -322,9 +356,20 @@ _type_event_names(::Type) = (:origin,)
 # The operators keyed by event name, leaving out events with no delay. Which
 # those are is known from the types, so the result's type is too.
 @generated function _named_ops(::Val{N}, ops::T) where {N, T <: Tuple}
+    length(N) == fieldcount(T) || return :(_throw_unnamed($N))
     keep = [i for i in 1:fieldcount(T) if fieldtype(T, i) !== Nothing]
     names = Tuple(N[i] for i in keep)
     return :(NamedTuple{$names}(($((:(ops[$i]) for i in keep)...),)))
+end
+
+@noinline function _throw_unnamed(names)
+    throw(
+        ArgumentError(
+            "a cause of a race in this tree is a split, whose events " *
+                "$(join(repr.(names), ", ")) have no kernel each; give the " *
+                "cause as one delay, or a chain that starts with one"
+        )
+    )
 end
 
 # How long each kernel is: `fixed` lags from lag 0 when `max_delay` is given,
@@ -490,13 +535,25 @@ end
 function _walk(d::Sequential, at, rule)
     return _walk_steps(d, d.components, at, rule, 1)
 end
-function _walk_steps(d, steps::Tuple, at, rule, i)
-    out, ends = _walk(first(steps), at, rule)
-    length(steps) == 1 && return out, ends
-    ends === nothing && _no_masses(d, "step $(i + 1): " * _AFTER_PARALLEL)
-    next = _single(ends, first(steps), at)
-    rest, last_ends = _walk_steps(d, Base.tail(steps), next, rule, i + 1)
-    return (out..., rest...), last_ends
+# Written out step by step, as a recursion is not inferred when a step is itself
+# a race or split with a chain in it.
+@generated function _walk_steps(d, steps::Tuple, at, rule, i)
+    walked = map(1:fieldcount(steps)) do k
+        onward = k == fieldcount(steps) ? :(return (out, ends)) : quote
+                ends === nothing &&
+                _no_masses(d, "step $(i + $k): " * _AFTER_PARALLEL)
+                at = _single(ends, steps[$k], at)
+            end
+        return quote
+            events, ends = _walk(steps[$k], at, rule)
+            out = (out..., events...)
+            $onward
+        end
+    end
+    return quote
+        out = ()
+        $(walked...)
+    end
 end
 
 function _walk(d::Parallel, at, rule)
@@ -521,11 +578,28 @@ function _walk(d::Resolve, at, rule)
 end
 
 function _walk(d::Compete, at, rule)
-    race = _leaf_race(d)
-    outs = ntuple(Val(length(race.delays))) do k
-        _after(at, _HazardCauseDelay(race, k), rule)
+    parts = _walk_causes(d, at, rule)
+    return _concat(map(first, parts)...), _concat(map(last, parts)...)
+end
+# The events and ends of each cause: its win, and then its later steps.
+# Written out for each cause, since what is returned differs in type by cause.
+@generated function _walk_causes(d::Compete, at, rule)
+    causes = eachindex(ComposedDistributions._node_names(d))
+    walked = map(causes) do k
+        won = :(_after(at, _HazardCauseDelay(race, $k), rule))
+        return :(_walk_later(d.delays[$k], $won, rule))
     end
-    return outs, outs
+    return quote
+        race = _first_race(d)
+        return ($(walked...),)
+    end
+end
+_walk_later(c, won, rule) = (won,), (won,)
+function _walk_later(c::Sequential, won, rule)
+    later = Base.tail(c.components)
+    isempty(later) && return (won,), (won,)
+    out, ends = _walk_steps(c, later, won, rule, 2)
+    return (won, out...), ends
 end
 
 _walk(d::Choose, at, rule) = _no_masses(d, _CHOOSE_WHY)

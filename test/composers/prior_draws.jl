@@ -189,3 +189,39 @@ end
     fixed = resolve(:a => Gamma(1.0), :b => Gamma(1.0); share = (; a = 0.25))
     @test occursin("a (p = 0.25)", text(fixed))
 end
+
+@testitem "draw_priors: one set of parameters for many people" setup = [
+    PriorDraws,
+] begin
+    using ComposedDistributions: draw_priors
+    tied = shared(:m, delay(Normal(20.0, 2.0)))
+    tree = compose((a = tied, b = tied))
+    study = draw_priors(Xoshiro(1), tree)
+    @test !has_uncertain(study)
+    x = rand(Xoshiro(2), study, many)
+    @test std(x.a) ≈ 0.5 rtol = 0.02
+    @test mean(x.a) ≈ mean(x.b) atol = 0.02
+    # The studies differ as the prior says, with the draw that `rand` makes.
+    unknown = delay(Normal(20.0, 2.0))
+    centres = [mean(draw_priors(Xoshiro(i), unknown)) for i in 1:4000]
+    @test mean(centres) ≈ 20 atol = 0.15
+    @test std(centres) ≈ 2 rtol = 0.05
+    @test rand(Xoshiro(3), tree) ==
+        (rng = Xoshiro(3); rand(rng, draw_priors(rng, tree)))
+    # Nothing to draw, and what cannot be.
+    known = sequential(:a => Gamma(2.0, 1.0))
+    @test draw_priors(known) === known
+    chances = resolve(:x => (Gamma(), Beta(3, 7)), :y => Gamma())
+    @test draw_priors(chances).branch_prob_prior === nothing
+    @test_throws "no prior chosen yet" draw_priors(
+        uncertain(Gamma(2.0, 1.0); alpha = no_prior())
+    )
+    # An outbreak law, for several outbreaks with the same parameters.
+    law = branching(Poisson(1.5), delay(Normal(20.0, 2.0)), Exponential(2.0))
+    fixed = draw_priors(Xoshiro(1), law)
+    courses = map(1:20) do i
+        tree = rand(Xoshiro(i), fixed; max_individuals = 20)
+        return [c.course for c in tree.individuals if c.course !== missing]
+    end
+    @test std(reduce(vcat, courses)) < 1
+end
