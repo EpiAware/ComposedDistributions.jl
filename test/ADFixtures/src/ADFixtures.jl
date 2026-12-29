@@ -709,13 +709,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
     # Births while a parent is in one step of its course, which a race ends,
     # and the same with groups that run out.
-    function lasting(θ)
-        leave = compete(
-            :hospital => Gamma(2.0, θ[4]), :well => Gamma(θ[3], 1.6)
-        )
-        stays = sequential(:infectious => Gamma(2.0, θ[2]), :leave => leave)
-        return branching(Poisson(θ[1]), stays, during(:infectious))
-    end
+    lasting(θ) = branching(
+        Poisson(θ[1]), sequential(
+            :infectious => Gamma(2.0, θ[2]),
+            :leave => compete(
+                :hospital => Gamma(2.0, θ[4]), :well => Gamma(θ[3], 1.6)
+            )
+        ), during(:infectious)
+    )
     lasting_groups(θ) = branching(
         Poisson, sequential(:well => Gamma(θ[2], 1.5)), during(:birth);
         groups = [θ[1] θ[3]; 0.9 1.4], sizes = [θ[4], 8.0]
