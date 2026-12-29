@@ -349,7 +349,7 @@ end
     )
     for k in 1:n
         j = _child_row(index, i, k)
-        total += _score_term(T, logpdf_ad_safe(law, _child_time(table, j)))
+        total += _score_term(T, _safe_step_logpdf(law, _child_time(table, j)))
     end
     return total
 end
@@ -362,8 +362,10 @@ _born_by(law, h) = isinf(h) ? occurrence_probability(law) :
 @inline function _course_logpdf(::Type{T}, law, course, horizon) where {T}
     law === nothing && return zero(T)
     course === missing && return _score_term(T, logccdf_ad_safe(law, horizon))
-    return _score_term(T, logpdf(law, course))
+    return _score_term(T, _course_density(law, course))
 end
+_course_density(law, course) = logpdf(law, course)
+_course_density(law, time::Real) = _step_logpdf(law, time)
 
 # A potential child that had outcome `k` at `time` or, when `k` is zero, no
 # outcome by `horizon`, each from its parent's birth.
@@ -373,7 +375,8 @@ end
         _one_of_times_logpdf(c, k, 0.0, time, horizon)
 end
 @inline function _child_logpdf(c, k::Int, time, horizon)
-    return k == 0 ? _unresolved_logpdf(c, horizon) : logpdf_ad_safe(c, time)
+    return k == 0 ? _unresolved_logpdf(c, horizon) :
+        _safe_step_logpdf(c, time)
 end
 # Calls of their own, which the compiler cannot run ahead of the test above.
 # With no end of follow-up their derivative can be infinite, and Enzyme would
@@ -599,7 +602,7 @@ _seen_terms(::Tuple{}, ::Tuple{}, seen::Int, D, spent) = false
 @inline function _seen_terms(steps::Tuple, times::Tuple, seen::Int, D, spent)
     seen == 0 && return logccdf_ad_safe(first(steps), D - spent)
     t = first(times)
-    return logpdf(first(steps), t) + _seen_terms(
+    return _step_logpdf(first(steps), t) + _seen_terms(
         Base.tail(steps), Base.tail(times), seen - 1, D, spent + t
     )
 end
@@ -925,14 +928,16 @@ function _thinned_count_logweight(
         offspring::Distributions.Poisson, m::Int, p
     )
     λ = mean(offspring)
-    return m * log(λ) - λ * p
+    return _times_log(m, λ) - λ * p
 end
+# `m * log(p)`, which is zero without a birth, even where none can happen.
+_times_log(m::Int, p) = m == 0 ? zero(p) : m * _log_chance_of(p)
 function _thinned_count_logweight(
         offspring::Distributions.NegativeBinomial, m::Int, p
     )
     r, s = params(offspring)
     rising = sum(k -> log(r + k), 0:(m - 1); init = zero(log(r)))
-    return rising + m * log1p(-s) + r * log(s) -
+    return rising + _times_log(m, 1 - s) + r * log(s) -
         (r + m) * log(s + (1 - s) * p)
 end
 function _thinned_count_logweight(offspring, m::Int, p)
@@ -1097,7 +1102,8 @@ end
     t isa Missing && _throw_average_order()
     return _seen_steps_then(
         f, T, Base.tail(steps), Base.tail(times), step - 1,
-        seen + _score_term(T, logpdf(first(steps), t)), spent + t, args...
+        seen + _score_term(T, _step_logpdf(first(steps), t)), spent + t,
+        args...
     )
 end
 @inline function _seen_steps_then(

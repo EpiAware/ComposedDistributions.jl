@@ -82,6 +82,26 @@ end
     end
 end
 
+@testitem "branching with groups: a group that infects nobody" setup = [
+    Groups,
+] begin
+    # With only births seen, a case in the second group has none.
+    negbin(R) = NegativeBinomial(0.5, 0.5 / (0.5 + R))
+    for offspring in (Poisson, negbin)
+        barred(low) = branching(
+            offspring, onset, gt; groups = [1.5 low; 0.8 low], start = 1
+        )
+        tree = drawn(barred(0.0), 6, 12; observed = :births)
+        @test 2 in group_of(tree)
+        score = logpdf(barred(0.0), tree)
+        @test isfinite(score)
+        @test score ≈ logpdf(barred(1.0e-10), tree) rtol = 1.0e-7
+        # Everyone in that group cannot have had the births seen.
+        moved = regroup(tree, fill(2, length(tree.individuals)))
+        @test logpdf(barred(0.0), moved) == -Inf
+    end
+end
+
 @testitem "branching with groups: columns are the parents" setup = [
     Groups,
 ] begin

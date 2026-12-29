@@ -431,6 +431,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, tree) -> logpdf(mixed_law(θ), tree), mixed_at,
         (Constant(hidden_tree),)
     )
+    # A cause that cannot happen before a fitted time: a race that starts at a
+    # date not seen, and the time to any outcome before then.
+    late_cause(θ) = Gamma(2.0, θ[1]) + θ[2]
+    _push!(
+        "Compete after a hidden date, a shifted cause, logpdf",
+        θ -> logpdf(
+            sequential(
+                :a_b => LogNormal(θ[3], 0.6),
+                :o => compete(:x => late_cause(θ), :y => Gamma(2.0, 2.5))
+            ), (a = 0.0, b = missing, x = 4.0, y = missing)
+        ), [1.2, 0.5, 0.5], ()
+    )
+    _push!(
+        "Any outcome before a shifted one can happen, logpdf",
+        θ -> logpdf(
+            compete(:x => late_cause(θ), :y => Gamma(2.0, θ[3])), 0.3
+        ) + logpdf(
+            resolve(:x => (late_cause(θ), θ[4]), :y => Gamma(2.0, θ[3])), 0.3
+        ), [1.2, 0.5, 2.5, 0.3], ()
+    )
+
     # The other numbers of the laws and the matrix are fixed.
     _push!(
         "Branching with groups, some fixed, logpdf",
@@ -460,6 +481,30 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 sum(x -> logpdf(Normal(level.value, spread.value), x), obs) +
                 logpdf(event(parts, :gap), obs[1])
         end, [2.5, 2.0, 4.0], (Constant([3.0, 4.5, 6.0]),)
+    # The second group infects nobody in the first, which one of a missing group
+    # did, so that person was in the first.
+    barred_row(id, parent, birth_time, n_children, group) = (;
+        id, parent, birth_time, course = missing, n_children, group,
+    )
+    barred_tree = (;
+        individuals = [
+            barred_row(1, missing, 0.0, 1, 1),
+            barred_row(2, 1, 3.0, 1, missing), barred_row(3, 2, 5.0, 0, 1),
+        ],
+        children = [
+            (; parent = 1, child = 2, outcome = :birth, time = 3.0),
+            (; parent = 2, child = 3, outcome = :birth, time = 2.0),
+        ],
+        obs_time = Inf,
+    )
+    _push!(
+        "Branching with groups, one barred, logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson, Gamma(2.0, θ[3]);
+                groups = [exp(θ[1]) 0.0; 0.4 exp(θ[2])]
+            ), tree
+        ), [0.1, 0.2, 2.5], (Constant(barred_tree),)
     )
     _push!(
         "Branching with groups read once logpdf, births",

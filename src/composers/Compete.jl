@@ -222,8 +222,8 @@ _cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
 # form), but written as the explicit `≠ j` sum to avoid an `Inf - Inf` when a
 # cause's survival underflows. AD-safe (`logccdf_ad_safe` per term; the leaf
 # params flow through). `density` is `branch_logdensity` for the model
-# quantities and the cause's own `logpdf_ad_safe` for the record likelihood of
-# an observed `(cause j, time t)`.
+# quantities and the cause's own `_safe_step_logpdf` for the record likelihood
+# of an observed `(cause j, time t)`.
 function _hazard_cause_logpdf(
         c::Compete, j::Int, t::Real, density::F = branch_logdensity
     ) where {F}
@@ -260,13 +260,18 @@ See also: [`Compete`](@ref), `Distributions.probs`
 """
 function logpdf(c::Compete, t::Real)
     _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
+    return _chosen_again(_race_logpdf, c, t)
+end
+function _race_logpdf(c::Compete, t)
     n = _n_branches(c)
-    terms = ntuple(j -> _hazard_cause_logpdf(c, j, t), n)
+    terms = ntuple(
+        j -> _hazard_cause_logpdf(c, j, t, _branch_gap_logpdf), n
+    )
     m = maximum(terms)
     isfinite(m) || return m
     s = zero(m)
     @inbounds for term in terms
-        s += exp(term - m)
+        s += _weighted_term(true, term, m)
     end
     return m + log(s)
 end
@@ -424,7 +429,7 @@ end
 function _one_of_times_logpdf(c::Compete, obs_i, o, y, D)
     obs_i == 0 && return _one_of_at_risk_logpdf(c, o, D)
     isnan(o) && return 0.0
-    return _hazard_cause_logpdf(c, obs_i, y - o, logpdf_ad_safe)
+    return _hazard_cause_logpdf(c, obs_i, y - o, _safe_step_logpdf)
 end
 
 # Racing-hazard form of `_rand_outcome`; documented on the internal umbrella
@@ -966,7 +971,7 @@ function insupport(d::_HazardCauseDelay, x::Real)
     return insupport(d.node.delays[d.cause], x)
 end
 function logpdf(d::_HazardCauseDelay, t::Real)
-    return _hazard_cause_logpdf(d.node, d.cause, t)
+    return _hazard_cause_logpdf(d.node, d.cause, t, _branch_gap_logpdf)
 end
 pdf(d::_HazardCauseDelay, t::Real) = exp(logpdf(d, t))
 
