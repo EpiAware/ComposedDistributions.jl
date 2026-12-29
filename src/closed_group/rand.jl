@@ -1,10 +1,11 @@
 # --- drawing the history of a closed group -----------------------------------
 #
-# Event by event: after each event, each pair that can catch someone draws the
-# time it would, given that it has not yet, each person who can move draws when
-# they would, and each timed stay keeps the end it drew when it began. The
-# earliest of these happens. Drawing a pair again after every event is exact,
-# as each draw is given that the pair has not caught anyone by then.
+# Event by event. Each pair that can catch someone keeps the time it would,
+# each person the time they would move and each timed stay the end it drew when
+# it began; the earliest of these happens. A pair's time is drawn given that it
+# has not caught anyone by then, so it stays right until one of the two changes
+# state or group, and only the pairs of the person an event changes are drawn
+# again.
 
 @doc """
 
@@ -21,57 +22,101 @@ function Base.rand(rng::AbstractRNG, d::ClosedGroup; start, obs_time)
     n = length(start)
     n > 0 || throw(ArgumentError("`start` has a row for each person"))
     laws = d.course.components
-    m = length(laws)
     state = [_state_code(d, s.state) for s in start]
     group = Int[s.group for s in start]
     foreach(g -> _check_group(d, g), group)
-    began = zeros(n)
-    till = [_draw_stay(rng, laws, state[i]) for i in 1:n]
+    w = _GroupDraw(
+        state, group, zeros(n), [_draw_stay(rng, laws, k) for k in state],
+        [_draw_move(rng, d, g, 0.0) for g in group], fill(Inf, n, n),
+        fill(Inf, n), zeros(Int, n)
+    )
+    for i in 1:n
+        _redraw_row!(rng, w, d, i, 0.0)
+    end
     events = _GroupEvent[]
-    now = 0.0
     while true
-        best, kind, who, by = Inf, 0, 0, 0
+        now, kind, who = Inf, 0, 0
         for i in 1:n
-            if till[i] < best
-                best, kind, who = till[i], _OWN, i
-            end
-            out = -d.moves[group[i], group[i]]
-            if out > 0
-                t = now + randexp(rng) / out
-                t < best && ((best, kind, who) = (t, _MOVED, i))
-            end
-            state[i] == 0 || continue
-            for j in 1:n
-                (j != i && state[j] == d.passing) || continue
-                g = d.groups[group[i], group[j]]
-                iszero(g) && continue
-                t = _next_contact(rng, d.pair, began[j], now, g)
-                t < best && ((best, kind, who, by) = (t, _OPEN, i, j))
-            end
+            w.till[i] < now && ((now, kind, who) = (w.till[i], _OWN, i))
+            w.move_at[i] < now && ((now, kind, who) = (w.move_at[i], _MOVED, i))
+            w.first[i] < now && ((now, kind, who) = (w.first[i], _OWN, i))
         end
-        best > T && return (; start, events, obs_time = T)
-        now = best
+        now > T && return (; start, events, obs_time = T)
         if kind == _MOVED
-            w = [
-                k == group[who] ? 0.0 : d.moves[k, group[who]]
-                    for k in axes(d.moves, 1)
-            ]
-            group[who] = findfirst(>=(rand(rng) * sum(w)), cumsum(w))
-            push!(
-                events,
-                (time = now, person = who, event = :moved, group = group[who])
-            )
+            from = group[who]
+            q = [k == from ? 0.0 : d.moves[k, from] for k in axes(d.moves, 1)]
+            group[who] = findfirst(>=(rand(rng) * sum(q)), cumsum(q))
+            w.move_at[who] = _draw_move(rng, d, group[who], now)
+            event = :moved
         else
-            # Caught by a pair (`_OPEN` here), or the end of a stay.
+            # Caught by a pair, or the end of a stay.
             event = _ending_event(d, state[who])
             state[who] = _next_state(d, state[who])
-            began[who] = now
-            till[who] = now + _draw_stay(rng, laws, state[who])
-            push!(events, (time = now, person = who, event, group = group[who]))
+            w.began[who] = now
+            w.till[who] = now + _draw_stay(rng, laws, state[who])
         end
+        push!(events, (time = now, id = who, event, group = group[who]))
+        _redraw_row!(rng, w, d, who, now)
+        _redraw_column!(rng, w, d, who, now)
     end
     return
 end
+
+# What a draw keeps between events: each person's state and group, when their
+# stay began and ends, when they would move, each pair's time to catch someone,
+# and the earliest such time and its pair for each person who can be caught.
+struct _GroupDraw
+    state::Vector{Int}
+    group::Vector{Int}
+    began::Vector{Float64}
+    till::Vector{Float64}
+    move_at::Vector{Float64}
+    contact::Matrix{Float64}
+    first::Vector{Float64}
+    by::Vector{Int}
+end
+
+function _draw_move(rng, d, g, now)
+    out = -d.moves[g, g]
+    return out > 0 ? now + randexp(rng) / out : Inf
+end
+
+# The time at which `j` would catch `i`, given that they have not by `now`.
+function _pair_time(rng, w, d, i, j, now)
+    (i != j && w.state[i] == 0 && w.state[j] == d.passing) || return Inf
+    g = d.groups[w.group[i], w.group[j]]
+    iszero(g) && return Inf
+    return _next_contact(rng, d.pair, w.began[j], now, g)
+end
+
+function _redraw_row!(rng, w, d, i, now)
+    for j in axes(w.contact, 2)
+        w.contact[i, j] = _pair_time(rng, w, d, i, j, now)
+    end
+    return _row_first!(w, i)
+end
+
+function _row_first!(w, i)
+    t, j = findmin(@view w.contact[i, :])
+    w.first[i], w.by[i] = t, j
+    return nothing
+end
+
+function _redraw_column!(rng, w, d, j, now)
+    for i in axes(w.contact, 1)
+        i == j && continue
+        old = w.contact[i, j]
+        new = _pair_time(rng, w, d, i, j, now)
+        w.contact[i, j] = new
+        if new < w.first[i]
+            w.first[i], w.by[i] = new, j
+        elseif w.by[i] == j && new > old
+            _row_first!(w, i)
+        end
+    end
+    return nothing
+end
+
 Base.rand(d::ClosedGroup; kwargs...) = rand(default_rng(), d; kwargs...)
 
 # The length of stay `k`, or `Inf` for susceptible and for the stay with no end.

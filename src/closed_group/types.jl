@@ -36,7 +36,7 @@ seen, built with
 - `course`: the timed stays of a person's course, as a `sequential` tree.
 - `passing`: which stay of the course passes it on, counted from the stay
   that starts when a person is caught.
-- `returns`: whether a person can be caught again when the course ends.
+- `returns`: whether the last stay ends with the person susceptible again.
 - `groups`: the factor on the pair rate to a person in group `i` from one in
   group `j`.
 - `moves`: the rate of moving to group `i` from group `j`.
@@ -48,7 +48,7 @@ struct ClosedGroup{P, C, G} <: Distribution{GroupHistory, Continuous}
     course::C
     "Which stay passes it on, counted from the one that starts when caught."
     passing::Int
-    "Whether a person can be caught again when the course ends."
+    "Whether the last stay ends with the person susceptible again."
     returns::Bool
     "The pair rate factor to group `i` from group `j`."
     groups::Matrix{G}
@@ -66,27 +66,41 @@ const _CAUGHT = :caught
 
 @doc """
 
-    closed_group(pair, course; during, returns, groups = nothing,
+    closed_group(pair, course; during, returns = false, groups = nothing,
         moves = nothing)
 
 Build a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup) distribution
 over the histories of a closed group seen from time 0 to its `obs_time`, in
 which every event is seen.
 
-Each person is caught, goes through the timed stays of `course` and, with
-`returns = true`, can be caught again when it ends.
+Each person is caught, then goes through the timed stays of `course`.
 `course` is a `sequential` tree of delays, and its names are the events that
-end each stay, as everywhere in ComposedDistributions: in
-`sequential(:infectious => Gamma(3.0, 1.0), :recovered => Gamma(2.0, 2.0))`
-a person caught at time 0 becomes infectious after a `Gamma(3.0, 1.0)` delay
-and recovers a `Gamma(2.0, 2.0)` delay after that.
+end each stay, as everywhere in ComposedDistributions.
+In
+
+```julia
+sequential(
+    :infectious => Gamma(3.0, 1.0), :recovered => Gamma(2.0, 2.0),
+    :waned => Gamma(5.0, 4.0)
+)
+```
+
+a person caught at time 0 has a latent stay of `Gamma(3.0, 1.0)` that ends
+when they become `:infectious`, an infectious stay of `Gamma(2.0, 2.0)` that
+ends when they have `:recovered`, and an immune stay of `Gamma(5.0, 4.0)`
+that ends when their immunity has `:waned`.
+With `returns = true` the last stay ends with the person susceptible again,
+so they can be caught again; with `returns = false`, the default, the course
+happens once and the person stays as they are after its last event.
 `during` names the event that starts the stay that passes it on, here
-`:infectious`; `during = :caught` is the stay that starts when a person is
-caught.
+`during = :infectious` for the infectious stay; `during = :origin` is the
+stay that starts when a person is caught.
 
 `pair` is the contact interval of Kenah et al. (2008): the time from when
-person `j` starts passing it on to when `j` would catch person `i`, whose
-hazard is the rate at which `j` catches `i`.
+person `j` starts passing it on to when `j` would catch person `i`.
+Its hazard is the rate per unit of time, such as per day, at which `j`
+catches `i`; it is not spread over an average stay, as the offspring of
+[`branching`](@ref) are.
 It is counted only while `i` can be caught and `j` is passing it on, so nobody
 is charged for contact while they cannot be caught, and its clock runs from
 when `j` started passing it on, whatever happens to `i`.
@@ -104,10 +118,11 @@ A history is `(; start, events, obs_time)`:
 - `start`: for each person, `(; state, group)` at time 0. `state` is
   `:susceptible`, `:caught` or an event of the course, the last one they had;
   a stay that is under way at time 0 is taken to start then.
-- `events`: rows `(; time, person, event, group)`, where `event` is `:caught`,
-  an event of the course or `:moved`, and `group` is the person's group after
-  it.
-- `obs_time`: the end of follow-up.
+- `events`: rows `(; time, id, event, group)`: the person `id`, numbered as
+  the rows of `start`, has `event` at `time`. `event` is `:caught`, an event of
+  the course or `:moved`, and `group` is the person's group after it.
+- `obs_time`: the end of follow-up. A stay not seen to end by then counts up
+  to it.
 
 `rand(rng, d; start, obs_time)` draws one.
 
@@ -120,8 +135,8 @@ group, are errors.
 - `pair`: the contact interval, a univariate distribution.
 - `course`: the timed stays of a person's course, a `sequential` tree of
   delays.
-- `during`: the event that starts the stay that passes it on, or `:caught`.
-- `returns`: whether a person can be caught again when the course ends.
+- `during`: the event that starts the stay that passes it on, or `:origin`.
+- `returns`: whether the last stay ends with the person susceptible again.
 - `groups`: the factor on the pair rate to a person in group `i` from one in
   group `j`, or `nothing` for one group.
 - `moves`: the rate of moving to group `i` from group `j`, or `nothing` when
@@ -132,11 +147,14 @@ group, are errors.
 ```jldoctest
 julia> using Distributions, Random
 
-julia> course = sequential(:infectious => Gamma(2.0, 1.0),
-           :recovered => Gamma(2.0, 2.0));
+julia> course = sequential(
+           :infectious => Gamma(3.0, 1.0), :recovered => Gamma(2.0, 2.0),
+           :waned => Gamma(5.0, 4.0)
+       );
 
 julia> d = ComposedDistributions.closed_group(
-           Exponential(4.0), course; during = :infectious, returns = false);
+           Exponential(4.0), course; during = :infectious, returns = true
+       );
 
 julia> start = [(state = i == 1 ? :infectious : :susceptible, group = 1)
            for i in 1:4];
@@ -157,7 +175,7 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
 """
 function closed_group(
         pair::UnivariateDistribution, course::Sequential; during::Symbol,
-        returns::Bool, groups = nothing, moves = nothing
+        returns::Bool = false, groups = nothing, moves = nothing
     )
     _is_plain_chain(course) &&
         all(c -> c isa UnivariateDistribution, course.components) ||
@@ -192,22 +210,28 @@ end
 # The stay that passes it on: stay 1 starts when a person is caught and stay
 # `k + 1` with the `k`th event of the course.
 function _passing_stay(course::Sequential, during::Symbol)
-    during === _CAUGHT && return 1
+    during in (_CAUGHT, :origin) && return 1
     names = _value_names(course)
     k = findfirst(==(during), names)
-    k === nothing && throw(
+    (k === nothing || k == length(names)) && throw(
         ArgumentError(
-            "`during` is `:caught` or an event of the course, $(names); got " *
-                "`:$during`"
-        )
-    )
-    k == length(names) && throw(
-        ArgumentError(
-            "`during = :$during` names the last event of the course, after " *
-                "which there is no timed stay"
+            "`during` names the event that starts the stay that passes it " *
+                "on; got `:$during`. The stays of this course are: " *
+                _stays_text(names)
         )
     )
     return k + 1
+end
+
+# Each stay of a course, by the event that starts it and the one that ends it.
+function _stays_text(names)
+    from = (:caught, names[1:(end - 1)]...)
+    return join(
+        (
+            "`:$a` starts the stay that ends with `:$b`" for (a, b) in
+                zip(from, names)
+        ), "; "
+    )
 end
 
 _check_pair_groups(::Nothing) = ones(1, 1)

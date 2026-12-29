@@ -36,7 +36,7 @@ _spell(since, t, i, state, group, began, how) =
     _Spell(since[i], t, i, state[i], group[i], began[i], how)
 
 const _GroupEvent = NamedTuple{
-    (:time, :person, :event, :group), Tuple{Float64, Int, Symbol, Int},
+    (:time, :id, :event, :group), Tuple{Float64, Int, Symbol, Int},
 }
 
 function _state_code(d::ClosedGroup, state::Symbol)
@@ -105,9 +105,9 @@ function _group_spells(d::ClosedGroup, x)
     order = sortperm(rows; by = e -> _data_float(e.time))
     for k in order
         e = rows[k]
-        t, i = _data_float(e.time), e.person
+        t, i = _data_float(e.time), e.id
         i isa Integer && 1 <= i <= n || throw(
-            ArgumentError("a person is a whole number from 1 to $n; got $i")
+            ArgumentError("an `id` is a whole number from 1 to $n; got $i")
         )
         0 < t <= T || throw(
             ArgumentError(
@@ -164,15 +164,16 @@ _throw_unseen() = throw(
 )
 
 # The pair's cumulative hazard at `u` since the one passing it on started.
-_pair_cumhaz(pair, u) = u > 0 ? -logccdf(pair, u) : zero(-logccdf(pair, 1.0))
-_pair_hazard(pair, u) = exp(logpdf(pair, u) - logccdf(pair, u))
+_pair_cumhaz(pair, u) =
+    u > 0 ? -logccdf_ad_safe(pair, u) : zero(-logccdf_ad_safe(pair, 1.0))
+_pair_hazard(pair, u) = exp(logpdf(pair, u) - logccdf_ad_safe(pair, u))
 
 # A timed stay's term, by recursion over the course so that its type is known.
 _stay_term(::Type{T}, ::Tuple{}, k, u, how) where {T} = zero(T)
 function _stay_term(::Type{T}, laws::Tuple, k, u, how) where {T}
     k == 1 || return _stay_term(T, Base.tail(laws), k - 1, u, how)
     how == _OWN && return T(logpdf(first(laws), u))
-    how == _OPEN && return T(logccdf(first(laws), u))
+    how == _OPEN && return T(logccdf_ad_safe(first(laws), u))
     return zero(T)
 end
 

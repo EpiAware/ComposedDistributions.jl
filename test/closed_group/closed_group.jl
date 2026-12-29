@@ -42,7 +42,7 @@
         L, now = 0.0, 0.0
         for e in sort(x.events; by = e -> e.time)
             L -= quiet(now, e.time)
-            now, i = e.time, e.person
+            now, i = e.time, e.id
             if e.event == :moved
                 L += log(d.moves[e.group, gr[i]])
                 gr[i] = e.group
@@ -99,7 +99,7 @@ end
     )
     start = [(state = i == 1 ? :caught : :susceptible, group = 1) for i in 1:5]
     events = [
-        (time = t, person = i, event = :caught, group = 1)
+        (time = t, id = i, event = :caught, group = 1)
             for (t, i) in ((2.1, 2), (3.0, 3), (6.5, 4))
     ]
     x = (; start, events, obs_time = 9.0)
@@ -146,7 +146,7 @@ end
         x = rand(Xoshiro(k), d; start = s, obs_time = 12.0)
         @test logpdf(d, x) ≈ walk(d, x) atol = 1.0e-10
         # Nobody is caught twice.
-        caught = [e.person for e in x.events if e.event == :caught]
+        caught = [e.id for e in x.events if e.event == :caught]
         @test allunique(caught)
     end
 end
@@ -175,6 +175,20 @@ end
     @test_throws ArgumentError closed_group(
         Gamma(), course; during = :typo, returns = true
     )
+    # The error lists each stay by the events that start and end it.
+    msg = try
+        closed_group(Gamma(), course; during = :typo)
+        ""
+    catch e
+        sprint(showerror, e)
+    end
+    @test occursin(
+        "`:caught` starts the stay that ends with `:infectious`", msg
+    )
+    @test occursin("`:recovered` starts the stay that ends with `:waned`", msg)
+    # `:origin` is the stay that starts when a person is caught.
+    @test closed_group(Gamma(), course; during = :origin).passing == 1
+    @test !closed_group(Gamma(), course; during = :infectious).returns
     @test_throws ArgumentError closed_group(
         Gamma(), course; during = :susceptible, returns = true
     )
@@ -194,13 +208,75 @@ end
     lone = [(state = :susceptible, group = 1) for _ in 1:3]
     outside = (;
         start = lone, obs_time = 5.0,
-        events = [(time = 1.0, person = 1, event = :caught, group = 1)],
+        events = [(time = 1.0, id = 1, event = :caught, group = 1)],
     )
     @test_throws ArgumentError logpdf(d, outside)
     # An event out of order.
     wrong = (;
         start, obs_time = 5.0,
-        events = [(time = 1.0, person = 3, event = :recovered, group = 1)],
+        events = [(time = 1.0, id = 3, event = :recovered, group = 1)],
     )
     @test_throws ArgumentError logpdf(d, wrong)
+end
+
+@testitem "closed_group: a large group is a branching process" setup = [
+    ClosedGroupSetup,
+] begin
+    # With a pair rate of R g(u) / N, a few cases in a large group are the
+    # branching process with Poisson(R) offspring and generation time g, seen
+    # by its births, summed over who caught whom. The closed group names who
+    # is caught, so add the log of how many could have been at each catch.
+    R, g, T = 1.5, Gamma(2.0, 2.0), 9.0
+    times = [0.0, 2.1, 3.0, 6.5]
+    function branching_score()
+        b = branching(Poisson(R), g)
+        scores = Float64[]
+        for p3 in 1:2, p4 in 1:3
+            parent = [0, 1, p3, p4]
+            generation = zeros(Int, 4)
+            for i in 2:4
+                generation[i] = generation[parent[i]] + 1
+            end
+            individuals = [
+                (
+                    id = i, parent = i == 1 ? missing : parent[i],
+                    generation = generation[i], birth_time = times[i],
+                    n_children = count(==(i), parent), open = true,
+                    course = nothing,
+                ) for i in 1:4
+            ]
+            children = [
+                (
+                    parent = parent[i], child = i, outcome = :birth,
+                    time = times[i] - times[parent[i]],
+                ) for i in 2:4
+            ]
+            tree = (; individuals, children, obs_time = T, observed = :births)
+            push!(scores, logpdf(b, tree))
+        end
+        top = maximum(scores)
+        return top + log(sum(exp.(scores .- top)))
+    end
+    function closed_score(N)
+        d = closed_group(
+            ScaledHazard(g, R / N), sequential(:recovered => Dirac(Inf));
+            during = :caught, returns = false
+        )
+        start = [
+            (state = i == 1 ? :caught : :susceptible, group = 1) for i in 1:N
+        ]
+        events = [
+            (time = times[i], id = i, event = :caught, group = 1)
+                for i in 2:4
+        ]
+        x = (; start, events, obs_time = T)
+        # Who was caught among those who could have been.
+        return logpdf(d, x) + sum(log(N - k) for k in 1:3)
+    end
+    target = branching_score()
+    gaps = [abs(closed_score(N) - target) for N in (1_000, 10_000, 100_000)]
+    @test gaps[3] < 1.0e-3
+    # The gap shrinks as one over the size of the group.
+    @test 8 < gaps[1] / gaps[2] < 12
+    @test 8 < gaps[2] / gaps[3] < 12
 end
