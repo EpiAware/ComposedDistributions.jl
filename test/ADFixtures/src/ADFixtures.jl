@@ -1036,8 +1036,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         sequential(
             :infectious => Gamma(2.0, θ[3]), :recovered => Gamma(2.0, 1.5),
             :waned => Gamma(2.0, θ[4])
-        );
-        during = :infectious, returns = true,
+        ), during(:infectious);
+        returns = true,
         groups = [1.0 θ[5]; 0.2 0.8], moves = [-θ[6] 0.1; θ[6] -0.1]
     )
     closed_at = [2.0, 2.0, 1.0, 0.8, 0.3, 0.2]

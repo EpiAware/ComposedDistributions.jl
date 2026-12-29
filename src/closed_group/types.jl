@@ -72,7 +72,7 @@ const _BIRTH = :birth
 
 @doc """
 
-    closed_group(pair, course; during, returns = false, groups = nothing,
+    closed_group(pair, course, stay; returns = false, groups = nothing,
         moves = nothing)
 
 Build a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup) distribution
@@ -98,16 +98,21 @@ that ends when their immunity has `:waned`.
 With `returns = true` the last stay ends with the person susceptible again,
 so they can be caught again; with `returns = false`, the default, the course
 happens once and the person stays as they are after its last event.
-`during` names the event that starts the stay that passes it on, here
-`during = :infectious` for the infectious stay. Being caught is the event
-`:birth`, as in the records of [`branching`](@ref), so `during = :birth` is
-the stay that starts when a person is caught.
+`stay` is the stay that passes it on, given as a [`during`](@ref) child, here
+`during(:infectious)` for the infectious stay.
+Being caught is the event `:birth`, as in the records of
+[`branching`](@ref), so `during(:birth)` is the stay that starts when a person
+is caught.
+`during` says only when a person passes it on, and the stay is one stay of
+the course.
 
 `pair` is the contact interval of Kenah et al. (2008): the time from when
 person `j` starts passing it on to when `j` would catch person `i`.
 Its hazard is the rate per unit of time, such as per day, at which `j`
-catches `i`; it is not spread over an average stay, as the offspring of
-[`branching`](@ref) are.
+catches `i`.
+With [`branching`](@ref), `during` takes a `Poisson` offspring law whose mean
+is for a person whose stay is of average length; here there is no offspring
+law and nothing is spread over an average stay.
 It is counted only while `i` can be caught and `j` is passing it on, so nobody
 is charged for contact while they cannot be caught, and its clock runs from
 when `j` started passing it on, whatever happens to `i`.
@@ -150,7 +155,10 @@ group, are errors.
 - `pair`: the contact interval, a univariate distribution.
 - `course`: the timed stays of a person's course, a `sequential` tree of
   delays.
-- `during`: the event that starts the stay that passes it on, or `:birth`.
+- `stay`: the stay that passes it on, `during(from)` with `from` the event
+  that starts it or `:birth`.
+
+# Keyword Arguments
 - `returns`: whether the last stay ends with the person susceptible again.
 - `groups`: the factor on the pair rate to a person in group `i` from one in
   group `j`, or `nothing` for one group.
@@ -168,7 +176,7 @@ julia> course = sequential(
        );
 
 julia> d = ComposedDistributions.closed_group(
-           Exponential(2.0), course; during = :infectious, returns = true
+           Exponential(2.0), course, during(:infectious); returns = true
        );
 
 julia> start = [(state = i == 1 ? :infectious : :susceptible, group = 1)
@@ -198,7 +206,7 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
   branching process.
 """
 function closed_group(
-        pair::UnivariateDistribution, course::Sequential; during::Symbol,
+        pair::UnivariateDistribution, course::Sequential, stay::During;
         returns::Bool = false, groups = nothing, moves = nothing
     )
     _is_plain_chain(course) &&
@@ -208,7 +216,7 @@ function closed_group(
             "`course` is a `sequential` tree of delays, one for each stay"
         )
     )
-    passing = _passing_stay(course, during)
+    passing = _passing_stay(course, stay)
     G = _check_pair_groups(groups)
     Q = moves === nothing ? zeros(eltype(G), size(G)) :
         _check_moves(moves, size(G, 1))
@@ -218,44 +226,37 @@ function closed_group(
         convert(Matrix{T}, Q)
     )
 end
-function closed_group(pair, course; kwargs...)
+function closed_group(pair, course, stay = nothing; kwargs...)
     pair isa UnivariateDistribution || throw(
         ArgumentError(
             "`pair` is a univariate distribution; got $(typeof(pair))"
         )
     )
-    throw(
+    course isa Sequential || throw(
         ArgumentError(
             "`course` is a `sequential` tree of delays; got $(typeof(course))"
+        )
+    )
+    throw(
+        ArgumentError(
+            "the stay that passes it on is given as `during(from)`, such as " *
+                "`during(:infectious)`; got $(something(stay, "none"))"
         )
     )
 end
 
 # The stay that passes it on: stay 1 starts when a person is caught and stay
-# `k + 1` with the `k`th event of the course.
-function _passing_stay(course::Sequential, during::Symbol)
-    during === _BIRTH && return 1
-    names = _value_names(course)
-    k = findfirst(==(during), names)
-    (k === nothing || k == length(names)) && throw(
+# `k + 1` with the `k`th event of the course. `during` finds it, and it is one
+# stay.
+function _passing_stay(course::Sequential, child::During)
+    stay = _stay_in(course, child)
+    stay.stop == stay.start + 1 || throw(
         ArgumentError(
-            "`during` names the event that starts the stay that passes it " *
-                "on; got `:$during`. The stays of this course are: " *
-                _stays_text(names)
+            "`closed_group` passes it on during one stay of the course; " *
+                "$child runs over $(stay.stop - stay.start) stays"
         )
     )
-    return k + 1
-end
-
-# Each stay of a course, by the event that starts it and the one that ends it.
-function _stays_text(names)
-    from = (_BIRTH, names[1:(end - 1)]...)
-    return join(
-        (
-            "`:$a` starts the stay that ends with `:$b`" for (a, b) in
-                zip(from, names)
-        ), "; "
-    )
+    return stay.stop
 end
 
 _check_pair_groups(::Nothing) = ones(1, 1)
