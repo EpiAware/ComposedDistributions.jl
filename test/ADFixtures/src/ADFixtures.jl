@@ -662,9 +662,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     closing(θ) = branching(
         R -> NegativeBinomial(θ[1], θ[1] / (θ[1] + R)), Gamma(θ[2], 1.5),
         compete(:birth => Gamma(2.0, θ[3]), :stop => Gamma(3.0, 2.0));
-        groups = [θ[4] θ[5]; 0.9 1.4], sizes = [5, 8]
+        groups = [θ[4] θ[5]; 0.9 1.4], sizes = [θ[6], 8.0]
     )
-    closing_at = [0.7, 2.0, 1.8, 1.5, 0.8]
+    closing_at = [0.7, 2.0, 1.8, 1.5, 0.8, 6.5]
     _push!(
         "Branching with groups of a fixed size logpdf",
         (θ, tree) -> logpdf(closing(θ), tree), closing_at,

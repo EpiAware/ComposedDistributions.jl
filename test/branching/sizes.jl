@@ -92,6 +92,42 @@ end
     @test ratio(first(kinds), races; seeds = [0.0, 1.0, 2.5]) < 3.5
 end
 
+@testitem "branching with sizes: a group that infects nobody" setup = [
+    Sizes,
+] begin
+    law(R) = branching(
+        Poisson, onset, gt; groups = [R 0.0; 0.8 0.0], sizes = [6, 9],
+        start = [0.6, 0.4]
+    )
+    a, b = law(1.2), law(1.05)
+    trees = [rand(Xoshiro(s), a; max_time = 12.0) for s in 1:4000]
+    scores = [logpdf(a, tree) for tree in trees]
+    @test all(isfinite, scores)
+    @test any(tree -> tree.individuals[1].group == 2, trees)
+    ratios = [exp(logpdf(b, t) - s) for (t, s) in zip(trees, scores)]
+    @test abs(mean(ratios) - 1) < 3.5 * std(ratios) / sqrt(length(ratios))
+    # Someone in that group who infects.
+    row(id, parent, birth_time, n_children, group) =
+        (; id, parent, birth_time, n_children, course = 1.0, group)
+    infects = (;
+        individuals = [row(1, missing, 0.0, 1, 2), row(2, 1, 3.0, 0, 1)],
+        children = [(parent = 1, child = 2, outcome = :birth, time = 3.0)],
+        obs_time = 9.0, observed = :births,
+    )
+    @test logpdf(a, infects) == -Inf
+    # More ancestors than there are places.
+    crowd = (;
+        individuals = [row(i, missing, 0.0, 0, 1) for i in 1:7],
+        children = infects.children[1:0], obs_time = 9.0, observed = :births,
+    )
+    many(size) = branching(
+        Poisson, onset, gt;
+        groups = [1.2 0.0; 0.8 0.0], sizes = [size, 9], seeds = zeros(7)
+    )
+    @test logpdf(many(6), crowd) == -Inf
+    @test isfinite(logpdf(many(7), crowd))
+end
+
 @testitem "branching with sizes: a large group is no limit" setup = [
     Sizes,
 ] begin

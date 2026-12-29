@@ -23,6 +23,9 @@ _is_sized(b::GroupedBranching) = b.sizes !== nothing
 _room(size, born::Int) =
     _break_value(size) > born ? (size - born) / size : zero(size)
 
+# Zero where there is room, and otherwise impossible.
+_log_any(room) = _break_value(room) > 0 ? zero(room) : oftype(room, -Inf)
+
 # Whether a birth into group `g` finds no place. An ancestor always takes one.
 _is_refused(rng, b, g, groups, from) = false
 function _is_refused(rng, b::GroupedBranching, g, groups, from)
@@ -78,16 +81,20 @@ function _sized_logpdf(
     for k in 1:_tree_size(table)
         i = _in_order(who, k)
         g, p = _first_group(who, i), _parent(who, i)
-        room = _score_term(T, _room(sizes[g], born[g]))
-        _break_value(room) > 0 || return convert(T, -Inf)
+        room = _score_term(T, _chosen_again(_room, sizes[g], born[g]))
         born[g] += 1
-        taken[k] = room - _score_term(T, _room(sizes[g], born[g]))
+        taken[k] = room -
+            _score_term(T, _chosen_again(_room, sizes[g], born[g]))
         from = p == 0 ? n + 1 : _first_group(who, p)
         total += courses[g, i] +
             _chosen_again(_log_chance_of, _score_term(T, shares[g, from]))
-        p == 0 || (total += log(room))
+        # An ancestor always takes a place, if there is one.
+        total += p == 0 ? _chosen_again(_log_any, room) :
+            _chosen_again(_log_chance_of, room)
     end
-    left = T[_score_term(T, _room(sizes[g], born[g])) for g in 1:n]
+    left = T[
+        _score_term(T, _chosen_again(_room, sizes[g], born[g])) for g in 1:n
+    ]
     for k in 1:_tree_size(table)
         i = _in_order(who, k)
         _is_followed(index, i) || continue
