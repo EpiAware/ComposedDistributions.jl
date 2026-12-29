@@ -113,6 +113,8 @@ end
 
 Base.rand(b::_TreeLaw; kwargs...) = rand(default_rng(), b; kwargs...)
 
+draw_priors(rng::AbstractRNG, b::_TreeLaw) = _with_drawn_parameters(rng, b)
+
 # The law with each parameter that has a prior drawn, once for the whole tree.
 # Shared leaves and pools are drawn once across its parts, by their names.
 function _with_drawn_parameters(rng, b::Branching, memo = Dict{Symbol, Any}())
