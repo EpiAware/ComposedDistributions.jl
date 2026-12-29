@@ -110,7 +110,7 @@ end
     stay = first(t.individuals).course.recovered
     @test maximum(c.time for c in t.children) - 1 ≈ stay rtol = 0.05
     @test length(t.children) ≈ 200 rtol = 0.25
-    @test_throws "prior" logpdf(lasting, t)
+    @test_throws "unresolved uncertain leaf" logpdf(lasting, t)
 
     # A tie across the course and the child.
     tied = shared(:m, exact(wide))
