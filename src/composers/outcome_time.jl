@@ -31,11 +31,12 @@ tree's first event, so it adds the steps before the node.
 
 The result is a `UnivariateDistribution` with `pdf`, `logpdf`, `cdf`, `ccdf`,
 `quantile` and `rand`. A draw from a race resolves the race until `name` wins.
+For an outcome that is a chain it is the time to the end of the chain, or to one of its events.
 A [`NoEvent`](@ref) outcome has no time, so asking for it is an error.
 
 # Arguments
 - `node`: a [`Compete`](@ref) or [`Resolve`](@ref) node, or a tree with one.
-- `name`: the outcome's name.
+- `name`: the outcome's name, or an event of an outcome that is a chain.
 
 # Examples
 ```jldoctest
@@ -74,16 +75,51 @@ mean(outcome_time(pathway, :death))
 """
 @inline function outcome_time(node::AbstractOneOf, name::Symbol)
     k = findfirst(==(name), component_names(node))
-    k === nothing && throw(
+    k === nothing || return _outcome_time(node, k)
+    # The name of one event of an outcome that is a chain.
+    event = findfirst(==(name), Base.tail(_flat_event_names(node)))
+    place = event === nothing ? nothing : _outcome_step(typeof(node), event)
+    place === nothing && throw(
         ArgumentError(
             "$(repr(name)) is not an outcome of this node; its outcomes are " *
                 "$(collect(component_names(node)))"
         )
     )
-    return _outcome_time(node, k)
+    return _outcome_time(node, Val(first(place)), Val(last(place)))
 end
 
+# The time to one step of an outcome, as if it ended there.
+@inline _outcome_time(c::AbstractOneOf, outcome::Val{k}, step::Val) where {k} =
+    _outcome_time(_cut_short(c, outcome, step), k)
+@generated function _cut_short(
+        c::AbstractOneOf, ::Val{k}, ::Val{step}
+    ) where {k, step}
+    outcomes = _outcome_types(c)
+    chain = outcomes[k]
+    chain <: Sequential && step < length(_child_types(chain)) || return :c
+    steps = [:(c.delays[$k].components[$i]) for i in 1:step]
+    cut = :(Sequential{$(_node_names(chain)[1:step])}(($(steps...),)))
+    delays = [i == k ? cut : :(c.delays[$i]) for i in eachindex(outcomes)]
+    return :(_with_delays(c, ($(delays...),)))
+end
+_with_delays(::Compete{names}, delays) where {names} = Compete{names}(delays)
+_with_delays(c::Resolve{names}, delays) where {names} =
+    Resolve{names}(delays, c.branch_probs, nothing)
+
 function _outcome_time(c::Compete, k::Int)
+    if c.delays[k] isa Sequential
+        # The race for its first step, and then the others.
+        won = _outcome_time(_first_steps(c), k)
+        later = _later_steps(c.delays[k])
+        isempty(later) && return won
+        law = convolved((won, later...))
+        chain = Sequential(
+            (_first_steps(c), later...), component_names(c.delays[k])
+        )
+        last_event = length(_flat_event_names(chain))
+        return _OutcomeTime(chain, last_event, law, occurrence_probability(law))
+    end
+    _is_nonterminal(c) && return _outcome_time(_first_steps(c), k)
     _check_no_discrete_cause(c, "`outcome_time`")
     law = _HazardCauseDelay(c, k)
     return _OutcomeTime(c, k, law, occurrence_probability(law))
@@ -114,27 +150,29 @@ function _tree_outcome_time(tree, name::Val)
     has_varying(tree) && _unresolved_varying_error(tree, outcome_time)
     place = _outcome_place(tree, name)
     place === nothing && _throw_not_an_outcome(tree, name)
-    steps, outcome, k = place
+    steps, outcome, step, k = place
     leaves = _tree_leaves(tree)
-    last_step = _outcome_time(leaves[last(steps)], outcome)
+    last_step = _outcome_time(leaves[last(steps)], Val(outcome), Val(step))
     before = map(i -> leaves[i], Base.front(steps))
     isempty(before) && return last_step
-    law = convolved((before..., _outcome_law(last_step)))
+    law = convolved((before..., _outcome_steps(last_step)...))
     return _OutcomeTime(tree, k, law, occurrence_probability(law))
 end
-# The numbers of the delays on the way to outcome `name`, its place in its node
-# and among the tree's events. Generated, as Mooncake does not run a walk of the
+# The numbers of the delays on the way to outcome `name`, its outcome and step
+# in its node, and its place among the tree's events. Generated, as Mooncake does not run a walk of the
 # type while it compiles.
 @generated function _outcome_place(::T, ::Val{name}) where {T, name}
     path = _event_path(T, name)
     path isa _OutcomePath || return nothing
     event = findfirst(==(name), _event_names_of(T))
-    return (path.steps, path.outcome, event)
+    return (path.steps, path.outcome, path.step, event)
 end
 _outcome_time(tree::Union{Sequential, Parallel}, k::Int) =
     outcome_time(tree, _flat_event_names(tree)[k])
-_outcome_law(d::_OutcomeTime{<:Compete}) = d
-_outcome_law(d::_OutcomeTime{<:Resolve}) = d.law
+# What an outcome's time adds to the steps before its node.
+_outcome_steps(d::_OutcomeTime{<:Compete}) = (d,)
+_outcome_steps(d::_OutcomeTime{<:Resolve}) = (d.law,)
+_outcome_steps(d::_OutcomeTime{<:Sequential}) = Tuple(d.law.components)
 
 @noinline function _throw_not_an_outcome(tree, ::Val{name}) where {name}
     paths = map(n -> n => _event_path(typeof(tree), n), event_names(tree))

@@ -992,22 +992,16 @@ function _outcome_path(
         return _path(leaves, chain_obs, nothing, log(node.branch_probs[i]))
     seen = (chain_obs..., _outcome_block(node, outcome_obs, Val(i))...)
     outcome = node.delays[i]
-    if outcome isa Sequential
+    if outcome isa Sequential && node isa Compete
+        won = _outcome_sublaw(_first_steps(node), Val(i))
+        return _path((leaves..., won, _later_steps(outcome)...), seen, D)
+    elseif outcome isa Sequential
         # As for a single delay, an outcome with no event before it to time it
         # from says nothing of its probability.
         logp = _all_unseen(chain_obs) ? nothing : log(node.branch_probs[i])
         return _path((leaves..., outcome.components...), seen, D, logp)
     end
-    return _path((leaves..., _outcome_sublaw(node, Val(i))), seen, D)
-end
-
-# The node as it is until its first event: an outcome that is a chain is at its
-# first step.
-_first_steps(c::Compete) = c
-function _first_steps(c::Resolve{names}) where {names}
-    _is_nonterminal(c) || return c
-    delays = map(d -> d isa Sequential ? first(d.components) : d, c.delays)
-    return Resolve{names}(delays, c.branch_probs, nothing)
+    return _path((leaves..., _outcome_sublaw(_first_steps(node), Val(i))), seen, D)
 end
 
 # A chain of leaves, optionally ending in a terminal Resolve or Compete or in
@@ -1227,11 +1221,10 @@ Base.@assume_effects :foldable function _starts_elsewhere(
     return split !== nothing && split[1] !== origin
 end
 _is_leaf_step(c) = !(c isa AbstractComposedDistribution)
-# What a run of steps can end in: a leaf, a one_of node of leaves, or a
-# `Resolve` whose outcomes are leaves and chains of leaves.
+# What a run of steps can end in: a leaf, or a one_of node whose
+# outcomes are leaves and chains of leaves.
 _is_ending(c) = _is_leaf_step(c)
-_is_ending(c::AbstractOneOf) = !_is_nonterminal(c)
-_is_ending(c::Resolve) = all(_is_outcome_run, c.delays)
+_is_ending(c::AbstractOneOf) = all(_is_outcome_run, c.delays)
 _is_outcome_run(d) = _is_leaf_step(d)
 _is_outcome_run(d::AbstractOneOf) = false
 _is_outcome_run(d::Sequential) = all(_is_leaf_step, d.components)
@@ -1336,7 +1329,7 @@ _step_survival(step::AbstractOneOf, t) =
 # A step seen to happen, `D` after it began. An outcome that is a chain can have
 # steps left.
 _followed_logpdf(step, v, D) = _value_logpdf(step, nothing, v)
-function _followed_logpdf(c::Resolve, v::NamedTuple, D)
+function _followed_logpdf(c::AbstractOneOf, v::NamedTuple, D)
     _is_nonterminal(c) || return _value_logpdf(c, nothing, v)
     return _event_record_logpdf(c, v, (obs_time = D,))
 end
@@ -1371,8 +1364,8 @@ function _check_leaf_steps(d::Union{Sequential, Parallel})
     all(_is_ending, d.components) || throw(
         ArgumentError(
             "obs_time on a step-keyed record needs every step to be a leaf " *
-                "delay, a resolve node whose outcomes are delays or chains " *
-                "of them, or a compete node of leaf delays; this " *
+                "delay, or a resolve or compete node whose outcomes are " *
+                "delays or chains of them; this " *
                 "$(nameof(typeof(d))) has another nested node. Score it with " *
                 "an event-keyed record instead"
         )

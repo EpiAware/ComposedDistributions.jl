@@ -248,30 +248,37 @@ _is_composer_outcome(::Any) = false
 _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 
 # Drawing and scoring a one_of node by its events takes outcomes that are single
-# delays and, in a `Resolve`, chains of them. Any other tree still nests, for
+# delays or chains of them. Any other tree still nests, for
 # the verbs that only edit the structure.
 _check_outcomes(c::AbstractOneOf) = _is_ending(c) || _throw_outcomes(c)
-@noinline function _throw_outcomes(c::Resolve)
+@noinline function _throw_outcomes(c::AbstractOneOf)
     k = something(findfirst(!_is_outcome_run, collect(c.delays)))
     throw(
         ArgumentError(
-            "outcome $(repr(component_names(c)[k])) of this `resolve` is a " *
+            "outcome $(repr(component_names(c)[k])) of this " *
+                "`$(c isa Compete ? "compete" : "resolve")` is a " *
                 "$(nameof(typeof(c.delays[k]))) node, and can only be drawn " *
                 "or scored as a delay or a chain of delays; give each of its " *
                 "paths as an outcome of its own"
         )
     )
 end
-@noinline function _throw_outcomes(c::Compete)
-    k = something(findfirst(_is_composer_outcome, collect(c.delays)))
-    throw(
-        ArgumentError(
-            "outcome $(repr(component_names(c)[k])) of this `compete` is a " *
-                "$(nameof(typeof(c.delays[k]))) node, and can only be drawn " *
-                "or scored as a single delay; give the total of a chain with " *
-                "`convolved`, or use `resolve` for outcomes that are chains"
-        )
-    )
+
+# The first step of an outcome that is a chain, and the steps after it.
+_first_step(d) = d
+_first_step(d::Sequential) = first(d.components)
+_later_steps(d) = ()
+_later_steps(d::Sequential) = Base.tail(d.components)
+_all_occur(steps::Tuple) = prod(map(occurrence_probability, steps); init = 1.0)
+# The node as it is until its first event: an outcome that is a chain is at its
+# first step.
+function _first_steps(c::Compete{names}) where {names}
+    _is_nonterminal(c) || return c
+    return Compete{names}(map(_first_step, c.delays))
+end
+function _first_steps(c::Resolve{names}) where {names}
+    _is_nonterminal(c) || return c
+    return Resolve{names}(map(_first_step, c.delays), c.branch_probs, nothing)
 end
 
 # Default positional names for a composer node, used when the front-end (or a
