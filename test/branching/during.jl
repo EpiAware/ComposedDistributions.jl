@@ -119,13 +119,14 @@ end
 @testitem "during: which steps the stay is" setup = [DuringTrees] begin
     mean_stay(course, child) =
         branching(Poisson(2.0), course, child).child.mean_stay
-    # From birth, by the default name of the first event or by its own.
-    @test mean_stay(sequential(:recovered => Gamma(3.0)), during(:origin)) == 3
+    # From birth, by that name or by the one that the first step gives it.
+    @test mean_stay(sequential(:recovered => Gamma(3.0)), during(:birth)) == 3
     path = sequential(
         :onset_admit => Gamma(3.0), :admit_ward => Gamma(2.0),
         :ward_out => Gamma(4.0)
     )
     @test mean_stay(path, during(:onset)) == 3
+    @test mean_stay(path, during(:birth)) == 3
     @test mean_stay(path, during(:admit)) == 2
     @test mean_stay(path, during(:onset; until = :ward)) == 5
     @test mean_stay(path, during(:admit; until = :out)) == 6
@@ -136,7 +137,7 @@ end
     steps = sequential(
         :admit => Gamma(3.0), :ward => Gamma(2.0), :out => Gamma(4.0)
     )
-    b = branching(Poisson(2.0), steps, during(:origin; until = :ward))
+    b = branching(Poisson(2.0), steps, during(:birth; until = :ward))
     same = branching(
         Poisson(2.0 * long / 5), steps,
         compete(:birth => Uniform(0, long), :blocked => stops(:parent_ward))
@@ -193,7 +194,7 @@ end
     )
     for sizes in (nothing, [6, 9])
         b = branching(
-            Poisson, [slower, quicker], during(:origin); groups = contacts,
+            Poisson, [slower, quicker], during(:birth); groups = contacts,
             sizes
         )
         # The stay is 6 days on average in one group and 2 in the other.
@@ -270,6 +271,7 @@ end
     @test_throws "no course" branching(Poisson(2.0), step)
     @test_throws "got Gamma" law(Gamma(1.0))
     @test_throws ":x is not one event" law(person, during(:x))
+    @test_throws "in order are :birth, :infectious" law(person, during(:origin))
     @test_throws "no step follows :recovered" law(person, during(:recovered))
     @test_throws "does not come after" law(
         person, during(:recovered; until = :infectious)
