@@ -147,7 +147,8 @@ end
 @testitem "prior draws: what cannot be drawn" setup = [PriorDraws] begin
     open = uncertain(Gamma(2.0, 1.0); alpha = no_prior())
     for d in (
-            compose((a = open, b = Gamma(1.0))), resolve(:a => (open, 0.5), :b => open),
+            compose((a = open, b = Gamma(1.0))),
+            resolve(:a => (open, 0.5), :b => open),
             branching(Dirac(2), open),
         )
         @test_throws "no prior chosen yet" rand(d)
