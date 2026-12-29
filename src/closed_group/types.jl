@@ -310,13 +310,15 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
 - [`branching`](@ref): the same contact interval with an open group, as a
   branching process.
 """
-# The exits' names reach the law's type from a literal at the call through
-# constant propagation, which a body this size would otherwise not get.
-Base.@constprop :aggressive function closed_group(
+function closed_group(
         pair::UnivariateDistribution, course::Sequential, stay::During;
         returns::Bool = false, groups = nothing, moves = nothing,
         by_date = nothing, exits = (), by_type = nothing
     )
+    # The exits' names reach the law's type from a literal at the call
+    # through constant propagation, which a body this size would otherwise
+    # not get. The hint sits in the body so the docstring stays attached.
+    Base.@constprop :aggressive
     _is_plain_chain(course) &&
         all(c -> c isa UnivariateDistribution, course.components) ||
         throw(
