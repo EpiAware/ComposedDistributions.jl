@@ -829,7 +829,7 @@ function has_uncertain(d::AbstractComposedDistribution{Multivariate})
     return any(has_uncertain, node_children(d))
 end
 has_uncertain(d::AbstractOneOf) = any(has_uncertain, node_children(d))
-# A `Resolve` is also uncertain when its branch probabilities carry an attached
+# A `Resolve` is also uncertain when its shares carry an attached
 # simplex prior (a node-level uncertain parameter, not a leaf), so a tree with
 # an uncertain share simplex but fully fixed delays is still seen.
 function has_uncertain(c::Resolve)

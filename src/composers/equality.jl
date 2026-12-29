@@ -18,7 +18,7 @@ function Base.:(==)(a::Resolve, b::Resolve)
         a.share == b.share &&
         a.share_prior == b.share_prior
 end
-# A racing-hazard node has no branch probabilities (derived), so its identity is
+# A racing-hazard node has no shares (derived), so its identity is
 # its names and racing delays. A mixture and a racing-hazard node are never
 # equal.
 function Base.:(==)(a::Compete, b::Compete)

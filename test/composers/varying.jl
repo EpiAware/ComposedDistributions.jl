@@ -397,7 +397,7 @@ end
     using ComposedDistributions: Sequential
     using Distributions
 
-    # A whole Resolve node varies with the context: the death-branch probability
+    # A whole Resolve node varies with the context: the death-share
     # (the CFR) rises with calendar time. A univariate node (Resolve) IS a
     # UnivariateDistribution, so it wraps in a Varying and rides the same seam —
     # node-level variation falls out of the leaf seam for univariate nodes.

@@ -17,7 +17,7 @@ function _composer_rand(rng::AbstractRNG, d::Union{Sequential, Parallel})
     )
 end
 
-# Sample an outcome index from the branch probabilities by inverse-CDF (a single
+# Sample an outcome index from the shares by inverse-CDF (a single
 # uniform draw), so no `Categorical` dependency is pulled in. The last outcome
 # absorbs any rounding so an index is always returned.
 function _sample_branch(rng::AbstractRNG, probs)

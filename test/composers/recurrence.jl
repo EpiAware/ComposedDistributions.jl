@@ -308,7 +308,7 @@ end
 ] begin
     using Distributions: Dirichlet
 
-    # A Resolve whose branch probabilities carry a prior is uncertain.
+    # A Resolve whose shares carry a prior is uncertain.
     using ComposedDistributions: update
     priored = update(
         resolve(

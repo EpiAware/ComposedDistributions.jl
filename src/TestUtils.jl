@@ -657,13 +657,13 @@ Assert each composer rejects invalid construction in its inner constructor.
 `test_rejects_invalid()` checks that the standard composers validate their
 structural invariants on every construction path, so a malformed node errors at
 build time rather than later: `Sequential` needs at least one component,
-`Resolve` at least two outcomes with branch probabilities in `[0, 1]`, and
+`Resolve` at least two outcomes with shares in `[0, 1]`, and
 `Choose` at least two alternatives with unique names. Returns the `@testset`
 object.
 """ function test_rejects_invalid()
     G = Distributions.Gamma
     return @testset "construction rejects invalid input" begin
-        # Resolve: branch probabilities out of range, and fewer than two
+        # Resolve: shares out of range, and fewer than two
         # outcomes.
         @test_throws ArgumentError resolve(
             :a => G(1.0, 1.0), :b => G(1.0, 1.0); share = (a = 0.9, b = 0.9)

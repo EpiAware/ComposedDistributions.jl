@@ -21,7 +21,7 @@ composers, not a new tree type.
   `NamedTuple`. An optional `chain` column folds rows sharing a non-zero group
   id into a [`Sequential`](@ref) branch, and an optional `compete`/`share`
   column pair folds rows sharing a non-zero `compete` id into a
-  [`Resolve`](@ref) node whose `share` entries are the branch probabilities
+  [`Resolve`](@ref) node with these shares
   (each in ``[0, 1]`` and summing to one per group). One row per branch, a
   whole distribution per `dist` cell: the shape for writing a tree by hand.
 - Tables.jl ROUND-TRIP table, with the `edge`/`param`/`node`/`role`/`value`
@@ -187,9 +187,8 @@ end
 # column groups consecutive rows that share a non-zero group id into one
 # Sequential branch, so a table can also express the nested chain a NamedTuple
 # encodes with a vector value. An optional `compete`/`share` column pair folds
-# the rows sharing a non-zero `compete` group id into one `Resolve` node (the
-# `share` entries its branch probabilities), so the table can also express a
-# one_of-outcome set. The generic method accepts any Tables.jl source (a
+# the rows sharing a non-zero `compete` group id into one `Resolve` node, so the
+# table can also express a one_of-outcome set. The generic method accepts any Tables.jl source (a
 # column table is also matched by the NamedTuple method, which delegates here);
 # the `_compose_table` worker does the shared build.
 function compose(table)
@@ -294,9 +293,8 @@ function _compose_table(table)
     )
 end
 
-# Fold the rows sharing a non-zero `compete` group id into one `Resolve` node
-# (its `share` entries the branch probabilities); rows with a zero/`missing`
-# `compete` id stay ordinary leaf branches (or, with a `chain` column, fold into
+# Fold the rows sharing a non-zero `compete` group id into one `Resolve` node;
+# rows with a zero/`missing` `compete` id stay ordinary leaf branches (or, with a `chain` column, fold into
 # Sequential branches by chain id). Branches appear in first-seen order — the
 # row order of each group's first member — so the Parallel reads down the table,
 # named by that first row, mirroring `_compose_table_chained`.

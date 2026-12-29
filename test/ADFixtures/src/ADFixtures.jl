@@ -5,7 +5,7 @@ Shared AD gradient scenarios and backend metadata for ComposedDistributions.
 Used by `test/ad/runtests.jl`. One category:
 
 `:marginal` covers the composed `logpdf` of a `Sequential` chain, a `Resolve`
-mixture marginal (differentiating through a covariate branch probability), a
+mixture marginal (differentiating through a covariate share), a
 `Compete` racing-hazard marginal (differentiating through the survival
 product), a `Resolve` whose share simplex is uncertain
 (differentiating through the stick-breaking reconstruction), a partially pooled
@@ -185,10 +185,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(step_values),)
     )
 
-    # Resolve mixture marginal: the branch probability is a covariate quantity
+    # Resolve mixture marginal: the share is a covariate quantity
     # (`θ[3]`), so the gradient must flow through the AD-safe `_one_of_logmix`
     # reduction (not `float.(share)`). The two delays' shapes and the
-    # branch probability are all differentiated.
+    # share are all differentiated.
     _push!(
         "Resolve mixture marginal logpdf",
         (
@@ -1287,7 +1287,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         share = Dirichlet(ones(2))
     )
     _push!(
-        "Reconstructed branch probabilities logpdf",
+        "Reconstructed shares logpdf",
         (θ, node, data) -> begin
             fitted_split = reconstruct(node, θ)
             sum(x -> logpdf(fitted_split, x), data)
@@ -2501,7 +2501,7 @@ spread of exactly zero.
 """
 function replay_points()
     return Dict(
-        "Reconstructed branch probabilities logpdf" => [
+        "Reconstructed shares logpdf" => [
             [0.6, 3.0, 0.1], [3.0, 0.7, 0.9], [8.0, 1.0, 0.5],
         ],
         # The cut has to stay on a whole day, after the last admission.

@@ -5,7 +5,7 @@ A data-selected disjunction over independent named alternatives.
 `Choose` holds ``n`` named alternatives ``D_1, \dots, D_n``, each an independent
 sub-distribution, and a `selector` naming the data field that picks which
 alternative applies to a record. Exactly one alternative is active per record,
-chosen by the selector value, *not* by a branch probability and *not* off a
+chosen by the selector value, *not* by a share and *not* off a
 shared origin. This is the disjunctive split that neither [`Parallel`](@ref) (shared
 origin, product over branches) nor [`Resolve`](@ref) (shared origin,
 probabilistic mixture) expresses: the alternatives are genuinely independent

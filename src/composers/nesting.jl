@@ -19,7 +19,7 @@ A leaf must *implement* the univariate `Distributions` interface (`params`,
 `UnivariateDistribution`, so this is a blacklist rather than a whitelist: only
 the shapes the [`compose`](@ref) front ends already spend on something else are
 rejected, and any other object composes with no method defined here. A `Real`
-can be a one_of branch probability, so it is not a child itself; given as a step
+can be a one_of share, so it is not a child itself; given as a step
 it becomes a `Dirac`, a `Tuple`/`AbstractVector` is a chain to lower
 and a `NamedTuple` a subtree to recurse, a `Pair` is an unsplatted outcome, a
 `Symbol`/`AbstractString` is a label, a `Type` is a distribution left
@@ -48,7 +48,7 @@ true
 ```jldoctest
 using ComposedDistributions, Distributions
 
-# A branch probability is not a delay.
+# A share is not a delay.
 ComposedDistributions.is_composable(0.5)
 
 # output

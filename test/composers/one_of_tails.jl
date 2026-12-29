@@ -62,7 +62,7 @@ end
     @test_throws "no probability between" truncated(late; lower = 2.0)
 end
 
-@testitem "resolve: gradient at a branch probability of zero" begin
+@testitem "resolve: gradient at a share of zero" begin
     using ComposedDistributions, Distributions, ForwardDiff, Test
 
     A, B = Exponential(1.0), Exponential(2.0)

@@ -1,7 +1,7 @@
-# An outcome node whose branch probabilities depend on a covariate: `varying`
+# An outcome node whose shares depend on a covariate: `varying`
 # around the node, instantiated at each record's covariates.
 
-@testitem "covariate outcomes: branch probabilities follow the covariate" begin
+@testitem "covariate outcomes: shares follow the covariate" begin
     using ComposedDistributions, Distributions
 
     cfr(age) = 1 / (1 + exp(-(age - 60) / 10))
@@ -45,7 +45,7 @@ end
     @test_throws ArgumentError logpdf(branch, rec)
 end
 
-@testitem "covariate outcomes: callable branch probabilities" begin
+@testitem "covariate outcomes: callable shares" begin
     using ComposedDistributions, Distributions, Random
 
     cfr(age) = 1 / (1 + exp(-(age - 60) / 10))

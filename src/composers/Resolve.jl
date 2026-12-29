@@ -46,8 +46,7 @@ _n_branches(c::AbstractOneOf) = length(component_names(c))
 Marker distribution for a no-event (absorbing) outcome of a [`resolve`](@ref)
 node: the outcome where *nothing happens* and no event time is written.
 
-A `none => (no_event(), q)` branch carries no delay; its mass `q` is the
-probability that no event occurs. On `rand` a no-event win yields `missing` (no
+Its share, `q`, is the chance that no event occurs. On `rand` a no-event win yields `missing` (no
 time recorded). On `logpdf` an *observed* non-occurrence (an explicit `no event
 by the horizon` record) scores the survival term `log q` (mixture) or the
 racing-hazard survival `∏ S_k`; a *latent* non-occurrence (a record whose no-event
@@ -136,20 +135,20 @@ _has_no_event(c::AbstractOneOf) = any(_is_no_event, c.delays)
 @doc """
 
 Resolve outcomes composed from any univariate distributions: exactly one of
-several outcomes occurs, governed by branch probabilities summing to one.
+several outcomes occurs, governed by shares summing to one.
 
-`Resolve` names each one_of outcome, its delay distribution, and the branch
-probability of that outcome. It lowers to a `Distributions.MixtureModel`
-(see [`as_mixture`](@ref)) over the outcome delays weighted by the branch
-probabilities, so the realisation is a single time and the type is univariate.
-A death-versus-recovery competition makes the death branch probability the
+`Resolve` names each one_of outcome, its delay distribution, and the share
+of that outcome. It lowers to a `Distributions.MixtureModel`
+(see [`as_mixture`](@ref)) over the outcome delays weighted by the shares,
+so the realisation is a single time and the type is univariate.
+A death-versus-recovery competition makes the death share the
 case-fatality ratio.
 
 Being univariate, a `Resolve` nests as a child of [`Sequential`](@ref) or
 [`Parallel`](@ref). This is the plain generic composition; per-record outcome
 selection and censoring are not part of this type.
 
-The branch probabilities are ordinarily fixed structure. To estimate them,
+The shares are ordinarily fixed structure. To estimate them,
 give [`resolve`](@ref) a prior for them, or attach a `Distributions.Dirichlet`
 prior (or the [`no_prior`](@ref)`()` marker, free with no prior chosen yet) with
 [`update`](@ref)`(node, (share = Dirichlet(α),))`: the `Dirichlet` is
@@ -163,27 +162,26 @@ probabilities are recovered from any draw (via [`update`](@ref) /
 - the one_of outcome names (`Symbol`s) live in the `names` type parameter
   (read with [`component_names`](@ref)).
 - `delays`: tuple of the one_of outcome delay distributions.
-- `share`: tuple of the branch probabilities, summing to one.
+- `share`: tuple of the shares, summing to one.
 - `share_prior`: the attached `Dirichlet` prior (or [`no_prior`](@ref)
-  marker) when the branch probabilities are uncertain, else `nothing` (fixed
+  marker) when the shares are uncertain, else `nothing` (fixed
   structure).
 
 # See also
 - [`as_mixture`](@ref): the `MixtureModel` lowering
-- [`update`](@ref): attach a `Dirichlet`/`no_prior()` to estimate the branch
-  probabilities
+- [`update`](@ref): attach a `Dirichlet`/`no_prior()` to estimate the shares
 - [`Sequential`](@ref): a chain of additive steps
 - [`Parallel`](@ref): independent branches
 """
 struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
     "Tuple of the one_of outcome delay distributions."
     delays::D
-    "Tuple of the branch probabilities, summing to one."
+    "Tuple of the shares, summing to one."
     share::P
-    "The attached simplex-valued prior over the branch probabilities (a
+    "The attached simplex-valued prior over the shares (a
     `Distributions.Dirichlet`, or the `no_prior()` marker), or `nothing` when
-    the probabilities are fixed structure. When present the branch
-    probabilities are estimated through the stick-breaking codec: the user
+    the probabilities are fixed structure. When present the shares
+    are estimated through the stick-breaking codec: the user
     writes the `Dirichlet` (or marks it `no_prior()`), K-1 stick
     coordinates are what the sampler estimates, and the probabilities are
     recovered from any draw (see [`update`](@ref))."
@@ -197,8 +195,8 @@ struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
     #
     # The bounds (each prob in `[0, 1]`) and structure (at least two outcomes;
     # names, delays and share of equal length) hold on every path,
-    # including a fit that rebuilds a `Resolve` through `update` from branch
-    # probabilities sampled independently from priors. Those sampled probs are
+    # including a fit that rebuilds a `Resolve` through `update` from shares
+    # sampled independently from priors. Those sampled probs are
     # in `[0, 1]` but need not sum to one (the AD-safe `_one_of_logmix` scorer
     # handles an unnormalised weight set), so the sum-to-one requirement is
     # enforced at the user-facing `Pair...` constructor and at `as_mixture`
@@ -260,7 +258,7 @@ function node_attributes(c::Resolve)
         )
 end
 
-# The reverse. Names come first, and the branch probabilities are node-level
+# The reverse. Names come first, and the shares are node-level
 # rather than children, so they reach `attrs` by one of two routes depending on
 # whether the node is uncertain -- and the `share_prior` entry is what
 # says which:
@@ -717,9 +715,8 @@ function _check_raced(names, delays)
     return nothing
 end
 
-# Each branch probability must lie in `[0, 1]`. The bounds carry a small
-# tolerance so a saturating covariate prob (`logistic(Xβ)` evaluating to a hair
-# past 0 or 1 under AD/sampling) is accepted rather than spuriously rejected.
+# Each share must lie in `[0, 1]`. The bounds carry a small tolerance so that a
+# share `logistic(Xβ)` a hair past 0 or 1 is accepted.
 # Comparisons are value-based, so an AD `Dual`/tracked `share` is
 # compared on its value without being stripped of its derivative information.
 function _validate_share_bounds(share::Tuple)
@@ -728,14 +725,14 @@ function _validate_share_bounds(share::Tuple)
         (p >= -tol && p <= 1 + tol) ||
             throw(
             ArgumentError(
-                "each branch probability must lie in [0, 1]; got $p"
+                "each share must lie in [0, 1]; got $p"
             )
         )
     end
     return nothing
 end
 
-# The branch probabilities must additionally sum to one. Applied on the
+# The shares must additionally sum to one. Applied on the
 # user-facing `Pair...` constructor and at `as_mixture` (which lowers to a
 # `Categorical` and so needs a normalised weight set), but not in the inner
 # constructor, where a prior-sampled (unnormalised) weight set is legitimate.
@@ -745,7 +742,7 @@ function _validate_share_sum(share::Tuple)
     isapprox(total, 1; atol = 1.0e-6) ||
         throw(
         ArgumentError(
-            "one_of branch probabilities sum to $total, not one"
+            "the shares of the outcomes sum to $total, not one"
         )
     )
     return nothing
@@ -756,7 +753,7 @@ end
 # ---------------------------------------------------------------------------
 #
 # Each helper takes resolved inputs (the observed outcome or `nothing`, the gap
-# from the node's anchor, and the branch probabilities) and returns a log
+# from the node's anchor, and the shares) and returns a log
 # density. The probabilities keep their element type, so an AD `Dual` from a
 # covariate CFR such as `logistic(Xβ)` differentiates through the node.
 
@@ -777,7 +774,7 @@ end
 #
 # Computed directly, not via `MixtureModel(delays, float.(probs))`: `float.`
 # strips an AD `Dual`/tracked type from the probabilities, breaking the gradient
-# through a sampled / `logistic(Xβ)` branch probability on the marginalised
+# through a sampled / `logistic(Xβ)` share on the marginalised
 # path. The explicit reduction keeps the probabilities' element type, so a
 # `Dual` propagates exactly as it does on the conditioned path. A zero
 # probability contributes no term (its `log` is `-Inf`); an all-zero set returns
@@ -809,8 +806,8 @@ _weighted_term(w, l, m) = _break_value(l) == -Inf ? zero(w * m) :
 
 Lower a [`Resolve`](@ref) node to a `Distributions.MixtureModel`.
 
-Returns the `MixtureModel` over the outcome delays weighted by the branch
-probabilities, the marginal time-to-resolution regardless of which outcome
+Returns the `MixtureModel` over the outcome delays weighted by the shares,
+the marginal time-to-resolution regardless of which outcome
 occurs.
 
 # Examples
@@ -846,7 +843,7 @@ function as_mixture(c::Resolve)
     _has_no_event(c) && _no_event_marginal_error("as_mixture")
     # The `Categorical` inside the `MixtureModel` needs a normalised weight set,
     # so reject an unnormalised `Resolve` (e.g. one built directly with
-    # branch probabilities that do not sum to one) with a clear error rather
+    # shares that do not sum to one) with a clear error rather
     # than the confusing `DomainError` `Categorical` would otherwise throw.
     _validate_share_sum(c.share)
     return MixtureModel(
@@ -957,7 +954,7 @@ Log probability density of the one_of-outcome marginal at `x`.
 
 Routed through the AD-safe `_one_of_logmix` reduction rather than
 `logpdf(as_mixture(c), x)`: `as_mixture` does `float.(share)`, which
-strips an AD `Dual`/tracked type from the branch probabilities, breaking the
+strips an AD `Dual`/tracked type from the shares, breaking the
 gradient w.r.t. a covariate case-fatality term (`logistic(Xβ)`) when a
 `Resolve` is scored as a leaf of a plain (non-censored) `compose(...)` tree.
 The explicit log-sum-exp keeps the probabilities' element type, so a `Dual`
@@ -1049,7 +1046,7 @@ standalone draw identifies which outcome won and feeds straight back into
 With `outcome = true` the draw instead returns the compact `(name, time)` pair
 of the outcome that fired, so a standalone draw tells you which outcome/cause
 won without reading the sparse record. For a [`Resolve`](@ref) the outcome is
-drawn from the branch probabilities and the time from that outcome's own delay;
+drawn from the shares and the time from that outcome's own delay;
 for a [`Compete`](@ref) a latent time is drawn per cause and the `argmin` cause
 with its `min` time is returned (the marginal any-event time `min_k D_k` alone
 is the pair's second element). A no-event win yields a `missing` time.
@@ -1058,7 +1055,7 @@ To recover the marginal time-to-resolution alone (the mixture over outcomes,
 discarding which fired) sample [`as_mixture`](@ref)`(c)` instead.
 
 A [`Resolve`](@ref) whose `share_prior` still carries an unresolved
-[`no_prior`](@ref)`()` marker has nothing to draw the branch probabilities
+[`no_prior`](@ref)`()` marker has nothing to draw the shares
 from, so `rand` refuses eagerly, naming the node, rather than silently
 drawing from the node's current fixed `share` (matching
 [`Uncertain`](@ref)'s leaf-level guard).
@@ -1128,8 +1125,8 @@ end
 # outcome/cause occurred, unlike the univariate marginal draw (the time only,
 # which discards which outcome/cause won). Dispatches on the composer:
 #
-# - a `Resolve` node (below): draws the resolved outcome from the branch
-#   probabilities and the time from that outcome's own delay;
+# - a `Resolve` node (below): draws the resolved outcome from the shares
+# and the time from that outcome's own delay;
 # - a `Compete` node (in `Compete.jl`): draws a racing-hazard outcome, a
 #   latent time per cause with the `argmin` cause and its `min` time returned.
 #   That is the generative dual of the `Compete` `logpdf` (`f_j ∏_{k≠j} S_k`)
@@ -1385,7 +1382,7 @@ end
 @doc """
 
 Print a [`Resolve`](@ref) node as a recursive indented tree, labelling each
-outcome with its name and branch probability and descending into any nested
+outcome with its name and share and descending into any nested
 composer outcome so the whole structure is shown at once.
 
 See also: [`Resolve`](@ref)
@@ -1414,18 +1411,18 @@ end
 @doc """
 
 The per-outcome probabilities of a fixed-probability [`Resolve`](@ref) node:
-its declared branch probabilities (the no-event branch's mass is the
+its declared shares (the no-event branch's mass is the
 non-occurrence probability), returned as a `NamedTuple` keyed by the outcome
 names.
 
 This is the [`Resolve`](@ref) method of `Distributions.probs`, the standard
 mixture-weight reader: a `Resolve` lowers to a `MixtureModel` (see
-[`as_mixture`](@ref)), so its weights *are* the declared branch probabilities.
+[`as_mixture`](@ref)), so its weights *are* the declared shares.
 The racing-hazard [`Compete`](@ref) sibling derives the same split from the
 hazards instead.
 
 # Arguments
-- `c`: the [`Resolve`](@ref) node whose declared branch probabilities to read.
+- `c`: the [`Resolve`](@ref) node whose declared shares to read.
 
 # Examples
 ```jldoctest

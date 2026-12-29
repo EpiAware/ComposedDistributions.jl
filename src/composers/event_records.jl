@@ -263,7 +263,7 @@ end
 
 # --- laws between anchors -----------------------------------------------------
 
-# Outcome `i` of a Resolve: its delay scaled by its branch probability.
+# Outcome `i` of a Resolve: its delay scaled by its share.
 struct _OutcomeLaw{D, P} <: UnivariateDistribution{Continuous}
     dist::D
     p::P

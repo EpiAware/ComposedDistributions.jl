@@ -1,9 +1,9 @@
-# A branch probability given as a function of a covariate.
+# A share given as a function of a covariate.
 #
 # `resolve(:death => (delay, age -> p(age)), :recover => delay; covariate =
 # :age)` builds a `_CovariateResolve`: a one_of node whose outcome delays are
 # ordinary children (so tables, updates and the codec see and fit them) and
-# whose branch probabilities are kept as given, callables beside numbers.
+# whose shares are kept as given, callables beside numbers.
 # `instantiate` evaluates them at the context's covariate and renormalises them
 # to the simplex, giving a plain `Resolve`. Before that the probabilities are
 # unknown, so `probs`, `mean`, `logpdf` and `rand` throw. A callable is never
@@ -13,7 +13,7 @@ struct _CovariateResolve{names, D <: Tuple, P <: Tuple, covariate} <:
     AbstractOneOf
     "Tuple of the outcome delays."
     delays::D
-    "Tuple of the branch probabilities: a function of the covariate, a
+    "Tuple of the shares: a function of the covariate, a
     number, or `nothing` for a residual outcome."
     probs::P
 end
@@ -59,7 +59,7 @@ end
 @noinline function _throw_not_simplex(raw)
     throw(
         ArgumentError(
-            "covariate branch probabilities $(raw) cannot be renormalised " *
+            "covariate shares $(raw) cannot be renormalised " *
                 "to sum to one: each must be finite and non-negative, a " *
                 "residual outcome needs the others to sum to at most one, " *
                 "and otherwise they must not all be zero"
@@ -102,7 +102,7 @@ _outcome_time(c::_CovariateResolve, ::Int) = _throw_unresolved_probs(c)
     cov = _covariate_name(c)
     throw(
         ArgumentError(
-            "this one_of node's branch probabilities depend on the " *
+            "this one_of node's shares depend on the " *
                 "covariate $(repr(cov)); instantiate it first, e.g. " *
                 "`instantiate(tree; $(cov) = value)`"
         )

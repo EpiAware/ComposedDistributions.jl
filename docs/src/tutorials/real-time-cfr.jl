@@ -157,7 +157,7 @@ death_by_age = [
     d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies_by_age)
 ]
 
-# A branch probability can be a function of a covariate.
+# A share can be a function of a covariate.
 # Instantiating the node at a record's `age` evaluates it there.
 
 function age_model_of(α, β, delay)
@@ -226,6 +226,6 @@ fig_age
 # - `interval = 1` scores whole-day onset and death times.
 # - `obs_time` right-censors cases with no outcome by the cut-off, which removes
 #   the early downward bias of the naive CFR.
-# - A branch probability written as a function of a covariate, such as age,
+# - A share written as a function of a covariate, such as age,
 #   gives a CFR that changes with it; `instantiate` evaluates it for each
 #   record before the record is scored.

@@ -264,7 +264,7 @@ end
     @test unknown == ()
 end
 
-@testitem "update: branch probabilities as numbers" begin
+@testitem "update: shares as numbers" begin
     using ComposedDistributions, Distributions
     using ComposedDistributions: update, event, probs, no_prior
 

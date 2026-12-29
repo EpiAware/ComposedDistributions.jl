@@ -1,4 +1,4 @@
-# Node-level uncertainty tests: a `Resolve`'s branch probabilities made
+# Node-level uncertainty tests: a `Resolve`'s shares made
 # uncertain with a simplex-valued (`Dirichlet`) prior, flattened through the
 # stick-breaking codec, and the deliberate absence of a node-level free
 # parameter on `Compete` / `Choose`.

@@ -31,7 +31,7 @@ _is_composer_dist(::Union{Sequential, Parallel, AbstractOneOf}) = true
 _is_composer_dist(::Any) = false
 
 # Named children of a composer as `(name, child[, note])` triples. The note is
-# an extra print annotation (a `Resolve` outcome's branch probability), empty
+# an extra print annotation (a `Resolve` outcome's share), empty
 # otherwise. Hand-rolled and type-stable (a tuple comprehension over the
 # constant-length component tuple).
 function _named_children(d::Union{Sequential, Parallel})
@@ -56,7 +56,7 @@ function _named_children(c::Resolve)
         (names[i], c.delays[i], p)
     end
 end
-# A racing-hazard node has no per-outcome branch probability (it is derived), so
+# A racing-hazard node has no per-outcome share (it is derived), so
 # its children carry the `racing` annotation instead.
 function _named_children(c::Compete)
     names = component_names(c)
@@ -305,7 +305,7 @@ function _one_of_params(c::Resolve)
     return merge(outcomes, (; share = _share_params(c)))
 end
 
-# The nested-params entry for the branch probabilities: the raw probability
+# The nested-params entry for the shares: the raw probability
 # tuple for a fixed node, or the K-1 stick coordinates (keyed `:stick_k`) when
 # the node carries an attached `Dirichlet` or `no_prior()` marker, so
 # `flatten`/`unflatten` round-trip the estimated stick subset.
@@ -2303,7 +2303,7 @@ end
 # replacement (*strict* mode, exact cover). Any spec
 # counts: a `UnivariateDistribution`/`no_prior()` makes a leaf parameter
 # uncertain, and a multivariate simplex prior (a `Dirichlet`/`no_prior()` at a
-# `Resolve`'s `share`) makes the branch probabilities uncertain, so a
+# `Resolve`'s `share`) makes the shares uncertain, so a
 # lone `share` update also switches to merge mode. `Pool`/`NoPrior`
 # extend this generic (their own files, `Pool.jl`/`no_prior.jl`) rather than
 # widening the `Union` here, since neither is a `Distribution`.
@@ -2354,7 +2354,7 @@ function _update(c::Resolve, params::NamedTuple, shared, merge::Val)
     return _update_share(c, delays, params, merge)
 end
 
-# Rebuild the `Resolve` with updated delays, resolving the branch probabilities
+# Rebuild the `Resolve` with updated delays, resolving the shares
 # and their attached prior from the update NamedTuple:
 #
 # - *merge* mode with a `share = Dirichlet(...)` or
@@ -2641,7 +2641,7 @@ end
 Rebuild a composer node around a new children tuple.
 
 `node_rebuild(node, children)` returns a node of the same type and own fixed
-structure (a `Choose`'s `selector`, a `Resolve`'s branch probabilities) as
+structure (a `Choose`'s `selector`, a `Resolve`'s shares) as
 `node`, with its children replaced by `children` (in the same order as
 [`component_names`](@ref)`(node)`). Part of the public node-extension
 contract, alongside [`node_children`](@ref); see
@@ -2846,7 +2846,7 @@ end
 #     (`update(Uncertain, ...): the value for :alpha must be a Real ...`
 #     non-centred; `MethodError: no method matching Gamma(::CentredPoolPrior,
 #     ...)` centred).
-#   - an uncertain `Resolve`'s BRANCH PROBABILITIES. `update` takes the node's
+#   - an uncertain `Resolve`'s SHARES. `update` takes the node's
 #     simplex prior (a `Dirichlet` or the `no_prior()` marker), but the
 #     `:param` rows are its K-1 stick coordinates carrying per-stick `Beta`s.
 #     Feeding those through reached the stick-to-simplex reconstruction with
