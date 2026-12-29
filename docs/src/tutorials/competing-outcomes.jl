@@ -60,10 +60,14 @@ shares = (
     mean_recovery = repeat(5 .* 2 .* speed, 2),
     share = [
         [die_if(compete(:death => death, :recovery => Gamma(5.0, 2s))) for s in speed];
-        [die_if(resolve(
-            :death => death, :recovery => Gamma(5.0, 2s);
-            share = (; death = 0.3)
-        )) for s in speed]
+        [
+            die_if(
+                resolve(
+                    :death => death, :recovery => Gamma(5.0, 2s);
+                    share = (; death = 0.3)
+                )
+            ) for s in speed
+        ]
     ],
     node = repeat(["compete", "resolve"]; inner = length(speed)),
 )
