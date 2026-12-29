@@ -70,16 +70,17 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
     # The events depend only on the laws, so they are found here rather than
     # for every tree scored.
     function Branching(
-            offspring::O, course::C, child::K, seeds::S
-        ) where {O, C, K, S}
+            offspring::O, course::C, child, seeds::S
+        ) where {O, C, S}
         _check_course(course)
+        own = _child_in(child, offspring, course)
         events = _ParentEvents(
             (
                 course = _parent_events(course, course),
-                child = _parent_events(child, course),
+                child = _parent_events(own, course),
             )
         )
-        return new{O, C, K, S}(offspring, course, child, seeds, events)
+        return new{O, C, typeof(own), S}(offspring, course, own, seeds, events)
     end
 end
 # The events of an individual are followed one step at a time, and an outcome
@@ -133,6 +134,8 @@ Each potential child is resolved by the `child` tree, measured from its
 parent's birth: its `:birth` outcome starts a new individual at that time, and
 any other outcome blocks it.
 A plain distribution as `child` is a child that is always born.
+With [`during`](@ref) as `child`, children are born at a constant rate while
+their parent is in one step of its course.
 Each individual's own course is one draw of the `course` tree, measured from
 its birth; the two-argument form has no course.
 
@@ -240,7 +243,8 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
 - `course`: a composed tree, or a plain distribution, for an individual's
   course.
 - `child`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:birth`
-  outcome, or a plain distribution of the time from the parent's birth.
+  outcome, a plain distribution of the time from the parent's birth, or
+  [`during`](@ref) a step of the parent's course.
   With `groups`, each of these three can be a vector with one for each group.
 - `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
   gap between ancestor arrivals.

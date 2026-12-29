@@ -353,7 +353,7 @@ end
         death = (alpha = 1.5, theta = 1.0),
         disch = (alpha = 2.0, theta = 1.5),
     )
-    @test_throws "strict `branch_probs` update must be a NamedTuple" update(
+    @test_throws "must be the probability of each outcome" update(
         r, merge(full, (branch_probs = 0.5,))
     )
     # A fixed node accepts a concrete per-outcome replacement (strict).
