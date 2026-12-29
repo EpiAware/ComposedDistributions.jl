@@ -995,6 +995,39 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         beside, [1.2, 1.5, 2.0], (Constant(fixed_tree),)
     )
 
+    # A closed group in which every event is seen, scored by pairs: a contact
+    # interval by time since infection, waning immunity, two groups that meet
+    # a little and moves, every number fitted.
+    closed(θ) = ComposedDistributions.closed_group(
+        Gamma(θ[1], θ[2]),
+        sequential(
+            :infectious => Gamma(2.0, θ[3]), :recovered => Gamma(2.0, 1.5),
+            :waned => Gamma(2.0, θ[4])
+        );
+        during = :infectious, returns = true,
+        groups = [1.0 θ[5]; 0.2 0.8], moves = [-θ[6] 0.1; θ[6] -0.1]
+    )
+    closed_at = [2.0, 2.0, 1.0, 0.8, 0.3, 0.2]
+    closed_start = [
+        (state = i <= 2 ? :infectious : :susceptible, group = isodd(i) ? 1 : 2)
+            for i in 1:8
+    ]
+    closed_history = rand(
+        Xoshiro(3), closed(closed_at); start = closed_start, obs_time = 6.0
+    )
+    _push!(
+        "Closed group logpdf",
+        (θ, x) -> logpdf(closed(θ), x), closed_at,
+        (Constant(closed_history),)
+    )
+    # A fit with only some numbers unknown: the contact interval's scale and
+    # the rate of moving.
+    _push!(
+        "Closed group, some fixed, logpdf",
+        (θ, x) -> logpdf(closed([2.0, θ[1], 1.0, 0.8, 0.3, θ[2]]), x),
+        [2.0, 0.2], (Constant(closed_history),)
+    )
+
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
     # its shape/scale.
