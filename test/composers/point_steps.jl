@@ -132,6 +132,9 @@ end
         tree = sequential(:a_b => step, :b_c => last_step)
         score = log(sum(k -> pdf(step, k) * pdf(last_step, 3.0 - k), days))
         @test logpdf(tree, record) ≈ score atol = 5.0e-6
+        # The same where the window starts at that time.
+        @test logpdf(tree, (; record..., b_lower = 3.0, b_upper = 4.0)) ≈
+            logpdf(step, 3) + logpdf(last_step, 0.0) atol = 5.0e-6
         @test logpdf(
             parallel(:p => tree, :a_d => side), (; record..., d = 1.0)
         ) ≈ score + logpdf(side, 1.0) atol = 5.0e-6

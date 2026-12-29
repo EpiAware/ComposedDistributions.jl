@@ -164,13 +164,16 @@ function _cut_from(before, obs::Tuple, last, ties)
     o, later = first(obs), Base.tail(obs)
     after = _latest(later, last, ties)
     return (
-        _cut(o, before, after),
+        _cut(o, before, after, ties),
         _cut_from(_earliest(o, before), later, last, ties)...,
     )
 end
-_cut(o, before, after) = o
-function _cut(o::_Window, before, after)
+_cut(o, before, after, ties) = o
+function _cut(o::_Window, before, after, ties)
     lo, hi = max(o.lo, before), min(o.hi, after)
+    # A tie at the very start of a window needs times before it, from which the
+    # next event can follow.
+    ties && 0 < hi - lo < 4 * _nudge(lo) && (lo -= 2 * _nudge(lo))
     # With no time left the record has no chance, as it is found further on.
     return lo < hi ? _Window(lo, hi) : o
 end
