@@ -1,6 +1,5 @@
 # Drawing the rest of a record that is still open.
 
-
 @doc """
 
     rand([rng], tree, record)
