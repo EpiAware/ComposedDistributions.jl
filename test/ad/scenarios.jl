@@ -1710,3 +1710,39 @@ end
             ForwardDiff.gradient(f, at)
     end
 end
+
+# Enzyme forward failed on this only when it was the first to compile the call,
+# so no other test uses this tree, and it is not among the scenarios, which are
+# compiled before.
+@testitem "Enzyme forward: a step read by its name" tags = [
+    :ad, :enzyme, :enzyme_forward,
+] begin
+    using ADTypes: AutoEnzyme
+    using ComposedDistributions, Distributions, Enzyme
+    using ComposedDistributions: event, reconstruct
+    using DifferentiationInterface: Constant, gradient
+
+    tree = sequential(
+        :read_first => LogNormal(1.6, 0.4), :read_again => uncertain(
+            LogNormal(1.0, 0.5); mu = Normal(1.0, 1.0),
+            sigma = truncated(Normal(); lower = 0)
+        )
+    )
+    function score(laws, times)
+        total = logpdf(laws[1], times[1])
+        for i in 2:length(times)
+            total += logpdf(laws[i], times[i])
+        end
+        return total
+    end
+    function objective(x, tree, times)
+        drawn = reconstruct(tree, x)
+        return score([event(drawn, :read_again) for _ in 1:3], times)
+    end
+    times, (mu, sigma) = [2.0, 3.0, 5.0], (1.0, 0.5)
+    z = (log.(times) .- mu) ./ sigma
+    backend = AutoEnzyme(; mode = Enzyme.Forward, function_annotation = Const)
+    @test gradient(
+        objective, backend, [mu, sigma], Constant(tree), Constant(times)
+    ) ≈ [sum(z), sum(abs2, z) - 3] ./ sigma
+end
