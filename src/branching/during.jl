@@ -194,7 +194,7 @@ function _find_stay(::Type{T}, from, until) where {T}
         stop === nothing && return :end_is_outcome
     else
         count(==(until), slots) == 1 || return :no_until
-        stop = findfirst(==(until), slots)
+        stop = something(findfirst(==(until), slots))
     end
     within = falses(length(slots))
     at = stop
