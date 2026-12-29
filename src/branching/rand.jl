@@ -41,6 +41,7 @@ fitted times in, and keep fitted times in fields that are never `missing`.
 With `observed = :births` the record keeps only the children that were born,
 as when only born individuals are seen, and `n_children` counts those.
 It carries `observed = :births` so that `logpdf` scores it that way.
+It is the only record of a law with `sizes`, and its default.
 
 # See also
 - [`branching`](@ref),
@@ -49,11 +50,20 @@ It carries `observed = :births` so that `logpdf` scores it that way.
 function Base.rand(
         rng::AbstractRNG, b::_TreeLaw; given = nothing,
         max_individuals::Real = Inf, max_generations::Real = Inf,
-        max_time::Real = Inf, observed::Symbol = :children
+        max_time::Real = Inf,
+        observed::Symbol = _is_sized(b) ? :births : :children
     )
     observed in (:children, :births) || throw(
         ArgumentError(
             "`observed` is `:children` or `:births`; got `:$(observed)`"
+        )
+    )
+    _is_sized(b) && (
+        observed === :births && given === nothing || throw(
+            ArgumentError(
+                "with `sizes` a tree is a record of births alone, " *
+                    "`observed = :births`, and has no forecast from `given`"
+            )
         )
     )
     tree = if given === nothing
@@ -171,10 +181,15 @@ function _grow_tree(
     while !isempty(pending)
         t, from, row = popfirst!(pending)
         t > obs_time && break
-        push!(birth, t)
         at = from == 0 ? 0 :
             _group_now(b, groups[from], paths, from, t - birth[from])
-        push!(groups, _draw_group(rng, b, at))
+        group = _draw_group(rng, b, at)
+        if _is_refused(rng, b, group, groups, from)
+            children[row] = merge(children[row], (outcome = :refused,))
+            continue
+        end
+        push!(birth, t)
+        push!(groups, group)
         law = _law_of(b, groups[end])
         _start_path!(rng, b, paths, groups[end])
         if from == 0

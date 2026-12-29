@@ -52,7 +52,7 @@ function _with_moves(b, offspring::_Offspring, Q::AbstractMatrix{<:Real})
     # Not a broadcast, which gives an array of ReverseDiff's own.
     n = length(scale)
     K = [b.groups[i, j] * scale[j] for i in 1:n, j in 1:n]
-    grouped = GroupedBranching(b.laws, K, b.start)
+    grouped = GroupedBranching(b.laws, K, b.start, b.sizes)
     return _with_moves(grouped, _Always(offspring), Q)
 end
 struct _Always{L}
@@ -83,6 +83,9 @@ function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
             )
         )
     end
+    _is_sized(b) && throw(
+        ArgumentError("`branching` takes `sizes` or `moves`, and not both")
+    )
     _check_steps(b.laws)
     return MovingBranching(b, offspring, convert(Matrix, float.(Q)))
 end
