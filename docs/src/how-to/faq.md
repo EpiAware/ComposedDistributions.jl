@@ -66,6 +66,7 @@ Each delay's kernel reaches its 0.999 quantile by default (set `cutoff` to chang
 `max_delay` gives every kernel the lags from 0 to `max_delay`, whatever the parameters, which a model fitted to counts by day needs.
 An event that puts more than `cutoff` of its mass past `max_delay` is an error; pass `cutoff = nothing` to leave that mass out on purpose.
 A `Resolve` outcome is scaled by its probability, and a `Compete` cause uses its cause-resolved (defective) delay.
+A cause that is a chain races by its first step, and its later steps follow for the share that wins.
 A tree with a single terminal event is also a delay itself: `ComposableRecurrences.delay_masses(tree, lags)` gives its kernel, so `Convolution(tree; lags)` and `Recurrence(tree; lags)` take it directly.
 Resolve uncertain or varying leaves first with [`update`](@ref ComposedDistributions.update) or [`instantiate`](@ref).
 
