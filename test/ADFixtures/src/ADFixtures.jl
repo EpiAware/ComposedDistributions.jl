@@ -2030,8 +2030,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             :death => Gamma(θ[3], θ[4]), :test => LogNormal(θ[5], θ[6])
         )
     )
+    # The same dates to a range of days, the onset's too.
+    date_ranges = map(enumerate(dated_rows)) do (i, r)
+        (;
+            onset_lower = -1.0 * (i % 2), onset_upper = 1.0 + i % 3,
+            admit_lower = r.admit - i % 2, admit_upper = r.admit + 2.0,
+            death_lower = r.death, death_upper = r.death + 1.0 + i % 4,
+            test_lower = r.test, test_upper = r.test + 1.0, r.obs_time,
+        )
+    end
     for (name, tree, θ, rows) in (
             ("two branches", plain_dates, delays, some_missing),
+            ("ranges of days", plain_dates, delays, date_ranges),
             ("a split after a later event", later_split, delays, dated_rows),
             (
                 "a step cut at a fitted time", cut_dates, [delays; 8.0],
