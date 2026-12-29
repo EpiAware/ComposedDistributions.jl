@@ -616,6 +616,30 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ),
         )
     )
+    # Groups that run out.
+    closing(θ) = branching(
+        R -> NegativeBinomial(θ[1], θ[1] / (θ[1] + R)), Gamma(θ[2], 1.5),
+        compete(:birth => Gamma(2.0, θ[3]), :stop => Gamma(3.0, 2.0));
+        groups = [θ[4] θ[5]; 0.9 1.4], sizes = [5, 8]
+    )
+    closing_at = [0.7, 2.0, 1.8, 1.5, 0.8]
+    _push!(
+        "Branching with groups of a fixed size logpdf",
+        (θ, tree) -> logpdf(closing(θ), tree), closing_at,
+        (
+            Constant(
+                first(
+                    t for t in (
+                            rand(
+                                Xoshiro(s), closing(closing_at);
+                                max_time = 12.0
+                            )
+                            for s in 1:500
+                        ) if 8 <= length(t.individuals)
+                )
+            ),
+        )
+    )
     moving_births(θ) = branching(
         Poisson, Gamma(θ[3], 1.5), Gamma(2.0, θ[4]);
         groups = [θ[5] θ[6]; 0.5 0.3], moves = moving_rates(θ)

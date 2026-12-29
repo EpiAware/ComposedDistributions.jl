@@ -6,7 +6,7 @@
 
 @doc """
 
-    GroupedBranching{L, K, P}
+    GroupedBranching{L, K, P, S}
 
 A [`Branching`](@ref) whose individuals are in groups, built with
 [`branching`](@ref) and its `groups` keyword.
@@ -16,11 +16,12 @@ A [`Branching`](@ref) whose individuals are in groups, built with
 - `groups`: how the potential children of one individual of each group (columns)
   are spread over the groups (rows), as expected numbers or as shares.
 - `start`: the chance that an ancestor is in each group.
+- `sizes`: how many can be born into each group, or `nothing` for no limit.
 
 # See also
 - [`branching`](@ref): the constructor.
 """
-struct GroupedBranching{L <: Branching, K, P} <:
+struct GroupedBranching{L <: Branching, K, P, S} <:
     Distribution{BranchingTree, Continuous}
     "The law of an individual of each group."
     laws::Vector{L}
@@ -28,12 +29,14 @@ struct GroupedBranching{L <: Branching, K, P} <:
     groups::Matrix{K}
     "The chance that an ancestor is in each group."
     start::Vector{P}
+    "How many can be born into each group, or `nothing`."
+    sizes::S
 end
 
 # The offspring, course and child of `branching` are each for every group, or a
 # vector with one for each.
 function _grouped_branching(
-        offspring, course, child, seeds; groups, start, moves
+        offspring, course, child, seeds; groups, start, moves, sizes
     )
     K, ancestors = _check_groups(groups), _check_seeds(seeds)
     n = size(K, 1)
@@ -47,7 +50,9 @@ function _grouped_branching(
     ) do count, own, birth
         return Branching(count, _as_leaf(own), _as_leaf(birth), ancestors)
     end
-    grouped = GroupedBranching(_of_one_type(laws), K, _check_start(start, n))
+    grouped = GroupedBranching(
+        _of_one_type(laws), K, _check_start(start, n), _check_sizes(sizes, n)
+    )
     return _with_moves(grouped, offspring, moves)
 end
 _for_each_group(law, n, name) = fill(law, n)
@@ -266,6 +271,7 @@ function _tree_groups(b, individuals, index)
     end
     length(order) == n || _throw_tree("an individual is its own ancestor")
     groups = _group_column(individuals, length(b.laws))
+    _by_birth!(order, b, groups, individuals, index)
     return _TreeGroups(groups, parents, order)
 end
 function _grouped_index(law, tree)
@@ -330,6 +336,7 @@ end
 function _grouped_logpdf(
         ::Type{T}, b, table, index, who, births::Val
     ) where {T}
+    _is_sized(b) && return _sized_logpdf(T, b, table, index, who, births)
     n, shares = length(b.laws), _group_shares(b)
     scores = zeros(T, n, _tree_size(table))
     _add_courses!(scores, T, b.laws, table, who, nothing, Val(1))
