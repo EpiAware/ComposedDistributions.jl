@@ -16,10 +16,10 @@
 #
 # | Modelling concept | Composed primitive |
 # |---|---|
-# | death with probability `cfr`, otherwise no event | `resolve(:death => (delay, cfr), :recover => no_event())` |
+# | death with probability `cfr`, otherwise no event | `resolve(:death => delay, :recover => no_event(); share = (; death = cfr))` |
 # | onset and death known to the day | the reserved record field `interval = 1` |
 # | follow-up ends at the cut-off date | the reserved record field `obs_time` |
-# | a CFR that changes with age | `resolve(:death => (delay, age -> cfr(age)), …; covariate = :age)` |
+# | a CFR that changes with age | `resolve(:death => delay, …; share = (; death = age -> cfr(age)), covariate = :age)` |
 
 using ComposedDistributions
 using Distributions
@@ -221,7 +221,7 @@ fig_age
 
 # ## Summary
 #
-# - `resolve(:death => (delay, cfr), :recover => no_event())` is a death that
+# - `resolve(:death => delay, :recover => no_event(); share = (; death = cfr))` is a death that
 #   happens with probability `cfr` after a delay.
 # - `interval = 1` scores whole-day onset and death times.
 # - `obs_time` right-censors cases with no outcome by the cut-off, which removes
