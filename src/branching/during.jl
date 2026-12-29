@@ -102,7 +102,8 @@ The events that start and end the stay are its type parameters, with `until`
 # Fields
 - `mean_stay`: the average length of the stay once it is the `child` of a
   [`Branching`](@ref), whose births then come at the rate
-  `mean(offspring) / mean_stay`, and `nothing` before.
+  `mean(offspring) / mean_stay`, and `nothing` before, or while a parameter of
+  the course has a prior.
 
 # See also
 - [`during`](@ref): the constructor.
@@ -126,8 +127,11 @@ _child_in(child, offspring, course) = child
 function _child_in(
         ::During{from, until}, offspring, course
     ) where {from, until}
-    offspring isa Distributions.Poisson || _throw_not_poisson(offspring)
+    free_leaf(offspring) isa Distributions.Poisson ||
+        _throw_not_poisson(offspring)
     stay = _stay_in(course, during(from; until))
+    # With priors in the course there is an average stay once they are drawn.
+    has_uncertain(course) && return During{from, until}(nothing)
     return During{from, until}(_mean_stay(_tree_leaves(course), stay.within))
 end
 # The steps of `course` that a stay is, or an error that says why it is none.
@@ -295,7 +299,14 @@ end
 # The two times that a stay is read from, among a parent's course times.
 _parent_events(child::During, course) = _stay_ends(course, child)
 _instantiate_at(d::During, covs::NamedTuple) =
-    _Stay(get(covs, :from, 0.0), covs.until, d.mean_stay)
+    _Stay(get(covs, :from, 0.0), covs.until, _known_stay(d.mean_stay))
+_known_stay(average) = average
+@noinline _known_stay(::Nothing) = throw(
+    ArgumentError(
+        "a parameter of the course has a prior, so the average stay of a " *
+            "`during` child is not known; give the parameter a value first"
+    )
+)
 
 # One parent's stay, from its birth, as the law of the time of a potential
 # child: of density `1 / mean_stay` while it lasts. A stay not seen to end has

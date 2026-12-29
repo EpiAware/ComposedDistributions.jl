@@ -98,6 +98,20 @@ end
     # Uniform over 0 to 400, and not close to 200 as with a share for each.
     @test std(born) ≈ 400 / sqrt(12) rtol = 0.1
 
+    # A stay whose length is not known, with births at a rate that is.
+    person = sequential(
+        :infectious => Dirac(1.0), :recovered => exact(Uniform(1.0, 9.0))
+    )
+    lasting = branching(
+        uncertain(Poisson(1.0); lambda = Uniform(200.0, 201.0)), person,
+        during(:infectious)
+    )
+    t = seen(lasting, 1; max_generations = 1)
+    stay = first(t.individuals).course.recovered
+    @test maximum(c.time for c in t.children) - 1 ≈ stay rtol = 0.05
+    @test length(t.children) ≈ 200 rtol = 0.25
+    @test_throws "prior" logpdf(lasting, t)
+
     # A tie across the course and the child.
     tied = shared(:m, exact(wide))
     both = branching(Dirac(2), tied, tied)
