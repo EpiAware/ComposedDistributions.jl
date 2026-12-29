@@ -483,8 +483,8 @@ event_names(stay)
 Base.@constprop :aggressive function resolve(
         outcomes::Pair...; share = nothing, covariate::Symbol = :time
     )
-    # `map`, not `Tuple(gen)`, to keep the outcomes off the `collect_to!` `Array`
-    # temporary that Enzyme cannot type-analyse.
+    # `map`, not `Tuple(gen)`, which makes an `Array` that Enzyme cannot
+    # type-analyse.
     names = map(first, outcomes)
     all(n -> n isa Symbol, names) ||
         throw(ArgumentError("each outcome of `resolve` is named by a Symbol"))
@@ -624,7 +624,7 @@ end
 
 # `Beta(a, b)` for one of two outcomes is a `Dirichlet` for both.
 function _split_prior(names, share::Tuple)
-    k = findfirst(p -> p isa Distribution, share)
+    k = something(findfirst(p -> p isa Distribution, share))
     length(names) == 2 && share[k] isa Distributions.Beta &&
         share[3 - k] === nothing || throw(
         ArgumentError(

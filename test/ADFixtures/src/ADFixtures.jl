@@ -1465,7 +1465,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         :onset_admit => Gamma(θ[1], θ[2]),
         :stay => resolve(
             :home => Gamma(2.0, θ[3]),
-            :worse => sequential(:icu => Gamma(θ[5], 1.0), :out => Gamma(3.0, θ[6]));
+            :worse => sequential(
+                :icu => Gamma(θ[5], 1.0), :out => Gamma(3.0, θ[6])
+            );
             share = (home = 1 - θ[4], worse = θ[4])
         )
     )
@@ -1715,7 +1717,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, data) -> begin
             node = resolve(
                 :death => Gamma(θ[1], 3.0), :recover => no_event();
-                share = (; death = age -> 1 / (1 + exp(-(θ[2] + θ[3] * (age - 60) / 20)))), covariate = :age
+                share = (;
+                    death = age -> 1 /
+                        (1 + exp(-(θ[2] + θ[3] * (age - 60) / 20))),
+                ), covariate = :age
             )
             sum(data) do (r, a)
                 logpdf(instantiate(node; age = a), r)
@@ -2270,7 +2275,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Expectation kernels of a split with several endpoints",
         θ -> expected(
             resolve(
-                :admitted => parallel(:ward => Gamma(θ[1], θ[2]), :test => Gamma(2.0)),
+                :admitted => parallel(
+                    :ward => Gamma(θ[1], θ[2]), :test => Gamma(2.0)
+                ),
                 :discharge => LogNormal(1.0, 0.5);
                 share = (admitted = θ[3], discharge = 1 - θ[3])
             )

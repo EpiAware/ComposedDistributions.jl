@@ -188,9 +188,9 @@ end
 # Sequential branch, so a table can also express the nested chain a NamedTuple
 # encodes with a vector value. An optional `compete`/`share` column pair folds
 # the rows sharing a non-zero `compete` group id into one `Resolve` node, so the
-# table can also express a one_of-outcome set. The generic method accepts any Tables.jl source (a
-# column table is also matched by the NamedTuple method, which delegates here);
-# the `_compose_table` worker does the shared build.
+# table can also express a one_of-outcome set. The generic method accepts any
+# Tables.jl source (a column table is also matched by the NamedTuple method,
+# which delegates here); the `_compose_table` worker does the shared build.
 function compose(table)
     Tables.istable(table) && return _compose_table(table)
     throw(
@@ -266,8 +266,8 @@ function _compose_table(table)
             "every `dist` entry must be a distribution-like leaf"
         )
     )
-    # A `share` column only makes sense alongside `compete`, which marks the rows
-    # the probabilities apply to; reject it alone rather than silently ignoring.
+    # A `share` column needs a `compete` one, which marks the rows it applies
+    # to.
     (:share in names && !(:compete in names)) &&
         throw(
         ArgumentError(
@@ -294,7 +294,8 @@ function _compose_table(table)
 end
 
 # Fold the rows sharing a non-zero `compete` group id into one `Resolve` node;
-# rows with a zero/`missing` `compete` id stay ordinary leaf branches (or, with a `chain` column, fold into
+# rows with a zero/`missing` `compete` id stay ordinary leaf branches (or, with
+# a `chain` column, fold into
 # Sequential branches by chain id). Branches appear in first-seen order — the
 # row order of each group's first member — so the Parallel reads down the table,
 # named by that first row, mirroring `_compose_table_chained`.
