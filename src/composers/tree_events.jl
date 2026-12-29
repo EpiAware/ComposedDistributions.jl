@@ -86,7 +86,14 @@ end
 
 # A one_of node on its own has no step to name its origin; nested, its outcomes
 # anchor at the parent event (see `_walk_edge!` below).
-_flat_event_names(c::AbstractOneOf) = (:origin, component_names(c)...)
+_flat_event_names(c::AbstractOneOf) = _event_names_of(typeof(c))
+_root_origin_name(::Type{<:AbstractOneOf}) = nothing
+function _walk_targets!(
+        names, ::Type{T}, origin::Symbol, counter
+    ) where {T <: AbstractOneOf}
+    _walk_edge!(names, origin, T, origin, counter)
+    return nothing
+end
 
 # The names that two events of a tree share, which a record cannot tell apart.
 function _repeated_events(names)

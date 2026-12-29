@@ -72,6 +72,7 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
     function Branching(
             offspring::O, course::C, child::K, seeds::S
         ) where {O, C, K, S}
+        _check_course(course)
         events = _ParentEvents(
             (
                 course = _parent_events(course, course),
@@ -80,6 +81,20 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
         )
         return new{O, C, K, S}(offspring, course, child, seeds, events)
     end
+end
+# The events of an individual are followed one step at a time, and an outcome
+# that is a chain would be several.
+_check_course(d::Union{Sequential, Parallel}) =
+    foreach(_check_course, d.components)
+_check_course(d) = nothing
+function _check_course(d::AbstractOneOf)
+    _is_nonterminal(d) || return nothing
+    throw(
+        ArgumentError(
+            "a `course` of `branching` cannot have a `resolve` or `compete` " *
+                "step whose outcome is a chain or another tree"
+        )
+    )
 end
 map_params(g::G, b::Branching) where {G} = Branching(
     map_params(g, b.offspring), _map_law(g, b.course), map_params(g, b.child),

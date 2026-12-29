@@ -268,7 +268,7 @@ function _anchored_rand!(vals, walk, rng, d::Sequential, t0)
     return t
 end
 function _anchored_rand!(vals, walk, rng, c::AbstractOneOf, t0)
-    _is_nonterminal(c) && _throw_nonterminal_nesting(c)
+    _is_nonterminal(c) && _throw_anchored_tree(c)
     rec = _one_of_draw(rng, c, t0, walk)
     push!(vals, rec)
     foreach(v -> _next_event!(walk, _offset(t0, v)), values(rec))

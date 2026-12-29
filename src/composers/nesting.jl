@@ -247,28 +247,29 @@ _is_composer_outcome(::Any) = false
 # (collapsible) terminal node.
 _is_nonterminal(c::AbstractOneOf) = any(_is_composer_outcome, c.delays)
 
-# A non-terminal one_of node (a `Resolve`/`Compete` whose outcomes are subtrees)
-# spans multiple event slots, but the flat value path a `Sequential`/`Parallel`
-# child walks (`child_nleaves`/`child_logpdf`/`child_rand!`) treats a one_of
-# child as a single scalar slot (its marginal time-to-resolution). A
-# non-terminal node has no scalar marginal, so the flat `rand`/`logpdf` of a
-# tree nesting one would otherwise fail deep inside the mixture collapse with a
-# cryptic `as_mixture` error. Composition itself stays permissive: a
-# non-terminal one_of nests fine for the structural verbs
-# (`update`/`prune`/`tie`/`splice`, which walk the tree by name and never touch
-# the flat value vector), so the clear error lives at the flat value boundary
-# rather than at construction.
-@noinline function _throw_nonterminal_nesting(c)
+# Drawing and scoring a one_of node by its events takes outcomes that are single
+# delays and, in a `Resolve`, chains of them. Any other tree still nests, for
+# the verbs that only edit the structure.
+_check_outcomes(c::AbstractOneOf) = _is_ending(c) || _throw_outcomes(c)
+@noinline function _throw_outcomes(c::Resolve)
+    k = findfirst(!_is_outcome_run, collect(c.delays))
     throw(
         ArgumentError(
-            "a non-terminal one_of node (a $(nameof(typeof(c))) whose " *
-                "outcomes are subtrees) cannot be scored or sampled while " *
-                "nested inside a Sequential/Parallel: the flat value path " *
-                "(rand/logpdf) treats a nested one_of as one scalar slot, " *
-                "its time-to-resolution, but a subtree-outcome node has no " *
-                "scalar marginal. Keep the subtree-outcome one_of at the top " *
-                "level, or give its outcomes leaf delays. Structural edits " *
-                "(update/prune/tie/splice) do work on such a nested node."
+            "outcome $(repr(component_names(c)[k])) of this `resolve` is a " *
+                "$(nameof(typeof(c.delays[k]))) node, and can only be drawn " *
+                "or scored as a delay or a chain of delays; give each of its " *
+                "paths as an outcome of its own"
+        )
+    )
+end
+@noinline function _throw_outcomes(c::Compete)
+    k = findfirst(_is_composer_outcome, collect(c.delays))
+    throw(
+        ArgumentError(
+            "outcome $(repr(component_names(c)[k])) of this `compete` is a " *
+                "$(nameof(typeof(c.delays[k]))) node, and can only be drawn " *
+                "or scored as a single delay; give the total of a chain with " *
+                "`convolved`, or use `resolve` for outcomes that are chains"
         )
     )
 end
@@ -672,7 +673,7 @@ end
 # named event record its own `rand` returns. This matches the scalar the
 # flat scorer's `child_logpdf(::UnivariateDistribution)` reads from that slot.
 function child_rand!(out, offset, rng::AbstractRNG, c::AbstractOneOf)
-    _is_nonterminal(c) && _throw_nonterminal_nesting(c)
+    _is_nonterminal(c) && _nonterminal_marginal_error("draw as a number")
     out[offset + 1] = _one_of_marginal_rand(rng, c)
     return nothing
 end

@@ -464,6 +464,10 @@ With more, give every outcome as a bare delay and pass a `Dirichlet` prior as
 `branch_probs`.
 The node's own probabilities are then the means of the prior.
 
+An outcome can also be a chain of delays, such as a stay on a ward that goes on to intensive care.
+A record then has a time for each event of the chain (see [`event_names`](@ref)), and `logpdf` scores those that were seen.
+Such a node has no single time, so it has no `mean` or `cdf`; `outcome_time(node, name)` gives the time to the end of one outcome.
+
 A branch probability may be a function of a covariate, such as
 `age -> 1 / (1 + exp(-(age - 60) / 10))`.
 The node then depends on the `covariate` keyword's value: [`instantiate`](@ref)
@@ -526,6 +530,19 @@ mean(node)
 # output
 
 2.55
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+# One in five go on to intensive care.
+stay = resolve(:home => (Gamma(2.0, 2.5), 0.8),
+    :worse => sequential(:icu => Gamma(2.0, 1.0), :discharge => Gamma(3.0, 2.0)))
+event_names(stay)
+
+# output
+
+(:origin, :home, :icu, :discharge)
 ```
 
 ```jldoctest
@@ -989,22 +1006,15 @@ function _no_event_marginal_error(what::AbstractString)
     )
 end
 
-# A non-terminal (composer-outcome) one_of node is multivariate: an outcome's
-# subtree spans several event slots, so there is no single marginal
-# time-to-resolution and no scalar `logpdf` / `mean` / `as_mixture`. It is
-# scored only through the event-vector path (its outcome subtree's slice), so
-# the scalar methods error with a clear message pointing at the event-vector /
-# NamedTuple path. Defined after `as_mixture` so the `@doc` block above
-# `as_mixture` attaches to it (an intervening function definition would steal
-# the docstring and leave `as_mixture` undocumented, an Aqua failure).
-function _nonterminal_marginal_error(what::AbstractString)
+# A node with an outcome that is itself a tree has several times, so it has no
+# scalar `logpdf`, `mean` or `as_mixture`.
+@noinline function _nonterminal_marginal_error(what::AbstractString)
     throw(
         ArgumentError(
-            "a non-terminal Resolve node (an outcome whose payload is a " *
-                "composer subtree) is multivariate and has no scalar " *
-                "`$(what)`; score it through the event-vector path (nest it " *
-                "in a `compose(...)` tree and pass the outcome subtree's " *
-                "event slots, or use `event_names` / NamedTuple I/O)"
+            "an outcome of this node is a chain or another tree, so the " *
+                "node has no single time and no `$(what)`; draw or score it " *
+                "as a record of its events (see `event_names`), or take one " *
+                "outcome's time with `outcome_time`"
         )
     )
 end
@@ -1270,8 +1280,12 @@ function _rand_outcome(rng::AbstractRNG, c::Resolve)
     # A no-event win yields `missing` (no event time recorded); a real outcome
     # draws its own delay.
     _is_no_event(c.delays[i]) && return names[i], missing
-    return names[i], rand(rng, c.delays[i])
+    return names[i], _total_time(rand(rng, c.delays[i]))
 end
+
+# The time to the end of an outcome that is a chain, from its steps.
+_total_time(t) = t
+_total_time(steps::NamedTuple) = sum(values(steps))
 
 _rand_outcome(c::Resolve) = _rand_outcome(default_rng(), c)
 
@@ -1287,12 +1301,9 @@ _rand_outcome(c::Resolve) = _rand_outcome(default_rng(), c)
 # origin slot (anchored at zero) then one slot per outcome, with the fired
 # outcome's time present and the others `missing`. This is the same
 # self-describing record the in-tree path produces, so a standalone draw
-# identifies which outcome won and round-trips through `logpdf(c, rand(c))`. A
-# non-terminal node (a composer-valued outcome) has no standalone record layout
-# (its subtree spans several event slots, addressable only once nested), so it
-# errors with the same guidance the scalar marginal methods give.
+# identifies which outcome won and round-trips through `logpdf(c, rand(c))`.
 function _one_of_event_record(rng::AbstractRNG, c::AbstractOneOf)
-    _is_nonterminal(c) && _nonterminal_marginal_error("rand")
+    _is_nonterminal(c) && return _chain_outcome_record(rng, c)
     name, time = _rand_outcome(rng, c)
     T = float(_one_of_record_eltype(c))
     out = Vector{Union{Missing, T}}(missing, _event_child_nleaves(c) + 1)
@@ -1308,6 +1319,28 @@ function _one_of_event_record(rng::AbstractRNG, c::AbstractOneOf)
     return NamedTuple{names, NTuple{N, Union{Missing, T}}}(
         ntuple(i -> out[i], Val(N))
     )
+end
+
+# The same when an outcome is a chain, whose steps each have an event.
+function _chain_outcome_record(rng::AbstractRNG, c::AbstractOneOf)
+    _check_outcomes(c)
+    _check_branch_probs_resolved(c)
+    names = _flat_event_names(c)
+    T = float(_one_of_record_eltype(c))
+    times = Vector{Union{Missing, T}}(missing, length(names))
+    times[1] = t = zero(T)
+    i = _sample_branch(rng, c.branch_probs)
+    d = c.delays[i]
+    steps = d isa Sequential ? d.components : (d,)
+    for (k, step) in zip(_outcome_blocks(typeof(c))[i], steps)
+        took = _is_no_event(step) ? missing : rand(rng, step)
+        # The steps after one that does not happen do not either.
+        took === missing && break
+        t += took
+        times[k + 1] = t
+    end
+    N = length(names)
+    return NamedTuple{names, NTuple{N, Union{Missing, T}}}(Tuple(times))
 end
 
 # The promoted float element type of a terminal one_of node's sampled event
@@ -1453,10 +1486,14 @@ function logpdf(c::Resolve, x::NamedTuple)
     Tables.istable(x) && return _one_of_columns_logpdf(c, x)
     haskey(x, :count) && return _counted_logpdf(c, x)
     _has_open_field(typeof(x)) && return _settled_logpdf(c, x)
-    _is_nonterminal(c) && _nonterminal_marginal_error("logpdf")
     enames = _flat_event_names(c)
-    _uses_event_windows(Val(enames), typeof(x)) &&
+    windows = _uses_event_windows(Val(enames), typeof(x))
+    if _is_nonterminal(c)
+        _check_outcomes(c)
+        windows || _check_event_fields(enames, x)
         return _one_of_event_logpdf(c, x)
+    end
+    windows && return _one_of_event_logpdf(c, x)
     obs_i = _recorded_outcome(c, enames, x)
     T = _score_type(typeof(x))
     times = _event_times(T, Val(enames), x)
