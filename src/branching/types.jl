@@ -81,6 +81,12 @@ struct Branching{O, C, K, S} <: Distribution{BranchingTree, Continuous}
         return new{O, C, K, S}(offspring, course, child, seeds, events)
     end
 end
+map_params(g::G, b::Branching) where {G} = Branching(
+    map_params(g, b.offspring), _map_law(g, b.course), map_params(g, b.child),
+    _map_law(g, b.seeds)
+)
+_map_law(g::G, law::Distribution) where {G} = map_params(g, law)
+_map_law(g, other) = other
 
 const _Offspring = Distributions.DiscreteUnivariateDistribution
 
@@ -123,8 +129,6 @@ it, plus the chance that it never happens.
 It does so for one such event of a course that is a single delay, or a chain
 whose earlier steps were seen; two such events, an event after a step not seen,
 a race or split as the course, or an average inside another, are errors.
-A compiled ReverseDiff tape keeps the points of that average, so with one its
-gradient is right only near where the tape was recorded.
 Any other covariate is an error.
 
 Ancestors (individuals with no parent) arrive by `seeds`: one at time 0 by
