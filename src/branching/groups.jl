@@ -17,6 +17,7 @@ A [`Branching`](@ref) whose individuals are in groups, built with
   are spread over the groups (rows), as expected numbers or as shares.
 - `start`: the chance that an ancestor is in each group.
 - `sizes`: how many can be born into each group, or `nothing` for no limit.
+- `alike`: whether the course, and the child, is one law for every group.
 
 # See also
 - [`branching`](@ref): the constructor.
@@ -31,6 +32,8 @@ struct GroupedBranching{L <: Branching, K, P, S} <:
     start::Vector{P}
     "How many can be born into each group, or `nothing`."
     sizes::S
+    "Whether the course, and the child, is one law for every group."
+    alike::@NamedTuple{course::Bool, child::Bool}
 end
 
 # The offspring, course and child of `branching` are each for every group, or a
@@ -51,11 +54,13 @@ function _grouped_branching(
         return Branching(count, _as_leaf(own), _as_leaf(birth), ancestors)
     end
     grouped = GroupedBranching(
-        _of_one_type(laws), K, _check_start(start, n), _check_sizes(sizes, n)
+        _of_one_type(laws), K, _check_start(start, n), _check_sizes(sizes, n),
+        (course = !_is_for_each(course), child = !_is_for_each(child))
     )
     return _with_moves(grouped, offspring, moves)
 end
 _for_each_group(law, n, name) = fill(law, n)
+_is_for_each(laws) = laws isa Union{AbstractVector, Tuple}
 function _for_each_group(laws::Union{AbstractVector, Tuple}, n, name)
     length(laws) == n || throw(
         ArgumentError(

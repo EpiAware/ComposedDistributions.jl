@@ -663,6 +663,15 @@ parameter, rather than failing deep inside the draw with a confusing
 See also: [`Uncertain`](@ref), [`update`](@ref), [`no_prior`](@ref)
 """
 function Base.rand(rng::AbstractRNG, d::Uncertain)
+    _check_priors_chosen(d)
+    return rand(
+        rng, _uncertain_leaf(
+            d.template,
+            map(spec -> rand(rng, spec), d.specs)
+        )
+    )
+end
+function _check_priors_chosen(d::Uncertain)
     unresolved = Tuple(k for (k, v) in pairs(d.specs) if v isa NoPrior)
     isempty(unresolved) || throw(
         ArgumentError(
@@ -674,12 +683,7 @@ function Base.rand(rng::AbstractRNG, d::Uncertain)
                 "before drawing, or collapse first with update(tree, params)"
         )
     )
-    return rand(
-        rng, _uncertain_leaf(
-            d.template,
-            map(spec -> rand(rng, spec), d.specs)
-        )
-    )
+    return nothing
 end
 
 # Rebuild the concrete leaf implied by drawn scalar parameter values: the

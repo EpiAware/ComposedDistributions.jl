@@ -1493,8 +1493,12 @@ end
 
 function Base.show(io::IO, c::Resolve)
     names = component_names(c)
-    parts = ["$(names[k])@$(c.branch_probs[k])" for k in 1:_n_branches(c)]
-    print(io, "Resolve(", join(parts, " | "), ")")
+    known = c.branch_prob_prior === nothing
+    parts = map(1:_n_branches(c)) do k
+        return known ? "$(names[k])@$(c.branch_probs[k])" : "$(names[k])"
+    end
+    prior = known ? "" : "; p ~ $(_prior_label(c))"
+    print(io, "Resolve(", join(parts, " | "), prior, ")")
     return nothing
 end
 

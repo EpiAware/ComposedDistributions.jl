@@ -9,7 +9,19 @@
 # Header label for a composer node (its type plus a count).
 _node_header(d::Sequential) = "Sequential ($(length(d.components)) steps)"
 _node_header(d::Parallel) = "Parallel ($(length(d.components)) branches)"
-_node_header(c::Resolve) = "Resolve ($(_n_branches(c)) outcomes)"
+function _node_header(c::Resolve)
+    prior = c.branch_prob_prior
+    shown = prior === nothing ? "" : ", p ~ $(_prior_label(c))"
+    return "Resolve ($(_n_branches(c)) outcomes$shown)"
+end
+# The prior of a `Resolve`'s probabilities, with two outcomes that of the first.
+function _prior_label(c::Resolve)
+    prior = c.branch_prob_prior
+    prior isa Distributions.Dirichlet || return repr(prior)
+    weights = Tuple(prior.alpha)
+    length(weights) == 2 && return "Beta($(join(weights, ", ")))"
+    return "Dirichlet([$(join(weights, ", "))])"
+end
 function _node_header(c::Compete)
     return "Compete ($(_n_branches(c)) racing outcomes)"
 end
@@ -36,9 +48,12 @@ function _named_children(d::AbstractComposedDistribution)
 end
 
 function _named_children(c::Resolve)
-    names = component_names(c)
+    names, known = component_names(c), c.branch_prob_prior === nothing
     return ntuple(length(names)) do i
-        (names[i], c.delays[i], "p = $(c.branch_probs[i])")
+        p = known ? "p = $(c.branch_probs[i])" :
+            i == 1 && length(names) == 2 ? "p" :
+            length(names) == 2 ? "1 - p" : "p[$i]"
+        (names[i], c.delays[i], p)
     end
 end
 # A racing-hazard node has no per-outcome branch probability (it is derived), so
