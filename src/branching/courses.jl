@@ -19,7 +19,8 @@ _any_real(x::NamedTuple) = any(v -> v isa Real, values(x))
 # The time of a slot: that of the last event of the outcome that happened, and
 # `Inf` for a chain that has not ended.
 _slot_end(step, t::Real) = t
-_slot_end(step, t::NamedTuple) = _has_ended(step, t) ? _occurred(values(t)) : Inf
+_slot_end(step, t::NamedTuple) =
+    _has_ended(step, t) ? _occurred(values(t)) : Inf
 function _course_times(law, draw::NamedTuple)
     return map(_slot_time, draw)
 end

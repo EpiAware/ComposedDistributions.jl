@@ -1,5 +1,5 @@
-# A course with an outcome that is a chain, as a stay on a ward that may go on to
-# intensive care.
+# A course with an outcome that is a chain, as a stay on a ward that may go on
+# to intensive care.
 
 @testsnippet ChainCourses begin
     using ComposedDistributions, Distributions, Random

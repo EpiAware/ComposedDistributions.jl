@@ -583,7 +583,8 @@ function _finish_slot(rng, c::AbstractOneOf, v, h)
     return _settle(NamedTuple{names}(times))
 end
 _is_part_way(step, v) = false
-_is_part_way(c::AbstractOneOf, v::NamedTuple) = _any_real(v) && !_has_ended(c, v)
+_is_part_way(c::AbstractOneOf, v::NamedTuple) =
+    _any_real(v) && !_has_ended(c, v)
 
 function _draw_child_beyond(rng, c, h)
     h <= 0 && return _draw_child(rng, c)
