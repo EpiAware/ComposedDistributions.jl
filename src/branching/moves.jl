@@ -46,7 +46,10 @@ _with_moves(
 # A law keeps its mean wherever its individual goes, so each column adds up to
 # it.
 function _with_moves(b, offspring::_Offspring, Q::AbstractMatrix{<:Real})
-    K = b.groups .* (mean(offspring) ./ sum(b.groups; dims = 1))
+    scale = [mean(offspring) / sum(column) for column in eachcol(b.groups)]
+    # Not a broadcast, which gives an array of ReverseDiff's own.
+    n = length(scale)
+    K = [b.groups[i, j] * scale[j] for i in 1:n, j in 1:n]
     grouped = GroupedBranching(b.laws, K, b.start)
     return _with_moves(grouped, _Always(offspring), Q)
 end
