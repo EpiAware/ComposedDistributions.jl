@@ -294,6 +294,10 @@ function _event_times_after(g, from::Real)
         )
     )
 end
+# Called with the points of an average and where what reads the event starts and
+# ends, from the event. A compiled ReverseDiff tape keeps the points, so its
+# extension checks on each replay that they still serve.
+_watch_points(::Type, after, offsets) = nothing
 # The breaks past `from`, by the quantiles of what is left of the law there.
 @noinline function _event_breaks_after(g, from::Float64)
     plain = _plain(g)

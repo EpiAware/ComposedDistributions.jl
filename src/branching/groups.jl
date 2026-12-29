@@ -67,7 +67,9 @@ end
 function _of_one_type(laws)
     isconcretetype(eltype(laws)) && return laws
     T = mapreduce(law -> _score_type(typeof(law)), promote_type, laws)
-    alike = map(law -> _with_numbers(T, law), laws)
+    # A sum and not a conversion, which a ReverseDiff tape would not replay.
+    as(x) = x isa Integer ? x : zero(T) + x
+    alike = map(law -> map_params(as, law), laws)
     isconcretetype(eltype(alike)) || throw(
         ArgumentError(
             "the groups of `branching` need laws of one type. Give the same " *
@@ -76,14 +78,6 @@ function _of_one_type(laws)
         )
     )
     return alike
-end
-# A sum and not a conversion, which a ReverseDiff tape would not replay.
-function _with_numbers(::Type{T}, law::Branching) where {T}
-    as(d) = d === nothing ? d :
-        map_params(x -> x isa Integer ? x : zero(T) + x, d)
-    return Branching(
-        as(law.offspring), as(law.course), as(law.child), law.seeds
-    )
 end
 function branching(
         offspring::Function, child; groups, start = 1, seeds = nothing

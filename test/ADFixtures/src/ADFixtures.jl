@@ -611,6 +611,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, tree) -> logpdf(early_law(θ), tree), [1.5, 0.5, 0.2, 1.5],
         (Constant(early_tree),)
     )
+    # The same with no fitted number in the function of the onset.
+    _push!(
+        "Branching birth before an unseen fitted onset logpdf",
+        (θ, tree) -> logpdf(
+            branching(
+                Poisson(θ[3]), LogNormal(θ[1], θ[2]),
+                compete(
+                    :birth => varying(
+                        onset -> Gamma(0.2, 1.5) + (onset - 3.0);
+                        covariate = :parent_course, reference = Dirac(Inf)
+                    ),
+                    :stop => Exponential(9.0)
+                )
+            ), tree
+        ), [1.5, 0.5, 1.0], (Constant(early_tree),)
+    )
 
     # A finished outbreak where only infections are seen, and one whose second
     # generation was not followed for contacts, with delays that reach each
@@ -2150,10 +2166,11 @@ function replay_points()
             [1.0, 0.8, 0.7, 2.0, 2.2, 0.9, 1.0, 0.5],
             [2.0, 0.3, 3.0, 0.4, 1.0, 0.6, 2.5, 0.05],
         ],
-        # The onset is not far out in its tail, and the birth's density is
-        # infinite at its start at each point, as it is where a tape is made.
+        # The function of the onset holds fitted numbers, so a tape is good for
+        # onsets like the one it was recorded with. Others are an error, which
+        # "averages over an event not seen" tests.
         "Branching birth before an unseen onset logpdf" => [
-            [1.9, 0.9, 0.6, 1.9], [3.0, 0.5, 0.2, 1.5], [1.5, 0.2, 0.7, 1.2],
+            [1.55, 0.5, 0.6, 1.9], [1.5, 0.48, 0.3, 1.2],
         ],
         "Moments of truncated and censored steps" => [
             [-1.0, 0.1, 0.5], [1.5, 1.2, 4.0], [0.0, 0.8, 1.0],
