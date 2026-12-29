@@ -281,24 +281,42 @@ grouped = lower(by_age, Expectation)
 by_group = grouped.birth(ones(2, 30); add = grouped.seeds(30))
 sum(by_group; dims = 2)
 
-# Cases can also move, such as between places.
-# `moves` holds the rate of moving to each group (rows) from each (columns), and
-# a case infects as the group it is in at the time does.
+# Groups can have names in place of the rows and columns of a matrix.
+# Cases can also move between them, and a case infects as the group it is in at
+# the time does.
+# Here `moves` holds the rate of leaving each place for another.
 
 travelling = branching(
     Poisson, Gamma(4.0, 1.25), Gamma(2.0, 2.5);
-    groups = mixing, moves = [-0.1 0.05; 0.1 -0.05]
+    groups = (
+        city = (city = 1.0, village = 0.4),
+        village = (city = 0.3, village = 0.7),
+    ), moves = (city = (village = 0.1,), village = (city = 0.05,))
 )
 journeys = rand(
     Xoshiro(8), travelling; max_time = 30.0, observed = :births
 )
 [c.moves for c in journeys.individuals][1:3]
 
-# The columns of `mixing` have different totals, so how many a case infects
+# A case infects more in the city than in the village, so how many it infects
 # depends on where it goes later.
 # A record of the infections alone needs no more than was seen.
 
 logpdf(travelling, journeys)
+
+# The same law holds a loop, such as a patient who can go back to a place.
+# Each stay is a case with one child, the next stay, and nobody comes after
+# `home` or `died`.
+
+stays = branching(
+    Bernoulli, (ward = Gamma(2.0, 3.0), icu = Gamma(3.0, 2.0));
+    groups = (
+        ward = (icu = 0.2, home = 0.7, died = 0.1),
+        icu = (ward = 0.9, died = 0.1),
+    ), start = :ward
+)
+patient = rand(Xoshiro(6), stays)
+[(stay.group, stay.birth_time) for stay in patient.individuals]
 
 # ## Groups that run out
 #

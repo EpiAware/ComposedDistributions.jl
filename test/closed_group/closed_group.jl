@@ -20,12 +20,15 @@
     function walk(d, x)
         names = (:susceptible, :birth, component_names(d.course)...)
         laws = d.course.components
+        outs, ways = keys(d.exits), values(d.exits)
         n, T = length(x.start), x.obs_time
-        st = [findfirst(==(s.state), names) - 1 for s in x.start]
+        code(s) = s in outs ? -findfirst(==(s), outs) :
+            findfirst(==(s), names) - 1
+        st = [code(s.state) for s in x.start]
         gr = [s.group for s in x.start]
         began = zeros(n)
-        H(u) = u > 0 ? -logccdf(d.pair, u) : 0.0
-        h(u) = exp(logpdf(d.pair, u) - logccdf(d.pair, u))
+        H(u, law = d.pair) = u > 0 ? -logccdf(law, u) : 0.0
+        h(u, law = d.pair) = exp(logpdf(law, u) - logccdf(law, u))
         # The date factor, and the stretches from `a` to `b` between breaks.
         cuts = d.by_date === nothing ? Float64[] : d.by_date.breaks
         f(t) = d.by_date === nothing ? 1.0 :
@@ -39,6 +42,9 @@
             for i in 1:n
                 r -= d.moves[gr[i], gr[i]] * (b - a)
                 st[i] == 0 || continue
+                for e in ways
+                    r += H(b - began[i], e) - H(a - began[i], e)
+                end
                 for j in 1:n
                     g = d.groups[gr[i], gr[j]]
                     (j != i && st[j] == d.passing && g > 0) || continue
@@ -57,6 +63,12 @@
             if e.event == :moved
                 L += log(d.moves[e.group, gr[i]])
                 gr[i] = e.group
+                continue
+            end
+            if e.event in outs
+                k = findfirst(==(e.event), outs)
+                L += log(h(now - began[i], ways[k]))
+                st[i] = -k
                 continue
             end
             if st[i] == 0
@@ -87,10 +99,15 @@
         :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
         :waned => Gamma(2.0, 0.8)
     )
-    law(a = 2.0, θ = 2.0, mv = 0.2; by_date = nothing) = closed_group(
+    law(a = 2.0, θ = 2.0, mv = 0.2; by_date = nothing, exits = ()) =
+        closed_group(
         Gamma(a, θ), course, during(:infectious); returns = true,
-        groups = [1.0 0.3; 0.2 0.8], moves = [-mv 0.1; mv -0.1], by_date
+        groups = [1.0 0.3; 0.2 0.8], moves = [-mv 0.1; mv -0.1], by_date,
+        exits
     )
+    # Two ways out of susceptible: vaccination at a constant rate, and leaving
+    # the group after a while.
+    exits = (:vaccinated => Exponential(8.0), :left => Gamma(3.0, 2.0))
     # Contact falls to 0.4 of usual from day 2 to day 4, and to none after 5.
     by_date = (breaks = [2.0, 4.0, 5.0], multipliers = [1.0, 0.4, 1.5, 0.0])
     start = [
@@ -500,4 +517,136 @@ end
         (breaks = [1.0], multipliers = [1.0, -1.0])
     )
     @test_throws "(; breaks, multipliers)" bad([1.0, 2.0])
+end
+
+@testitem "closed_group: an exit, by hand" setup = [ClosedGroupSetup] begin
+    # One person passing it on from time 0 at a constant rate of 1 / 2, and
+    # one who can be caught, or vaccinated at a constant rate of 1 / 4.
+    forever = sequential(:recovered => Dirac(Inf))
+    d = closed_group(
+        Exponential(2.0), forever, during(:birth);
+        exits = :vaccinated => Exponential(4.0)
+    )
+    start = [(state = :birth, group = 1), (state = :susceptible, group = 1)]
+    row(event) = [(time = 3.0, id = 2, event, group = 1)]
+    @test logpdf(d, (; start, obs_time = 4.0, events = row(:vaccinated))) ≈
+        -3 * (0.5 + 0.25) + log(0.25)
+    @test logpdf(d, (; start, obs_time = 4.0, events = row(:birth))) ≈
+        -3 * (0.5 + 0.25) + log(0.5)
+    @test logpdf(d, (; start, obs_time = 4.0, events = [])) ≈
+        -4 * (0.5 + 0.25)
+    # Someone who has left by the start adds nothing.
+    gone = [(state = :birth, group = 1), (state = :vaccinated, group = 1)]
+    @test logpdf(d, (; start = gone, obs_time = 4.0, events = [])) == 0
+    # With no exits nothing changes.
+    plain = closed_group(Exponential(2.0), forever, during(:birth))
+    @test plain.exits == NamedTuple()
+end
+
+@testitem "closed_group: exits are the event by event score" setup = [
+    ClosedGroupSetup,
+] begin
+    d = law(; by_date, exits)
+    xs = [rand(Xoshiro(k), d; start, obs_time = 12.0) for k in 1:200]
+    for x in xs
+        @test logpdf(d, x) ≈ walk(d, x) atol = 1.0e-10
+        # Leaving is final: after it a person only moves.
+        for e in x.events
+            e.event in (:vaccinated, :left) || continue
+            later = filter(l -> l.id == e.id && l.time > e.time, x.events)
+            @test all(l -> l.event == :moved, later)
+        end
+    end
+    @test any(x -> any(e -> e.event == :vaccinated, x.events), xs)
+    @test any(x -> any(e -> e.event == :left, x.events), xs)
+    # Someone whose immunity waned and who then left, on a clock from when
+    # it waned.
+    waned_then_left(x) = any(x.events) do e
+        e.event in (:vaccinated, :left) &&
+            any(w -> w.id == e.id && w.event == :waned, x.events)
+    end
+    @test any(waned_then_left, xs)
+    # Draws from one law, weighted by the ratio of the scores of a law with
+    # other exits, average to one.
+    other = (:vaccinated => Exponential(6.0), :left => Gamma(2.5, 2.5))
+    d1 = law(; by_date, exits = other)
+    w = map(1:4000) do k
+        x = rand(Xoshiro(k), d; start, obs_time = 12.0)
+        exp(logpdf(d1, x) - logpdf(d, x))
+    end
+    @test abs(mean(w) - 1) < 4 * std(w) / sqrt(length(w))
+end
+
+@testitem "closed_group: an exit law with an end" setup = [
+    ClosedGroupSetup,
+] begin
+    # Everyone susceptible has left by 3, unless caught first.
+    forever = sequential(:recovered => Dirac(Inf))
+    d = closed_group(
+        Exponential(2.0), forever, during(:birth);
+        exits = :vaccinated => Uniform(0.0, 3.0)
+    )
+    start = [(state = :birth, group = 1), (state = :susceptible, group = 1)]
+    @test logpdf(d, (; start, obs_time = 4.0, events = [])) == -Inf
+    @test logpdf(d, (; start, obs_time = 2.0, events = [])) ≈
+        -2 * 0.5 + log(1 / 3)
+    for k in 1:20
+        x = rand(Xoshiro(k), d; start, obs_time = 4.0)
+        @test length(x.events) == 1 && x.events[1].time <= 3.0
+        @test isfinite(logpdf(d, x))
+    end
+end
+
+@testitem "closed_group: gradients through exits" setup = [
+    ClosedGroupSetup,
+] begin
+    using ForwardDiff
+    x = rand(Xoshiro(3), law(; exits); start, obs_time = 12.0)
+    @test any(e -> e.event in (:vaccinated, :left), x.events)
+    f(θ) = logpdf(
+        law(;
+            exits = (
+                :vaccinated => Exponential(θ[1]), :left => Gamma(θ[2], θ[3]),
+            )
+        ), x
+    )
+    θ = [8.0, 3.0, 2.0]
+    g = ForwardDiff.gradient(f, θ)
+    fd = map(1:3) do k
+        e = zeros(3)
+        e[k] = 1.0e-6
+        (f(θ + e) - f(θ - e)) / 2.0e-6
+    end
+    @test g ≈ fd rtol = 1.0e-5
+    # map_params reaches the exits.
+    twice = ComposedDistributions.map_params(x -> 2x, law(; exits))
+    @test twice.exits.vaccinated == Exponential(16.0)
+    @test twice.exits.left == Gamma(6.0, 4.0)
+end
+
+@testitem "closed_group: exits, clear errors" setup = [ClosedGroupSetup] begin
+    bad(exits) = closed_group(Gamma(), course, during(:infectious); exits)
+    for name in (:birth, :infectious, :waned, :moved, :susceptible)
+        @test_throws "already the name" bad((name => Exponential(),))
+    end
+    @test_throws "its own name" bad(
+        (:vaccinated => Exponential(), :vaccinated => Gamma())
+    )
+    @test_throws "`event => law` pairs" bad((:vaccinated,))
+    @test_throws "`event => law` pairs" bad(:vaccinated => 2.0)
+    d = closed_group(
+        Gamma(), course, during(:infectious);
+        exits = :vaccinated => Exponential()
+    )
+    s = [(state = :infectious, group = 1), (state = :susceptible, group = 1)]
+    row(t, id, event) = (time = t, id, event, group = 1)
+    @test_throws "is not susceptible" logpdf(
+        d, (; start = s, obs_time = 4.0, events = [row(1.0, 1, :vaccinated)])
+    )
+    @test_throws "which is final" logpdf(
+        d, (;
+            start = s, obs_time = 4.0,
+            events = [row(1.0, 2, :vaccinated), row(2.0, 2, :birth)],
+        )
+    )
 end

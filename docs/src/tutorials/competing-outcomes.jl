@@ -109,7 +109,7 @@ rand(Xoshiro(4), with_survivors)
 
 # ## An outcome with steps of its own
 #
-# An outcome of `resolve` can be a chain.
+# An outcome can be a chain.
 # Here one in five patients on a ward goes on to intensive care.
 
 ward = resolve(
@@ -122,6 +122,18 @@ rand(Xoshiro(5), ward)
 # This patient went to intensive care on day 2 and was still there on day 6.
 
 logpdf(ward, (origin = 0.0, home = missing, icu = 2.0, discharge = missing, obs_time = 6.0))
+
+# In `compete` the first steps race: a patient goes to intensive care if that happens before they would have gone home.
+
+race = compete(
+    :home => Gamma(2.0, 2.5),
+    :worse => sequential(:icu => Gamma(2.0, 4.0), :discharge => Gamma(3.0, 2.0))
+)
+probs(race)
+
+# `outcome_time` gives the time to an outcome, or to a step of it, for those it happens to.
+
+mean(outcome_time(race, :icu)), mean(outcome_time(race, :discharge))
 
 # ## At the end of a longer path
 #

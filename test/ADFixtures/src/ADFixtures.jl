@@ -35,7 +35,7 @@ __precompile__(false)
 using ComposedDistributions
 using ComposedDistributions: centred_pool_rows, event, group_records,
     pool_centred_logprior, pool, reconstruct, unflatten, update
-using Distributions: Dirac, Dirichlet, Exponential, Gamma, LogNormal,
+using Distributions: Bernoulli, Dirac, Dirichlet, Exponential, Gamma, LogNormal,
     MixtureModel, NegativeBinomial, Normal, Poisson, Weibull, Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
@@ -430,6 +430,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Branching with groups logpdf",
         (θ, tree) -> logpdf(mixed_law(θ), tree), mixed_at,
         (Constant(hidden_tree),)
+    )
+    # Groups by name: stays that go back to where they were, with fitted chances
+    # and delays.
+    loop_law(θ) = branching(
+        Bernoulli, (ward = Gamma(2.0, θ[1]), icu = Gamma(3.0, θ[2]));
+        groups = (
+            ward = (icu = θ[3], home = 0.9 - θ[3], died = 0.1),
+            icu = (ward = 1 - θ[4], died = θ[4]),
+        ), start = :ward
+    )
+    _push!(
+        "Branching with groups by name logpdf",
+        (θ, tree) -> logpdf(loop_law(θ), tree), [3.0, 2.0, 0.4, 0.2],
+        (
+            Constant(
+                first(
+                    tree for tree in (
+                            rand(Xoshiro(s), loop_law([3.0, 2.0, 0.4, 0.2]))
+                            for s in 1:100
+                        ) if length(tree.individuals) >= 5
+                )
+            ),
+        )
     )
     # A cause that cannot happen before a fitted time: a race that starts at a
     # date not seen, and the time to any outcome before then.
@@ -1080,6 +1103,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Closed group by date logpdf",
         (m, x) -> logpdf(dated(m), x), dated_at, (Constant(dated_history),)
     )
+    # The same group with two other ways out of susceptible, their laws
+    # fitted.
+    exiting(θ) = ComposedDistributions.closed_group(
+        Gamma(2.0, 2.0),
+        sequential(
+            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :waned => Gamma(2.0, 0.8)
+        ), during(:infectious);
+        returns = true, groups = [1.0 0.3; 0.2 0.8],
+        moves = [-0.2 0.1; 0.2 -0.1],
+        exits = (
+            :vaccinated => Exponential(θ[1]), :left => Gamma(θ[2], θ[3]),
+        )
+    )
+    exiting_at = [8.0, 3.0, 2.0]
+    exiting_history = rand(
+        Xoshiro(3), exiting(exiting_at); start = closed_start, obs_time = 12.0
+    )
+    _push!(
+        "Closed group with exits logpdf",
+        (θ, x) -> logpdf(exiting(θ), x), exiting_at,
+        (Constant(exiting_history),)
+    )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
@@ -1479,6 +1525,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Records of an outcome that is a chain logpdf",
         (θ, rows) -> (d = outcome_chain(θ); sum(r -> logpdf(d, r), rows)),
         [1.5, 1.2, 2.5, 0.3, 1.8, 2.0], (Constant(stay_rows),)
+    )
+    # The same with the first step of the chain in a race.
+    _push!(
+        "Records of a race for a chain logpdf",
+        (θ, rows) -> sum(
+            r -> logpdf(
+                sequential(
+                    :onset_admit => Gamma(θ[1], θ[2]),
+                    :stay => compete(
+                        :home => Gamma(2.0, θ[3]),
+                        :worse => sequential(
+                            :icu => Gamma(θ[4], 2.0), :out => Gamma(3.0, θ[5])
+                        )
+                    )
+                ), r
+            ), rows
+        ), [1.5, 1.2, 2.5, 1.8, 2.0], (Constant(stay_rows),)
     )
 
     # Event-time records for a chain: whole-day onset, admission and death
