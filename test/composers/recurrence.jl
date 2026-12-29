@@ -917,7 +917,9 @@ end
         ops = @inferred lower(
             b, Expectation; max_delay = n - 1, cutoff = nothing
         )
-        op = ops.birth
+        return masses(ops.birth)
+    end
+    function masses(op)
         k = op.kernel.kernel
         # With one ancestor on lag 0, lag 0 holds 1 / (1 - k0) births.
         k0 = 1 - 1 / first(op(ones(1); add = [1.0]))
@@ -931,6 +933,22 @@ end
 
     # Blocked at the event, a child is a race with the event's own delay.
     G, H = Gamma(2.0, 2.0), Gamma(3.0, 1.5)
+    # A mixture of two families whose weights do not depend on the event gives
+    # the same mixture of births. Its type does not say what number it scores.
+    early(t) = Gamma(2.0, 1.5 + 0.1 * min(t, 5.0))
+    mixed = lower(
+        branching(
+            Dirac(1), H, varying(
+                t -> MixtureModel([early(t), LogNormal(1.0, 0.5)], [0.4, 0.6]);
+                covariate = :parent_course
+            )
+        ), Expectation; max_delay = n - 1, cutoff = nothing
+    )
+    parts = (
+        births(H, varying(early; covariate = :parent_course)),
+        births(H, LogNormal(1.0, 0.5)),
+    )
+    @test agree(masses(mixed.birth), 0.4 .* parts[1] .+ 0.6 .* parts[2])
     blocked(B, name) = compete(:birth => B, :blocked => at(name))
     for event in (
                 H, LogNormal(1.5, 0.5), Weibull(0.7, 4.0), Dirac(4.3),
