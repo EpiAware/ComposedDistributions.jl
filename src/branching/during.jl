@@ -127,8 +127,8 @@ function _child_in(
         ::During{from, until}, offspring, course
     ) where {from, until}
     offspring isa Distributions.Poisson || _throw_not_poisson(offspring)
-    stay = _stay_in(course, during(from; until))
-    return During{from, until}(_mean_stay(_tree_leaves(course), stay.within))
+    steps = _steps_within(course, _stay_in(course, during(from; until)))
+    return During{from, until}(_mean_stay(steps))
 end
 # The steps of `course` that a stay is, or an error that says why it is none.
 function _stay_in(course, ::During{from, until}) where {from, until}
@@ -162,11 +162,10 @@ end
 end
 
 # Where a stay is in a course: the number of the step whose end starts it (zero
-# for birth), of the one whose end ends it, and whether each step is within it.
-struct _StaySteps{N}
+# for birth), of the one whose end ends it, and those of the steps in it.
+struct _StaySteps{within}
     start::Int
     stop::Int
-    within::NTuple{N, Bool}
 end
 # It follows from the type of the course, so a law's type is known.
 @generated function _stay_of(
@@ -196,15 +195,14 @@ function _find_stay(::Type{T}, from, until) where {T}
         count(==(until), slots) == 1 || return :no_until
         stop = something(findfirst(==(until), slots))
     end
-    within = falses(length(slots))
-    at = stop
+    within, at = Int[], stop
     while at != start
         at > 0 || return :not_after
-        within[at] = true
+        pushfirst!(within, at)
         at = before[at]
     end
-    any(within) || return :not_after
-    return _StaySteps(start, stop, Tuple(within))
+    isempty(within) && return :not_after
+    return _StaySteps{Tuple(within)}(start, stop)
 end
 # For each step of a tree, the one it starts at the end of, or zero for birth.
 function _steps_before(::Type{T}) where {T}
@@ -262,12 +260,14 @@ end
     throw(ArgumentError("`during`: $what. The events in order are $events"))
 end
 
-# The average length of a stay, over the steps `within` it.
-_mean_stay(::Tuple{}, ::Tuple{}) = false
-function _mean_stay(steps::Tuple, within::Tuple)
-    rest = _mean_stay(Base.tail(steps), Base.tail(within))
-    return first(within) ? _mean_step(first(steps)) + rest : rest
+# The average length of a stay, over the steps in it.
+function _steps_within(course, ::_StaySteps{within}) where {within}
+    steps = _tree_leaves(course)
+    return map(k -> steps[k], within)
 end
+_mean_stay(steps::Tuple{Any}) = _mean_step(first(steps))
+_mean_stay(steps::Tuple) =
+    _mean_step(first(steps)) + _mean_stay(Base.tail(steps))
 function _mean_step(step)
     isempty(required_covariates(step)) || throw(
         ArgumentError(
