@@ -1,7 +1,7 @@
-# # [Event skeletons: reusable topologies with `@events`](@id event-skeletons)
+# # [Drawing a tree with `@events`](@id event-skeletons)
 #
-# Several pathogens can share one pathway and differ only in their delays.
-# [`@events`](@ref) draws the pathway once, and [`fill_events`](@ref ComposedDistributions.fill_events) puts in the delays for each pathogen.
+# [`@events`](@ref) builds a tree from a diagram of its events and a line for each delay.
+# The diagram alone can be filled more than once, for several pathogens that share a pathway.
 
 using ComposedDistributions
 using ComposedDistributions: fill_events
@@ -13,15 +13,30 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # ## Draw the pathway
 #
 # `→` (typed `\to`) means "then" and `|` means "or".
+# Each line with `~` gives the delay to one event.
+# An outcome with a probability makes a [`resolve`](@ref) node, and the last outcome takes what is left.
 
-pathway = @events begin
+@events begin
     onset → admission → (death | discharge)
+    onset ~ Gamma(2.0, 1.0)
+    admission ~ LogNormal(1.5, 0.4)
+    death ~ (Gamma(4.0, 2.0), 0.12)
+    discharge ~ Gamma(3.0, 3.0)
 end
 
-# ## Fill in the delays
+# `~` inside a delay gives a parameter a prior, as in [`@uncertain`](@ref).
+
+@events begin
+    onset → admission
+    onset ~ Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
+    admission ~ LogNormal(1.5, 0.4)
+end
+
+# ## One pathway for two pathogens
 #
-# Each name in the diagram takes a delay.
-# An outcome with a probability makes a [`resolve`](@ref) node, and the last outcome takes what is left.
+# With no delays, `@events` keeps the diagram, and [`fill_events`](@ref ComposedDistributions.fill_events) puts in the delays for each pathogen.
+
+pathway = @events onset → admission → (death | discharge)
 
 pathogen_a = fill_events(
     pathway;

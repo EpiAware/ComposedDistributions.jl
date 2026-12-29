@@ -118,13 +118,69 @@ end
     @test logpdf(shifted, group_records(shifted, many)) ≈
         sum(r -> logpdf(shifted, r), many)
 
-    # Records not known to the same width of day are scored beside the plan.
+    # A record with an exact time is scored beside the plan, and one whose dates
+    # are ranges of days in it.
     exact = [(onset = 0.0, admit = 2.5, test = 4.0, death = 7.5)]
     wide = [(; r..., interval = 2.0) for r in many[1:2]]
     mixed = [many; exact; wide]
     groups = group_records(chain(x), mixed)
-    @test sum(g -> sum(g.counts), groups.groups) == 3
+    @test sum(g -> sum(g.counts), groups.groups) == 1
     @test logpdf(chain(x), groups) ≈ alone(mixed)(x) atol = 1.0e-4
+end
+
+@testitem "dates that are ranges of days are scored from a plan" begin
+    using ComposedDistributions, Distributions, ForwardDiff, Random, Test
+    using ComposedDistributions: group_records
+
+    chain(x) = sequential(
+        :onset_admit => LogNormal(x[1], x[2]), :admit_death => Gamma(x[3], 1.5)
+    )
+    split(x) = sequential(
+        :onset_admit => LogNormal(x[1], x[2]), :after => parallel(
+            :test => Gamma(x[3], 0.7), :death => LogNormal(1.5, 0.5)
+        )
+    )
+    x = [1.5, 0.5, 2.0]
+    # A window of 1 to 7 days around each date, with some dates missing, one
+    # with no upper end and one that starts before that of the event before.
+    function ranges(tree, unit)
+        rng, names = Xoshiro(4), event_names(tree)
+        return map(1:40) do i
+            days = [0; cumsum(rand(rng, 0:6, length(names) - 1))]
+            fields = Pair{Symbol, Any}[]
+            for (k, e) in enumerate(names)
+                from = days[k] - rand(rng, 0:2)
+                gone = k > 1 && (i + k) % 6 == 0
+                open = k == length(names) && i % 7 == 0
+                to = open ? Inf : unit * (from + rand(rng, 1:7))
+                push!(
+                    fields, Symbol(e, :_lower) => gone ? missing : unit * from,
+                    Symbol(e, :_upper) => gone ? missing : to
+                )
+            end
+            return (; fields..., obs_time = unit * 28.0)
+        end
+    end
+    for tree in (chain, split), unit in (1.0, 0.1)
+        rows = ranges(tree(x), unit)
+        scaled = [x[1] + log(unit), x[2], x[3]]
+        groups = group_records(tree(scaled), rows)
+        @test isempty(groups.groups)
+        together(y) = logpdf(tree(y), groups)
+        alone(y) = sum(r -> logpdf(tree(y), r), rows)
+        @test together(scaled) ≈ alone(scaled) atol = 1.0e-6 * length(rows)
+        @test ForwardDiff.gradient(together, scaled) ≈
+            ForwardDiff.gradient(alone, scaled) rtol = 1.0e-5
+    end
+
+    # A range that cannot be, as the admission is over before the onset starts.
+    wrong = (
+        onset_lower = 5.0, onset_upper = 7.0, admit_lower = 1.0,
+        admit_upper = 4.0, death_lower = 9.0, death_upper = 10.0,
+        obs_time = 28.0,
+    )
+    rows = [ranges(chain(x), 1.0); wrong]
+    @test logpdf(chain(x), group_records(chain(x), rows)) == -Inf
 end
 
 @testitem "the ways of scoring grouped dates agree where one takes over" begin

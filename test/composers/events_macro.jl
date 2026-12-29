@@ -184,7 +184,7 @@ end
     end
     tree = fill_events(
         skel;
-        onset = (@uncertain Gamma(Normal(0.7, 0.2), 1.0)),
+        onset = (@uncertain Gamma(alpha ~ Normal(0.7, 0.2), 1.0)),
         admission = LogNormal(0.5, 0.4)
     )
 
@@ -223,4 +223,70 @@ end
     draw = rand(MersenneTwister(1), tree)
     @test draw isa NamedTuple
     @test isfinite(logpdf(tree, draw))
+end
+
+@testitem "@events: a line for each delay gives the tree" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: fill_events
+
+    cfr = 0.3
+    tree = @events begin
+        onset → admission → (death | discharge)
+        onset ~ Gamma(alpha ~ Normal(2.0, 0.2), theta = 1.0)
+        admission ~ 2.0
+        death ~ (Gamma(1.5, 1.0), cfr)
+        discharge ~ Gamma(2.0, 1.5)
+    end
+    skeleton = @events onset → admission → (death | discharge)
+    @test tree == fill_events(
+        skeleton;
+        onset = uncertain(Gamma, Normal(2.0, 0.2), 1.0), admission = 2.0,
+        death = (Gamma(1.5, 1.0), 0.3), discharge = Gamma(2.0, 1.5)
+    )
+    # The lines can be in any order, and hold trees.
+    part = sequential(:x => Gamma(2.0, 1.0), :y => Gamma(1.0, 1.0))
+    @test (
+        @events begin
+            b ~ part
+            a → b
+            a ~ no_event()
+        end
+    ) == sequential(:a => no_event(), :b => part)
+
+    @test_throws "`b` was not filled" @events begin
+        a → b
+        a ~ Gamma(2.0, 1.0)
+    end
+    @test_throws "unknown fill key `c`" @events begin
+        a → b
+        a ~ Gamma(2.0, 1.0)
+        b ~ Gamma(2.0, 1.0)
+        c ~ Gamma(2.0, 1.0)
+    end
+    expand(ex) = macroexpand(@__MODULE__, ex)
+    @test_throws "more than one delay" expand(
+        :(
+            @events begin
+                a → b
+                a ~ 1.0
+                a ~ 2.0
+            end
+        )
+    )
+    @test_throws "write one diagram" expand(
+        :(
+            @events begin
+                a → b
+                b → c
+            end
+        )
+    )
+    @test_throws "follows the name of an event" expand(
+        :(
+            @events begin
+                a → b
+                a → b ~ 1.0
+            end
+        )
+    )
 end
