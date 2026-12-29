@@ -86,7 +86,7 @@ function _pair_time(rng, w, d, i, j, now)
     (i != j && w.state[i] == 0 && w.state[j] == d.passing) || return Inf
     g = d.groups[w.group[i], w.group[j]]
     iszero(g) && return Inf
-    return _next_contact(rng, d.pair, w.began[j], now, g)
+    return _next_contact(rng, d.pair, w.began[j], now, g, d.by_date)
 end
 
 function _redraw_row!(rng, w, d, i, now)
@@ -129,10 +129,33 @@ end
 
 # When a pair whose rate is `g` times the hazard of `pair`, from `origin`,
 # next catches someone after `now`: invert its cumulative hazard.
-function _next_contact(rng, pair, origin, now, g)
+function _next_contact(rng, pair, origin, now, g, ::Nothing)
     # Past the end of a contact law with an end, the pair holds no contact.
     _pair_open(pair, now - origin) || return Inf
     x = _pair_cumhaz(pair, now - origin) + randexp(rng) / g
     u = Distributions.invlogccdf(pair, -x)
     return isfinite(u) ? origin + u : Inf
+end
+# With a date factor, stretch by stretch between breaks: the draw is spent on
+# each stretch's cumulative hazard times its factor until one holds the rest.
+function _next_contact(rng, pair, origin, now, g, d::_ByDate)
+    left = randexp(rng) / g
+    k = searchsortedlast(d.breaks, now) + 1
+    while true
+        _pair_open(pair, now - origin) || return Inf
+        stop = k <= length(d.breaks) ? d.breaks[k] : Inf
+        f = _break_value(d.multipliers[k])
+        if f > 0
+            H = _pair_cumhaz(pair, now - origin)
+            held = f * (_pair_cumhaz(pair, stop - origin) - H)
+            if left < held
+                u = Distributions.invlogccdf(pair, -(H + left / f))
+                return isfinite(u) ? origin + u : Inf
+            end
+            left -= held
+        end
+        isfinite(stop) || return Inf
+        now, k = stop, k + 1
+    end
+    return
 end
