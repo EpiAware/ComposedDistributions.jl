@@ -34,8 +34,9 @@ end
 const _TreeLaw = Union{Branching, GroupedBranching, MovingBranching}
 
 _with_moves(b, offspring, ::Nothing) = b
-_with_moves(b, offspring::Union{AbstractVector, Tuple}, ::AbstractMatrix{<:Real}) =
-    throw(
+_with_moves(
+    b, offspring::Union{AbstractVector, Tuple}, ::AbstractMatrix{<:Real}
+) = throw(
     ArgumentError(
         "with `moves`, `offspring` is one law, or one function of the mean " *
             "such as `Poisson`, for every group. The columns of `groups` " *
@@ -62,8 +63,8 @@ function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
         all(j -> total(j) <= 1.0e-8 * (1 + abs(plain[j, j])), 1:n) || throw(
         ArgumentError(
             "`moves` is a $n by $n matrix of rates: `moves[i, j]` is the " *
-                "rate of moving to group i from group j, and each column adds " *
-                "up to zero"
+                "rate of moving to group i from group j, and each " *
+                "column adds up to zero"
         )
     )
     for j in 1:n
@@ -94,7 +95,7 @@ _is_plain_chain(d) = false
 _has_chain(d::Sequential) = true
 _has_chain(d::Parallel) = any(_has_chain, d.components)
 _has_chain(d) = false
-# Whether some step has another law in another group, and starts after the birth.
+# Whether some step has another law in another group and starts after the birth.
 _steps_differ(laws) = _has_chain(first(laws).course) &&
     !all(law -> law.course === first(laws).course, laws)
 function _check_steps(laws)
