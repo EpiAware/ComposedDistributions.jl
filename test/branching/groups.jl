@@ -259,7 +259,7 @@ end
     @test_throws "square matrix" build(groups = [1.0 0.2])
     @test_throws "square matrix" build(groups = [1.0 -0.2; 0.1 0.3])
     @test_throws "square matrix" build(groups = [1.0, 0.2])
-    @test_throws "a group is a number from 1 to 2" build(groups = K, start = 3)
+    @test_throws "there are 2 groups" build(groups = K, start = 3)
     @test_throws "add up to one" build(groups = K, start = [0.5, 0.2])
     @test_throws "of one shape" branching(
         Poisson, [Gamma(2.0, 1.0), LogNormal(1.0, 0.5)], gt; groups = K
