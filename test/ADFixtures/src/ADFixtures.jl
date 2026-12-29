@@ -1138,6 +1138,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Closed group by date logpdf",
         (m, x) -> logpdf(dated(m), x), dated_at, (Constant(dated_history),)
     )
+    # The same group with two other ways out of susceptible, their laws
+    # fitted.
+    exiting(θ) = ComposedDistributions.closed_group(
+        Gamma(2.0, 2.0),
+        sequential(
+            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :waned => Gamma(2.0, 0.8)
+        ), during(:infectious);
+        returns = true, groups = [1.0 0.3; 0.2 0.8],
+        moves = [-0.2 0.1; 0.2 -0.1],
+        exits = (
+            :vaccinated => Exponential(θ[1]), :left => Gamma(θ[2], θ[3]),
+        )
+    )
+    exiting_at = [8.0, 3.0, 2.0]
+    exiting_history = rand(
+        Xoshiro(3), exiting(exiting_at); start = closed_start, obs_time = 12.0
+    )
+    _push!(
+        "Closed group with exits logpdf",
+        (θ, x) -> logpdf(exiting(θ), x), exiting_at,
+        (Constant(exiting_history),)
+    )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
