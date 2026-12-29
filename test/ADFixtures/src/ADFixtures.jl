@@ -1433,6 +1433,34 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.5, 2.0], (Constant(drawn_model), Constant(draws))
     )
 
+    # An outcome that is a chain: seen in full, in windows, partly, and not yet.
+    outcome_chain(θ) = sequential(
+        :onset_admit => Gamma(θ[1], θ[2]),
+        :stay => resolve(
+            :home => (Gamma(2.0, θ[3]), 1 - θ[4]), :worse => (
+                sequential(:icu => Gamma(θ[5], 1.0), :out => Gamma(3.0, θ[6])),
+                θ[4],
+            )
+        )
+    )
+    unseen_stay = (
+        onset = 0.0, admit = 2.0, home = missing, icu = missing, out = missing,
+    )
+    stay_rows = (
+        merge(unseen_stay, (icu = 3.5, out = 9.0)),
+        merge(unseen_stay, (icu = 4.0, out = 9.0, interval = 1.0)),
+        merge(unseen_stay, (home = 6.0, interval = 1.0)),
+        merge(unseen_stay, (admit = missing, icu = 4.0, interval = 1.0)),
+        merge(unseen_stay, (icu = 4.0, obs_time = 7.0)),
+        merge(unseen_stay, (obs_time = 7.0,)),
+        (onset_admit = 1.0, stay = (home = missing, icu = 2.0, out = 5.0)),
+    )
+    _push!(
+        "Records of an outcome that is a chain logpdf",
+        (θ, rows) -> (d = outcome_chain(θ); sum(r -> logpdf(d, r), rows)),
+        [1.5, 1.2, 2.5, 0.3, 1.8, 2.0], (Constant(stay_rows),)
+    )
+
     # Event-time records for a chain: whole-day onset, admission and death
     # (`interval = 1`), so every event is a window and the likelihood
     # integrates the admission time over its day by Gauss-Legendre and the
