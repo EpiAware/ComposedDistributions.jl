@@ -25,6 +25,9 @@
         code(s) = s in outs ? -findfirst(==(s), outs) :
             findfirst(==(s), names) - 1
         st = [code(s.state) for s in x.start]
+        # The factor on the pair rate from each person, by their type.
+        pt = d.by_type === nothing ? ones(n) :
+            [d.by_type.passes_on[s.type] for s in x.start]
         gr = [s.group for s in x.start]
         began = zeros(n)
         H(u, law = d.pair) = u > 0 ? -logccdf(law, u) : 0.0
@@ -46,7 +49,7 @@
                     r += H(b - began[i], e) - H(a - began[i], e)
                 end
                 for j in 1:n
-                    g = d.groups[gr[i], gr[j]]
+                    g = d.groups[gr[i], gr[j]] * pt[j]
                     (j != i && st[j] == d.passing && g > 0) || continue
                     for (z, y) in stretches(a, b)
                         f(z) > 0 || continue
@@ -74,7 +77,8 @@
             if st[i] == 0
                 L += log(
                     sum(
-                        d.groups[gr[i], gr[j]] * f(now) * h(now - began[j])
+                        d.groups[gr[i], gr[j]] * pt[j] * f(now) *
+                            h(now - began[j])
                             for j in 1:n if j != i && st[j] == d.passing;
                         init = 0.0
                     )
@@ -99,11 +103,13 @@
         :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
         :waned => Gamma(2.0, 0.8)
     )
-    law(a = 2.0, θ = 2.0, mv = 0.2; by_date = nothing, exits = ()) =
-        closed_group(
+    law(
+        a = 2.0, θ = 2.0, mv = 0.2;
+        by_date = nothing, exits = (), by_type = nothing
+    ) = closed_group(
         Gamma(a, θ), course, during(:infectious); returns = true,
         groups = [1.0 0.3; 0.2 0.8], moves = [-mv 0.1; mv -0.1], by_date,
-        exits
+        exits, by_type
     )
     # Two ways out of susceptible: vaccination at a constant rate, and leaving
     # the group after a while.
@@ -114,6 +120,10 @@
         (state = i <= 2 ? :infectious : :susceptible, group = isodd(i) ? 1 : 2)
             for i in 1:8
     ]
+    # The same people with a type each: every third person passes it on at
+    # three times the rate of the others.
+    by_type = (; passes_on = [1.0, 3.0])
+    typed = [(; s..., type = i % 3 == 0 ? 2 : 1) for (i, s) in enumerate(start)]
 end
 
 @testitem "closed_group: a group by hand" setup = [ClosedGroupSetup] begin
@@ -649,4 +659,98 @@ end
             events = [row(1.0, 2, :vaccinated), row(2.0, 2, :birth)],
         )
     )
+end
+
+@testitem "closed_group: a factor by type, by hand" setup = [
+    ClosedGroupSetup,
+] begin
+    # Two people passing it on from time 0 at a constant rate of 1 / 2, the
+    # second of a type that passes it on four times as much, and one who can
+    # be caught.
+    forever = sequential(:recovered => Dirac(Inf))
+    d = closed_group(
+        Exponential(2.0), forever, during(:birth);
+        by_type = (; passes_on = [1.0, 4.0])
+    )
+    start = [
+        (state = :birth, group = 1, type = 1),
+        (state = :birth, group = 1, type = 2),
+        (state = :susceptible, group = 1, type = 1),
+    ]
+    caught = (;
+        start, obs_time = 4.0,
+        events = [(time = 3.0, id = 3, event = :birth, group = 1)],
+    )
+    @test logpdf(d, caught) ≈ -3 * (0.5 + 2.0) + log(2.5)
+    @test logpdf(d, (; start, obs_time = 4.0, events = [])) ≈ -4 * 2.5
+    # A factor of one for every type is no factor, and without `by_type` a
+    # type is not read.
+    plain = closed_group(Exponential(2.0), forever, during(:birth))
+    flat = closed_group(
+        Exponential(2.0), forever, during(:birth);
+        by_type = (; passes_on = [1.0, 1.0])
+    )
+    @test logpdf(flat, caught) ≈ logpdf(plain, caught)
+    untyped = [(; state = s.state, group = s.group) for s in start]
+    @test logpdf(plain, caught) ≈
+        logpdf(plain, (; caught..., start = untyped))
+end
+
+@testitem "closed_group: a factor by type is the event by event score" setup = [
+    ClosedGroupSetup,
+] begin
+    d = law(; by_date, exits, by_type)
+    xs = [rand(Xoshiro(k), d; start = typed, obs_time = 8.0) for k in 1:200]
+    for x in xs
+        @test logpdf(d, x) ≈ walk(d, x) atol = 1.0e-10
+    end
+    # Draws from one law, weighted by the ratio of the scores of a law with
+    # other factors by type, average to one.
+    d1 = law(; by_date, exits, by_type = (; passes_on = [1.2, 2.0]))
+    w = map(1:4000) do k
+        x = rand(Xoshiro(k), d; start = typed, obs_time = 8.0)
+        exp(logpdf(d1, x) - logpdf(d, x))
+    end
+    @test abs(mean(w) - 1) < 4 * std(w) / sqrt(length(w))
+    # People of a type that passes it on more catch more people.
+    many = law(; by_type = (; passes_on = [1.0, 6.0]))
+    count_caught(d) = sum(1:500) do k
+        x = rand(Xoshiro(k), d; start = typed, obs_time = 3.0)
+        count(e -> e.event == :birth, x.events)
+    end
+    @test count_caught(many) > count_caught(law(; by_type))
+end
+
+@testitem "closed_group: gradients through a factor by type" setup = [
+    ClosedGroupSetup,
+] begin
+    using ForwardDiff
+    x = rand(Xoshiro(3), law(; by_type); start = typed, obs_time = 6.0)
+    f(m) = logpdf(law(; by_type = (; passes_on = m)), x)
+    m = [1.0, 3.0]
+    g = ForwardDiff.gradient(f, m)
+    fd = map(1:2) do k
+        e = zeros(2)
+        e[k] = 1.0e-6
+        (f(m + e) - f(m - e)) / 2.0e-6
+    end
+    @test g ≈ fd rtol = 1.0e-5
+    twice = ComposedDistributions.map_params(x -> 2x, law(; by_type))
+    @test twice.by_type.passes_on == 2 .* by_type.passes_on
+end
+
+@testitem "closed_group: a factor by type, clear errors" setup = [
+    ClosedGroupSetup,
+] begin
+    bad(by_type) = closed_group(Gamma(), course, during(:infectious); by_type)
+    @test_throws "(; passes_on)" bad([1.0, 2.0])
+    @test_throws "(; passes_on)" bad((; passes_on = [1.0], caught = [1.0]))
+    @test_throws "not negative" bad((; passes_on = [1.0, -1.0]))
+    @test_throws "a factor for each type" bad((; passes_on = Float64[]))
+    d = law(; by_type)
+    @test_throws "has a `type`" rand(Xoshiro(1), d; start, obs_time = 1.0)
+    x = rand(Xoshiro(1), d; start = typed, obs_time = 4.0)
+    @test_throws "has a `type`" logpdf(d, (; x..., start))
+    three = [(; s..., type = 3) for s in start]
+    @test_throws "from 1 to 2" logpdf(d, (; x..., start = three))
 end
