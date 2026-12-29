@@ -177,6 +177,10 @@ has_uncertain(d::_CompositeLeaf) = any(
     has_uncertain,
     node_children(d)
 )
+function _draw_concrete(rng::AbstractRNG, d::_CompositeLeaf, memo)
+    draw = c -> _draw_concrete(rng, c, memo)
+    return node_rebuild(d, map(draw, node_children(d)))
+end
 has_varying(d::_CompositeLeaf) = any(
     has_varying,
     node_children(d)

@@ -1206,8 +1206,9 @@ rand(MersenneTwister(1), node; outcome = true)      # the (name, time) pair
 See also: [`event_names`](@ref), [`as_mixture`](@ref)
 """
 Base.@constprop :aggressive function Base.rand(
-        rng::AbstractRNG, c::AbstractOneOf; outcome::Bool = false
+        rng::AbstractRNG, given::AbstractOneOf; outcome::Bool = false
     )
+    c = _with_drawn_priors(rng, given)
     return outcome ? _rand_outcome(rng, c) : _one_of_event_record(rng, c)
 end
 Base.@constprop :aggressive function Base.rand(

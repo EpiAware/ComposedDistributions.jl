@@ -211,8 +211,9 @@ function Base.eltype(
 end
 
 function Base.rand(
-        rng::AbstractRNG, d::AbstractComposedDistribution{Multivariate}
+        rng::AbstractRNG, given::AbstractComposedDistribution{Multivariate}
     )
+    d = _with_drawn_priors(rng, given)
     out = Vector{float(eltype(d))}(undef, length(d))
     child_rand!(out, 0, rng, d)
     return out

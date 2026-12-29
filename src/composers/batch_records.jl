@@ -16,8 +16,9 @@
 # [`event_tree`](@ref); convert a drawn record's per-step increments to absolute
 # positions with [`event_times`](@ref).
 
-# Draw `n` independent labelled records into a Tables.jl column table. The
-# `rng`-less form threads the default RNG, matching `rand(::Distribution, n)`.
+# Draw `n` independent labelled records into a Tables.jl column table, each with
+# parameters of its own where a parameter has a prior. The `rng`-less form
+# threads the default RNG, matching `rand(::Distribution, n)`.
 function Base.rand(rng::AbstractRNG, d::Union{Sequential, Parallel}, n::Int)
     return Tables.columntable([_named_composer_rand(rng, d) for _ in 1:n])
 end

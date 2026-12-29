@@ -423,6 +423,12 @@ function Base.rand(rng::AbstractRNG, d::_LoweredTime)
     return rand(rng, d.wrap(_scalar_time(tree, d.verb)))
 end
 
+# What a draw of `d` comes from: its parameters are drawn first, by name, and
+# then its events from them.
+function _with_drawn_priors(rng::AbstractRNG, d)
+    return has_uncertain(d) ? _draw_concrete(rng, d, Dict{Symbol, Any}()) : d
+end
+
 # One draw of a tree's uncertain parameters: each uncertain leaf (and each
 # uncertain branch-probability simplex) is replaced by a concrete draw. A tied
 # leaf, and the population of a pool, is drawn once for every place it appears;
