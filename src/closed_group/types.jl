@@ -24,7 +24,7 @@ is_composable(::Distribution{GroupHistory}) = false
 
 @doc """
 
-    ClosedGroup{P, C, G, D}
+    ClosedGroup{P, C, G, D, X}
 
 A distribution over the histories of a closed group in which every event is
 seen, built with
@@ -41,8 +41,11 @@ seen, built with
   group `j`.
 - `moves`: the rate of moving to group `i` from group `j`.
 - `by_date`: the factor on every pair rate by date, or `nothing`.
+- `exits`: the other ways out of susceptible, each a law of the time since
+  a person became susceptible, by the name of its event.
 """
-struct ClosedGroup{P, C, G, D} <: Distribution{GroupHistory, Continuous}
+struct ClosedGroup{P, C, G, D, X <: NamedTuple} <:
+    Distribution{GroupHistory, Continuous}
     "The contact interval law."
     pair::P
     "The timed stays of a person's course."
@@ -57,6 +60,8 @@ struct ClosedGroup{P, C, G, D} <: Distribution{GroupHistory, Continuous}
     moves::Matrix{G}
     "The factor on every pair rate by date, or `nothing`."
     by_date::D
+    "The other ways out of susceptible, by the name of their event."
+    exits::X
 end
 
 # A factor on every pair rate that is constant between dates: `multipliers[k]`
@@ -74,7 +79,7 @@ function map_params(g::F, d::ClosedGroup) where {F}
     return ClosedGroup(
         map_params(g, d.pair), map_params(g, d.course), d.passing, d.returns,
         convert(Matrix{T}, G), convert(Matrix{T}, Q),
-        _map_by_date(g, d.by_date)
+        _map_by_date(g, d.by_date), map(l -> map_params(g, l), d.exits)
     )
 end
 _map_by_date(g, ::Nothing) = nothing
@@ -87,7 +92,7 @@ const _BIRTH = :birth
 @doc """
 
     closed_group(pair, course, stay; returns = false, groups = nothing,
-        moves = nothing, by_date = nothing)
+        moves = nothing, by_date = nothing, exits = ())
 
 Build a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup) distribution
 over the histories of a closed group seen from time 0 to its `obs_time`, in
@@ -158,14 +163,36 @@ closed_group(
 is contact as usual up to day 20, at 0.3 of that from day 20 to day 50, and
 at 0.8 of it after.
 
+`exits` says how else a person stops being susceptible, and leaving that way
+is final.
+Each exit is an `event => law` pair, with `law` the time from when the person
+became susceptible to when they would leave that way: from time 0 for someone
+susceptible at the start, and from when their immunity wanes with
+`returns = true`.
+The exits compete with being caught and with each other.
+A person who leaves has that event, is not caught again and does not start
+the course, so
+
+```julia
+closed_group(
+    Gamma(2.0, 2.0), course, during(:infectious);
+    exits = (:vaccinated => Exponential(60.0),)
+)
+```
+
+is a group in which susceptible people are vaccinated after a mean of 60
+days, and a vaccinated person can no longer be caught.
+An exit takes no factor by date or group.
+
 A history is `(; start, events, obs_time)`:
 
 - `start`: for each person, `(; state, group)` at time 0. `state` is
-  `:susceptible`, `:birth` or an event of the course, the last one they had;
-  a stay that is under way at time 0 is taken to start then.
+  `:susceptible`, `:birth`, an event of the course or an exit, the last one
+  they had; a stay that is under way at time 0 is taken to start then.
 - `events`: rows `(; time, id, event, group)`: the person `id`, numbered as
   the rows of `start`, has `event` at `time`. `event` is `:birth`, an event of
-  the course or `:moved`, and `group` is the person's group after it.
+  the course, an exit or `:moved`, and `group` is the person's group after
+  it.
 - `obs_time`: the end of follow-up. A stay not seen to end by then counts up
   to it.
 
@@ -199,6 +226,8 @@ group, are errors.
   nobody moves.
 - `by_date`: `(; breaks, multipliers)`, the factor on every pair rate by
   date, or `nothing` for none.
+- `exits`: the other ways out of susceptible, `event => law` pairs, or `()`
+  for none.
 
 # Examples
 
@@ -243,7 +272,7 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
 function closed_group(
         pair::UnivariateDistribution, course::Sequential, stay::During;
         returns::Bool = false, groups = nothing, moves = nothing,
-        by_date = nothing
+        by_date = nothing, exits = ()
     )
     _is_plain_chain(course) &&
         all(c -> c isa UnivariateDistribution, course.components) ||
@@ -259,7 +288,8 @@ function closed_group(
     T = promote_type(eltype(G), eltype(Q))
     return ClosedGroup(
         pair, course, passing, returns, convert(Matrix{T}, G),
-        convert(Matrix{T}, Q), _check_by_date(by_date)
+        convert(Matrix{T}, Q), _check_by_date(by_date),
+        _check_exits(exits, course)
     )
 end
 function closed_group(pair, course, stay = nothing; kwargs...)
@@ -312,6 +342,32 @@ function _check_by_date(x)
     )
     return _ByDate(breaks, multipliers)
 end
+# The exits as a named tuple of laws, by the names of their events, which are
+# not those of anything else in a history.
+_check_exits(x::Pair, course) = _check_exits((x,), course)
+_check_exits(x::NamedTuple, course) = _check_exits(collect(pairs(x)), course)
+function _check_exits(x, course)
+    x isa Union{Tuple, AbstractVector} && all(_is_exit, x) ||
+        _throw_exits("got $(repr(x))")
+    names = Tuple(first.(x))
+    taken = (:susceptible, _BIRTH, :moved, _value_names(course)...)
+    for name in names
+        name in taken && _throw_exits(
+            "`:$name` is already the name of a state or event; the names " *
+                "taken are $taken"
+        )
+    end
+    allunique(names) || _throw_exits("each exit has its own name; got $names")
+    return NamedTuple{names}(Tuple(last.(x)))
+end
+_is_exit(p) = p isa Pair{Symbol} && p.second isa UnivariateDistribution
+@noinline _throw_exits(why) = throw(
+    ArgumentError(
+        "`exits` are `event => law` pairs, the other ways out of " *
+            "susceptible; $why"
+    )
+)
+
 @noinline _throw_by_date(why) = throw(
     ArgumentError(
         "`by_date` is `(; breaks, multipliers)`, a factor on every pair rate " *
@@ -337,4 +393,5 @@ _check_pair_groups(K) =
 
 # The names of the states a person can be in: susceptible, caught, then each
 # event of the course.
-_stay_names(d::ClosedGroup) = (:susceptible, _BIRTH, _value_names(d.course)...)
+_stay_names(d::ClosedGroup) =
+    (:susceptible, _BIRTH, _value_names(d.course)..., keys(d.exits)...)
