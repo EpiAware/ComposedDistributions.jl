@@ -100,9 +100,10 @@ end
 # known.
 @inline _own_law(f::F, laws::Tuple{Any}, at, args...) where {F} =
     f(first(laws), args...)
-@inline _own_law(f::F, laws::Tuple, at, args...) where {F} =
-    at == 1 ? f(first(laws), args...) :
-    _own_law(f, Base.tail(laws), at - 1, args...)
+@inline function _own_law(f::F, laws::Tuple, at, args...) where {F}
+    at == 1 && return f(first(laws), args...)
+    return _own_law(f, Base.tail(laws), at - 1, args...)
+end
 for f in (:mean, :minimum, :maximum)
     @eval $f(d::_OneOfFamilies) = _own_law($f, d.laws, d.at)
 end
