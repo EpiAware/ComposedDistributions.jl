@@ -23,12 +23,12 @@ Join the delays between events, such as symptom onset, admission and death, into
 
 See [documentation](https://composeddistributions.epiaware.org/stable/) for a worked example.
 
-Install it with Distributions.jl, which has the delays.
-
 ```julia
 using Pkg
-Pkg.add(["ComposedDistributions", "Distributions"])
+Pkg.add("ComposedDistributions")
 ```
+
+The examples below also use Distributions and Random.
 
 A patient is admitted some time after symptom onset, and dies some time after admission.
 Each step is a delay from Distributions.jl, and `sequential` joins them into one distribution.

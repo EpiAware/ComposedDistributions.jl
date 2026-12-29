@@ -6,11 +6,10 @@ This page is the quickstart for the `ComposedDistributions` documentation.
 
 ```julia
 using Pkg
-Pkg.add(["ComposedDistributions", "Distributions"])
+Pkg.add("ComposedDistributions")
 ```
 
-The delays come from Distributions.
-The tutorials also plot, with AlgebraOfGraphics and CairoMakie.
+The example below also uses Distributions and Random, and the tutorials plot with AlgebraOfGraphics and CairoMakie.
 
 Load the package:
 
