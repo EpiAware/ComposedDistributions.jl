@@ -128,12 +128,24 @@ end
 ] begin
     in_groups(laws...; K = K) =
         branching(Poisson, laws...; groups = K, start = [0.6, 0.4])
-    by_group(f) = varying(f; covariate = :group)
+    by_group(f) = [f(1), f(2)]
     laws = (
         alike = e -> in_groups(onset, birth; K = K .* (1 + 0.05 * e)),
         apart = e -> in_groups(
             by_group(g -> Gamma(2.0, g + 0.05 * e)),
             by_group(g -> Gamma(2.0, 1.0 + g))
+        ),
+        spreads = e -> branching(
+            [
+                R -> NegativeBinomial(k + 0.05 * e, k / (k + R))
+                    for k in (0.5, 2.0)
+            ],
+            onset, birth; groups = K, start = [0.6, 0.4]
+        ),
+        families = e -> branching(
+            [NegativeBinomial(0.7, 0.5 - 0.02 * e), Poisson(0.6)],
+            [onset, LogNormal(1.2, 0.4)], [gt(e), Gamma(3.0, 1.0)];
+            groups = [0.7 0.3; 0.3 0.7], start = [0.6, 0.4]
         ),
         race = e -> in_groups(onset, race(e, 5.0); K = 2 .* K),
         stops_at_an_event = e -> in_groups(isolated(e), blocked; K = 2 .* K),
