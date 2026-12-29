@@ -84,8 +84,8 @@ end
 _outcome_logpdf(c::Compete, j, t) =
     _hazard_cause_logpdf(c, j, t, _safe_step_logpdf)
 function _outcome_logpdf(c::Resolve, j, t)
-    _is_no_event(c.delays[j]) && return log(c.branch_probs[j])
-    return _one_of_condition_logpdf(c.branch_probs, c.delays[j], t, j)
+    _is_no_event(c.delays[j]) && return log(c.share[j])
+    return _one_of_condition_logpdf(c.share, c.delays[j], t, j)
 end
 
 # A nested record the direct scorer does not take (other keys, or more than one

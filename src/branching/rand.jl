@@ -7,6 +7,8 @@
 
 Draw one branching tree from `b`, as `(; individuals, children, obs_time)`.
 
+A parameter with a prior is one number for the whole tree, drawn first.
+
 The keywords are sampling budgets, not part of the law: a draw stops at the
 first one reached, and reports where it stopped as right-censoring that
 `logpdf` reads.
@@ -68,6 +70,7 @@ function Base.rand(
             )
         )
     )
+    b = _with_drawn_parameters(rng, b)
     tree = if given === nothing
         _rand_tree(rng, b, max_individuals, max_generations, float(max_time))
     else
@@ -81,7 +84,7 @@ function Base.rand(
             rng, b, given, max_individuals, max_generations, float(max_time)
         )
     end
-    return _observe(tree, observed)
+    return _with_group_names(b, _observe(tree, observed))
 end
 
 # What a tree's record shows of the children: every potential child
@@ -109,6 +112,51 @@ function _observe(tree, observed::Symbol)
 end
 
 Base.rand(b::_TreeLaw; kwargs...) = rand(default_rng(), b; kwargs...)
+
+# The law with each parameter that has a prior drawn, once for the whole tree.
+# Shared leaves and pools are drawn once across its parts, by their names.
+function _with_drawn_parameters(rng, b::Branching, memo = Dict{Symbol, Any}())
+    parts = (b.offspring, b.course, b.child, b.seeds)
+    any(_has_priors, parts) || return b
+    return Branching(map(part -> _draw_part(rng, part, memo), parts)...)
+end
+# A course or a child that is one law for every group has one draw for them all.
+function _with_drawn_parameters(rng, b::GroupedBranching)
+    any(b.laws) do law
+        return any(_has_priors, (law.course, law.child, law.seeds))
+    end || return b
+    memo, first_law = Dict{Symbol, Any}(), first(b.laws)
+    one(alike, part) = alike ? _draw_part(rng, part, memo) : nothing
+    course = one(b.alike.course, first_law.course)
+    child = one(b.alike.child, first_law.child)
+    seeds = _draw_part(rng, first_law.seeds, memo)
+    laws = map(b.laws) do law
+        return Branching(
+            law.offspring,
+            b.alike.course ? course : _draw_part(rng, law.course, memo),
+            b.alike.child ? child : _draw_part(rng, law.child, memo), seeds
+        )
+    end
+    return GroupedBranching(
+        laws, b.groups, b.start, b.sizes, b.alike, b.names
+    )
+end
+_with_drawn_parameters(rng, b::MovingBranching) =
+    MovingBranching(_with_drawn_parameters(rng, b.groups), b.offspring, b.moves)
+_has_priors(part) = false
+_has_priors(part::Distribution) = has_uncertain(part)
+function _draw_part(rng, part, memo)
+    _has_priors(part) || return part
+    drawn = _draw_concrete(rng, part, memo)
+    has_uncertain(drawn) && throw(
+        ArgumentError(
+            "a parameter of `branching` with a prior is drawn once for a " *
+                "tree, and one inside a `varying` or wrapped leaf cannot be: " *
+                "$part"
+        )
+    )
+    return drawn
+end
 
 function _rand_tree(
         rng, b::_TreeLaw, max_individuals, max_generations, horizon

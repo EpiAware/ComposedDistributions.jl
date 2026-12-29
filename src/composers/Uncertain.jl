@@ -430,7 +430,7 @@ refused: use [`update`](@ref) for a purely concrete edit.
 
 `uncertain(tree)` (no `params`) marks every currently-fixed free parameter
 [`no_prior`](@ref)`()` — free, no prior chosen yet — including a
-[`Resolve`](@ref)'s branch-probability simplex. ComposedDistributions does not
+[`Resolve`](@ref)'s share simplex. ComposedDistributions does not
 choose a prior (that is DistributionsInference.jl's job): attach one
 afterwards with a targeted `uncertain(tree; param = prior, ...)` call, or by
 editing `composed_to_table(tree)`'s `prior` column and calling
@@ -663,6 +663,15 @@ parameter, rather than failing deep inside the draw with a confusing
 See also: [`Uncertain`](@ref), [`update`](@ref), [`no_prior`](@ref)
 """
 function Base.rand(rng::AbstractRNG, d::Uncertain)
+    _check_priors_chosen(d)
+    return rand(
+        rng, _uncertain_leaf(
+            d.template,
+            map(spec -> rand(rng, spec), d.specs)
+        )
+    )
+end
+function _check_priors_chosen(d::Uncertain)
     unresolved = Tuple(k for (k, v) in pairs(d.specs) if v isa NoPrior)
     isempty(unresolved) || throw(
         ArgumentError(
@@ -674,12 +683,7 @@ function Base.rand(rng::AbstractRNG, d::Uncertain)
                 "before drawing, or collapse first with update(tree, params)"
         )
     )
-    return rand(
-        rng, _uncertain_leaf(
-            d.template,
-            map(spec -> rand(rng, spec), d.specs)
-        )
-    )
+    return nothing
 end
 
 # Rebuild the concrete leaf implied by drawn scalar parameter values: the
@@ -825,10 +829,10 @@ function has_uncertain(d::AbstractComposedDistribution{Multivariate})
     return any(has_uncertain, node_children(d))
 end
 has_uncertain(d::AbstractOneOf) = any(has_uncertain, node_children(d))
-# A `Resolve` is also uncertain when its branch probabilities carry an attached
+# A `Resolve` is also uncertain when its shares carry an attached
 # simplex prior (a node-level uncertain parameter, not a leaf), so a tree with
-# an uncertain branch-probability simplex but fully fixed delays is still seen.
+# an uncertain share simplex but fully fixed delays is still seen.
 function has_uncertain(c::Resolve)
-    return c.branch_prob_prior !== nothing || any(has_uncertain, c.delays)
+    return c.share_prior !== nothing || any(has_uncertain, c.delays)
 end
 has_uncertain(leaf) = uncertain_specs(leaf) !== nothing

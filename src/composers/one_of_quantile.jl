@@ -34,8 +34,10 @@ that ceiling returns `maximum(d)`.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-    :disch => (Gamma(2.0, 1.5), 0.7))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (death = 0.3, disch = 0.7)
+)
 round(quantile(node, 0.5); digits = 4)
 
 # output

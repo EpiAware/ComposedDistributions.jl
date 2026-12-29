@@ -8,10 +8,8 @@
 # Implementation notes (the user-facing contract is the docstring below).
 # Every method returns a literal, so `all(is_composable, children)` folds to
 # `true` at compile time and the composer constructors on the `reconstruct`
-# gradient path keep no branch. Used both to validate a child and to
-# discriminate a one_of payload shape (`_is_prob_payload` in `Resolve.jl`),
-# so a duck-typed leaf gets the right `resolve` / `compete` error rather
-# than a misleading one.
+# gradient path keep no branch. It also decides whether an
+# outcome of `resolve` or `compete` is a delay.
 @doc """
 
 Whether a value is admissible as a composer child.
@@ -21,7 +19,7 @@ A leaf must *implement* the univariate `Distributions` interface (`params`,
 `UnivariateDistribution`, so this is a blacklist rather than a whitelist: only
 the shapes the [`compose`](@ref) front ends already spend on something else are
 rejected, and any other object composes with no method defined here. A `Real`
-can be a one_of branch probability, so it is not a child itself; given as a step
+can be a one_of share, so it is not a child itself; given as a step
 it becomes a `Dirac`, a `Tuple`/`AbstractVector` is a chain to lower
 and a `NamedTuple` a subtree to recurse, a `Pair` is an unsplatted outcome, a
 `Symbol`/`AbstractString` is a label, a `Type` is a distribution left
@@ -50,7 +48,7 @@ true
 ```jldoctest
 using ComposedDistributions, Distributions
 
-# A branch probability is not a delay.
+# A share is not a delay.
 ComposedDistributions.is_composable(0.5)
 
 # output
@@ -211,8 +209,9 @@ function Base.eltype(
 end
 
 function Base.rand(
-        rng::AbstractRNG, d::AbstractComposedDistribution{Multivariate}
+        rng::AbstractRNG, given::AbstractComposedDistribution{Multivariate}
     )
+    d = _with_drawn_priors(rng, given)
     out = Vector{float(eltype(d))}(undef, length(d))
     child_rand!(out, 0, rng, d)
     return out
@@ -278,7 +277,7 @@ function _first_steps(c::Compete{names}) where {names}
 end
 function _first_steps(c::Resolve{names}) where {names}
     _is_nonterminal(c) || return c
-    return Resolve{names}(map(_first_step, c.delays), c.branch_probs, nothing)
+    return Resolve{names}(map(_first_step, c.delays), c.share, nothing)
 end
 
 # Default positional names for a composer node, used when the front-end (or a

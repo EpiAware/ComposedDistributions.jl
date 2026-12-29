@@ -54,7 +54,7 @@ A windowed anchor's time is integrated over its window, and the first anchor's t
 A record whose time is integrated over scores `-Inf` once its log-likelihood is below about -700, as its density is then too small for a `Float64`.
 
 For a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) node, the observed outcome's delay links the origin to the outcome.
-For a `Resolve`, that delay is scaled by the outcome's branch probability.
+For a `Resolve`, that delay is scaled by the outcome's share.
 When the outcome is a chain, its steps follow the origin, and the same probability multiplies their score.
 For a `Compete`, the delay is the cause's share of the race; when the outcome is a chain, that is its first step, and the others follow.
 An observed non-occurrence (a [`no_event`](@ref) outcome) scores its probability alone.

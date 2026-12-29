@@ -800,7 +800,7 @@ end
 # A `Choose` itself reads a covariate (its `selector`, a data-selected
 # disjunction) in addition to whatever its alternatives read; its own
 # requirement is labelled with a `:selector` suffix (mirroring how
-# `composed_to_table` labels a `Resolve`'s own `branch_probs` row), so a
+# `composed_to_table` labels a `Resolve`'s own `share` row), so a
 # root-level `Choose` reports a real edge name instead of an empty path.
 function _walk_covariates!(acc, d::Choose, path)
     push!(get!(acc, d.selector, Symbol[]), _join_path((path..., :selector)))

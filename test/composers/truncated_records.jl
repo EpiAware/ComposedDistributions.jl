@@ -40,7 +40,7 @@ end
 
 @testitem "truncated(tree; on): a Resolve outcome" setup = [TruncatedFixture] begin
     gd = Gamma(2.0, 3.0)
-    r = resolve(:death => (gd, 0.3), :recover => no_event())
+    r = resolve(:death => gd, :recover => no_event(); share = (; death = 0.3))
     rec = (origin = 0.0, death = 4.0, recover = missing, obs_time = 6.0)
     expected = log(0.3) + logpdf(gd, 4.0) - log(0.3 * cdf(gd, 6.0))
     @test logpdf(truncated(r; on = :death), rec) ≈ expected

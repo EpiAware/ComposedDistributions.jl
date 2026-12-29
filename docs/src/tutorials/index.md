@@ -40,8 +40,10 @@ cfr = 0.12   # case-fatality ratio among admitted cases
 admission = @uncertain compose((
     path = sequential(
         :onset_admit => LogNormal(mu ~ Normal(0.0, 0.2), sigma = 0.4),
-        :admit_outcome => resolve(:death => (Gamma(1.5, 1.0), cfr),
-            :discharge => Gamma(2.0, 1.5))),
+        :admit_outcome => resolve(
+            :death => Gamma(1.5, 1.0), :discharge => Gamma(2.0, 1.5);
+            share = (; death = cfr)
+        )),
     onset_report = truncated(Gamma(1.5, 1.0); upper = 21.0),
     onset_referral = censored(Gamma(1.0, 2.0); upper = 14.0)))
 ```
@@ -66,7 +68,7 @@ logpdf(resolved, record)
 Its full structure reads as a flat table, keyed by edge and parameter name.
 The `mu` of `onset_admit` carries the uncertainty prior attached above.
 Its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre.
-The death/discharge split shows up as its own `branch_probs` rows.
+The death/discharge split shows up as its own `share` rows.
 
 ```@example overview
 composed_to_table(admission)
@@ -122,7 +124,7 @@ See [Concepts](@ref concepts) for how it relates to its sibling [`Varying`](@ref
 - Find the right verb by intent on the [Concepts](@ref concepts) page.
 - Work through the composers end to end in [Composing distributions](@ref composing-distributions).
 - See mutually exclusive outcomes in [Competing outcomes](@ref competing-outcomes) and multi-step delays in [Delay chains, additive moments, and collapsing](@ref linear-chain).
-- Write a tree as a diagram with [`@events`](@ref) in [Drawing a tree](@ref event-skeletons).
+- Write a tree as a diagram with [`@events`](@ref) in [Drawing a tree](@ref drawing-trees).
 - Want the full interface?
   See the [Public API](@ref public-api).
 - Want the packages ComposedDistributions works alongside?

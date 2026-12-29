@@ -119,7 +119,7 @@ end
     EventRecordFixture,
 ] begin
     g = Gamma(2.0, 3.0)
-    r = resolve(:death => (g, 0.3), :recover => no_event())
+    r = resolve(:death => g, :recover => no_event(); share = (; death = 0.3))
     @test event_names(r) == (:origin, :death, :recover)
     ref = 0.3 * quadgk(s -> cdf(g, 6.0 - s) - cdf(g, 5.0 - s), 0.0, 1.0)[1]
     windows = (
@@ -157,7 +157,7 @@ end
     EventRecordFixture,
 ] begin
     gd = Gamma(2.0, 3.0)
-    r = resolve(:death => (gd, 0.3), :recover => no_event())
+    r = resolve(:death => gd, :recover => no_event(); share = (; death = 0.3))
     t = sequential(:onset_admit => g1, :admit_outcome => r)
     @test event_names(t) == (:onset, :admit, :death, :recover)
 
@@ -268,8 +268,8 @@ end
     path = sequential(
         :onset_admit => LogNormal(1.2, 0.6),
         :admit_out => resolve(
-            :death => (LogNormal(1.8, 0.5), 0.3),
-            :discharge => LogNormal(2.2, 0.4)
+            :death => LogNormal(1.8, 0.5), :discharge => LogNormal(2.2, 0.4);
+            share = (; death = 0.3)
         )
     )
     tree = parallel(:onset_report => report, :path => path)
@@ -331,7 +331,10 @@ end
     for node in (
             path.components[2],
             compete(:death => Gamma(2.0, 3.0), :discharge => Gamma(3.0, 2.0)),
-            resolve(:death => (Gamma(2.0, 3.0), 0.4), :discharge => no_event()),
+            resolve(
+                :death => Gamma(2.0, 3.0), :discharge => no_event();
+                share = (; death = 0.4)
+            ),
         )
         branch = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => node)
         whole = parallel(:onset_report => report, :path => branch)
@@ -468,7 +471,7 @@ end
 
     # The score is the same, for every kind of tree and record.
     race = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 1.0))
-    split = resolve(:death => (g1, 0.3), :recover => g2)
+    split = resolve(:death => g1, :recover => g2; share = (; death = 0.3))
     fork = parallel(:onset_admit => g1, :onset_report => g2)
     nested = sequential(:onset_admit => g1, :admit_out => race)
     seen = (origin = 7.3, death = missing, recover = 9.1)
@@ -615,7 +618,9 @@ end
     ) ≈ -1000.0 + log((exp(2.0) - 1.0) / 2)
     split = sequential(
         :onset_admit => step,
-        :admit_end => resolve(:death => (step, 0.3), :none => no_event())
+        :admit_end => resolve(
+            :death => step, :none => no_event(); share = (; death = 0.3)
+        )
     )
     @test logpdf(
         split, (onset = 0.0, admit = 800.0, death = 900.0, none = missing)

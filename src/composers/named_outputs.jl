@@ -17,7 +17,7 @@ function _composer_rand(rng::AbstractRNG, d::Union{Sequential, Parallel})
     )
 end
 
-# Sample an outcome index from the branch probabilities by inverse-CDF (a single
+# Sample an outcome index from the shares by inverse-CDF (a single
 # uniform draw), so no `Categorical` dependency is pulled in. The last outcome
 # absorbs any rounding so an index is always returned.
 function _sample_branch(rng::AbstractRNG, probs)
@@ -58,7 +58,8 @@ _as_named(::Tuple, v::NamedTuple) = v
 
 # Label a top-level composer realisation: the flat per-value vector wrapped by
 # the composer's per-value leaf names.
-function _named_composer_rand(rng::AbstractRNG, d)
+function _named_composer_rand(rng::AbstractRNG, given)
+    d = _with_drawn_priors(rng, given)
     d isa Union{Sequential, Parallel} && _has_anchor(d) &&
         return _anchored_record_rand(rng, d)
     d isa Union{Sequential, Parallel} && _has_one_of_slot(d) &&

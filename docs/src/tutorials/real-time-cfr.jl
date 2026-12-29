@@ -55,7 +55,9 @@ death = [d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies)]
 # The record's fields are the node's [`event_names`](@ref): the origin
 # `origin` (onset) and one field per outcome.
 
-model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => no_event())
+model_of(cfr, delay) = resolve(
+    :death => delay, :recover => no_event(); share = (; death = cfr)
+)
 event_names(model_of(true_cfr, true_delay))
 
 function records_at(T)
@@ -175,13 +177,13 @@ death_by_age = [
     d ? o + rand(rng, true_delay) : Inf for (o, d) in zip(onset, dies_by_age)
 ]
 
-# A branch probability can be a function of a covariate.
+# A share can be a function of a covariate.
 # Instantiating the node at a record's `age` evaluates it there.
 
 function age_model_of(α, β, delay)
     return resolve(
-        :death => (delay, age -> cfr_at(age, α, β)), :recover => no_event();
-        covariate = :age
+        :death => delay, :recover => no_event();
+        share = (; death = age -> cfr_at(age, α, β)), covariate = :age
     )
 end
 node = age_model_of(true_α, true_β, true_delay)
@@ -244,6 +246,6 @@ fig_age
 # - `interval = 1` scores whole-day onset and death times.
 # - `obs_time` right-censors cases with no outcome by the cut-off, which removes
 #   the early downward bias of the naive CFR.
-# - A branch probability written as a function of a covariate, such as age,
+# - A share written as a function of a covariate, such as age,
 #   gives a CFR that changes with it; `instantiate` evaluates it for each
 #   record before the record is scored.

@@ -320,7 +320,7 @@ table.
 [`ComposedDistributions.flat_dimension`](@ref)`(d)` equals the number of
 [`composed_to_table`](@ref)`(d)` rows carrying an attached prior (an
 [`ComposedDistributions.uncertain`](@ref) spec, or a `Resolve`'s
-uncertain `branch_probs`) — the flat-vector codec and the table walk must agree
+uncertain `share`) — the flat-vector codec and the table walk must agree
 on how many free parameters a tree has. A composer node that silently drops an
 uncertain leaf from the codec (reporting a smaller `flat_dimension` than the
 table's estimated-row count, rather than raising a loud error for a layout it
@@ -478,7 +478,8 @@ function example_fixtures()
     seq = Sequential((G(2.0, 1.0), LN(0.5, 0.4)), (:onset_admit, :admit_death))
     par = Parallel((G(2.0, 1.0), LN(1.0, 0.5)), (:admit, :notif))
     comp = resolve(
-        :death => (G(2.0, 3.5), 0.4), :discharge => (G(1.0, 8.0), 0.6)
+        :death => G(2.0, 3.5), :discharge => G(1.0, 8.0);
+        share = (death = 0.4, discharge = 0.6)
     )
     cmp = compete(:death => G(2.0, 1.0), :recover => G(1.5, 2.0))
     sel = choose(:short => G(2.0, 1.0), :long => G(5.0, 1.0))
@@ -514,8 +515,8 @@ function example_fixtures()
     comp_ad = (
         θ -> logpdf(
             resolve(
-                :death => (G(θ[1], θ[2]), 0.4),
-                :discharge => (G(1.0, 8.0), 0.6)
+                :death => G(θ[1], θ[2]), :discharge => G(1.0, 8.0);
+                share = (death = 0.4, discharge = 0.6)
             ), 4.0
         ),
         [2.0, 3.5],
@@ -656,19 +657,20 @@ Assert each composer rejects invalid construction in its inner constructor.
 `test_rejects_invalid()` checks that the standard composers validate their
 structural invariants on every construction path, so a malformed node errors at
 build time rather than later: `Sequential` needs at least one component,
-`Resolve` at least two outcomes with branch probabilities in `[0, 1]`, and
+`Resolve` at least two outcomes with shares in `[0, 1]`, and
 `Choose` at least two alternatives with unique names. Returns the `@testset`
 object.
 """ function test_rejects_invalid()
     G = Distributions.Gamma
     return @testset "construction rejects invalid input" begin
-        # Resolve: branch probabilities out of range, and fewer than two
+        # Resolve: shares out of range, and fewer than two
         # outcomes.
         @test_throws ArgumentError resolve(
-            :a => (G(1.0, 1.0), 0.9),
-            :b => (G(1.0, 1.0), 0.9)
+            :a => G(1.0, 1.0), :b => G(1.0, 1.0); share = (a = 0.9, b = 0.9)
         )
-        @test_throws ArgumentError resolve(:only => (G(2.0, 1.0), 1.0))
+        @test_throws ArgumentError resolve(
+            :only => G(2.0, 1.0); share = (; only = 1.0)
+        )
         # Sequential: empty.
         @test_throws ArgumentError Sequential((), ())
         # Choose: needs at least two, and unique names.

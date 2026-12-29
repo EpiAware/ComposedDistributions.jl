@@ -29,7 +29,10 @@ record's `count` changes nothing.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-ward = resolve(:death => (Gamma(2.0, 2.0), 0.2), :discharge => Gamma(2.0, 5.0))
+ward = resolve(
+    :death => Gamma(2.0, 2.0), :discharge => Gamma(2.0, 5.0);
+    share = (; death = 0.2)
+)
 patient = (origin = 0.0, death = missing, discharge = missing, obs_time = 10.0)
 map(p -> round(p; digits = 3), probs(ward, patient))
 

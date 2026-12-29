@@ -43,7 +43,7 @@ function _birth_factors(c::Compete, ::Val{i}) where {i}
     end
 end
 _birth_factors(c::Resolve, ::Val{i}) where {i} =
-    (_Chance(c.branch_probs[i]), _Wins(_time_or_read(c.delays[i])))
+    (_Chance(c.share[i]), _Wins(_time_or_read(c.delays[i])))
 _birth_factors(c::_CovariateResolve, ::Val{i}) where {i} =
     (_Chance(_ReadChance(c, i)), _Wins(_time_or_read(c.delays[i])))
 # A cause that is a tree stands for its total time, once nothing in it varies.
@@ -86,7 +86,7 @@ _one_time(d) = d
 _one_time(d::AbstractComposedDistribution) = observed_distribution(d)
 _chance_at(p, c) = p
 _chance_at(p::_ReadChance, c) =
-    _resolve_at(p.split, c).branch_probs[p.outcome]
+    _resolve_at(p.split, c).share[p.outcome]
 
 # The factors that read the event, and those that do not.
 _split_factors(::Tuple{}) = (), ()

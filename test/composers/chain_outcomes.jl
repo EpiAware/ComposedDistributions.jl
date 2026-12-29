@@ -8,8 +8,8 @@
     admit, home = Gamma(2.0, 1.3), Gamma(2.0, 2.5)
     icu, out = Gamma(2.0, 1.0), Gamma(3.0, 2.0)
     stay = resolve(
-        :home => (home, 0.8),
-        :worse => (sequential(:ward_icu => icu, :icu_out => out), 0.2)
+        :home => home, :worse => sequential(:ward_icu => icu, :icu_out => out);
+        share = (home = 0.8, worse = 0.2)
     )
     tree = sequential(:onset_admit => admit, :stay => stay)
     # The score of what happened after admission, by hand.
@@ -166,8 +166,9 @@ end
     using ModifiedDistributions: thin
 
     maybe = resolve(
-        :home => (home, 0.5),
-        :worse => (sequential(:icu => icu, :out => thin(out, 0.4)), 0.5)
+        :home => home,
+        :worse => sequential(:icu => icu, :out => thin(out, 0.4));
+        share = (home = 0.5, worse = 0.5)
     )
     before = sequential(:stay => maybe, :after => Exponential(1.5))
     draws = [rand(Xoshiro(s), before) for s in 1:200]
@@ -185,7 +186,11 @@ end
     record = (origin = 0.0, home = 1.0, a = missing, b = missing)
     @test_throws ":worse of this `compete`" rand(race)
     @test_throws ":worse of this `compete`" logpdf(race, record)
-    forked = resolve(:home => (home, 0.5), :worse => (fork, 0.5))
+    forked = resolve(
+        :home => home, :worse => fork; share = (home = 0.5, worse = 0.5)
+    )
+    unset = uncertain(stay; share = no_prior())
+    @test_throws "no prior" rand(unset)
     @test_throws ":worse of this `resolve`" rand(forked)
     name, time = rand(Xoshiro(3), stay; outcome = true)
     @test time ≈ maximum(skipmissing(values(rand(Xoshiro(3), stay))))
@@ -195,9 +200,9 @@ end
     @test mean(outcome_time(stay, :worse)) ≈ mean(icu) + mean(out)
     # Two steps with one name cannot be told apart in a record.
     twice = resolve(
-        :home => (sequential(:ward => home), 0.5), :worse => (
-            sequential(:ward => icu, :icu => out), 0.5,
-        )
+        :home => sequential(:ward => home),
+        :worse => sequential(:ward => icu, :icu => out);
+        share = (home = 0.5, worse = 0.5)
     )
     @test_throws ":ward" event_names(sequential(:admit => admit, :s => twice))
 end

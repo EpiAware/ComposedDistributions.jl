@@ -30,7 +30,9 @@
         f; covariate = Symbol(:parent_, event), more...
     )
     race(e, stop) = compete(:birth => gt(e), :stop => Exponential(stop))
-    split(e, chance, other) = resolve(:birth => (gt(e), chance), :lost => other)
+    split(e, chance, other) = resolve(
+        :birth => gt(e), :lost => other; share = (; birth = chance)
+    )
     blocked = compete(
         :birth => birth,
         :stop => by_event(Dirac, :iso; reference = Dirac(Inf))
@@ -61,7 +63,9 @@ end
             some, compete(:die => gt(e), :recover => iso), birth
         ),
         split_course = e -> branching(
-            some, resolve(:case => (gt(e), 0.3), :none => no_event()), birth
+            some, resolve(
+                :case => gt(e), :none => no_event(); share = (; case = 0.3)
+            ), birth
         ),
         chain_then_race = e -> branching(
             some, sequential(
@@ -71,7 +75,9 @@ end
         chain_then_split = e -> branching(
             some, sequential(
                 :onset => onset,
-                :out => resolve(:die => (gt(e), 0.3), :recover => iso)
+                :out => resolve(
+                    :die => gt(e), :recover => iso; share = (; die = 0.3)
+                )
             ), birth
         ),
         parallel_course = e -> branching(

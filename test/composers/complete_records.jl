@@ -3,7 +3,7 @@
 
     admit, home = Gamma(2.0, 1.0), Gamma(2.0, 5.0)
     death, icu, out = Gamma(2.0, 2.0), Gamma(2.0, 1.0), Gamma(3.0, 2.0)
-    ward = resolve(:death => (death, 0.2), :home => home)
+    ward = resolve(:death => death, :home => home; share = (; death = 0.2))
     tree = sequential(:onset_admit => admit, :stay => ward)
     open = (
         onset = 0.0, admit = 1.0, death = missing, home = missing,
@@ -90,7 +90,8 @@ end
 ] begin
     chain = sequential(:icu => icu, :out => out)
     paths = resolve(
-        :home => (home, 0.5), :worse => (chain, 0.3), :none => (no_event(), 0.2)
+        :home => home, :worse => chain, :none => no_event();
+        share = (home = 0.5, worse = 0.3, none = 0.2)
     )
     seen = (
         origin = 0.0, home = missing, icu = missing, out = missing,

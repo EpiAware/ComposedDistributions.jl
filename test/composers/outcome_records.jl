@@ -7,7 +7,10 @@
     race = compete(:transmit => Gamma(2.5, 2.0), :isolate => Gamma(3.0, 1.0))
     onset = LogNormal(1.5, 0.5)
     contacts = compose((contact = race, onset = onset))
-    cfr = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
+    cfr = resolve(
+        :death => Gamma(2.0, 3.0), :recover => no_event();
+        share = (; death = 0.3)
+    )
     admit = Gamma(2.0, 1.0)
     chain = sequential(:onset_admit => admit, :admit_resolve => cfr)
 end

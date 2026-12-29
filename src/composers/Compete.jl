@@ -13,7 +13,7 @@ probability of each cause is *derived* from the hazards
 difference from the fixed-probability mixture [`Resolve`](@ref).
 
 Build it with the [`compete`](@ref) constructor by giving bare delays
-(no branch probabilities): `compete(:death => D1, :recover => D2)`.
+(no shares): `compete(:death => D1, :recover => D2)`.
 
 A cause may be a defective law: one that occurs only with probability
 `p = occurrence_probability(D)` below one. Following the ecosystem convention
@@ -48,7 +48,7 @@ continuous univariate distribution can race.
 - `delays`: tuple of the cause-specific delay distributions.
 
 # See also
-- [`compete`](@ref): the constructor (bare delays; no branch probabilities).
+- [`compete`](@ref): the constructor (bare delays; no shares).
 - [`Resolve`](@ref): the fixed-probability mixture sibling.
 - `Distributions.probs`: the derived per-cause winning probabilities.
 - [`outcome_time`](@ref): the winning time given the cause.
@@ -136,7 +136,7 @@ end
 
 # The reverse of the table walk: a racing-hazard node takes its names first,
 # not the `(children, names)` the default `from_table` calls, and has no
-# branch probabilities to restore (the winning probability is derived).
+# shares to restore (the winning probability is derived).
 function from_table(
         ::Type{<:Compete}, names::Tuple, children::Tuple,
         ::NamedTuple
@@ -147,10 +147,10 @@ end
 @doc """
 
 Build a racing-hazard [`Compete`](@ref) node from `name => delay`
-outcomes (bare delays, no branch probabilities).
+outcomes (bare delays, no shares).
 
 Each outcome is `name => delay`. The winning probability of each cause is derived
-from the hazards, so no branch probability is supplied (that is what selects this
+from the hazards, so no share is supplied (that is what selects this
 type over the fixed-probability mixture [`Resolve`](@ref)). At least two
 outcomes are required.
 
@@ -182,9 +182,8 @@ Base.@constprop :aggressive function Compete(outcomes::Pair...)
     delays = map(o -> o.second, outcomes)
     all(_is_leaf_value, delays) || throw(
         ArgumentError(
-            "each racing-hazard outcome payload must be a bare delay " *
-                "distribution or composer subtree (no branch probability); " *
-                "got a `(delay, prob)` tuple? use `Resolve`"
+            "each outcome of `Compete` is a delay alone; to give the " *
+                "chances use `resolve`, with `share`"
         )
     )
     return Compete(names, delays)
@@ -400,7 +399,7 @@ _one_of_logsurvival(c::Compete, t::Real) = _hazard_logsurvival(c, t)
 Score a standalone [`Compete`](@ref) cause record (the shape a bare `rand(c)`
 returns): the cause-resolved sub-density `f_j(t) ∏_{k≠j} S_k(t)` of the winning
 cause `j` at time `t` (the winning probability is derived from the hazards, so
-there is no branch-probability term), so `logpdf(c, rand(c))` round-trips. A
+there is no share term), so `logpdf(c, rand(c))` round-trips. A
 column table (a `NamedTuple` of vectors) is a multi-record source, summed per
 row.
 
@@ -459,7 +458,7 @@ returned as a `NamedTuple` keyed by the outcome names.
 
 This is the [`Compete`](@ref) method of `Distributions.probs`, the standard
 mixture-weight reader: it gives the same per-outcome split [`Resolve`](@ref)
-returns from its declared branch probabilities, but derived here from the
+returns from its declared shares, but derived here from the
 hazards rather than declared.
 
 Computed by AD-safe fixed-node Gauss-Legendre quadrature of the cause-resolved

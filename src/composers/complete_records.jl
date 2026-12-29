@@ -31,7 +31,10 @@ where one with a `count` of `n` is completed `n` times.
 ```jldoctest
 using ComposedDistributions, Distributions, Random
 
-ward = resolve(:death => (Gamma(2.0, 2.0), 0.2), :discharge => Gamma(2.0, 5.0))
+ward = resolve(
+    :death => Gamma(2.0, 2.0), :discharge => Gamma(2.0, 5.0);
+    share = (; death = 0.2)
+)
 patient = (origin = 0.0, death = missing, discharge = missing, obs_time = 10.0)
 done = rand(Xoshiro(1), ward, patient)
 (done.discharge > 10, done.obs_time)

@@ -16,7 +16,10 @@ end
     using ComposedDistributions: resolve
     using Distributions, Random
 
-    c = resolve(:left => (Gamma(1.5, 1.0), 0.3), :right => Gamma(2.0, 1.5))
+    c = resolve(
+        :left => Gamma(1.5, 1.0), :right => Gamma(2.0, 1.5);
+        share = (; left = 0.3)
+    )
     rec = rand(Xoshiro(1), c)
     base = logpdf(c, rec)
     # a reserved field rides the record without being treated as an event
@@ -28,7 +31,10 @@ end
     using ComposedDistributions: resolve
     using Distributions, Random
 
-    c = resolve(:left => (Gamma(1.5, 1.0), 0.3), :right => Gamma(2.0, 1.5))
+    c = resolve(
+        :left => Gamma(1.5, 1.0), :right => Gamma(2.0, 1.5);
+        share = (; left = 0.3)
+    )
     rec = rand(Xoshiro(1), c)
     # `obs_tim` is a near-miss of the reserved `obs_time`
     err = try
@@ -67,7 +73,9 @@ end
 
     step = LogNormal(1.0, 0.5)
     chain = sequential(:onset_report => step, :report_seen => Gamma(2.0, 1.0))
-    split = resolve(:death => (step, 0.3), :leave => Gamma(2.0, 1.0))
+    split = resolve(
+        :death => step, :leave => Gamma(2.0, 1.0); share = (; death = 0.3)
+    )
     race = compete(:death => step, :leave => Gamma(2.0, 1.0))
     seen = (
         onset = 4.0, report = 7.0, seen = 8.0, interval = 1.0, obs_time = 13.0,
@@ -103,12 +111,14 @@ end
 @testitem "a field that no scorer reads is an error" begin
     using ComposedDistributions, Distributions, Test
 
-    split = resolve(:death => (Gamma(), 0.3), :leave => Gamma(2.0, 1.0))
+    split = resolve(
+        :death => Gamma(), :leave => Gamma(2.0, 1.0); share = (; death = 0.3)
+    )
     chain = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_out => split)
     seen = (onset = 0.0, admit = 1.0, death = 3.0, leave = missing)
     left = (origin = 0.0, death = missing, leave = 2.0)
     for (d, record) in (chain => seen, split => left),
-            field in ((weight = 2.0,), (branch_probs = (0.9, 0.1),))
+            field in ((weight = 2.0,), (share = (0.9, 0.1),))
         @test_throws ArgumentError logpdf(d, merge(record, field))
     end
     either = choose(:a => Gamma(), :b => split)

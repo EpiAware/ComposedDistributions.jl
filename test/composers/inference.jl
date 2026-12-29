@@ -49,7 +49,8 @@ end
     # Each builder is called with literal names inside a function of the
     # parameters, as an objective does, so the names must stay in the type.
     split(θ) = resolve(
-        :death => (Gamma(θ[1], 3.0), θ[2]), :recover => no_event()
+        :death => Gamma(θ[1], 3.0), :recover => no_event();
+        share = (; death = θ[2])
     )
     anchored(θ) = from_event(:onset, Exponential(θ[1]))
     chain(θ) = sequential(
@@ -65,8 +66,8 @@ end
     race_nt(θ) = compete((a = Exponential(θ[1]), b = Gamma(2.0, θ[2])))
     # Three or more outcomes build without the compiler stalling on them.
     split3(θ) = resolve(
-        :a => (Gamma(θ[1], 1.0), 0.3), :b => (Gamma(5.0, 1.0), θ[2]),
-        :none => no_event()
+        :a => Gamma(θ[1], 1.0), :b => Gamma(5.0, 1.0), :none => no_event();
+        share = (a = 0.3, b = θ[2])
     )
     θ = [2.0, 0.3]
     @inferred split(θ)
@@ -117,8 +118,8 @@ end
     u = uncertain(G; alpha = LogNormal(0.7, 0.2))
     chain = sequential(:onset_admit => u, :admit_death => L)
     race = compete(:death => u, :recover => chain)
-    split = resolve(:death => (u, 0.3), :recover => L)
-    fitted_split = update(split, (branch_probs = Dirichlet([1.0, 1.0]),))
+    split = resolve(:death => u, :recover => L; share = (; death = 0.3))
+    fitted_split = update(split, (share = Dirichlet([1.0, 1.0]),))
     pooled = uncertain(G; alpha = pool(:g))
     trees = (
         nested = compose((x = chain, y = L)),
@@ -127,12 +128,17 @@ end
         nested_choice = compose((x = choose(:a => u, :b => chain), y = L)),
         split = sequential(:onset_admit => u, :admit_out => fitted_split),
         no_event = compose(
-            (x = resolve(:death => (u, 0.3), :none => no_event()), y = L)
+            (
+                x = resolve(
+                    :death => u, :none => no_event(); share = (; death = 0.3)
+                ), y = L,
+            )
         ),
         by_age = compose(
             (
                 x = resolve(
-                    :death => (u, age -> 0.3), :recover => L; covariate = :age
+                    :death => u, :recover => L;
+                    share = (; death = age -> 0.3), covariate = :age
                 ),
                 y = L,
             )
@@ -196,7 +202,9 @@ end
     delay(θ) = Gamma(θ[1], 1.0)
     other(θ) = LogNormal(0.5, θ[2])
     chain(θ) = sequential(:onset_admit => delay(θ), :admit_death => other(θ))
-    split(θ) = resolve(:die => (delay(θ), 0.3), :leave => other(θ))
+    split(θ) = resolve(
+        :die => delay(θ), :leave => other(θ); share = (; die = 0.3)
+    )
     race(θ) = compete(:die => delay(θ), :leave => other(θ))
     tied(θ) = compose((a = shared(:g, delay(θ)), b = shared(:g, delay(θ))))
     objectives = (
@@ -219,7 +227,10 @@ end
     using ComposedDistributions, Distributions, Test
 
     race = compete(:die => Gamma(2.0, 1.0), :leave => LogNormal(0.5, 0.6))
-    split = resolve(:die => (Gamma(2.0, 1.0), 0.3), :leave => Exponential(2.0))
+    split = resolve(
+        :die => Gamma(2.0, 1.0), :leave => Exponential(2.0);
+        share = (; die = 0.3)
+    )
     rows = [
         (origin = 0.0, die = 1.0, leave = missing),
         (origin = 0.0, die = missing, leave = 1.5),

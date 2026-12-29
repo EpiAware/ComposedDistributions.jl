@@ -73,7 +73,7 @@ end
     # An uncertain leaf (`onset_admit.alpha`) and an unrelated fixed-probability
     # `Resolve` (`admit_resolve`) in the same tree: the uncertain leaf's row
     # carries a distribution prior, which must not flip the WHOLE update into
-    # merge mode and so reject the `Resolve`'s plain-float `branch_probs`
+    # merge mode and so reject the `Resolve`'s plain-float `share`
     # (demanding a `Dirichlet`): that `Resolve` has nothing to do with the
     # leaf's prior.
     tree = @uncertain compose(
@@ -81,8 +81,8 @@ end
             clinical = sequential(
                 :onset_admit => Gamma(alpha ~ Normal(1.2, 0.2), 3.0),
                 :admit_resolve => resolve(
-                    :death => (Gamma(2.0, 3.5), 0.3),
-                    :discharge => (Gamma(1.0, 8.0), 0.7)
+                    :death => Gamma(2.0, 3.5), :discharge => Gamma(1.0, 8.0);
+                    share = (death = 0.3, discharge = 0.7)
                 )
             ),
             community = Gamma(2.0, 4.0),
@@ -102,7 +102,7 @@ end
     ) == (death = 0.3, discharge = 0.7)
 end
 
-@testitem "update: a pinned branch_probs must sum to one; readback still passes" begin
+@testitem "update: a pinned share must sum to one; readback still passes" begin
     using ComposedDistributions: event
     using ComposedDistributions: update, flat_dimension
     using Distributions
@@ -110,13 +110,13 @@ end
     tree = compose(
         (
             resolution = resolve(
-                :death => (Gamma(1.5, 1.0), 0.3),
-                :disch => (Gamma(2.0, 1.5), 0.7)
+                :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+                share = (death = 0.3, disch = 0.7)
             ),
         )
     )
 
-    # Pinning fixed branch_probs that do NOT sum to one is rejected. The pin
+    # Pinning fixed share that do NOT sum to one is rejected. The pin
     # only runs the collapse path (via the merge-mode route a distribution
     # elsewhere flips on), and the inner Resolve constructor deliberately skips
     # the sum-to-one check (a prior-sampled weight set is legitimately
@@ -128,7 +128,7 @@ end
         (
             resolution = (
                 death = (alpha = Normal(1.5, 0.2),),
-                branch_probs = (death = 0.9, disch = 0.9),
+                share = (death = 0.9, disch = 0.9),
             ),
         )
     )
@@ -139,7 +139,7 @@ end
         (
             resolution = (
                 death = (alpha = Normal(1.5, 0.2),),
-                branch_probs = (death = 0.4, disch = 0.6),
+                share = (death = 0.4, disch = 0.6),
             ),
         )
     )
@@ -152,7 +152,7 @@ end
     promoted = uncertain(tree)
     @test has_uncertain(promoted)
     back = update(promoted, fill(0.5, flat_dimension(promoted)))
-    @test sum(event(back, :resolution).branch_probs) ≈ 1
+    @test sum(event(back, :resolution).share) ≈ 1
 end
 
 @testitem "update(tree, table): dispatch safety against Real vectors and DI rows" begin
@@ -264,29 +264,31 @@ end
     @test unknown == ()
 end
 
-@testitem "update: branch probabilities as numbers" begin
+@testitem "update: shares as numbers" begin
     using ComposedDistributions, Distributions
     using ComposedDistributions: update, event, probs, no_prior
 
-    out = resolve(:death => (Gamma(2.0), 0.3), :disch => Gamma(1.0))
+    out = resolve(
+        :death => Gamma(2.0), :disch => Gamma(1.0); share = (; death = 0.3)
+    )
     fixed = compose((a = Gamma(1.0), out = out))
     prior = (; a = (; alpha = Exponential(1.0)))
-    free = update(fixed, (; out = (; branch_probs = no_prior())))
-    given = update(fixed, (; out = (; branch_probs = Dirichlet([2.0, 1.0]))))
+    free = update(fixed, (; out = (; share = no_prior())))
+    given = update(fixed, (; out = (; share = Dirichlet([2.0, 1.0]))))
     for tree in (fixed, free, given),
             values in ([0.4, 0.6], (0.4, 0.6), (disch = 0.6, death = 0.4))
 
         new = event(
-            update(tree, merge(prior, (; out = (; branch_probs = values)))),
+            update(tree, merge(prior, (; out = (; share = values)))),
             :out
         )
         @test probs(new) == (death = 0.4, disch = 0.6)
-        @test new.branch_prob_prior === nothing
+        @test new.share_prior === nothing
     end
     # A draw of the coordinates still gives the probabilities.
-    drawn = merge(prior, (; out = (; branch_probs = (; stick_1 = 0.2))))
+    drawn = merge(prior, (; out = (; share = (; stick_1 = 0.2))))
     @test probs(event(update(free, drawn), :out)) == (death = 0.2, disch = 0.8)
-    wrong(v) = update(fixed, merge(prior, (; out = (; branch_probs = v))))
+    wrong(v) = update(fixed, merge(prior, (; out = (; share = v))))
     @test_throws "3 values, and there are 2 outcomes" wrong([0.2, 0.3, 0.5])
     @test_throws "sum" wrong([0.2, 0.3])
     @test_throws "the probability of each outcome" wrong("0.4")
