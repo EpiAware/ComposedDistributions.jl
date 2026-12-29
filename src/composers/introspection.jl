@@ -1966,7 +1966,13 @@ gradient is well-defined. The probabilities are recovered from any draw: a
 strict `update` from the stick coordinates (as read back from a chain)
 collapses the node to concrete probabilities summing to one (read them with
 `Distributions.probs`). `uncertain(tree)` (bare) marks the simplex
-`no_prior()` per `Resolve`, no prior chosen.
+`no_prior()` per `Resolve`, no prior chosen. Numbers fix them, by outcome or in
+order: `branch_probs = (death = 0.3, disch = 0.7)` or `[0.3, 0.7]`.
+
+The numbers of a [`pool`](@ref)'s population are under the pool's name, at the
+top: `update(tree, (district = (sigma = Exponential(0.1),),))`.
+A name at the top that is not a branch, a shared tag or a pool of the tree is
+an error.
 
 DistributionsInference.jl fits a tree and reads the fitted chain back as a
 NamedTuple that `update` takes.
