@@ -486,3 +486,13 @@ ComposedDistributions.TestUtils.test_registry_coverage
 ComposedDistributions.TestUtils.registry_types
 ComposedDistributions.TestUtils.example_fixtures
 ```
+
+```@docs
+ComposedDistributions.TestUtils.test_interface
+ComposedDistributions.TestUtils.test_node_interface
+ComposedDistributions.TestUtils.test_estimation_dimension
+ComposedDistributions.TestUtils.test_composed_interface
+ComposedDistributions.TestUtils.test_abstract_membership
+ComposedDistributions.TestUtils.test_leaf_protocol_completeness
+ComposedDistributions.TestUtils.test_sampling_consistency
+```
