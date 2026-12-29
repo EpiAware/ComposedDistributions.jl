@@ -1503,6 +1503,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, rows) -> (d = outcome_chain(θ); sum(r -> logpdf(d, r), rows)),
         [1.5, 1.2, 2.5, 0.3, 1.8, 2.0], (Constant(stay_rows),)
     )
+    # The same with the first step of the chain in a race.
+    _push!(
+        "Records of a race for a chain logpdf",
+        (θ, rows) -> sum(
+            r -> logpdf(
+                sequential(
+                    :onset_admit => Gamma(θ[1], θ[2]),
+                    :stay => compete(
+                        :home => Gamma(2.0, θ[3]),
+                        :worse => sequential(
+                            :icu => Gamma(θ[4], 2.0), :out => Gamma(3.0, θ[5])
+                        )
+                    )
+                ), r
+            ), rows
+        ), [1.5, 1.2, 2.5, 1.8, 2.0], (Constant(stay_rows),)
+    )
 
     # Event-time records for a chain: whole-day onset, admission and death
     # (`interval = 1`), so every event is a window and the likelihood
