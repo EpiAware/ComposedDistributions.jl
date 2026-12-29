@@ -35,7 +35,7 @@ __precompile__(false)
 using ComposedDistributions
 using ComposedDistributions: centred_pool_rows, event, group_records,
     pool_centred_logprior, pool, reconstruct, unflatten, update
-using Distributions: Dirac, Dirichlet, Exponential, Gamma, LogNormal,
+using Distributions: Bernoulli, Dirac, Dirichlet, Exponential, Gamma, LogNormal,
     MixtureModel, NegativeBinomial, Normal, Poisson, Weibull, Uniform,
     cdf, logpdf, mean, probs, quantile, truncated, censored, var
 using ConvolvedDistributions: convolved, product
@@ -430,6 +430,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Branching with groups logpdf",
         (θ, tree) -> logpdf(mixed_law(θ), tree), mixed_at,
         (Constant(hidden_tree),)
+    )
+    # Groups by name: stays that go back to where they were, with fitted chances
+    # and delays.
+    loop_law(θ) = branching(
+        Bernoulli, (ward = Gamma(2.0, θ[1]), icu = Gamma(3.0, θ[2]));
+        groups = (
+            ward = (icu = θ[3], home = 0.9 - θ[3], died = 0.1),
+            icu = (ward = 1 - θ[4], died = θ[4]),
+        ), start = :ward
+    )
+    _push!(
+        "Branching with groups by name logpdf",
+        (θ, tree) -> logpdf(loop_law(θ), tree), [3.0, 2.0, 0.4, 0.2],
+        (
+            Constant(
+                first(
+                    tree for tree in (
+                            rand(Xoshiro(s), loop_law([3.0, 2.0, 0.4, 0.2]))
+                            for s in 1:100
+                        ) if length(tree.individuals) >= 5
+                )
+            ),
+        )
     )
     # A cause that cannot happen before a fitted time: a race that starts at a
     # date not seen, and the time to any outcome before then.
