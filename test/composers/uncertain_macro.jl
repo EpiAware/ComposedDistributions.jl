@@ -128,6 +128,28 @@ end
     end
 end
 
+@testitem "@uncertain: a prior without a mean" begin
+    using ComposedDistributions, Distributions, ModifiedDistributions
+    using ComposedDistributions: uncertain_specs
+
+    # A prior that only scores a number.
+    struct Scored end
+    Distributions.logpdf(::Scored, x::Real) = -abs2(x)
+
+    delay = Gamma(2.0, 1.0)
+    for (prior, start) in (
+            Cauchy(3.0, 1.0) => 3.0, Levy(0.0, 1.0) => median(Levy(0.0, 1.0)),
+            truncated(Cauchy(0.0, 1.0); lower = 0.0) => 1.0,
+        )
+        leaf = @uncertain affine(delay; scale ~ prior)
+        @test mean(leaf.template) ≈ start * mean(delay)
+        @test uncertain_specs(leaf).scale === prior
+    end
+    @test_throws "the prior of `scale`" @uncertain affine(
+        delay; scale ~ Scored()
+    )
+end
+
 @testitem "@uncertain: what it does not take is an error" begin
     using ComposedDistributions, Distributions, ModifiedDistributions
 

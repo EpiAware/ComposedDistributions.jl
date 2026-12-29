@@ -343,13 +343,13 @@ end
 function uncertain(f::Function, arg, args...; keywords...)
     all_args = (arg, args...)
     in_place = map(
-        a -> _is_named_spec(a) ? _start_value(a.second) : a, all_args
+        a -> _is_named_spec(a) ? _start_value(a...) : a, all_args
     )
     leaf = if applicable(f, in_place...)
         f(in_place...; keywords...)
     else
         named = (
-            a.first => _start_value(a.second)
+            a.first => _start_value(a...)
                 for a in all_args if _is_named_spec(a)
         )
         f(filter(!_is_named_spec, all_args)...; named..., keywords...)
@@ -373,13 +373,26 @@ function uncertain(f::Function, arg, args...; keywords...)
     return uncertain(leaf; specs...)
 end
 
-# A value to build a leaf with before its parameter is drawn.
-_start_value(prior) = mean(prior)
-_start_value(prior::Uncertain) = _start_value(prior.template)
-_start_value(::NoPrior) = throw(
+# A value to build a leaf with before its parameter `name` is drawn: the mean of
+# its prior, or the median of one without a mean, such as a `Cauchy`.
+function _start_value(name, prior)
+    for summary in (mean, median)
+        value = _try_or(() -> float(summary(prior)), NaN)
+        isfinite(value) && return value
+    end
+    throw(
+        ArgumentError(
+            "the prior of `$name`, $prior, has no finite mean or median to " *
+                "build the leaf with; build it first and use " *
+                "`uncertain(leaf; $name = prior)`"
+        )
+    )
+end
+_start_value(name, prior::Uncertain) = _start_value(name, prior.template)
+_start_value(name, ::NoPrior) = throw(
     ArgumentError(
         "`no_prior()` gives no value to build the leaf with; build it first " *
-            "and use `uncertain(leaf; name = no_prior())`"
+            "and use `uncertain(leaf; $name = no_prior())`"
     )
 )
 
