@@ -146,8 +146,8 @@ export uncertain, has_uncertain, @uncertain
 # applies it to every currently-fixed free parameter.
 export no_prior
 
-# `@events` draws the events of one person with no delays, and `@uncertain` gives
-# them their delays.
+# `@events` draws the events of one person with no delays, and `@uncertain`
+# gives them their delays.
 export @events
 
 # Partial pooling: a parameter drawn, across the leaves of a group, from one
