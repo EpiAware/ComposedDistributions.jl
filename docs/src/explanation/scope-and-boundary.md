@@ -63,7 +63,7 @@ The composition verbs are shown working together in these pages:
 
 - building a multi-step record as a named tree, and adding, replacing or removing a step by name: [Composing distributions](@ref composing-distributions);
 - timing a step from an event other than its immediate predecessor: [Timing a delay from another event](@ref delays-from-another-event);
-- reusing one declared topology by refilling it: [Event skeletons](@ref event-skeletons);
+- filling one diagram with several sets of delays: [Drawing a tree](@ref event-skeletons);
 - mutually exclusive outcomes, contrasting the racing form, whose split follows from the hazards and cannot be set directly, with the fixed-probability form, whose split is stated and estimable: [Competing outcomes](@ref competing-outcomes);
 - an outcome that may never occur, carried by a [`no_event`](@ref) branch, and its scoring when non-occurrence is only right-censored: [Competing outcomes](@ref competing-outcomes) and [Records, censoring and follow-up](@ref records-and-censoring);
 - covariate variation applied to a whole outcome node, not only a leaf: [Time- and covariate-varying distributions](@ref varying-distributions).
