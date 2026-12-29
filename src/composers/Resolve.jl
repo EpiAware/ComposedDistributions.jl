@@ -1341,6 +1341,7 @@ end
 # The same when an outcome is a chain, whose steps each have an event.
 function _chain_outcome_record(rng::AbstractRNG, c::AbstractOneOf)
     _check_outcomes(c)
+    c isa Resolve && _check_branch_probs_resolved(c)
     names = _flat_event_names(c)
     T = float(_one_of_record_eltype(c))
     times = Vector{Union{Missing, T}}(missing, length(names))

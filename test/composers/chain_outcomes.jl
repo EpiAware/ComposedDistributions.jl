@@ -187,6 +187,8 @@ end
     @test_throws ":worse of this `compete`" logpdf(race, record)
     forked = resolve(:home => (home, 0.5), :worse => (fork, 0.5))
     @test_throws ":worse of this `resolve`" rand(forked)
+    unset = uncertain(stay; branch_probs = no_prior())
+    @test_throws "no prior" rand(unset)
     name, time = rand(Xoshiro(3), stay; outcome = true)
     @test time ≈ maximum(skipmissing(values(rand(Xoshiro(3), stay))))
     for f in (mean, var, d -> cdf(d, 1.0), d -> logpdf(d, 1.0))
