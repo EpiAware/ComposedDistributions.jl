@@ -11,7 +11,7 @@
 # | is similar, but not the same, across groups | [`pool`](@ref ComposedDistributions.pool) |
 
 using ComposedDistributions
-using ComposedDistributions: event, pool, reconstruct, update
+using ComposedDistributions: draw_priors, event, pool, reconstruct, update
 using Distributions
 using Random
 using AlgebraOfGraphics, CairoMakie
@@ -82,11 +82,14 @@ tree = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_death => unknown)
 update(tree, :admit_death => LogNormal(1.6, 0.4))
 
 # Each draw of a tree has parameters of its own, so `rand(tree, 100)` is 100 people who each have another `mu`.
-# For 100 people with one `mu`, draw the parameters first.
+# For 100 people with one `mu`, as in one study, draw the parameters first with [`draw_priors`](@ref ComposedDistributions.draw_priors).
+# The means of five studies then differ by as much as the prior allows.
 
-priors = filter(p -> p isa Distribution, composed_to_table(tree).prior)
-one_setting = reconstruct(tree, rand.(Xoshiro(1), priors))
-rand(Xoshiro(2), one_setting, 100);
+study_mean(tree, i) = mean(rand(Xoshiro(i), tree, 1000).admit_death)
+(
+    each_person = [study_mean(tree, i) for i in 1:5],
+    each_study = [study_mean(draw_priors(Xoshiro(i), tree), i) for i in 1:5],
+)
 
 # ## Similar, but not the same, across groups
 #
