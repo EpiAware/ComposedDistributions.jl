@@ -248,7 +248,7 @@ function _log_happens_after(d::_OneOfTime{<:Resolve}, x::Real)
     logs = map(c.delays) do delay
         _is_no_event(delay) ? -Inf : _log_happens_after(delay, x)
     end
-    return _log_weighted_sum(c.branch_probs, logs)
+    return _log_weighted_sum(c.share, logs)
 end
 _log_happens_after(d::_OneOfTime, x::Real) = _log_happens_after(d.node, x)
 function _log_happens_after(d, x::Real)
@@ -423,21 +423,39 @@ function Base.rand(rng::AbstractRNG, d::_LoweredTime)
     return rand(rng, d.wrap(_scalar_time(tree, d.verb)))
 end
 
+# What a draw of `d` comes from: its parameters are drawn first, by name, and
+# then its events from them.
+function _with_drawn_priors(rng::AbstractRNG, d)
+    return has_uncertain(d) ? _draw_concrete(rng, d, Dict{Symbol, Any}()) : d
+end
+
 # One draw of a tree's uncertain parameters: each uncertain leaf (and each
-# uncertain branch-probability simplex) is replaced by a concrete draw, and a
-# tied leaf is drawn once for every place it appears.
+# uncertain share simplex) is replaced by a concrete draw. A tied
+# leaf, and the population of a pool, is drawn once for every place it appears;
+# `memo` holds those by name.
 function _draw_concrete(rng::AbstractRNG, d::AbstractComposedDistribution, memo)
     draw = c -> _draw_concrete(rng, c, memo)
     return node_rebuild(d, map(draw, node_children(d)))
 end
 function _draw_concrete(rng::AbstractRNG, c::Resolve, memo)
+    _check_share_resolved(c)
     delays = map(x -> _draw_concrete(rng, x, memo), c.delays)
-    prior = c.branch_prob_prior
-    probs = prior === nothing ? c.branch_probs : Tuple(rand(rng, prior))
+    prior = c.share_prior
+    probs = prior === nothing ? c.share : Tuple(rand(rng, prior))
     return Resolve(component_names(c), delays, probs, nothing)
 end
 function _draw_concrete(rng::AbstractRNG, u::Uncertain, memo)
-    return _uncertain_leaf(u.template, map(s -> rand(rng, s), u.specs))
+    _check_priors_chosen(u)
+    return _uncertain_leaf(
+        u.template, map(s -> _draw_parameter(rng, s, memo), u.specs)
+    )
+end
+_draw_parameter(rng, prior, memo) = rand(rng, prior)
+function _draw_parameter(rng, p::Pool{group}, memo) where {group}
+    population = get!(memo, group) do
+        return _draw_concrete(rng, p.population, memo)
+    end
+    return rand(rng, population)
 end
 function _draw_concrete(rng::AbstractRNG, d::Shared{tag}, memo) where {tag}
     return get!(() -> Shared{tag}(_draw_concrete(rng, d.dist, memo)), memo, tag)

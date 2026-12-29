@@ -59,7 +59,8 @@ end
         m -> Gamma(2.0, m),
         m -> compete(:birth => Gamma(2.0, m), :stop => Gamma(3.0, 2.0)),
         m -> resolve(
-            :birth => (Gamma(2.0, m), 0.7), :stop => (Gamma(3.0, 2.0), 0.3)
+            :birth => Gamma(2.0, m), :stop => Gamma(3.0, 2.0);
+            share = (birth = 0.7, stop = 0.3)
         ),
     )
     K2, Q2 = [1.05 0.24; 0.45 0.34], [-0.36 0.13; 0.36 -0.13]
@@ -192,7 +193,8 @@ end
 ] begin
     race(m) = compete(:birth => Gamma(2.0, m), :stop => Gamma(3.0, 2.0))
     split(m) = resolve(
-        :birth => (Gamma(2.0, m), 0.7), :stop => (Gamma(3.0, 2.0), 0.3)
+        :birth => Gamma(2.0, m), :stop => Gamma(3.0, 2.0);
+        share = (birth = 0.7, stop = 0.3)
     )
     leave = [-0.3 0.001; 0.3 -0.001]
     law(offspring, child, R) = branching(

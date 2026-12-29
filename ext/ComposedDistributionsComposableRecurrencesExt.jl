@@ -116,7 +116,7 @@ end
 # outcomes it keeps the per-link model of `lower(tree, Expectation)`.
 function ComposableRecurrences.delay_masses(d::Resolve, lags; width = 1)
     _check_fixed(d)
-    masses = map(d.delays, d.branch_probs) do delay, p
+    masses = map(d.delays, d.share) do delay, p
         p .* _outcome_masses(delay, lags, width)
     end
     return reduce(+, masses)
@@ -278,7 +278,7 @@ end
 # with several endpoints has no last event, so it gives its own events.
 function _convolutions(d::Resolve, rule)
     _check_fixed(d)
-    outs = map(_outcome_names(d), d.delays, d.branch_probs) do name, delay, p
+    outs = map(_outcome_names(d), d.delays, d.share) do name, delay, p
         delay isa NoEvent && return (;)
         events, ends = _checked_walk(delay, _thinned(_ORIGIN, p), rule)
         ends === nothing &&
@@ -513,7 +513,7 @@ _joined(a, b) = nothing
 # with no delay; it is handled here, not as a leaf, so a bare `NoEvent` chain
 # step still errors.
 function _walk(d::Resolve, at, rule)
-    parts = map(d.delays, d.branch_probs) do delay, p
+    parts = map(d.delays, d.share) do delay, p
         delay isa NoEvent && return (nothing,), ()
         return _walk(delay, _thinned(at, p), rule)
     end

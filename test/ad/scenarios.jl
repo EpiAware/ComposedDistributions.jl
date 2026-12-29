@@ -93,8 +93,8 @@ end
     fresolve(θ) = logpdf(
         as_mixture(
             resolve(
-                :a => (Gamma(θ[1], θ[2]), 0.3),
-                :b => (Gamma(θ[3], θ[4]), 0.7)
+                :a => Gamma(θ[1], θ[2]), :b => Gamma(θ[3], θ[4]);
+                share = (a = 0.3, b = 0.7)
             )
         ), 2.0
     )
@@ -329,7 +329,8 @@ end
     split(θ) = sequential(
         :onset_admit => Gamma(θ[1], 1.0),
         :admit_end => resolve(
-            :death => (Gamma(1.5, 1.0), 0.3), :recover => Gamma(2.0, θ[2])
+            :death => Gamma(1.5, 1.0), :recover => Gamma(2.0, θ[2]);
+            share = (; death = 0.3)
         )
     )
     race(θ) = compose(
@@ -415,7 +416,10 @@ end
     using ForwardDiff
 
     race = compete(:die => Exponential(5.0), :leave => Gamma(2.0, 1.5))
-    split = resolve(:die => (Exponential(5.0), 0.3), :leave => Gamma(2.0, 1.5))
+    split = resolve(
+        :die => Exponential(5.0), :leave => Gamma(2.0, 1.5);
+        share = (; die = 0.3)
+    )
     record(t) = (origin = 0.0, die = t, leave = missing)
     # The race's density has the hazard of leaving at 3, which is 4 / 9.
     for (node, exact) in ((race, -1 / 5 - 4 / 9), (split, -1 / 5))
@@ -1088,7 +1092,7 @@ end
         ),
     )
     race(L) = compete(:x => L, :y => other)
-    split(L) = resolve(:x => (L, 0.3), :y => (other, 0.7))
+    split(L) = resolve(:x => L, :y => other; share = (x = 0.3, y = 0.7))
     # The largest of some drawn trees.
     drawn(law) = argmax(
         tree -> length(tree.individuals),
@@ -1558,7 +1562,11 @@ end
     ends(node) = θ -> sequential(
         :a_b => LogNormal(θ[1], θ[2]), :end => node(Gamma(θ[3], θ[4]))
     )
-    split = ends(d -> resolve(:x => (d, 0.3), :y => (Gamma(2.0, 1.0), 0.7)))
+    split = ends(
+        d -> resolve(
+            :x => d, :y => Gamma(2.0, 1.0); share = (x = 0.3, y = 0.7)
+        )
+    )
     race = ends(d -> compete(:x => d, :y => Gamma(2.0, 1.0)))
     order = (a = 5.0, b = 2.0, c = 6.0)
     unseen = (a = 5.0, b = missing, c = 2.0)

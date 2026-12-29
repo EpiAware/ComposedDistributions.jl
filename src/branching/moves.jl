@@ -52,7 +52,9 @@ function _with_moves(b, offspring::_Offspring, Q::AbstractMatrix{<:Real})
     # Not a broadcast, which gives an array of ReverseDiff's own.
     n = length(scale)
     K = [b.groups[i, j] * scale[j] for i in 1:n, j in 1:n]
-    grouped = GroupedBranching(b.laws, K, b.start, b.sizes)
+    grouped = GroupedBranching(
+        b.laws, K, b.start, b.sizes, b.alike, b.names
+    )
     return _with_moves(grouped, _Always(offspring), Q)
 end
 struct _Always{L}
@@ -182,6 +184,7 @@ end
 
 _law_of(b::MovingBranching, g::Int) = b.groups.laws[g]
 _groups_of(b::MovingBranching) = b.groups
+_groups_named(b::MovingBranching) = b.groups.names
 
 # The delay to a birth that the time of a potential child comes from, before
 # anything else can happen to it.
@@ -386,9 +389,10 @@ function _read_paths(b::MovingBranching, record, who)
             )
         )
         times, groups = [0.0], [g]
-        for (t, to) in moves
-            last(times) <= t && to in 1:n && to != last(groups) || _throw_tree(
-                "individual $(c.id) has a move to group $to at $t after " *
+        for (t, group) in moves
+            to = _group_number(group, n, b.groups.names)
+            last(times) <= t && to > 0 && to != last(groups) || _throw_tree(
+                "individual $(c.id) has a move to group $group at $t after " *
                     "being in group $(last(groups)) from $(last(times))"
             )
             push!(times, _data_float(t))

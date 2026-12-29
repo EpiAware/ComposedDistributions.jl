@@ -79,35 +79,32 @@ end
 @testitem "codec/parameter order: Resolve (fixed probs)" setup = [
     CodecConsistencyHelpers,
 ] begin
-    # Dirichlet-uncertain branch_probs is deliberately NOT covered by this
+    # Dirichlet-uncertain share is deliberately NOT covered by this
     # generic check: reconstruct collapses it from K-1 estimated stick rows to
     # K fixed, no-prior outcome-probability rows, a genuine structural change
     # in what the table's rows MEAN (not just their values), which the
     # same-row-count comparison this helper relies on cannot express. That
     # ordering is already covered end to end, through real NUTS sampling and
     # readback, by DistributionsInference.jl's "to_turing
-    # round-trip: Dirichlet branch_probs stick coordinate"
+    # round-trip: Dirichlet share stick coordinate"
     # (test/composed_ext.jl).
     fixed = resolve(
-        :a => (
-            uncertain(
-                Gamma(2.0, 1.0);
-                alpha = LogNormal(0.0, 0.3)
-            ), 0.4,
+        :a => uncertain(
+            Gamma(2.0, 1.0);
+            alpha = LogNormal(0.0, 0.3)
         ),
-        :b => (uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2)), 0.6)
+        :b => uncertain(LogNormal(0.5, 0.4); mu = Normal(0.5, 0.2));
+        share = (a = 0.4, b = 0.6)
     )
     @test _assert_codec_matches_table(fixed) == :ok
 
     # A NoEvent branch is skipped by both walks alike.
     withno = resolve(
-        :event => (
-            uncertain(
-                Gamma(2.0, 1.0);
-                alpha = LogNormal(0.0, 0.3)
-            ), 0.4,
+        :event => uncertain(
+            Gamma(2.0, 1.0);
+            alpha = LogNormal(0.0, 0.3)
         ),
-        :none => (no_event(), 0.6)
+        :none => no_event(); share = (event = 0.4, none = 0.6)
     )
     @test _assert_codec_matches_table(withno) == :ok
 end
@@ -206,13 +203,11 @@ end
                 compete(:a => tied, :b => Exponential(1.0))
             ),
             branch = resolve(
-                :x => (
-                    uncertain(
-                        LogNormal(0.3, 0.2);
-                        mu = Normal(0.3, 0.1)
-                    ), 0.5,
+                :x => uncertain(
+                    LogNormal(0.3, 0.2);
+                    mu = Normal(0.3, 0.1)
                 ),
-                :y => (Gamma(1.5, 1.0), 0.5)
+                :y => Gamma(1.5, 1.0); share = (x = 0.5, y = 0.5)
             ),
             also_tied = tied,
         )

@@ -115,10 +115,8 @@ end
     using Distributions
 
     node = resolve(
-        :death => (
-            sequential(:a_b => Gamma(1.0, 1.0), :b_c => Gamma(2.0, 1.0)), 0.3,
-        ),
-        :discharge => (Gamma(3.0, 1.0), 0.7)
+        :death => sequential(:a_b => Gamma(1.0, 1.0), :b_c => Gamma(2.0, 1.0)),
+        :discharge => Gamma(3.0, 1.0); share = (death = 0.3, discharge = 0.7)
     )
     chain = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)
     names = event_names(chain)

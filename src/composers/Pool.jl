@@ -183,10 +183,8 @@ population takes the *centred* path (each member's parameter scored directly
 against the population). Pass `noncentred = false` to force the centred form on
 a location-scale population; `noncentred = true` is rejected for a general one.
 
-`rand` on a pooled leaf draws that one parameter's marginal from the population;
-the joint prior-predictive of a whole pooled tree (population shared across
-members) comes from sampling the flat priors and rebuilding with
-[`update`](@ref)`(tree, `[`unflatten`](@ref)`(tree, x))`.
+A draw of a tree draws the population once and then each member's parameter
+from it, and a pooled leaf by itself has a population of its own.
 
 # Arguments
 - `group`: the pooling-group name (`Symbol`).

@@ -19,8 +19,14 @@ end
     using ConvolvedDistributions: convolved
     using Distributions, Random
 
-    fire = resolve(:fire => (Gamma(2.0, 1.0), 0.7), :none => (no_event(), 0.3))
-    stop = resolve(:go => (Gamma(1.0, 1.0), 0.5), :none => (no_event(), 0.5))
+    fire = resolve(
+        :fire => Gamma(2.0, 1.0), :none => no_event();
+        share = (fire = 0.7, none = 0.3)
+    )
+    stop = resolve(
+        :go => Gamma(1.0, 1.0), :none => no_event();
+        share = (go = 0.5, none = 0.5)
+    )
     chain = sequential(:a => LogNormal(0.5, 0.4), :b => fire, :c => stop)
     # Whether the collapse is defective is known before collapsing.
     p = occurrence_probability(chain)

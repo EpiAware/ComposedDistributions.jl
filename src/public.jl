@@ -15,9 +15,8 @@ public update
 # ties a leaf across branches; `pool` partially pools a parameter.
 public event, inspect, prune, splice, tie, pool
 
-# `fill_events(skeleton; name = dist, ...)` fills the holes of an `@events`
-# skeleton and builds the concrete tree.
-public fill_events
+# What `@events` draws.
+public Pathway
 
 # The composer node-extension contract (see
 # `docs/src/developer/extending.md`, "Writing a new composer node"): a new
@@ -37,7 +36,7 @@ public child_nleaves, child_logpdf, child_rand!
 # implementing the univariate Distributions interface (`params` / `logpdf` /
 # `rand` / `minimum` / `maximum`) composes without subtyping
 # `UnivariateDistribution`, and only the shapes the `compose` front ends already
-# spend on something else (a branch probability, a chain to lower, a row label)
+# spend on something else (a share, a chain to lower, a row label)
 # are rejected. `public` so a leaf that genuinely subtypes one of those -- a
 # `Number`-backed leaf, say -- can opt back in with one method rather than
 # reaching for an internal name.

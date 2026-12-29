@@ -89,8 +89,8 @@ end
 
     cfr = 0.3
     r = resolve(
-        :death => (Gamma(1.5, 1.0), cfr),
-        :disch => (Gamma(2.0, 1.5), 1 - cfr)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = cfr, disch = 1 - cfr)
     )
     mix = MixtureModel([Gamma(1.5, 1.0), Gamma(2.0, 1.5)], [cfr, 1 - cfr])
     @test mean(r) ≈ mean(mix)
@@ -101,18 +101,23 @@ end
     @test probs(r) == (death = 0.3, disch = 0.7)
     @test occurrence_probability(r) ≈ 1.0
     # Residual: the last probability may be omitted (a bare delay).
-    r2 = resolve(:death => (Gamma(1.5, 1.0), cfr), :disch => Gamma(2.0, 1.5))
+    r2 = resolve(
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (; death = cfr)
+    )
     @test r == r2
     @test_throws ArgumentError resolve(
-        :a => (Gamma(1.0, 1.0), 0.9),
-        :b => (Gamma(1.0, 1.0), 0.9)
+        :a => Gamma(1.0, 1.0), :b => Gamma(1.0, 1.0); share = (a = 0.9, b = 0.9)
     )
 end
 
 @testitem "Resolve: NoEvent branch is a defective marginal" begin
     using Distributions
 
-    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6))
+    r = resolve(
+        :event => Gamma(1.5, 1.0), :none => no_event();
+        share = (event = 0.4, none = 0.6)
+    )
     @test occurrence_probability(r) ≈ 0.4
     # The scalar density is the sub-density of the occurring branch, and the
     # support is that branch's.
@@ -134,8 +139,8 @@ end
         Module(), """
         using ComposedDistributions, Distributions
         resolve(
-            :die => (Gamma(2.0, 3.0), 0.3), :recover => (Exponential(4.0), 0.45),
-            :none => (no_event(), 0.25)
+            :die => Gamma(2.0, 3.0), :recover => Exponential(4.0),
+            :none => no_event(); share = (die = 0.3, recover = 0.45, none = 0.25)
         )
         """
     )
@@ -145,7 +150,10 @@ end
 @testitem "Resolve: defective marginal survival" begin
     using Distributions
 
-    r = resolve(:event => (Gamma(2.0, 1.0), 0.6), :none => (no_event(), 0.4))
+    r = resolve(
+        :event => Gamma(2.0, 1.0), :none => no_event();
+        share = (event = 0.6, none = 0.4)
+    )
 
     # `cdf` sums only the occurring branches, so it rises to
     # `occurrence_probability` rather than one.
@@ -165,28 +173,36 @@ end
     # Two occurring branches: the conditional mean is their probability-
     # weighted average, renormalised by the occurrence probability.
     r2 = resolve(
-        :a => (Gamma(2.0, 1.0), 0.3), :b => (Gamma(5.0, 1.0), 0.3),
-        :none => (no_event(), 0.4)
+        :a => Gamma(2.0, 1.0), :b => Gamma(5.0, 1.0), :none => no_event();
+        share = (a = 0.3, b = 0.3, none = 0.4)
     )
     @test mean(r2) ≈
         (0.3 * mean(Gamma(2.0, 1.0)) + 0.3 * mean(Gamma(5.0, 1.0))) / 0.6
 
     # A proper node (no no-event branch) is unaffected: `mean`/`cdf` still
     # match the ordinary mixture lowering.
-    proper = resolve(:a => (Gamma(2.0, 1.0), 0.4), :b => (Gamma(1.5, 1.0), 0.6))
+    proper = resolve(
+        :a => Gamma(2.0, 1.0), :b => Gamma(1.5, 1.0); share = (a = 0.4, b = 0.6)
+    )
     @test mean(proper) ≈ mean(as_mixture(proper))
     @test cdf(proper, 1.0) ≈ cdf(as_mixture(proper), 1.0)
 
     # A non-terminal node (a composer-valued outcome) stays multivariate:
     # `mean`/`cdf` still reject it, no-event branch or not.
-    inner = resolve(:a => (Gamma(2.0, 1.0), 0.5), :b => (Gamma(1.5, 1.0), 0.5))
-    nonterminal = resolve(:sub => (inner, 0.5), :c => (Gamma(1.0, 1.0), 0.5))
+    inner = resolve(
+        :a => Gamma(2.0, 1.0), :b => Gamma(1.5, 1.0); share = (a = 0.5, b = 0.5)
+    )
+    nonterminal = resolve(
+        :sub => inner, :c => Gamma(1.0, 1.0); share = (sub = 0.5, c = 0.5)
+    )
     @test_throws ArgumentError mean(nonterminal)
     @test_throws ArgumentError cdf(nonterminal, 1.0)
 
     # No occurring branch at all: the conditional-on-occurrence mean would be
     # a `0/0` division, so it throws rather than silently returning `NaN`.
-    never = resolve(:a => (no_event(), 0.5), :b => (no_event(), 0.5))
+    never = resolve(
+        :a => no_event(), :b => no_event(); share = (a = 0.5, b = 0.5)
+    )
     @test occurrence_probability(never) == 0.0
     @test_throws ArgumentError mean(never)
 end
@@ -400,18 +416,22 @@ end
     # two spellings build identical nodes (field order preserved).
     cfr = 0.3
     @test resolve(
-        (
-            death = (Gamma(1.5, 1.0), cfr),
-            disch = (Gamma(2.0, 1.5), 1 - cfr),
-        )
+        (death = Gamma(1.5, 1.0), disch = Gamma(2.0, 1.5));
+        share = (death = cfr, disch = 1 - cfr)
     ) ==
         resolve(
-        :death => (Gamma(1.5, 1.0), cfr),
-        :disch => (Gamma(2.0, 1.5), 1 - cfr)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = cfr, disch = 1 - cfr)
     )
     # The residual (last probability omitted) spelling round-trips too.
-    @test resolve((death = (Gamma(1.5, 1.0), cfr), disch = Gamma(2.0, 1.5))) ==
-        resolve(:death => (Gamma(1.5, 1.0), cfr), :disch => Gamma(2.0, 1.5))
+    @test resolve(
+        (death = Gamma(1.5, 1.0), disch = Gamma(2.0, 1.5));
+        share = (; death = cfr)
+    ) ==
+        resolve(
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (; death = cfr)
+    )
     @test compete((death = Gamma(2.0, 3.0), recover = Gamma(3.0, 2.0))) ==
         compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     # `choose`'s NamedTuple form keeps `selector` a keyword (not an
@@ -462,7 +482,7 @@ end
         (Gamma(1.0, 1.0), LogNormal(0.0, 1.0)), (:a, :a)
     )
     @test_throws "Resolve outcome names must be unique" resolve(
-        :a => (Gamma(1.0, 1.0), 0.5), :a => Gamma(2.0, 1.0)
+        :a => Gamma(1.0, 1.0), :a => Gamma(2.0, 1.0); share = (; a = 0.5)
     )
     @test_throws "Resolve outcome names must be unique" Resolve(
         (:a, :a), (Gamma(1.0, 1.0), Gamma(2.0, 1.0)), (0.5, 0.5)
@@ -534,7 +554,7 @@ end
     table = (
         name = [:death, :disch, :onset],
         dist = [Gamma(1.5, 1.0), Gamma(2.0, 1.5), Gamma(1.0, 1.0)],
-        compete = [1, 1, 0], prob = [0.3, 0.7, missing],
+        compete = [1, 1, 0], share = [0.3, 0.7, missing],
     )
     d = compose(table)
     node = event(d, :death)
@@ -655,8 +675,8 @@ end
     # A `missing` value at a `Resolve` child (a collapsed value slot within a
     # `Sequential`) is integrated out like any other leaf.
     node = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     chain = sequential(:onset => Gamma(2.0, 1.0), :resolve_step => node)
     chain_draw = rand(chain)
@@ -868,7 +888,7 @@ end
 @testitem "moments of a chain ending in a split with no event" begin
     using Distributions, ForwardDiff
 
-    split = resolve(:x => (Gamma(2.0), 0.3), :none => no_event())
+    split = resolve(:x => Gamma(2.0), :none => no_event(); share = (; x = 0.3))
     chain = sequential(:a => Gamma(3.0), :b => split)
     # Given that the outcome occurs, as for the split alone.
     @test mean(chain) ≈ 3.0 + mean(split) ≈ 5.0
@@ -877,7 +897,11 @@ end
     two(θ) = parallel(:a => Gamma(θ, 1.5), :b => LogNormal(1.0, 0.5))
     @test ForwardDiff.derivative(θ -> mean(two(θ)).a, 2.0) ≈ 1.5
     @test ForwardDiff.derivative(θ -> var(two(θ)).a, 2.0) ≈ 2.25
-    mix(θ) = var(resolve(:a => (Gamma(θ), 0.5), :b => (Gamma(2.0), 0.5)))
+    mix(θ) = var(
+        resolve(
+            :a => Gamma(θ), :b => Gamma(2.0); share = (a = 0.5, b = 0.5)
+        )
+    )
     # `θ/2 + 1 + (θ - 2)^2 / 4`
     @test ForwardDiff.derivative(mix, 3.0) ≈ 1.0
 end
@@ -899,11 +923,12 @@ end
     @test event(t2, :admit_death) == Gamma(3.0, 1.5)
     # Prune drops a Resolve arm and renormalises.
     node = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.5), :transfer => (Gamma(1.0, 1.0), 0.2)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5),
+        :transfer => Gamma(1.0, 1.0);
+        share = (death = 0.3, disch = 0.5, transfer = 0.2)
     )
     pruned = event(prune(compose((res = node,)), :res, :transfer), :res)
-    @test sum(pruned.branch_probs) ≈ 1.0
+    @test sum(pruned.share) ≈ 1.0
     @test length(ComposedDistributions.component_names(pruned)) == 2
     # Splice inserts an after step.
     sp = splice(tree, :admit_death; after = :report => Gamma(1.0, 2.0))
@@ -915,12 +940,13 @@ end
     using Distributions
 
     node = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.5), :transfer => (Gamma(1.0, 1.0), 0.2)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5),
+        :transfer => Gamma(1.0, 1.0);
+        share = (death = 0.3, disch = 0.5, transfer = 0.2)
     )
-    node = uncertain(node; branch_probs = Dirichlet([2.0, 3.0, 4.0]))
+    node = uncertain(node; share = Dirichlet([2.0, 3.0, 4.0]))
     pruned = prune(node, :disch)
-    @test pruned.branch_prob_prior == Dirichlet([2.0, 4.0])
+    @test pruned.share_prior == Dirichlet([2.0, 4.0])
 
     byage = choose(
         :old => (Gamma(4.0, 1.0), x -> x.age > 65),
@@ -947,7 +973,7 @@ end
 
     # A Resolve/Choose can't be pruned below two remaining outcomes.
     two_arm = resolve(
-        :a => (Gamma(1.5, 1.0), 0.4), :b => (Gamma(2.0, 1.0), 0.6)
+        :a => Gamma(1.5, 1.0), :b => Gamma(2.0, 1.0); share = (a = 0.4, b = 0.6)
     )
     @test_throws "Resolve needs at least two remaining outcomes" prune(
         compose((res = two_arm,)), :res, :a
@@ -987,8 +1013,8 @@ end
     node = compete(
         :immediate => Gamma(2.0, 1.0),
         :delayed => resolve(
-            :a => (Gamma(1.5, 1.0), 0.3),
-            :b => (Gamma(2.0, 1.5), 0.5), :c => (Gamma(1.0, 1.0), 0.2)
+            :a => Gamma(1.5, 1.0), :b => Gamma(2.0, 1.5),
+            :c => Gamma(1.0, 1.0); share = (a = 0.3, b = 0.5, c = 0.2)
         )
     )
     tree = compose((path = node, other = Gamma(3.0, 1.0)))
@@ -1000,7 +1026,7 @@ end
     # prune descends through the Compete into a nested Resolve cause.
     pruned = event(prune(tree, :path, :delayed, :c), :path, :delayed)
     @test length(ComposedDistributions.component_names(pruned)) == 2
-    @test sum(pruned.branch_probs) ≈ 1.0
+    @test sum(pruned.share) ≈ 1.0
 
     # tie descends through the Compete to tag a leaf as shared.
     tied = tie(tree, (:path, :immediate), :other; name = :g)
@@ -1012,7 +1038,10 @@ end
 @testitem "rand(::Resolve; outcome): resolved name and delay, or missing" begin
     using Distributions, Random
 
-    r = resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6))
+    r = resolve(
+        :event => Gamma(1.5, 1.0), :none => no_event();
+        share = (event = 0.4, none = 0.6)
+    )
     rng = MersenneTwister(3)
     seen = Set{Symbol}()
     for _ in 1:200
@@ -1040,8 +1069,8 @@ end
     # flat event names, origin at slot 1, the fired outcome present, the rest
     # missing; it round-trips as `log p_i + logpdf(delay_i, t)`.
     r = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     rng = MersenneTwister(1)
     rec = rand(rng, r)
@@ -1063,7 +1092,7 @@ end
     @test logpdf(r, recs) ≈ sum(logpdf(r, x) for x in recs)
 
     # Compete: the record names the winning cause; it round-trips as the
-    # cause-resolved sub-density (no branch-prob term).
+    # cause-resolved sub-density (no share term).
     c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     crec = rand(MersenneTwister(5), c)
     @test keys(crec) == (:origin, :death, :recover)
@@ -1085,8 +1114,8 @@ end
     seq = sequential(
         :onset_admit => Gamma(2.0, 1.0),
         :admit_out => resolve(
-            :death => (Gamma(1.5, 1.0), 0.4),
-            :disch => Gamma(2.0, 1.5)
+            :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (; death = 0.4)
         )
     )
     draw = rand(MersenneTwister(1), seq)
@@ -1123,8 +1152,8 @@ end
     terminal = sequential(
         :onset => Gamma(2.0, 1.0),
         :out => resolve(
-            :death => (Gamma(1.5, 1.0), 0.4),
-            :disch => Gamma(2.0, 1.5)
+            :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (; death = 0.4)
         )
     )
     @test rand(Xoshiro(1), terminal) isa NamedTuple
@@ -1172,8 +1201,13 @@ end
     b = Sequential((Gamma(2.0, 1.0), Normal(0.0, 1.0)), (:p, :q))
     @test a == b               # names are metadata, ignored
     @test hash(a) == hash(b)
-    r1 = resolve(:death => (Gamma(1.0, 1.0), 0.5), :disch => Gamma(1.0, 1.0))
-    r2 = resolve(:die => (Gamma(1.0, 1.0), 0.5), :out => Gamma(1.0, 1.0))
+    r1 = resolve(
+        :death => Gamma(1.0, 1.0), :disch => Gamma(1.0, 1.0);
+        share = (; death = 0.5)
+    )
+    r2 = resolve(
+        :die => Gamma(1.0, 1.0), :out => Gamma(1.0, 1.0); share = (; die = 0.5)
+    )
     @test r1 != r2             # outcome names are intrinsic
     c = compete(:death => Gamma(1.0, 1.0), :disch => Gamma(1.0, 1.0))
     @test r1 != c
@@ -1675,7 +1709,10 @@ end
         shared(:s, truncated(Gamma(2.0, 1.0); upper = 10.0))
     ) == Gamma(2.0, 1.0)
 
-    node = resolve(:a => (Gamma(1.0, 1.0), 0.4), :none => (no_event(), 0.6))
+    node = resolve(
+        :a => Gamma(1.0, 1.0), :none => no_event();
+        share = (a = 0.4, none = 0.6)
+    )
     @test occurrence_probability(node) ≈ 0.4
     @test occurrence_probability(no_event()) == 0.0
     @test occurrence_probability(shared(:s, node)) ≈ 0.4
@@ -1684,7 +1721,9 @@ end
     gated = ModifiedDistributions.gate(Gamma(2.0, 1.0), 0.0, 3.0)
     q = occurrence_probability(gated)
     @test q < 1
-    mixed = resolve(:a => (gated, 0.3), :b => (Gamma(1.0, 1.0), 0.7))
+    mixed = resolve(
+        :a => gated, :b => Gamma(1.0, 1.0); share = (a = 0.3, b = 0.7)
+    )
     @test occurrence_probability(mixed) ≈ 0.3 * q + 0.7
     # Thinned causes are defective, so a race of them may not fire.
     thinned = compete(
@@ -1706,7 +1745,7 @@ end
     unsure = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
     @test ConvolvedDistributions.get_dist(unsure) == Gamma(2.0, 1.0)
     @test occurrence_probability(unsure) == 1.0
-    unsure_node = uncertain(node; branch_probs = Dirichlet([1.0, 1.0]))
+    unsure_node = uncertain(node; share = Dirichlet([1.0, 1.0]))
     @test occurrence_probability(unsure_node) ≈ 0.4
 end
 

@@ -116,8 +116,8 @@ end
 Drop a branch from a composed distribution (a topology edit).
 
 `prune(d, path)` removes the node addressed by `path` from its parent, changing
-the tree shape. A [`Resolve`](@ref) arm is removed and the remaining branch
-probabilities are renormalised to sum to one, and a `Dirichlet` prior on them
+the tree shape. A [`Resolve`](@ref) arm is removed and the remaining shares
+are renormalised to sum to one, and a `Dirichlet` prior on them
 keeps the weights that are left; a [`Choose`](@ref) alternative (and its rule) or
 a [`Sequential`](@ref)/[`Parallel`](@ref) step is removed. The parent must keep
 at least the minimum number of children (two for `Resolve`/`Choose`, one for
@@ -138,9 +138,11 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 using ComposedDistributions, Distributions
 using ComposedDistributions: event, prune
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-    :disch => (Gamma(2.0, 1.5), 0.5),
-    :transfer => (Gamma(1.0, 1.0), 0.2))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5),
+    :transfer => Gamma(1.0, 1.0);
+    share = (death = 0.3, disch = 0.5, transfer = 0.2)
+)
 tree = compose((resolution = node, onset = Gamma(1.0, 1.0)))
 tree2 = prune(tree, :resolution, :transfer)
 event_names(event(tree2, :resolution))
@@ -202,18 +204,18 @@ function _drop_child(c::Resolve, name::Symbol)
         )
     )
     keep = filter(!=(idx), 1:length(names))
-    kept_probs = Tuple(c.branch_probs[i] for i in keep)
+    kept_probs = Tuple(c.share[i] for i in keep)
     total = sum(kept_probs)
     total > 0 || throw(
         ArgumentError(
-            "prune: remaining Resolve branch probabilities sum to zero"
+            "prune: remaining Resolve shares sum to zero"
         )
     )
     probs = map(p -> p / total, kept_probs)
     return Resolve(
         Tuple(names[i] for i in keep),
         Tuple(c.delays[i] for i in keep), probs,
-        _keep_prior(c.branch_prob_prior, keep)
+        _keep_prior(c.share_prior, keep)
     )
 end
 
@@ -225,7 +227,7 @@ _keep_prior(prior::Distributions.Dirichlet, keep) =
 function _keep_prior(prior, keep)
     throw(
         ArgumentError(
-            "prune: the branch probabilities of this Resolve have a " *
+            "prune: the shares of this Resolve have a " *
                 "$(nameof(typeof(prior))) prior, which cannot be cut down to " *
                 "the outcomes left; build the smaller node with its own prior"
         )

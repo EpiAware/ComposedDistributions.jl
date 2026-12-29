@@ -5,9 +5,9 @@
     using ComposedDistributions, Distributions, Test
 
     E = Exponential(1.0)
-    split = resolve(:death => (E, 0.5), :recover => E)
+    split = resolve(:death => E, :recover => E; share = (; death = 0.5))
     race = compete(:death => Exponential(2.0), :recover => Exponential(2.0))
-    stops = resolve(:death => (E, 0.6), :none => no_event())
+    stops = resolve(:death => E, :none => no_event(); share = (; death = 0.6))
 
     rec = (origin = 0.0, death = missing, recover = missing, obs_time = 40.0)
     for node in (split, race)
@@ -30,10 +30,10 @@ end
 
     E = Exponential(1.0)
     nodes = (
-        resolve(:a => (E, 0.5), :b => E),
+        resolve(:a => E, :b => E; share = (; a = 0.5)),
         compete(:a => Exponential(2.0), :b => Exponential(2.0)),
         # The event happens with probability 0.6; truncation conditions on it.
-        resolve(:a => (E, 0.6), :none => no_event()),
+        resolve(:a => E, :none => no_event(); share = (; a = 0.6)),
     )
     bounds = (
         (lower = 1.0,), (upper = 2.0,), (lower = 1.0, upper = 2.0),
@@ -56,14 +56,16 @@ end
         @test mean(draws) ≈ 0.5 atol = 0.03
     end
 
-    late = resolve(:a => (Uniform(0.0, 1.0), 0.5), :none => no_event())
+    late = resolve(
+        :a => Uniform(0.0, 1.0), :none => no_event(); share = (; a = 0.5)
+    )
     @test_throws "no probability between" truncated(late; lower = 2.0)
 end
 
-@testitem "resolve: gradient at a branch probability of zero" begin
+@testitem "resolve: gradient at a share of zero" begin
     using ComposedDistributions, Distributions, ForwardDiff, Test
 
     A, B = Exponential(1.0), Exponential(2.0)
-    f(p) = logpdf(resolve(:a => (A, p), :b => (B, 1 - p)), 1.0)
+    f(p) = logpdf(resolve(:a => A, :b => B; share = (a = p, b = 1 - p)), 1.0)
     @test ForwardDiff.derivative(f, 0.0) ≈ pdf(A, 1.0) / pdf(B, 1.0) - 1
 end

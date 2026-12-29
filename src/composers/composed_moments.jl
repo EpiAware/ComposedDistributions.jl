@@ -312,7 +312,7 @@ _join(x::Tuple, rest::Tuple...) = (x..., _join(rest...)...)
 # --- scalar marginal moment of an outcome / value child ---------------------
 
 # The scalar marginal moment of an outcome / value child: a leaf's free-delay
-# moment; a `Resolve`'s branch-prob-weighted mixture moment (over its free
+# moment; a `Resolve`'s share-weighted mixture moment (over its free
 # per-outcome moments, seeing through censored leaves, not the censored
 # `mean`/`var(Resolve)`); a `Compete`'s marginal any-event moment.
 _outcome_scalar_moment(leaf, ::typeof(leaf_mean)) = leaf_mean(leaf)

@@ -232,7 +232,7 @@ end
 
 # `Resolve{names, D, P, S}`: the outcome delays (skipping a `NoEvent` branch,
 # which carries no parameters and no entry, mirroring `_walk_rows!`), plus a
-# `branch_probs` entry: the K-1 stick coordinates when `S <: Dirichlet` or
+# `share` entry: the K-1 stick coordinates when `S <: Dirichlet` or
 # `S <: NoPrior` (the node's simplex is estimated), else the current fixed
 # per-outcome probabilities (read at runtime, not baked in).
 function _resolve_unflatten_expr(access, ::Type{T}, ctx::_CodecCtx) where {T}
@@ -259,10 +259,10 @@ function _resolve_unflatten_expr(access, ::Type{T}, ctx::_CodecCtx) where {T}
         end
         :(NamedTuple{$stick_names}(($(stick_vals...),)))
     else
-        probs_vals = [:($access.branch_probs[$k]) for k in eachindex(names)]
+        probs_vals = [:($access.share[$k]) for k in eachindex(names)]
         :(NamedTuple{$names}(($(probs_vals...),)))
     end
-    push!(keys_out, :branch_probs)
+    push!(keys_out, :share)
     push!(vals_out, bp_expr)
     return :(NamedTuple{$(Tuple(keys_out))}(($(vals_out...),)))
 end
@@ -665,7 +665,7 @@ function _resolve_flatten_reads!(
     end
     if S <: Union{Distributions.Dirichlet, NoPrior}
         K = length(names)
-        bp_access = :($nt_access.branch_probs)
+        bp_access = :($nt_access.share)
         for k in 1:(K - 1)
             ctx.idx += 1
             push!(exprs, :($bp_access.$(Symbol(:stick_, k))))

@@ -29,7 +29,8 @@ tree = compose(
         path = sequential(
             :onset_admit => LogNormal(1.5, 0.4),
             :admit_outcome => resolve(
-                :death => (Gamma(4.0, 2.0), 0.3), :discharge => Gamma(3.0, 3.0)
+                :death => Gamma(4.0, 2.0), :discharge => Gamma(3.0, 3.0);
+                share = (; death = 0.3)
             ),
         ),
         onset_report = Gamma(2.0, 2.0),

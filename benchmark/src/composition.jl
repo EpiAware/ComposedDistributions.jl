@@ -38,11 +38,13 @@ end
 
 let
     r = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     SUITE["Composition"]["Resolve"] = BenchmarkGroup()
     SUITE["Composition"]["Resolve"]["construct"] = @benchmarkable resolve(
-        :death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     SUITE["Composition"]["Resolve"]["logpdf"] = @benchmarkable logpdf($r, 2.0)
     SUITE["Composition"]["Resolve"]["rand"] = @benchmarkable rand($r)
@@ -82,8 +84,8 @@ let
     nt = (
         path = [Gamma(2.0, 1.0), LogNormal(0.5, 0.4)],
         outcome = resolve(
-            :death => (Gamma(3.0, 1.0), 0.3),
-            :disch => (Gamma(2.0, 1.5), 0.7)
+            :death => Gamma(3.0, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (death = 0.3, disch = 0.7)
         ),
     )
     tree = compose(nt)

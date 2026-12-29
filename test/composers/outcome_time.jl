@@ -34,7 +34,8 @@ end
     using ComposedDistributions, Distributions, ModifiedDistributions, QuadGK
 
     node = resolve(
-        :death => (Gamma(2.0, 1.0), 0.3), :disch => (LogNormal(0.5, 0.4), 0.7)
+        :death => Gamma(2.0, 1.0), :disch => LogNormal(0.5, 0.4);
+        share = (death = 0.3, disch = 0.7)
     )
     d = outcome_time(node, :death)
     @test pdf(d, 1.5) ≈ pdf(Gamma(2.0, 1.0), 1.5)
@@ -44,7 +45,8 @@ end
     gated = gate(Gamma(2.0, 1.0), 0.0, 3.0)
     q = occurrence_probability(gated)
     node2 = resolve(
-        :death => (gated, 0.3), :disch => (LogNormal(0.5, 0.4), 0.7)
+        :death => gated, :disch => LogNormal(0.5, 0.4);
+        share = (death = 0.3, disch = 0.7)
     )
     d2 = outcome_time(node2, :death)
     @test cdf(d2, 1.5) ≈ cdf(gated, 1.5) / q
@@ -59,8 +61,11 @@ end
 
     stay, other = Gamma(3.0, 2.0), LogNormal(0.5, 0.4)
     nodes = (
-        resolve(:death => (stay, 0.2), :discharge => other),
-        resolve(:death => (thin(stay, 0.5), 0.2), :discharge => other),
+        resolve(:death => stay, :discharge => other; share = (; death = 0.2)),
+        resolve(
+            :death => thin(stay, 0.5), :discharge => other;
+            share = (; death = 0.2)
+        ),
         compete(:death => stay, :discharge => other),
     )
     for node in nodes, first_step in (Gamma(2.0, 1.0), LogNormal(0.2, 0.5))
@@ -114,7 +119,9 @@ end
 
 @testitem "outcome_time: invalid outcomes error" setup = [OutcomeTimeFixture] begin
     @test_throws "is not an outcome" outcome_time(race, :recover)
-    node = resolve(:death => (Gamma(2.0, 1.0), 0.3), :rec => no_event())
+    node = resolve(
+        :death => Gamma(2.0, 1.0), :rec => no_event(); share = (; death = 0.3)
+    )
     @test_throws "has no time" outcome_time(node, :rec)
 end
 

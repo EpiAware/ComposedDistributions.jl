@@ -161,7 +161,7 @@ end
 function _anchored(c::Resolve, t0, time)
     delays = map(k -> _anchored(k, t0, time), c.delays)
     return Resolve(
-        component_names(c), delays, c.branch_probs, c.branch_prob_prior
+        component_names(c), delays, c.share, c.share_prior
     )
 end
 

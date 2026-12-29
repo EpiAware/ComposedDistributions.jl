@@ -181,6 +181,15 @@ How many children a parent has comes from one of two places:
 - `offspring` is a distribution, or a vector of them: it has its own mean, and
   each column of `groups` adds up to 1, or to that mean.
 
+Groups can have names, with
+`groups = (ward = (icu = 0.2, home = 0.8), icu = (ward = 1.0,))` for what each
+gives to others; one not said is zero.
+Laws for each group are then by name, as in `(ward = ..., icu = ...)`, and so
+are `start`, `moves` (rates of leaving, `(ward = (icu = 0.1,),)`) and `sizes`.
+A group that is only ever given to, such as `home`, has no children and needs
+no law for them.
+The groups of a drawn tree, and of a tree to score, are then names.
+
 The offspring laws can be of different families.
 Give them as a tuple when their parameters are fitted, so that the type of the
 result is known.
@@ -245,11 +254,12 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
 - `child`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:birth`
   outcome, a plain distribution of the time from the parent's birth, or
   [`during`](@ref) a step of the parent's course.
-  With `groups`, each of these three can be a vector with one for each group.
+  With `groups`, each of these three can be a vector with one for each group,
+  or a named tuple when the groups have names.
 - `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
   gap between ancestor arrivals.
 - `groups`: a square matrix of how the potential children of one individual of
-  each group (columns) are spread over the groups (rows).
+  each group (columns) are spread over the groups (rows), or the same by name.
 - `start`: with `groups`, the group of an ancestor (default 1), or the chance of
   each group.
 - `moves`: with `groups`, a square matrix of the rates of moving to each group
@@ -287,6 +297,34 @@ tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 (1, true)
 ```
 
+A patient who goes between a ward and an intensive care unit until they leave,
+with a delay from each place.
+Each stay is an individual with one child, the next stay:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+stays = branching(
+    Bernoulli, (ward = Gamma(2.0, 3.0), icu = Gamma(3.0, 2.0));
+    groups = (
+        ward = (icu = 0.2, home = 0.7, died = 0.1),
+        icu = (ward = 0.9, died = 0.1),
+    ), start = :ward
+)
+patient = rand(Xoshiro(6), stays)
+[stay.group for stay in patient.individuals]
+
+# output
+
+6-element Vector{Symbol}:
+ :ward
+ :icu
+ :ward
+ :icu
+ :ward
+ :home
+```
+
 A household of four, each infected at most once:
 
 ```jldoctest
@@ -316,10 +354,13 @@ function branching(
         offspring, course, child; groups = nothing, start = nothing,
         moves = nothing, sizes = nothing, seeds = nothing
     )
-    groups === nothing || return _grouped_branching(
-        _as_law_of_mean(offspring), course, child, seeds;
-        groups, start = something(start, 1), moves, sizes
-    )
+    if groups !== nothing
+        build = groups isa NamedTuple ? _named_branching : _grouped_branching
+        return build(
+            _as_law_of_mean(offspring), course, child, seeds;
+            groups, start = something(start, 1), moves, sizes
+        )
+    end
     all(isnothing, (start, moves, sizes)) && offspring isa _Offspring ||
         _throw_no_groups(start, moves, sizes)
     return Branching(

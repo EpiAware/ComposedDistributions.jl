@@ -35,7 +35,7 @@ pages = [
         "Competing outcomes" => "tutorials/competing-outcomes.md",
         "Delay chains, additive moments, and collapsing" => "tutorials/linear-chain.md",
         "Multi-strata trees and parameter uncertainty" => "tutorials/strata-uncertainty.md",
-        "Drawing a tree with @events" => "tutorials/event-skeletons.md",
+        "Drawing a tree with @events" => "tutorials/drawing-trees.md",
         "Estimating a case fatality ratio in real time" => "tutorials/real-time-cfr.md",
         "Branching trees with branching" => "tutorials/branching-trees.md",
     ],
