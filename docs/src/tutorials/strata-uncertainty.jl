@@ -81,6 +81,13 @@ draw(
 tree = sequential(:onset_admit => Gamma(2.0, 1.0), :admit_death => unknown)
 update(tree, :admit_death => LogNormal(1.6, 0.4))
 
+# Each draw of a tree has parameters of its own, so `rand(tree, 100)` is 100 people who each have another `mu`.
+# For 100 people with one `mu`, draw the parameters first.
+
+priors = filter(p -> p isa Distribution, composed_to_table(tree).prior)
+one_setting = reconstruct(tree, rand.(Xoshiro(1), priors))
+rand(Xoshiro(2), one_setting, 100);
+
 # ## Similar, but not the same, across groups
 #
 # Three districts might have similar delays.
