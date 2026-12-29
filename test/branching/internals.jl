@@ -19,7 +19,8 @@
     @test setdiff(called, defined) == Set(
         [
             "_as_leaf", "_break_value", "_child_types", "_chosen_again",
-            "_data_float", "_event_names_of", "_event_times_after", "_fitted", "_is_no_event", "_is_nonterminal",
+            "_data_float", "_event_names_of", "_event_times_after",
+            "_fitted", "_is_no_event", "_is_nonterminal",
             "_log_average", "_log_chance_of", "_moving_points",
             "_nonterminal_marginal_error", "_offset", "_one_of_times_logpdf",
             "_outcome_sublaw",
