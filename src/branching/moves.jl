@@ -59,8 +59,9 @@ struct _Always{L}
     law::L
 end
 (f::_Always)(R) = f.law
-function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
-    n = length(b.laws)
+# The rates of moving between `n` groups, shared by `branching` and
+# `closed_group`.
+function _check_moves(Q::AbstractMatrix{<:Real}, n)
     plain = map(_break_value, Q)
     off(i, j) = i == j || 0 <= plain[i, j] < Inf
     total(j) = abs(sum(@view plain[:, j]))
@@ -72,6 +73,14 @@ function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
                 "column adds up to zero"
         )
     )
+    return convert(Matrix, float.(Q))
+end
+_check_moves(Q, n) =
+    throw(ArgumentError("`moves` is a matrix of rates; got $(typeof(Q))"))
+
+function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
+    n = length(b.laws)
+    _check_moves(Q, n)
     for j in 1:n
         R = _break_value(sum(@view b.groups[:, j]))
         isapprox(_break_value(mean(b.laws[j].offspring)), R; rtol = 1.0e-8) ||

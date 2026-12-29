@@ -317,6 +317,9 @@ include("branching/rand.jl")
 include("branching/logpdf.jl")
 include("branching/truncated.jl")
 include("branching/summaries.jl")
+include("closed_group/types.jl")
+include("closed_group/logpdf.jl")
+include("closed_group/rand.jl")
 # The births of a child that reads one of its parent's events, averaged over it.
 include("composers/parent_average.jl")
 # `flat_dimension` / `reconstruct` for a plain or truncated distribution and
