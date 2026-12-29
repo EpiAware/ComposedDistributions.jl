@@ -1,6 +1,5 @@
 # Drawing the rest of a record that is still open.
 
-const _CanComplete = Union{Sequential, Parallel, AbstractOneOf}
 
 @doc """
 
@@ -45,7 +44,7 @@ done = rand(Xoshiro(1), ward, patient)
 
 See also: [`event_record`](@ref), [`probs`](@ref)
 """
-function Base.rand(rng::AbstractRNG, tree::_CanComplete, record::NamedTuple)
+function Base.rand(rng::AbstractRNG, tree::_HasRecords, record::NamedTuple)
     Tables.istable(record) &&
         return rand(rng, tree, collect(Tables.namedtupleiterator(record)))
     names = _flat_event_names(tree)
@@ -77,12 +76,12 @@ function Base.rand(rng::AbstractRNG, tree::_CanComplete, record::NamedTuple)
     times, _, _ = _finish(rng, tree, start, Tuple(seen[2:end]), D)
     return NamedTuple{(names..., :obs_time)}((start, times..., Inf))
 end
-Base.rand(tree::_CanComplete, record::NamedTuple) =
+Base.rand(tree::_HasRecords, record::NamedTuple) =
     rand(default_rng(), tree, record)
-Base.rand(tree::_CanComplete, records::AbstractVector{<:NamedTuple}) =
+Base.rand(tree::_HasRecords, records::AbstractVector{<:NamedTuple}) =
     rand(default_rng(), tree, records)
 function Base.rand(
-        rng::AbstractRNG, tree::_CanComplete,
+        rng::AbstractRNG, tree::_HasRecords,
         records::AbstractVector{<:NamedTuple}
     )
     return [
