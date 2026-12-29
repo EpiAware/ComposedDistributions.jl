@@ -46,7 +46,8 @@ _birth_factors(c::Resolve, ::Val{i}) where {i} =
     (_Chance(c.branch_probs[i]), _Wins(_time_or_read(c.delays[i])))
 _birth_factors(c::_CovariateResolve, ::Val{i}) where {i} =
     (_Chance(_ReadChance(c, i)), _Wins(_time_or_read(c.delays[i])))
-# A cause that is a tree stands for its total time, once nothing in it varies.
+# An outcome that is a tree stands for its total time, once nothing in it
+# varies. A race comes here with the first step of each chain.
 _time_or_read(d) = has_varying(d) ? d : _one_time(d)
 _time_or_read(d::Varying) = _Read(d.f)
 
