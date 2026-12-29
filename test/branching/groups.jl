@@ -282,7 +282,7 @@ end
     )
     tree = drawn(outbreak, 3, 5)
     n = length(tree.individuals)
-    @test_throws "there are 2 groups" logpdf(
+    @test_throws "a group is a number from 1 to 2" logpdf(
         outbreak, regroup(tree, fill(3, n))
     )
     @test_throws "has no `group`" logpdf(
