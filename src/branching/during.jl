@@ -33,6 +33,7 @@ The course is a [`sequential`](@ref) or [`parallel`](@ref) tree, and its events
 are named as in [`event_names`](@ref).
 `during(:birth)` starts at the start of the course.
 A stay can end in a `resolve` or `compete` step, at whichever outcome happens.
+When one of its outcomes is a chain, `until` has to name the step, and the stay lasts to the end of the chain.
 `until` names such a step, and not one of its outcomes.
 The steps of the stay have to be certain to end.
 
@@ -139,7 +140,22 @@ function _stay_in(course, ::During{from, until}) where {from, until}
     course isa Union{Sequential, Parallel} || _throw_no_steps(course)
     stay = _stay_of(typeof(course), Val(from), Val(until))
     stay isa _StaySteps || _throw_no_stay(stay, course, from, until)
+    until === nothing && _check_one_end(course, stay.stop, from)
     return stay
+end
+# An outcome that is a chain has an event before its end, so which of the two a
+# stay lasts to has to be said.
+function _check_one_end(course, stop, from)
+    step = _tree_leaves(course)[stop]
+    step isa AbstractOneOf && _is_nonterminal(step) || return nothing
+    name = repr(_value_names(course)[stop])
+    throw(
+        ArgumentError(
+            "`during($(repr(from)))`: the step after it, $name, has an " *
+                "outcome that is a chain. Say `until = $name` for a stay to " *
+                "the end of whichever outcome happens"
+        )
+    )
 end
 # The names of the steps whose ends start and end it, as `_course_times` keys
 # them. One that starts at birth has no `from`.
@@ -285,7 +301,7 @@ function _mean_step(step)
                 "average stay to spread the births over"
         )
     )
-    average = mean(step)
+    average = _mean_to_end(step)
     0 < _break_value(average) < Inf || throw(
         ArgumentError(
             "`during` spreads the mean number of children over the average " *
@@ -294,6 +310,15 @@ function _mean_step(step)
         )
     )
     return average
+end
+
+# The average time to the end of a step. One with outcomes that are chains ends
+# with the last event of the outcome that happened.
+_mean_to_end(step) = mean(step)
+function _mean_to_end(c::AbstractOneOf)
+    _is_nonterminal(c) || return mean(c)
+    means = ntuple(k -> mean(_outcome_time(c, k)), length(c.delays))
+    return sum(map(*, values(probs(c)), means))
 end
 
 # The two times that a stay is read from, among a parent's course times.

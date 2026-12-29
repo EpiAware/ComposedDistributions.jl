@@ -7,10 +7,19 @@
 _course_times(::Nothing, ::Nothing) = NamedTuple()
 function _course_times(law::Union{Sequential, Parallel}, draw::NamedTuple)
     names = _value_names(law)
-    steps = map(n -> _slot_time(getproperty(draw, n)), names)
-    times, _, _ = _walk_times(+, +, law, steps, 0.0)
-    return NamedTuple{names}(times)
+    slots = map(n -> _open_or_time(getproperty(draw, n)), names)
+    times, _, _ = _walk_times(+, +, law, slots, 0.0)
+    return NamedTuple{names}(map(_slot_end, _tree_leaves(law), times))
 end
+# A step not seen, or that never happens, as `Inf`, which later steps add to.
+_open_or_time(x::Real) = float(x)
+_open_or_time(::Missing) = Inf
+_open_or_time(x::NamedTuple) = _any_real(x) ? x : Inf
+_any_real(x::NamedTuple) = any(v -> v isa Real, values(x))
+# The time of a slot: that of the last event of the outcome that happened, and
+# `Inf` for a chain that has not ended.
+_slot_end(step, t::Real) = t
+_slot_end(step, t::NamedTuple) = _has_ended(step, t) ? _occurred(values(t)) : Inf
 function _course_times(law, draw::NamedTuple)
     return map(_slot_time, draw)
 end
@@ -129,7 +138,8 @@ end
 _open_times(::Nothing, ::Nothing) = NamedTuple()
 function _open_times(law::Union{Sequential, Parallel}, draw::NamedTuple)
     names = _value_names(law)
-    steps = map(n -> _open_slot(getproperty(draw, n)), names)
+    slots = map(n -> getproperty(draw, n), names)
+    steps = map(_open_step, _tree_leaves(law), slots)
     times, _, _ = _walk_times(+, +, law, steps, 0.0)
     return NamedTuple{names}(times)
 end
@@ -152,15 +162,12 @@ _open_times(law, draw::NamedTuple) = map(_open_slot, draw)
 _open_times(law, draw::Real) = (course = float(draw),)
 _open_times(law, ::Missing) = (course = NaN,)
 
+# A step that has only begun, as a chain entered and not ended, is not seen.
+_open_step(step, v) = _is_part_way(step, v) ? NaN : _open_slot(v)
 # The time of a slot of a course record, or `NaN` when it was not seen.
 _open_slot(x::Real) = float(x)
 _open_slot(::Missing) = NaN
-function _open_slot(x::NamedTuple)
-    for v in values(x)
-        v isa Real && return float(v)
-    end
-    return NaN
-end
+_open_slot(x::NamedTuple) = coalesce(_occurred(values(x)), NaN)
 
 function _instantiate_at(tree, covs::NamedTuple)
     return isempty(covs) ? tree : instantiate(tree; covs...)
@@ -201,9 +208,16 @@ _censor_course(::Nothing, ::Nothing, horizon) = nothing
 function _censor_course(
         law::Union{Sequential, Parallel}, draw::NamedTuple, horizon
     )
-    times = _course_times(law, draw)
-    return map((v, t) -> t > horizon ? _hide(v) : v, draw, times)
+    names = _value_names(law)
+    slots = map(n -> _open_or_time(getproperty(draw, n)), names)
+    times, _, _ = _walk_times(+, +, law, slots, 0.0)
+    return map(
+        (v, t) -> _hide_after(v, t, horizon), draw, NamedTuple{names}(times)
+    )
 end
+_hide_after(v, t::Real, horizon) = t > horizon ? _hide(v) : v
+_hide_after(v::NamedTuple, t::NamedTuple, horizon) =
+    map((v, t) -> t === missing || t > horizon ? missing : v, v, t)
 function _censor_course(law, draw::NamedTuple, horizon)
     return map(v -> _slot_time(v) > horizon ? _hide(v) : v, draw)
 end

@@ -455,6 +455,37 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ),
         )
     )
+    # A course with a chain as an outcome, and births until it ends.
+    ward_law(θ) = branching(
+        Poisson(θ[1]), sequential(
+            :onset => Gamma(2.0, θ[2]),
+            :stay => resolve(
+                (
+                    home = Gamma(2.0, θ[3]),
+                    worse = sequential(
+                        :icu => Gamma(2.0, θ[4]), :out => Gamma(3.0, 2.0)
+                    ),
+                ); share = (; home = θ[5])
+            )
+        ), during(:onset; until = :stay)
+    )
+    _push!(
+        "Branching with a chain in the course logpdf",
+        (θ, tree) -> logpdf(ward_law(θ), tree), [1.8, 1.0, 2.5, 2.0, 0.6],
+        (
+            Constant(
+                first(
+                    tree for tree in (
+                            rand(
+                                Xoshiro(s), ward_law([1.8, 1.0, 2.5, 2.0, 0.6]);
+                                max_time = 14.0, observed = :births
+                            )
+                            for s in 1:100
+                        ) if 6 <= length(tree.individuals) <= 15
+                )
+            ),
+        )
+    )
     # A cause that cannot happen before a fitted time: a race that starts at a
     # date not seen, and the time to any outcome before then.
     late_cause(θ) = Gamma(2.0, θ[1]) + θ[2]

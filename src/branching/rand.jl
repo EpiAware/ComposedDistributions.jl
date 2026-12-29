@@ -540,6 +540,9 @@ function _continue_steps(rng, step, vals, (elapsed, conditioned), horizon)
         v = conditioned ? _draw_step(rng, step) :
             _draw_beyond(rng, step, horizon - elapsed)
         conditioned = true
+    elseif _is_part_way(step, v)
+        v = _finish_slot(rng, step, v, horizon - elapsed)
+        conditioned = true
     end
     return (v,), (elapsed + _slot_time(v), conditioned), Base.tail(vals)
 end
@@ -566,11 +569,21 @@ _draw_step(rng, c::AbstractOneOf) = _settle(Base.tail(rand(rng, c)))
 _draw_beyond(rng, d, h) = _draw_after(rng, d, h)
 function _draw_beyond(rng, c::AbstractOneOf, h)
     h <= 0 && return _draw_step(rng, c)
-    k, time = _draw_outcome_after(rng, c, h)
-    names = component_names(c)
-    times = ntuple(i -> i == k ? time : missing, length(names))
+    return _finish_slot(rng, c, nothing, h)
+end
+# What a node with outcomes holds once it has ended, with nothing more than what
+# is in `v` seen by `h`.
+function _finish_slot(rng, c::AbstractOneOf, v, h)
+    names = _split_events(c)
+    seen = map(names) do n
+        t = v === nothing ? missing : v[n]
+        return t === missing ? _Unseen() : _Exact(float(t))
+    end
+    times, _, _ = _finish(rng, c, 0.0, seen, h)
     return _settle(NamedTuple{names}(times))
 end
+_is_part_way(step, v) = false
+_is_part_way(c::AbstractOneOf, v::NamedTuple) = _any_real(v) && !_has_ended(c, v)
 
 function _draw_child_beyond(rng, c, h)
     h <= 0 && return _draw_child(rng, c)

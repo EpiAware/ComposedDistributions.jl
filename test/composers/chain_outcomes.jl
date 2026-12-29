@@ -206,12 +206,3 @@ end
     )
     @test_throws ":ward" event_names(sequential(:admit => admit, :s => twice))
 end
-
-@testitem "an outcome that is a chain: not in a course of `branching`" setup = [
-    ChainOutcomes,
-] begin
-    @test_throws "outcome is a chain" branching(
-        Poisson(1.5), sequential(:onset => admit, :stay => stay),
-        Exponential(3.0)
-    )
-end
