@@ -122,6 +122,21 @@ end
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
+# A tree for each day, by a trend in one delay and a scale in the other that
+# falls with the day. Both are a fitted number and a range of whole days, which
+# Base makes from fractions when the number is a simple one, such as 0.05.
+function trending_delays(θ)
+    centres = θ[1] .+ θ[2] .* (1:12)
+    spreads = (1:12) ./ θ[3]
+    return sum(1:12) do day
+        tree = sequential(
+            :onset_admit => LogNormal(centres[day], 0.5),
+            :admit_death => Gamma(2.0, spreads[day])
+        )
+        logpdf(tree, [2.5, 3.0])
+    end
+end
+
 @doc raw"""
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
@@ -2258,6 +2273,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             x
         ),
         [2.0], (Constant(1.5),)
+    )
+
+    _push!(
+        "Delays with a trend by day logpdf", trending_delays, [0.5, 0.05, 3.0],
+        ()
     )
 
     # The kernels of `lower(tree, Expectation)`, weighted by lag so that a
