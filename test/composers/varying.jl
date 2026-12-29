@@ -26,7 +26,7 @@
     @test d2.reference == ref
 
     # A non-distribution reference is rejected.
-    @test_throws ArgumentError varying(t -> Gamma(2.0, 1.0); reference = 3.0)
+    @test_throws ArgumentError varying(t -> Gamma(2.0, 1.0); reference = "x")
 end
 
 @testitem "Varying: no answer until the covariate is given" begin

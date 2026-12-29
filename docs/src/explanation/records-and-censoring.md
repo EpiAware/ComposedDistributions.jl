@@ -41,7 +41,7 @@ Double interval censoring needs nothing extra: the origin event's window and the
 A chain censors its observed event times, not its steps.
 A step built with `primary_censored` or `double_interval_censored` has had its start censored already, so a record that gives that start as a window is an error.
 
-A step can also take whole days only, as a `Poisson` does, or one fixed time, as a `Dirac` does.
+A step can also take whole days only, as a `Poisson` does, or one fixed time, given as a plain number such as `2.0`.
 The likelihood then sums over the values that end in the window.
 A value on day 3 is in `[3, 4)` and not in `[2, 3)`.
 
@@ -88,7 +88,7 @@ groups = ComposedDistributions.group_records(tree, records)
 logpdf(tree, groups)    # as often as the sampler asks
 ```
 
-Dates known to the day gain most, as records share the work for steps that take the same number of days.
+Dates known to the day, or to a range of whole days, gain most, as records share the work for steps that take the same number of days.
 Seven thousand people take a few milliseconds.
 
 ## [Follow-up: `obs_time`](@id follow-up)

@@ -70,8 +70,11 @@ true
 
 See also: [`FromEvent`](@ref)
 """
-from_event(name::Symbol, d) = FromEvent{name, typeof(d)}(d)
-# Both type parameters are given above, so a literal anchor name stays in
+function from_event(name::Symbol, d)
+    leaf = _as_leaf(d)
+    return FromEvent{name, typeof(leaf)}(leaf)
+end
+# Both type parameters are given, so a literal anchor name stays in
 # the inferred type.
 from_event(name::Symbol, d::Uncertain) =
     Uncertain(from_event(name, d.template), d.specs)

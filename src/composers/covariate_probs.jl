@@ -29,7 +29,7 @@ _has_callable_prob(payloads::Tuple) = any(_is_callable_payload, payloads)
 _is_callable_payload(p::Tuple{Any, Function}) = true
 _is_callable_payload(p) = false
 
-_payload_delay(payload::Tuple{Any, Any}) = payload[1]
+_payload_delay(payload::Tuple{Any, Any}) = _as_leaf(payload[1])
 _payload_delay(delay) = delay
 _payload_prob(payload::Tuple{Any, Any}) = payload[2]
 _payload_prob(delay) = nothing

@@ -212,7 +212,9 @@ tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
   individuals whose children are not fully seen.
 """
 function branching(offspring::_Offspring, course, child; seeds = nothing)
-    return Branching(offspring, course, child, _check_seeds(seeds))
+    return Branching(
+        offspring, _as_leaf(course), _as_leaf(child), _check_seeds(seeds)
+    )
 end
 function branching(offspring::_Offspring, child; seeds = nothing)
     return branching(offspring, nothing, child; seeds)

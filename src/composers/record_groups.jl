@@ -13,8 +13,8 @@ of its own.
 - `groups`: a tuple with a member for each concrete type of record. Its `rows`
   are the distinct records and `counts` how often each occurs. `windows` and
   `selected` hold what the records share, or `nothing`.
-- `days`: the records of dates known to a day that are scored together, or
-  `nothing`. They are not in `groups`.
+- `days`: the records of dates known to a day, or to a range of them, that are
+  scored together, or `nothing`. They are not in `groups`.
 
 See also: [`group_records`](@ref)
 """
@@ -33,7 +33,8 @@ The result is only meant to be passed to `logpdf`.
 `logpdf(tree, group_records(tree, records))` is the score of `records`, up to
 rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
-Records known to the day share most of their work, so those gain most.
+Records known to the day, or to a range of whole days, share most of their work,
+so those gain most.
 A tree that splits after an event other than its first, such as an admission
 that leads to a test and to a death, scores records of dates only when they are
 grouped.
@@ -88,8 +89,8 @@ end
 #   between the two dates is one cdf, so 7,000 people take 0.002 ms, and a plan
 #   takes 0.2 ms.
 # - A plan (`date_plan.jl`), for a tree of more steps whose dates are known to
-#   one width. Its cost is mostly in the distinct distances between dates, which
-#   soon stop growing with the number of records.
+#   a day or to a range of them. Its cost is mostly in the distinct distances
+#   between dates, which soon stop growing with the number of records.
 # - One record at a time (`event_records.jl`), for the rest: exact times,
 #   outcomes, truncated trees, and few records.
 #
@@ -102,7 +103,7 @@ end
 # points do not resolve (`_is_resolved`), such as one much narrower than a day.
 const _PLANNED_RECORDS = 20
 _takes_plan(found) = length(found.records) >= _PLANNED_RECORDS &&
-    length(first(found.records).days) > 2
+    length(first(found.records).first) > 2
 
 # A member for each type of record, as `RecordGroups` describes.
 function _typed_groups(tree, records, times)

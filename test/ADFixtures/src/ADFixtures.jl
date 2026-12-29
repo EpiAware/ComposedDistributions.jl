@@ -500,6 +500,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, tree) -> logpdf(stops_after(θ), tree), stops_at,
         (Constant(drawn_from(stops_after(stops_at))),)
     )
+    # Fitted numbers as leaves: a cut-off that a delay races, first and last
+    # among the causes, and values read back from a tree.
+    _push!(
+        "Plain numbers as leaves logpdf",
+        (θ, obs) -> begin
+            early = compete(:stop => θ[1], :event => Gamma(θ[2], 1.5))
+            late = compete(:event => Gamma(θ[2], 1.5), :stop => θ[3])
+            parts = compose(
+                (level = θ[1], gap = Gamma(θ[2], 1.0), spread = θ[3])
+            )
+            level, spread = event(parts, :level), event(parts, :spread)
+            return log(probs(early).event) + log(probs(late).event) +
+                sum(x -> logpdf(Normal(level.value, spread.value), x), obs) +
+                logpdf(event(parts, :gap), obs[1])
+        end, [2.5, 2.0, 4.0], (Constant([3.0, 4.5, 6.0]),)
+    )
     # The second group infects nobody in the first, which one of a missing group
     # did, so that person was in the first.
     barred_row(id, parent, birth_time, n_children, group) = (;
@@ -2080,8 +2096,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             :death => Gamma(θ[3], θ[4]), :test => LogNormal(θ[5], θ[6])
         )
     )
+    # The same dates to a range of days, the onset's too.
+    date_ranges = map(enumerate(dated_rows)) do (i, r)
+        (;
+            onset_lower = -1.0 * (i % 2), onset_upper = 1.0 + i % 3,
+            admit_lower = r.admit - i % 2, admit_upper = r.admit + 2.0,
+            death_lower = r.death, death_upper = r.death + 1.0 + i % 4,
+            test_lower = r.test, test_upper = r.test + 1.0, r.obs_time,
+        )
+    end
     for (name, tree, θ, rows) in (
             ("two branches", plain_dates, delays, some_missing),
+            ("ranges of days", plain_dates, delays, date_ranges),
             ("a split after a later event", later_split, delays, dated_rows),
             (
                 "a step cut at a fitted time", cut_dates, [delays; 8.0],

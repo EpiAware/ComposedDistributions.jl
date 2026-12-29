@@ -199,9 +199,9 @@ struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
     # enforced at the user-facing `Pair...` constructor and at `as_mixture`
     # (which does need a normalised `Categorical`), not here.
     function Resolve{names}(
-            delays::D, branch_probs::P,
-            branch_prob_prior
-        ) where {names, D <: Tuple, P <: Tuple}
+            given::Tuple, branch_probs::P, branch_prob_prior
+        ) where {names, P <: Tuple}
+        delays = map(_as_leaf, given)
         length(names) >= 2 ||
             throw(ArgumentError("Resolve needs at least two outcomes"))
         (length(names) == length(delays) == length(branch_probs)) ||
@@ -217,7 +217,9 @@ struct Resolve{names, D <: Tuple, P <: Tuple, S} <: AbstractOneOf
         _validate_branch_prob_bounds(branch_probs)
         _validate_branch_prob_prior(branch_prob_prior, length(names))
         prior = _without_array(branch_prob_prior, Val(length(names)))
-        return new{names, D, P, typeof(prior)}(delays, branch_probs, prior)
+        return new{names, typeof(delays), P, typeof(prior)}(
+            delays, branch_probs, prior
+        )
     end
 end
 
@@ -557,6 +559,7 @@ function resolve(
     payloads = map(o -> o.second, outcomes)
     branch_probs === nothing ||
         return _resolve_with_prior(outcomes, branch_probs)
+    any(p -> p isa Real, payloads) && _throw_bare_number(payloads)
     any(_is_prior_payload, payloads) &&
         return _resolve_with_prior(_split_prior(payloads, outcomes)...)
     # A callable branch probability makes the node depend on a covariate.
@@ -701,6 +704,7 @@ Base.@constprop :aggressive function compete(outcomes::Pair...)
     # `map`, not `Tuple(gen)`, to keep the payload tuple off the `collect_to!`
     # `Array` temporary Enzyme cannot type-analyse (see `Resolve`).
     payloads = map(o -> o.second, outcomes)
+    _check_raced(payloads)
     # `compete` builds the racing-hazard `Compete`: every outcome is a
     # bare delay (no branch probability), the winning probability being derived
     # from the hazards. A `(delay, prob)` pair anywhere is the fixed-probability
@@ -721,7 +725,20 @@ end
 
 # NamedTuple spelling: `(a = d1, …)`. The names come from the NamedTuple's type,
 # so the node's type is known from the argument types alone.
+# Fixed times alone have no race, and look like the probabilities of `resolve`.
+function _check_raced(delays)
+    all(d -> d isa Real, delays) && throw(
+        ArgumentError(
+            "every outcome of `compete` is a number, a fixed time, so the " *
+                "first always wins. For probabilities use `resolve`, with " *
+                "`name => (delay, prob)`"
+        )
+    )
+    return nothing
+end
+
 function compete(outcomes::NamedTuple{names}) where {names}
+    _check_raced(values(outcomes))
     all(_is_bare_payload, values(outcomes)) ||
         return compete(_nt_pairs(outcomes)...)
     return Compete{names}(values(outcomes))
@@ -782,14 +799,14 @@ end
 # A `NoEvent` marker is admitted only in the mixture (it carries
 # the no-event mass `q`); a bare `NoEvent` in a hazard node has no hazard and is
 # rejected by the `Compete` constructor.
-_is_prob_payload(p::Tuple{Any, <:Real}) = is_composable(p[1])
+_is_prob_payload(p::Tuple{Any, <:Real}) = _is_leaf_value(p[1])
 _is_prob_payload(::Any) = false
-_is_prior_payload(p::Tuple{Any, <:Distribution}) = is_composable(p[1])
+_is_prior_payload(p::Tuple{Any, <:Distribution}) = _is_leaf_value(p[1])
 _is_prior_payload(::Any) = false
-_is_bare_payload(x) = is_composable(x)
+_is_bare_payload(x) = _is_leaf_value(x)
 
 function _one_of_delay(payload::Tuple{Any, <:Real})
-    is_composable(payload[1]) || throw(
+    _is_leaf_value(payload[1]) || throw(
         ArgumentError(
             "each one_of outcome payload must be a `(delay, branch_prob)` " *
                 "tuple whose delay is a distribution-like leaf or a composer " *
@@ -808,6 +825,18 @@ function _one_of_delay(payload)
 end
 
 _one_of_prob(payload::Tuple{Any, <:Real}) = payload[2]
+
+@noinline function _throw_bare_number(payloads)
+    x = payloads[findfirst(p -> p isa Real, payloads)]
+    throw(
+        ArgumentError(
+            "the outcome `$x` of `resolve` could be a fixed time or a " *
+                "probability. Write `name => ($x, prob)` for an outcome at " *
+                "that time, and `name => (delay, $x)` for one with that " *
+                "probability"
+        )
+    )
+end
 
 # Each branch probability must lie in `[0, 1]`. The bounds carry a small
 # tolerance so a saturating covariate prob (`logistic(Xβ)` evaluating to a hair
@@ -1349,13 +1378,21 @@ function _one_of_table_logpdf(c::AbstractOneOf, ::Type{R}, table) where {R}
         return _sum_settled(c, Tables.namedtupleiterator(table))
     outcomes = _recorded_outcomes(c, enames, table)
     times = _recorded_times(_score_type(R), Val(enames), table)
-    return sum(eachindex(outcomes)) do i
-        k = outcomes[i]
-        _one_of_times_logpdf(
-            c, k, _time_at(times, i, 1), _time_at(times, i, k + 1),
-            _time_at(times, i, size(times, 2))
-        )
+    # Not a closure, as Enzyme's forward mode refuses one that holds the times,
+    # which are data, with a fitted node.
+    T = promote_type(_score_type(typeof(c)), eltype(times))
+    total = zero(T)
+    for i in eachindex(outcomes)
+        total += _score_term(T, _timed_row_logpdf(c, outcomes, times, i))
     end
+    return total
+end
+function _timed_row_logpdf(c, outcomes, times, i)
+    k = outcomes[i]
+    return _one_of_times_logpdf(
+        c, k, _time_at(times, i, 1), _time_at(times, i, k + 1),
+        _time_at(times, i, size(times, 2))
+    )
 end
 
 # Which outcome each record of a table observed, and a row for each record with

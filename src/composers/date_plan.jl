@@ -1,5 +1,5 @@
-# Scoring records of dates that are known to a day (or any one width) from a
-# plan, which is made once from the records.
+# Scoring records of dates that are known to a day (or any one width), or to a
+# range of whole days, from a plan, which is made once from the records.
 #
 # A date is a day with `_DAY_POINTS` fixed points in it, and a step from one day
 # to another is a matrix from the points of one to those of the other. It
@@ -27,8 +27,10 @@
 # records share, and "no death by follow-up". The onset has two as well: "2 days
 # to the first state of the admission", which two people are in, and "1 day to
 # the second". Each of these states is a factor of one term. A missing admission
-# would give its factor a term for each day the admission could be, and an event
-# that branches start at has a factor for each branch.
+# would give its factor a term for each day the admission could be, as does one
+# known to a range of days. An event that branches start at has a factor for
+# each branch. A record whose onset is known to a range of days is the average
+# of a state of the onset for each.
 
 # The points in a day. With 24 a score is within 1e-6 a record, or 1e-5 for a
 # very unlikely one with all its dates on one day. 12 take half the time, and
@@ -60,21 +62,27 @@ const _ENDS = 0
 const _WAITS = -1
 _n_states(s::_EventStates) = length(s.factor_from) - 1
 
-# `steps[s]` is the step that leads to event `s + 1`, and `counts[k]` how many
-# people are in state `k` of the first event.
+# `steps[s]` is the step that leads to event `s + 1`. `counts[r]` people start
+# with each of `n_days[r]` days as likely, and `starts[r]` are the states of the
+# first event on those that can happen, of which one can be there twice.
 struct _DatePlan
     width::Float64
     steps::Vector{_StepDays}
     events::Vector{_EventStates}
+    starts::Vector{Vector{Int}}
+    n_days::Vector{Int}
     counts::Vector{Int}
 end
 
-# A record as whole days from its first event, and its follow-up in days, `NaN`
+# A record as the first and the last whole day that each event can be on, from
+# the start of its first event's window, and its follow-up in days, `NaN`
 # without one.
 struct _DayRecord
-    days::Vector{Int}
+    first::Vector{Int}
+    last::Vector{Int}
     follow_up::Float64
 end
+_is_seen(r::_DayRecord, e) = r.first[e] != _NO_DAY
 const _NO_DAY = typemin(Int)
 
 # The event each event of a tree follows, in the order of `_flat_event_names`,
@@ -117,10 +125,9 @@ function _count_of(@nospecialize(record))
     return _checked_count(getfield(record, :count))
 end
 
-# `record` in whole days, and the width of a day, or `nothing` when a plan
-# cannot hold it: its dates have to be known to one width, a whole number of
-# them apart.
-function _day_record(
+# The windows of `record`'s events and its follow-up, or `nothing` when a plan
+# cannot hold it whatever the width of a day, as one with an exact time.
+function _record_windows(
         tree::Union{Sequential, Parallel}, @nospecialize(record)
     )
     names = _flat_event_names(tree)
@@ -137,30 +144,47 @@ function _day_record(
     D = _follow_up(row)
     D isa Union{Nothing, Float64} || return nothing
     first(seen) isa _Window{Float64} || return nothing
-    start, width = first(seen).lo, first(seen).hi - first(seen).lo
-    isfinite(start) && isfinite(width) || return nothing
+    D === nothing || (seen = Any[_close_window(o, D) for o in seen])
+    all(o -> o isa _Unseen || _is_finite_window(o), seen) || return nothing
+    foreach(o -> _check_follow_up((o,), D), seen)
+    return seen, D
+end
+_is_finite_window(o) = false
+_is_finite_window(o::_Window{Float64}) = isfinite(o.lo) && isfinite(o.hi)
+_shortest_window((seen, _)) =
+    minimum(o.hi - o.lo for o in seen if o isa _Window)
+
+# Those windows in days of `width`, or `nothing` when they are not whole days.
+function _day_record((seen, D), width)
+    start = first(seen).lo
     follow_up = D === nothing ? NaN : (D - start) / width
     isinf(follow_up) && return nothing
-    days = Int[]
+    from, to = Int[], Int[]
     for o in seen
-        day = _whole_days(o, start, width)
-        day === nothing && return nothing
-        push!(days, day)
-        day == _NO_DAY && continue
-        _check_follow_up((o,), D)
-        # What follows then has a corner between the points of the day.
-        day + _SAME_DAY < follow_up < day + 1 - _SAME_DAY && return nothing
+        days = _whole_days(o, start, width)
+        days === nothing && return nothing
+        lo, hi = days
+        if lo != _NO_DAY
+            hi - lo < _MOST_DAYS || return nothing
+            # In a day that the follow-up ends in, what follows has a corner
+            # between the points.
+            part = follow_up - floor(follow_up)
+            inside = lo < follow_up < hi + 1
+            inside && _SAME_DAY < part < 1 - _SAME_DAY && return nothing
+        end
+        push!(from, lo)
+        push!(to, hi)
     end
-    return width, _DayRecord(days, follow_up)
+    return _DayRecord(from, to, follow_up)
 end
-_whole_days(::_Unseen, start, width) = _NO_DAY
-_whole_days(o, start, width) = nothing
+_whole_days(::_Unseen, start, width) = _NO_DAY, _NO_DAY
 function _whole_days(o::_Window{Float64}, start, width)
-    n = (o.lo - start) / width
-    isfinite(n) && isfinite(o.hi) || return nothing
-    same = isapprox((o.hi - o.lo) / width, 1.0; atol = _SAME_DAY)
-    return same && _is_whole(n) ? round(Int, n) : nothing
+    from, to = (o.lo - start) / width, (o.hi - start) / width
+    _is_whole(from) && _is_whole(to) || return nothing
+    return round(Int, from), round(Int, to) - 1
 end
+# A wider range has more terms than its own mesh has points.
+const _MOST_DAYS = 31
 # Dates are divided by the width of a day, which rounds.
 const _SAME_DAY = 1.0e-9
 _is_whole(n) = isapprox(n, round(n); atol = _SAME_DAY)
@@ -175,20 +199,28 @@ function _date_plan(before, records, counts, width)
     places = [(Dict(), Dict(), Dict()) for _ in 2:n]
     events = [_EventStates([1], Int[], [1], Int[], Int[]) for _ in 1:n]
     parts = (; follow, below, known, steps, places, events)
-    people = Int[]
+    people = Dict{Tuple{Vector{Int}, Int}, Int}()
     for (r, m) in zip(records, counts)
-        k = _state!(parts, 1, first(r.days), r)
-        k == _ENDS && continue
-        append!(people, zeros(Int, max(0, k - length(people))))
-        people[k] += m
+        days = first(r.first):first(r.last)
+        starts = [_state!(parts, 1, day, r) for day in days]
+        all(==(_ENDS), starts) && continue
+        key = (sort!(starts), length(days))
+        people[key] = get(people, key, 0) + m
     end
-    return _DatePlan(width, steps, events, people)
+    lots = sort!(collect(people))
+    return _DatePlan(
+        width, steps, events, [first(k) for (k, _) in lots],
+        [last(k) for (k, _) in lots], [m for (_, m) in lots]
+    )
 end
 # The state of event `e` on `day` in record `r`, or `_ENDS` when the record says
 # nothing of what follows.
 function _state!(parts, e, day, r)
     (; follow, below, known, events) = parts
-    relative = [d == _NO_DAY ? d : d - day for d in r.days[below[e]]]
+    relative = [
+        d == _NO_DAY ? d : d - day
+            for days in (r.first, r.last) for d in days[below[e]]
+    ]
     key = (relative, r.follow_up - day)
     haskey(known[e], key) && return known[e][key]
     factors = Pair{Int, Vector{NTuple{2, Int}}}[]
@@ -213,15 +245,15 @@ end
 # state it leads to.
 function _terms!(parts, e, day, r)
     list, place = parts.steps[e - 1], parts.places[e - 1]
-    after = filter(!=(_NO_DAY), r.days[parts.below[e]])
-    on = r.days[e]
-    if on == _NO_DAY && isempty(after)
+    after = filter(!=(_NO_DAY), r.last[parts.below[e]])
+    seen = _is_seen(r, e)
+    if !seen && isempty(after)
         isnan(r.follow_up) && return NTuple{2, Int}[]
         return [(_place!(list.waits, place[3], r.follow_up - day), _WAITS)]
     end
     # A date before that of the event it follows has no days, and `day - 1`
     # stands for them, as it cannot happen either.
-    days = on != _NO_DAY ? (on:on) : (day:minimum(after))
+    days = seen ? (max(day, r.first[e]):r.last[e]) : (day:minimum(after))
     isempty(days) && (days = (day - 1):(day - 1))
     return map(days) do d
         next = _state!(parts, e, d, r)
@@ -617,18 +649,26 @@ _run_plan(values::Tuple, plan::_DatePlan) = first(_plan_score(values, plan))
 function _plan_score(values, plan::_DatePlan)
     states, scales, factors, tops = _state_values(plan, values)
     weights = _DAY_RULE.weights
-    means = zeros(eltype(first(values)), length(plan.counts))
+    means = zeros(eltype(first(values)), length(scales[1]))
+    for k in eachindex(means), i in eachindex(weights)
+        means[k] += weights[i] * states[1][i, k]
+    end
     total = zero(eltype(means))
-    for k in eachindex(plan.counts)
-        for i in eachindex(weights)
-            means[k] += weights[i] * states[1][i, k]
-        end
-        total += _n_times(
-            plan.counts[k],
-            _log_chance_of(max(means[k], 0)) + scales[1][k]
-        )
+    for (starts, days, n) in zip(plan.starts, plan.n_days, plan.counts)
+        mean, top = _start_mean(means, scales[1], starts, days)
+        total += _n_times(n, _log_chance_of(max(mean, 0)) + top)
     end
     return total, (; states, scales, factors, tops, means)
+end
+# The mean of a record over the `days` it can start on, over the scale returned.
+function _start_mean(means, scales, starts, days)
+    top = maximum(k -> scales[k], starts)
+    total = zero(eltype(means))
+    top == -Inf && return total, top
+    for k in starts
+        total += means[k] * exp(scales[k] - top)
+    end
+    return total / days, top
 end
 
 # The score and its derivative in each step's values, by going back over the
@@ -641,8 +681,12 @@ function _plan_gradient(values, plan::_DatePlan)
     places = map(_places, plan.steps)
     weights = _DAY_RULE.weights
     back = map(m -> zeros(eltype(m), size(m)), states)
-    for k in eachindex(plan.counts), i in 1:N
-        back[1][i, k] = plan.counts[k] * weights[i] / means[k]
+    for (starts, days, n) in zip(plan.starts, plan.n_days, plan.counts)
+        mean, top = _start_mean(means, scales[1], starts, days)
+        for k in starts, i in 1:N
+            share = exp(scales[1][k] - top) / days
+            back[1][i, k] += n * weights[i] * share / mean
+        end
     end
     slope = zeros(eltype(means), N)
     for e in eachindex(plan.events)
@@ -709,23 +753,26 @@ struct _DayRecords{G <: Tuple}
 end
 
 # The distinct records of dates in whole days among `records`, how many people
-# have each, and which of `records` are held; or `nothing` when none are. A
-# table can mix widths of a day, and the commonest is taken.
+# have each, and which of `records` are held; or `nothing` when none are. A day
+# is the shortest window of some record, and the one that holds most records.
 _day_records(tree, records, counts) = nothing
 function _day_records(
         tree::Union{Sequential, Parallel}, records, counts
     )
     before = _events_before(typeof(tree))
     before === nothing && return nothing
-    found = Any[_day_record(tree, record) for record in records]
-    widths = Float64[first(f) for f in found if f !== nothing]
+    read = Any[_record_windows(tree, record) for record in records]
+    widths = Float64[_shortest_window(r) for r in read if r !== nothing]
     isempty(widths) && return nothing
-    width = argmax(w -> count(≈(w), widths), unique(widths))
-    held = Bool[f !== nothing && first(f) ≈ width for f in found]
-    people = Dict{Tuple{Vector{Int}, Float64}, Int}()
+    found = map(_distinct_widths(widths)) do width
+        width, Any[r === nothing ? r : _day_record(r, width) for r in read]
+    end
+    width, days = argmax(((_, days),) -> count(!isnothing, days), found)
+    held = Bool[d !== nothing for d in days]
+    any(held) || return nothing
+    people = Dict{Tuple{Vector{Int}, Vector{Int}, Float64}, Int}()
     for i in findall(held)
-        (; days, follow_up) = last(found[i])
-        key = (days, follow_up)
+        key = (days[i].first, days[i].last, days[i].follow_up)
         people[key] = get(people, key, 0) + counts[i]
     end
     distinct = sort!(collect(keys(people)); lt = isless)
@@ -734,12 +781,20 @@ function _day_records(
         counts = [people[d] for d in distinct],
     )
 end
+# The widths, the commonest first, without repeats that only differ by rounding.
+function _distinct_widths(widths)
+    kept = Float64[]
+    for w in sort(unique(widths); by = w -> -count(==(w), widths))
+        any(≈(w), kept) || push!(kept, w)
+    end
+    return kept
+end
 
 # The plan of those records. `groups` are the same ones, scored one at a time.
 function _planned_records(found, groups)
     (; before, records, counts, width) = found
     plan = _date_plan(before, records, counts, width)
-    patterns = length(unique(map(r -> r.days .== _NO_DAY, records)))
+    patterns = length(unique(map(r -> r.first .== _NO_DAY, records)))
     return _DayRecords(plan, groups, sum(counts), length(records), patterns)
 end
 

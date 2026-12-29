@@ -33,7 +33,8 @@ struct Parallel{names, C <: Tuple} <:
     "Tuple of the branch distributions (each univariate or a nested composer)."
     components::C
 
-    function Parallel{names}(components::C) where {names, C <: Tuple}
+    function Parallel{names}(given::Tuple) where {names}
+        components = map(_as_leaf, given)
         length(components) >= 1 ||
             throw(ArgumentError("Parallel needs at least one branch"))
         all(is_composable, components) ||
@@ -53,7 +54,7 @@ struct Parallel{names, C <: Tuple} <:
             throw(ArgumentError("every Parallel name must be a Symbol"))
         allunique(names) ||
             throw(ArgumentError("Parallel branch names must be unique"))
-        return new{names, C}(components)
+        return new{names, typeof(components)}(components)
     end
 end
 
