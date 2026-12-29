@@ -1348,9 +1348,8 @@ function _chain_outcome_record(rng::AbstractRNG, c::AbstractOneOf)
     name, took = _rand_outcome(rng, _first_steps(c))
     i = findfirst(==(name), component_names(c))
     # The first step was drawn with the outcome.
-    for (k, step) in zip(
-            _outcome_blocks(typeof(c))[i], (nothing, _later_steps(c.delays[i])...)
-        )
+    steps = (nothing, _later_steps(c.delays[i])...)
+    for (k, step) in zip(_outcome_blocks(typeof(c))[i], steps)
         step === nothing || (took = rand(rng, step))
         # The steps after one that does not happen do not either.
         took === missing && break

@@ -1001,7 +1001,8 @@ function _outcome_path(
         logp = _all_unseen(chain_obs) ? nothing : log(node.branch_probs[i])
         return _path((leaves..., outcome.components...), seen, D, logp)
     end
-    return _path((leaves..., _outcome_sublaw(_first_steps(node), Val(i))), seen, D)
+    law = _outcome_sublaw(_first_steps(node), Val(i))
+    return _path((leaves..., law), seen, D)
 end
 
 # A chain of leaves, optionally ending in a terminal Resolve or Compete or in

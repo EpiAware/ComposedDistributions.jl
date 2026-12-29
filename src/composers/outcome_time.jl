@@ -159,8 +159,8 @@ function _tree_outcome_time(tree, name::Val)
     return _OutcomeTime(tree, k, law, occurrence_probability(law))
 end
 # The numbers of the delays on the way to outcome `name`, its outcome and step
-# in its node, and its place among the tree's events. Generated, as Mooncake does not run a walk of the
-# type while it compiles.
+# in its node, and its place among the tree's events. Generated, as Mooncake
+# does not run a walk of the type while it compiles.
 @generated function _outcome_place(::T, ::Val{name}) where {T, name}
     path = _event_path(T, name)
     path isa _OutcomePath || return nothing

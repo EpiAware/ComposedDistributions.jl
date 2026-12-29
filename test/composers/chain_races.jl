@@ -1,5 +1,5 @@
-# A `compete` with an outcome that is a chain: the first steps race, and the rest
-# of the chain that won follows.
+# A `compete` with an outcome that is a chain: the first steps race, and the
+# rest of the chain that won follows.
 
 @testsnippet ChainRaces begin
     using ComposedDistributions, Distributions, Random
