@@ -1,105 +1,109 @@
-# The `@uncertain` macro: a syntax front-end over the positional `uncertain`
-# family form. It rewrites syntax only — every type decision (a distribution
-# argument marks a prior, a `Real` marks a fixed value) stays with the runtime
-# `uncertain(::Type{D}, args...)` method in Uncertain.jl.
-#
-# The rewrite walks an expression post-order (children first) and, for each
-# positional call `D(pos_args...)` whose head `D` is a bare Symbol starting with
-# an uppercase letter (a distribution-type constructor) and at least one
-# positional argument is itself such an uppercase-headed call (a distribution
-# literal read as that parameter's prior), replaces it with
-# `uncertain(D, pos_args...)`. Lowercase-headed calls (`compose`, `sequential`,
-# `affine`, ...) and qualified heads (`Base.Gamma`) are left as calls but still
-# recursed into, so nested trees, `compose(...)` front-ends and modifier
-# wrappers all reach their leaf constructors. A constructor with only literal
-# arguments (`LogNormal(0.5, 0.4)`) has no distribution-valued argument and is
-# left unchanged.
+# The `@uncertain` macro: `name ~ prior` among the arguments of a call marks
+# that parameter as unknown. The call `f(args...; keywords...)` becomes
+# `uncertain(f, args...; keywords...)`, with `:name => prior` for each `~`, and
+# nothing else changes. What a name means is settled there, not here.
 
-# A call node that looks like a distribution literal used as a prior: a `:call`
-# with a bare uppercase Symbol head. Guards non-Symbol heads (a qualified
-# `Base.Gamma` is an `Expr(:., ...)` head, not a distribution literal here).
-function _is_dist_call(a)
-    return a isa Expr && a.head === :call && !isempty(a.args) &&
-        a.args[1] isa Symbol && isuppercase(first(string(a.args[1])))
+_is_tilde(ex) = ex isa Expr && ex.head === :call && length(ex.args) == 3 &&
+    ex.args[1] === :~
+_has_tilde(ex) = ex isa Expr && !(ex.head in (:quote, :macrocall)) &&
+    (_is_tilde(ex) || any(_has_tilde, ex.args))
+
+const _TILDE_EXAMPLE = "`Gamma(alpha ~ Normal(0.7, 0.2), theta = 1.0)`"
+
+# `name ~ prior` as the argument `:name => prior`.
+function _tilde_pair(ex)
+    name, prior = ex.args[2], ex.args[3]
+    name isa Symbol || error(
+        "@uncertain: `~` follows the name of a parameter, as in " *
+            "$_TILDE_EXAMPLE; got `$ex`"
+    )
+    return Expr(:call, :(=>), QuoteNode(name), _mark_priors(prior))
 end
 
-# Rewrite one already-child-rewritten node: turn `D(pos...)` into
-# `uncertain(D, pos...)` when `D` is an uppercase Symbol head and some
-# positional argument is a distribution literal. A keyword-carrying call (a
-# `:parameters` block among the arguments) is left unrewritten — the positional
-# `uncertain` family form takes no keywords — so the explicit `uncertain`
-# spelling stays available for that case.
-function _maybe_uncertain(ex)
-    (ex isa Expr && ex.head === :call && !isempty(ex.args)) || return ex
-    head = ex.args[1]
-    (head isa Symbol && isuppercase(first(string(head)))) || return ex
-    pos = ex.args[2:end]
-    any(a -> a isa Expr && a.head === :parameters, pos) && return ex
-    any(_is_dist_call, pos) || return ex
-    return Expr(:call, :uncertain, head, pos...)
+function _mark_priors(ex)
+    (ex isa Expr && !(ex.head in (:quote, :macrocall))) || return ex
+    _is_tilde(ex) && error(
+        "@uncertain: `~` marks a parameter inside a call, as in " *
+            "$_TILDE_EXAMPLE; got `$ex`"
+    )
+    ex.head === :call || return Expr(ex.head, map(_mark_priors, ex.args)...)
+    # The arguments, with those after a `;` last.
+    args, keywords = Any[], Any[]
+    for a in ex.args[2:end]
+        if a isa Expr && a.head === :parameters
+            append!(keywords, a.args)
+        else
+            push!(args, a)
+        end
+    end
+    any(_is_tilde, args) || any(_is_tilde, keywords) ||
+        return Expr(:call, map(_mark_priors, ex.args)...)
+    append!(args, filter(_is_tilde, keywords))
+    keywords = [
+        filter(!_is_tilde, keywords); filter(_is_keyword, args)
+    ]
+    given = [
+        _is_tilde(a) ? _tilde_pair(a) : _mark_priors(a)
+            for a in args if !_is_keyword(a)
+    ]
+    return Expr(
+        :call, uncertain,
+        Expr(:parameters, map(_mark_priors, keywords)...),
+        _mark_priors(ex.args[1]), given...
+    )
 end
-
-# Recursive post-order rewrite: rebuild every child first (so nested leaves are
-# rewritten before their parents), then reconsider the node itself. Non-`Expr`
-# leaves (Symbols, literals) pass through unchanged.
-function _rewrite_uncertain(ex)
-    ex isa Expr || return ex
-    new_args = Any[_rewrite_uncertain(a) for a in ex.args]
-    return _maybe_uncertain(Expr(ex.head, new_args...))
-end
+_is_keyword(a) = a isa Expr && a.head === :kw
 
 @doc """
 
-Read distribution-valued constructor arguments as parameter priors.
+Mark the unknown parameters of a distribution, each with its prior.
 
-`@uncertain expr` rewrites `expr` so that a distribution literal passed as a
-positional argument to a distribution constructor becomes that parameter's
-prior, the natural spelling of the positional [`uncertain`](@ref) family form.
-It walks the whole expression, so it composes with [`compose`](@ref), the
-composer verbs and the ModifiedDistributions wrappers.
+`name ~ prior` among the arguments of a call says that the parameter `name` is
+unknown and has that prior.
+Everything else in the expression is left as it is, so it can be one
+distribution or a whole tree.
 
-Each call `D(pos_args...)` whose head `D` is a distribution type (a bare name
-beginning with an uppercase letter) and at least one of whose positional
-arguments is itself such a distribution literal is rewritten to
-`uncertain(D, pos_args...)`. The runtime then sorts each positional argument: a
-`UnivariateDistribution` marks that parameter uncertain (a prior), a `Real`
-fixes it. So `@uncertain LogNormal(Normal(0.0, 1.0), 0.5)` is
-`uncertain(LogNormal, Normal(0.0, 1.0), 0.5)` (`mu` uncertain, `sigma` fixed at
-`0.5`). A constructor with only literal arguments (`LogNormal(0.5, 0.4)`) has no
-distribution-valued argument and is left unchanged, and lowercase-headed calls
-(`compose`, `affine`, ...) are not themselves rewritten, though their arguments
-still are, so a modifier wraps the rewritten uncertain leaf.
+- The other arguments are fixed. Each is given by name, or in the order of the
+  parameters that are not named.
+- It works for any distribution, for a name such as `Distributions.Gamma`, and
+  for a function that builds a leaf, such as the modifiers of
+  ModifiedDistributions, by the names [`composed_to_table`](@ref) gives.
+- A prior can have unknown parameters itself.
 
-A keyword-carrying constructor call and a qualified head (`Base.Gamma`) are left
-unrewritten; reach those through the explicit [`uncertain`](@ref) constructor.
+`f(name ~ prior, other)` is [`uncertain`](@ref)`(f, :name => prior, other)`,
+which does the same for names that are not known until the code runs.
 
 # Arguments
-- `expr`: an expression building a (possibly composed) distribution, with a
-  distribution literal in a parameter slot standing for that parameter's prior.
+- `expr`: an expression that builds a distribution or a tree.
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
 
-# `alpha` uncertain, `theta` fixed at 1.0.
-@uncertain Gamma(Normal(0.7, 0.2), 1.0)
+# `alpha` is unknown, `theta` is fixed.
+@uncertain Gamma(alpha ~ Normal(0.7, 0.2), theta = 1.0)
 
-# A whole tree: only the Gamma leaf's alpha is made uncertain.
-@uncertain compose((
-    onset = Gamma(LogNormal(log(2.0), 0.2), 1.0),
-    admit = LogNormal(0.5, 0.4)))
+# One leaf of a tree.
+@uncertain sequential(
+    :onset => Gamma(alpha ~ LogNormal(0.7, 0.2), 1.0),
+    :admit => LogNormal(0.5, 0.4)
+)
 
 # output
 
-Parallel (2 branches)
-├─ onset: uncertain(Gamma(1.0, 1.0); alpha = LogNormal(0.6931471805599453, 0.2))
+Sequential (2 steps)
+├─ onset: Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
 └─ admit: LogNormal(0.5, 0.4)
 ```
 
 # See also
-- [`uncertain`](@ref): the constructor this expands to.
-- [`Uncertain`](@ref): the leaf type it builds.
+- [`uncertain`](@ref): the function this expands to.
+- [`@events`](@ref): the same `~` inside a diagram of a tree.
 """
-macro uncertain(ex)
-    return esc(_rewrite_uncertain(ex))
+macro uncertain(expr)
+    _has_tilde(expr) || error(
+        "@uncertain: no parameter is marked as unknown in `$expr`; write " *
+            "`name ~ prior` for each, as in $_TILDE_EXAMPLE"
+    )
+    return esc(_mark_priors(expr))
 end

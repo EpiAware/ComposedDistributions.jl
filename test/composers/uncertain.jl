@@ -49,12 +49,12 @@
     @test_throws "needs at least one distribution-valued parameter" uncertain(
         delay
     )
-    @test_throws "missing :theta" uncertain(
+    @test_throws "not given by name are theta" uncertain(
         Gamma;
         alpha = LogNormal(log(2.0), 0.2)
     )
     # Positional form needs one argument per parameter.
-    @test_throws "needs one positional argument per parameter" uncertain(
+    @test_throws "1 values without a name are given" uncertain(
         Gamma, LogNormal(log(2.0), 0.2)
     )
     # Nesting goes in the specs, not the template.
@@ -73,8 +73,7 @@ end
     @test hash(u) == hash(v)
     @test u != w
 
-    @test occursin("uncertain(", string(u))
-    @test occursin("alpha", string(u))
+    @test string(u) == "Gamma(alpha ~ $(LogNormal(log(2.0), 0.2)), theta = 1.0)"
 end
 
 @testitem "uncertain: standard interface delegates to the template" begin
@@ -436,7 +435,7 @@ end
     # event / show / event_names see the uncertain leaf like any leaf.
     @test event(s, :onset_admit) === u
     @test event_names(s) == (:onset, :admit, :death)
-    @test occursin("uncertain(", sprint(show, MIME("text/plain"), s))
+    @test occursin("Gamma(alpha ~ ", sprint(show, MIME("text/plain"), s))
 end
 
 @testitem "has_uncertain: flags a tree across composer shapes" begin

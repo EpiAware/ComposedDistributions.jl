@@ -79,7 +79,7 @@ end
     tree = @uncertain compose(
         (
             clinical = sequential(
-                :onset_admit => Gamma(Normal(1.2, 0.2), 3.0),
+                :onset_admit => Gamma(alpha ~ Normal(1.2, 0.2), 3.0),
                 :admit_resolve => resolve(
                     :death => (Gamma(2.0, 3.5), 0.3),
                     :discharge => (Gamma(1.0, 8.0), 0.7)

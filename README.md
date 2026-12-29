@@ -63,12 +63,12 @@ tree = compose((
 logpdf(tree, rand(Xoshiro(1), tree))
 ```
 
-A parameter that is not known exactly can be a distribution.
+A parameter that is not known exactly can have a prior, written with `~`.
 `rand` then draws the parameter before the delays.
 
 ```julia
 uncertain_pathway = @uncertain sequential(
-    :onset_admit => LogNormal(Normal(1.5, 0.2), 0.5),
+    :onset_admit => LogNormal(mu ~ Normal(1.5, 0.2), sigma = 0.5),
     :admit_death => Gamma(2.0, 4.0))
 rand(Xoshiro(1), uncertain_pathway)
 ```
