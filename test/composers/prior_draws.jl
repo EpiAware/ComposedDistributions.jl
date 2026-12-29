@@ -95,8 +95,10 @@ end
     )
     lasts = branching(Dirac(400), share)
     born = [
-        count(c -> c.outcome === :birth, seen(lasts, s; max_generations = 1).children)
-            for s in 1:300
+        count(
+            c -> c.outcome === :birth,
+            seen(lasts, s; max_generations = 1).children
+        ) for s in 1:300
     ]
     # Uniform over 0 to 400, and not close to 200 as with a share for each.
     @test std(born) ≈ 400 / sqrt(12) rtol = 0.1
@@ -170,7 +172,8 @@ end
         share = (; death = Beta(3, 7))
     )
     @test occursin("p ~ Beta(3.0, 7.0)", text(two))
-    @test occursin("death (p)", text(two)) && occursin("home (1 - p)", text(two))
+    @test occursin("death (p)", text(two))
+    @test occursin("home (1 - p)", text(two))
     @test !occursin("0.3", text(two))
     @test sprint(show, two) == "Resolve(death | home; p ~ Beta(3.0, 7.0))"
     three = resolve(

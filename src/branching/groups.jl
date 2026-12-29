@@ -262,8 +262,8 @@ function _named_branching(
 end
 _name_tuple(::Val{names}) where {names} = names
 @generated function _names_in(::NamedTuple{K, V}) where {K, V}
-    names = unique((K..., (n for to in fieldtypes(V) for n in fieldnames(to))...))
-    return :(Val($(Tuple(names))))
+    given = (n for to in fieldtypes(V) for n in fieldnames(to))
+    return :(Val($(Tuple(unique((K..., given...))))))
 end
 # What is given for each group in the order of `names`. One that does not need
 # its own takes the first, which is never used.
@@ -330,13 +330,15 @@ function _with_group_names(b, tree)
     isempty(names) && return tree
     rows = tree.individuals.rows
     R = _named_row(eltype(rows))
-    named = R[R(map(_group_names(names), keys(row), values(row))) for row in rows]
+    name = _group_names(names)
+    named = R[R(map(name, keys(row), values(row))) for row in rows]
     return merge(tree, (individuals = _DataTable(named),))
 end
-_group_names(names) = (field, value) ->
-field === :group ? names[value] :
-    field === :moves ? map(m -> (time = m.time, group = names[m.group]), value) :
-    value
+function _group_names(names)
+    move(m) = (time = m.time, group = names[m.group])
+    return (field, value) -> field === :group ? names[value] :
+        field === :moves ? map(move, value) : value
+end
 const _NamedMove = @NamedTuple{time::Float64, group::Symbol}
 _named_row(::Type{NamedTuple{K, V}}) where {K, V} = NamedTuple{
     K, Tuple{
