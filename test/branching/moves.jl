@@ -186,6 +186,60 @@ end
     )
 end
 
+# People in the second group infect nobody, and few leave it.
+@testitem "branching with moves: a group that infects nobody" setup = [
+    Moves,
+] begin
+    race(m) = compete(:birth => Gamma(2.0, m), :stop => Gamma(3.0, 2.0))
+    split(m) = resolve(
+        :birth => (Gamma(2.0, m), 0.7), :stop => (Gamma(3.0, 2.0), 0.3)
+    )
+    leave = [-0.3 0.001; 0.3 -0.001]
+    law(offspring, child, R) = branching(
+        offspring, onset, child; groups = [R 0.0; 0.8 0.0], moves = leave,
+        start = [0.6, 0.4]
+    )
+    kinds = (
+        (few(0.7), (; max_generations = 2)),
+        (few(0.7), (; max_generations = 2, observed = :births)),
+        (Poisson, (; max_time = 9.0, observed = :births)),
+    )
+    # Someone in the group who infects, for each kind of record.
+    row(id, parent, birth_time, n_children, group, moves) =
+        (; id, parent, birth_time, n_children, course = 1.0, group, moves)
+    infects(group, moves; record...) = (;
+        individuals = [
+            row(1, missing, 0.0, 1, group, moves), row(2, 1, 3.0, 0, 1, []),
+        ],
+        children = [(parent = 1, child = 2, outcome = :birth, time = 3.0)],
+        record...,
+    )
+    records = (
+        (; obs_time = Inf, moves_until = 40.0),
+        (; obs_time = Inf, moves_until = 40.0, observed = :births),
+        (; obs_time = 9.0, observed = :births),
+    )
+    for child in (m -> Gamma(2.0, m), race, split),
+            ((offspring, draw), record) in zip(kinds, records)
+
+        a, b = law(offspring, child(2.0), 1.2), law(offspring, child(2.2), 1.05)
+        trees = [rand(Xoshiro(s), a; draw...) for s in 1:4000]
+        scores = [logpdf(a, tree) for tree in trees]
+        @test all(isfinite, scores)
+        @test any(trees) do tree
+            any(c -> c.group == 2 && isempty(c.moves), tree.individuals)
+        end
+        ratios = [exp(logpdf(b, t) - s) for (t, s) in zip(trees, scores)]
+        @test abs(mean(ratios) - 1) < 3.5 * std(ratios) / sqrt(length(ratios))
+        @test logpdf(a, infects(2, []; record...)) == -Inf
+        @test logpdf(a, infects(1, [(1.0, 2)]; record...)) == -Inf
+    end
+    # A law with its own mean needs children in every group, as without moves.
+    @test_throws "group 2 has on average" branching(
+        Poisson(1.5), onset, gt; groups = [1.0 0.0; 0.0 0.0], moves = leave
+    )
+end
+
 @testitem "branching with moves: nobody moves" setup = [
     Moves,
 ] begin
@@ -252,8 +306,8 @@ end
     using ComposedDistributions: _matrix_exp, _moving_kernels
     @test _matrix_exp(40 .* Q) ≈ exp(40 .* Q)
 
-    law(moves, child = gt) = branching(
-        few(0.7), onset, child; groups = K, start = [0.7, 0.3], moves,
+    law(moves, child = gt, groups = K) = branching(
+        few(0.7), onset, child; groups, start = [0.7, 0.3], moves,
         seeds = collect(0.05:0.1:0.95)
     )
     run(b, n) = (
@@ -268,15 +322,19 @@ end
     end
 
     # The mean of drawn trees, whose offspring law is not `Poisson` and whose
-    # columns have different totals.
-    b, n, draws = law(Q), 10, 4000
-    births, seen = run(b, n), zeros(2, n)
-    for s in 1:draws
-        for c in rand(Xoshiro(s), b; max_time = float(n)).individuals
-            seen[c.group, floor(Int, c.birth_time) + 1] += 1 / draws
+    # columns have different totals, one of them zero.
+    n, draws = 10, 4000
+    for groups in (K, [1.0 0.0; 0.5 0.0])
+        b = law(Q, gt, groups)
+        births, seen = run(b, n), zeros(2, n)
+        for s in 1:draws
+            for c in rand(Xoshiro(s), b; max_time = float(n)).individuals
+                seen[c.group, floor(Int, c.birth_time) + 1] += 1 / draws
+            end
         end
+        @test maximum(abs, sum(births - seen; dims = 2)) < 0.5
     end
-    @test maximum(abs, sum(births - seen; dims = 2)) < 0.5
+    b = law(Q)
 
     # Moving between lags alone, by whole lags, is the same for narrow lags.
     function gap(width)

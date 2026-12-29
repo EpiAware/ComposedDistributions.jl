@@ -46,7 +46,9 @@ _with_moves(
 # A law keeps its mean wherever its individual goes, so each column adds up to
 # it.
 function _with_moves(b, offspring::_Offspring, Q::AbstractMatrix{<:Real})
-    scale = [mean(offspring) / sum(column) for column in eachcol(b.groups)]
+    scale = [
+        _share_of(mean(offspring), sum(column)) for column in eachcol(b.groups)
+    ]
     # Not a broadcast, which gives an array of ReverseDiff's own.
     n = length(scale)
     K = [b.groups[i, j] * scale[j] for i in 1:n, j in 1:n]
@@ -443,12 +445,19 @@ function _moving_logpdf(
     (; laws, groups, start) = b.groups
     n = length(laws)
     totals = T[_score_term(T, sum(@view groups[:, g])) for g in 1:n]
-    level = _are_level(totals)
-    level || whole || births isa Val{true} &&
-        first(laws).offspring isa Distributions.Poisson || _throw_moves_unseen()
+    # Unless every move that matters was seen, the totals have to be alike.
+    level = !whole && !(
+        births isa Val{true} &&
+            first(laws).offspring isa Distributions.Poisson
+    )
     courses = zeros(T, n, _tree_size(table))
     _add_courses!(courses, T, laws, table, who, paths, Val(1))
     total = _score_term(T, _seeds_logpdf(first(laws).seeds, table, index))
+    if level
+        for g in 2:n
+            total += _chosen_again(_none_if_level, totals[1], totals[g])
+        end
+    end
     for i in 1:_tree_size(table)
         g, p = _first_group(who, i), _parent(who, i)
         total += courses[g, i] + _path_logpdf(T, b.moves, paths, i)
@@ -457,7 +466,9 @@ function _moving_logpdf(
         else
             age = _birth_time(table, i) - _birth_time(table, p)
             from = _group_at(paths, p, age)
-            total += _score_term(T, log(groups[g, from]) - log(totals[from]))
+            total += _score_term(
+                T, _chosen_again(_log_share_of, groups[g, from], totals[from])
+            )
         end
         _is_followed(index, i) || continue
         total += _moved_children(
@@ -466,10 +477,18 @@ function _moving_logpdf(
     end
     return total
 end
-function _are_level(totals)
-    top = _break_value(first(totals))
-    return all(R -> isapprox(_break_value(R), top; rtol = 1.0e-12), totals)
+# A ReverseDiff tape checks this again on every replay.
+function _none_if_level(R, other)
+    isapprox(_break_value(R), _break_value(other); rtol = 1.0e-10) ||
+        _throw_moves_unseen()
+    return zero(R * other)
 end
+# The share `part` is of `total`, and its log. A group that infects nobody has a
+# total of zero, and gives no share.
+_share_of(part, total) = iszero(_break_value(total)) ?
+    zero(part / one(total)) : part / total
+_log_share_of(part, total) = iszero(_break_value(part)) ?
+    oftype(log(one(part) / one(total)), -Inf) : log(part / total)
 @noinline function _throw_moves_unseen()
     throw(
         ArgumentError(
@@ -529,13 +548,16 @@ _mean_total(delay, totals, paths, i::Int) =
     offspring = b.offspring(mean_total)
     if births isa Val{true}
         born = _birth_law(child)
-        p = _weighted(born, totals, paths, i, h) / mean_total
+        p = _chosen_again(
+            _share_of, _weighted(born, totals, paths, i, h), mean_total
+        )
         total = _score_term(T, _thinned_count_logweight(offspring, n, p))
         for k in 1:n
             t = _child_time(table, _child_row(index, i, k))
             R = totals[_group_at(paths, i, t)]
             total += _score_term(
-                T, logpdf_ad_safe(born, t) + log(R / mean_total)
+                T, logpdf_ad_safe(born, t) +
+                    _chosen_again(_log_share_of, R, mean_total)
             )
         end
         return total
@@ -563,7 +585,9 @@ function _moved_logpdf(
         term, child, outcome, t, h, totals, mean_total, paths, i
     )
     outcome == _birth_outcome(child) &&
-        return term + log(totals[_group_at(paths, i, t)] / mean_total)
+        return term + _chosen_again(
+        _log_share_of, totals[_group_at(paths, i, t)], mean_total
+    )
     return _not_born_logpdf(
         term, child, outcome, outcome == 0 ? h : t, totals, mean_total, paths, i
     )
@@ -575,7 +599,9 @@ function _not_born_logpdf(
         term, c::Compete, outcome, t, totals, mean_total, paths, i
     )
     delay = _birth_delay(c)
-    weighted = _weighted(delay, totals, paths, i, t) / mean_total
+    weighted = _chosen_again(
+        _share_of, _weighted(delay, totals, paths, i, t), mean_total
+    )
     return term + log1p(-weighted) - logccdf_ad_safe(delay, t)
 end
 # Otherwise it is a term of the chance that nothing was seen.
@@ -584,7 +610,9 @@ function _not_born_logpdf(
     )
     outcome == 0 || return term
     born = _birth_law(child)
-    weighted = _weighted(born, totals, paths, i, t) / mean_total
+    weighted = _chosen_again(
+        _share_of, _weighted(born, totals, paths, i, t), mean_total
+    )
     return log(exp(term) + _born_by(born, t) - weighted)
 end
 

@@ -589,6 +589,48 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ),
         )
     )
+    # A group that infects nobody, which someone is in for life, in each kind of
+    # record.
+    quiet(offspring, θ) = branching(
+        offspring, Gamma(θ[3], 1.5),
+        compete(:birth => Gamma(2.0, θ[4]), :stop => Gamma(3.0, 2.0));
+        groups = [θ[5] 0.0; θ[6] 0.0], moves = moving_rates(θ),
+        start = [0.6, 0.4]
+    )
+    uneven(R) = NegativeBinomial(0.7, 0.7 / (0.7 + R))
+    quiet_at = [0.3, 0.001, 2.0, 1.8, 1.2, 0.8]
+    function stays(law; draw...)
+        trees = (rand(Xoshiro(s), law; draw...) for s in 1:500)
+        return first(
+            t for t in trees if 4 <= length(t.individuals) <= 12 &&
+                any(c -> c.group == 2 && isempty(c.moves), t.individuals)
+        )
+    end
+    quiet_trees = (
+        stays(quiet(uneven, quiet_at); max_generations = 2),
+        stays(
+            quiet(uneven, quiet_at); max_generations = 2, observed = :births
+        ),
+        stays(quiet(Poisson, quiet_at); max_time = 9.0, observed = :births),
+    )
+    _push!(
+        "Branching with moves, a group that infects nobody, logpdf",
+        (θ, trees) -> logpdf(quiet(uneven, θ), trees[1]) +
+            logpdf(quiet(uneven, θ), trees[2]) +
+            logpdf(quiet(Poisson, θ), trees[3]),
+        quiet_at, (Constant(quiet_trees),)
+    )
+    # Totals that are alike at this point and not elsewhere.
+    alike_at = [0.3, 0.1, 2.0, 1.8, 1.0, 1.2]
+    _push!(
+        "Branching with moves, totals alike at first, logpdf",
+        (θ, tree) -> logpdf(moving_law(θ), tree), alike_at,
+        (
+            Constant(
+                rand(Xoshiro(2), moving_law(alike_at); max_generations = 2)
+            ),
+        )
+    )
     # A law for each group, where a step of the course has the law of the group
     # it starts in.
     moving_laws(θ) = branching(
