@@ -14,9 +14,10 @@
 # nested `Parallel` resumes from that parent, matching `_nested_terminal_name`.
 # A `Choose` is a single value slot, one increment from its parent like any
 # leaf. A `Resolve`/`Compete` slot holds one value per outcome (`missing` for
-# those that did not occur), each from the node's parent, and a chain continues
-# from the outcome that occurred. Positions are unitless distance from the
-# origin; calendar mapping belongs to the model layer.
+# those that did not occur), or one per step of an outcome that is a chain, each
+# from the node's parent, and a chain continues from the outcome that occurred.
+# Positions are unitless distance from the origin; calendar mapping belongs to
+# the model layer.
 
 # The record's time type: its numeric values promoted to one type (AD `Dual`s
 # flow too), reading through a one_of slot's outcomes and past `missing`.
@@ -66,10 +67,11 @@ function _walk_times(to::F, at::G, ::Any, vals, base) where {F, G}
     v = first(vals)
     return (to(base, v),), at(base, v), Base.tail(vals)
 end
-# The value of the outcome that occurred, or `missing` when none did.
+# The value of the outcome that occurred, which is its last when it is a chain,
+# or `missing` when none did.
 _occurred(::Tuple{}) = missing
-_occurred(vals::Tuple) = _occurred(first(vals), Base.tail(vals))
-_occurred(::Missing, later::Tuple) = _occurred(later)
+_occurred(vals::Tuple) = _occurred(last(vals), Base.front(vals))
+_occurred(::Missing, before::Tuple) = _occurred(before)
 _occurred(v, ::Tuple) = v
 
 function _walk_record(to::F, at::G, d, rec) where {F, G}

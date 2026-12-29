@@ -1060,6 +1060,26 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, x) -> logpdf(closed([2.0, θ[1], 1.0, 0.8, 0.3, θ[2]]), x),
         [2.0, 0.2], (Constant(closed_history),)
     )
+    # The same group with a factor on every pair rate by date, the factors
+    # fitted and the dates fixed.
+    dated(m) = ComposedDistributions.closed_group(
+        Gamma(2.0, 2.0),
+        sequential(
+            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :waned => Gamma(2.0, 0.8)
+        ), during(:infectious);
+        returns = true, groups = [1.0 0.3; 0.2 0.8],
+        moves = [-0.2 0.1; 0.2 -0.1],
+        by_date = (breaks = [2.0, 4.0], multipliers = m)
+    )
+    dated_at = [1.0, 0.4, 1.5]
+    dated_history = rand(
+        Xoshiro(3), dated(dated_at); start = closed_start, obs_time = 6.0
+    )
+    _push!(
+        "Closed group by date logpdf",
+        (m, x) -> logpdf(dated(m), x), dated_at, (Constant(dated_history),)
+    )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
@@ -1431,6 +1451,34 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(record -> logpdf(tree, record), data)
         end,
         [1.5, 2.0], (Constant(drawn_model), Constant(draws))
+    )
+
+    # An outcome that is a chain: seen in full, in windows, partly, and not yet.
+    outcome_chain(θ) = sequential(
+        :onset_admit => Gamma(θ[1], θ[2]),
+        :stay => resolve(
+            :home => (Gamma(2.0, θ[3]), 1 - θ[4]), :worse => (
+                sequential(:icu => Gamma(θ[5], 1.0), :out => Gamma(3.0, θ[6])),
+                θ[4],
+            )
+        )
+    )
+    unseen_stay = (
+        onset = 0.0, admit = 2.0, home = missing, icu = missing, out = missing,
+    )
+    stay_rows = (
+        merge(unseen_stay, (icu = 3.5, out = 9.0)),
+        merge(unseen_stay, (icu = 4.0, out = 9.0, interval = 1.0)),
+        merge(unseen_stay, (home = 6.0, interval = 1.0)),
+        merge(unseen_stay, (admit = missing, icu = 4.0, interval = 1.0)),
+        merge(unseen_stay, (icu = 4.0, obs_time = 7.0)),
+        merge(unseen_stay, (obs_time = 7.0,)),
+        (onset_admit = 1.0, stay = (home = missing, icu = 2.0, out = 5.0)),
+    )
+    _push!(
+        "Records of an outcome that is a chain logpdf",
+        (θ, rows) -> (d = outcome_chain(θ); sum(r -> logpdf(d, r), rows)),
+        [1.5, 1.2, 2.5, 0.3, 1.8, 2.0], (Constant(stay_rows),)
     )
 
     # Event-time records for a chain: whole-day onset, admission and death

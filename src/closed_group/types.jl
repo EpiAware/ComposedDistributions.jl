@@ -24,7 +24,7 @@ is_composable(::Distribution{GroupHistory}) = false
 
 @doc """
 
-    ClosedGroup{P, C, G}
+    ClosedGroup{P, C, G, D}
 
 A distribution over the histories of a closed group in which every event is
 seen, built with
@@ -40,8 +40,9 @@ seen, built with
 - `groups`: the factor on the pair rate to a person in group `i` from one in
   group `j`.
 - `moves`: the rate of moving to group `i` from group `j`.
+- `by_date`: the factor on every pair rate by date, or `nothing`.
 """
-struct ClosedGroup{P, C, G} <: Distribution{GroupHistory, Continuous}
+struct ClosedGroup{P, C, G, D} <: Distribution{GroupHistory, Continuous}
     "The contact interval law."
     pair::P
     "The timed stays of a person's course."
@@ -54,6 +55,16 @@ struct ClosedGroup{P, C, G} <: Distribution{GroupHistory, Continuous}
     groups::Matrix{G}
     "The rate of moving to group `i` from group `j`."
     moves::Matrix{G}
+    "The factor on every pair rate by date, or `nothing`."
+    by_date::D
+end
+
+# A factor on every pair rate that is constant between dates: `multipliers[k]`
+# from `breaks[k - 1]` to `breaks[k]`, the first before `breaks[1]` and the
+# last after the last break.
+struct _ByDate{M}
+    breaks::Vector{Float64}
+    multipliers::Vector{M}
 end
 
 # `groups` and `moves` hold numbers that can be fitted, so they are mapped too.
@@ -62,9 +73,12 @@ function map_params(g::F, d::ClosedGroup) where {F}
     T = promote_type(eltype(G), eltype(Q))
     return ClosedGroup(
         map_params(g, d.pair), map_params(g, d.course), d.passing, d.returns,
-        convert(Matrix{T}, G), convert(Matrix{T}, Q)
+        convert(Matrix{T}, G), convert(Matrix{T}, Q),
+        _map_by_date(g, d.by_date)
     )
 end
+_map_by_date(g, ::Nothing) = nothing
+_map_by_date(g, d::_ByDate) = _ByDate(d.breaks, map(g, d.multipliers))
 
 # The event that starts a course, before the events the course names, as in
 # `branching`'s records.
@@ -73,7 +87,7 @@ const _BIRTH = :birth
 @doc """
 
     closed_group(pair, course, stay; returns = false, groups = nothing,
-        moves = nothing)
+        moves = nothing, by_date = nothing)
 
 Build a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup) distribution
 over the histories of a closed group seen from time 0 to its `obs_time`, in
@@ -125,6 +139,25 @@ With `moves` as well, people move between groups at constant rates:
 column adds up to zero, as for [`branching`](@ref).
 A move does not restart a stay.
 
+With `by_date = (; breaks, multipliers)`, every pair rate is multiplied by a
+factor that changes with the date, such as for a lockdown or a school
+holiday, as in `piecewise_effect` of ModifiedDistributions.
+The factor is `multipliers[1]` before `breaks[1]`, `multipliers[k + 1]` from
+`breaks[k]`, and the last one after the last break, so there is one more
+multiplier than break.
+Dates are on the same clock as the history, from time 0, while the contact
+interval runs from when each person started passing it on:
+
+```julia
+closed_group(
+    Gamma(2.0, 2.0), course, during(:infectious);
+    by_date = (breaks = [20.0, 50.0], multipliers = [1.0, 0.3, 0.8])
+)
+```
+
+is contact as usual up to day 20, at 0.3 of that from day 20 to day 50, and
+at 0.8 of it after.
+
 A history is `(; start, events, obs_time)`:
 
 - `start`: for each person, `(; state, group)` at time 0. `state` is
@@ -164,6 +197,8 @@ group, are errors.
   group `j`, or `nothing` for one group.
 - `moves`: the rate of moving to group `i` from group `j`, or `nothing` when
   nobody moves.
+- `by_date`: `(; breaks, multipliers)`, the factor on every pair rate by
+  date, or `nothing` for none.
 
 # Examples
 
@@ -207,7 +242,8 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
 """
 function closed_group(
         pair::UnivariateDistribution, course::Sequential, stay::During;
-        returns::Bool = false, groups = nothing, moves = nothing
+        returns::Bool = false, groups = nothing, moves = nothing,
+        by_date = nothing
     )
     _is_plain_chain(course) &&
         all(c -> c isa UnivariateDistribution, course.components) ||
@@ -223,7 +259,7 @@ function closed_group(
     T = promote_type(eltype(G), eltype(Q))
     return ClosedGroup(
         pair, course, passing, returns, convert(Matrix{T}, G),
-        convert(Matrix{T}, Q)
+        convert(Matrix{T}, Q), _check_by_date(by_date)
     )
 end
 function closed_group(pair, course, stay = nothing; kwargs...)
@@ -258,6 +294,30 @@ function _passing_stay(course::Sequential, child::During)
     )
     return stay.stop
 end
+
+_check_by_date(::Nothing) = nothing
+function _check_by_date(x)
+    x isa NamedTuple && issetequal(keys(x), (:breaks, :multipliers)) ||
+        _throw_by_date("got $(repr(x))")
+    breaks, multipliers = Float64.(collect(x.breaks)), collect(x.multipliers)
+    all(isfinite, breaks) && all(>(0), diff(breaks)) || _throw_by_date(
+        "`breaks` are finite dates in increasing order; got $(x.breaks)"
+    )
+    length(multipliers) == length(breaks) + 1 || _throw_by_date(
+        "there is one more multiplier than break; got " *
+            "$(length(multipliers)) for $(length(breaks))"
+    )
+    all(m -> 0 <= _break_value(m) < Inf, multipliers) || _throw_by_date(
+        "`multipliers` are finite and not negative; got $(x.multipliers)"
+    )
+    return _ByDate(breaks, multipliers)
+end
+@noinline _throw_by_date(why) = throw(
+    ArgumentError(
+        "`by_date` is `(; breaks, multipliers)`, a factor on every pair rate " *
+            "by date; $why"
+    )
+)
 
 _check_pair_groups(::Nothing) = ones(1, 1)
 function _check_pair_groups(K::AbstractMatrix{<:Real})

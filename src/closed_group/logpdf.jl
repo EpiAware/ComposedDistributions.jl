@@ -180,6 +180,31 @@ function _pair_exposure(pair, lo, hi)
     return _pair_cumhaz(pair, hi) - H
 end
 
+# The date factor at `t`.
+_date_factor(::Nothing, t) = true
+_date_factor(d::_ByDate, t) = d.multipliers[searchsortedlast(d.breaks, t) + 1]
+
+# The pair's cumulative hazard from date `lo` to date `hi`, for someone who
+# started passing it on at `origin`, times the date factor over each stretch
+# between breaks. A stretch with a factor of zero holds no contact.
+_dated_exposure(pair, ::Nothing, lo, hi, origin) =
+    _pair_exposure(pair, lo - origin, hi - origin)
+function _dated_exposure(pair, d::_ByDate, lo, hi, origin)
+    k = searchsortedlast(d.breaks, lo) + 1
+    total = zero(first(d.multipliers)) * _pair_exposure(pair, lo, lo)
+    while lo < hi
+        stop = k <= length(d.breaks) ? min(d.breaks[k], hi) : hi
+        f = d.multipliers[k]
+        if !iszero(f)
+            exposure = _pair_exposure(pair, lo - origin, stop - origin)
+            isfinite(_break_value(exposure)) || return f * exposure
+            total += f * exposure
+        end
+        lo, k = stop, k + 1
+    end
+    return total
+end
+
 # A timed stay's term, by recursion over the course so that its type is known.
 _stay_term(::Type{T}, ::Tuple{}, k, u, how) where {T} = zero(T)
 function _stay_term(::Type{T}, laws::Tuple, k, u, how) where {T}
@@ -196,7 +221,7 @@ function Distributions.logpdf(d::ClosedGroup, x)
 end
 
 function _group_logpdf(::Type{T}, d::ClosedGroup, spells) where {T}
-    (; pair, groups, moves, passing) = d
+    (; pair, groups, moves, passing, by_date) = d
     laws = d.course.components
     m = length(laws)
     passers = filter(s -> s.state == passing, spells)
@@ -217,14 +242,15 @@ function _group_logpdf(::Type{T}, d::ClosedGroup, spells) where {T}
                 passed_on |= by_q
                 g = groups[s.group, q.group]
                 iszero(g) && continue
-                exposure = _pair_exposure(
-                    pair, max(s.a, q.a) - q.entered, min(s.b, q.b) - q.entered
+                exposure = _dated_exposure(
+                    pair, by_date, max(s.a, q.a), min(s.b, q.b), q.entered
                 )
                 # Nobody caught by the end of a contact law with an end.
                 isfinite(_break_value(exposure)) || return T(-Inf)
                 total -= g * exposure
                 if by_q && _pair_open(pair, s.b - q.entered)
-                    h += g * _pair_hazard(pair, s.b - q.entered)
+                    h += g * _date_factor(by_date, s.b) *
+                        _pair_hazard(pair, s.b - q.entered)
                 end
             end
             if s.how == _OWN

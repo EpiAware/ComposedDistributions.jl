@@ -1096,7 +1096,7 @@ end
     @test isfinite(logpdf(seq, draw))
 end
 
-@testitem "nested non-terminal one_of: clear rand error, structural edits still work" begin
+@testitem "a race of a chain: clear rand error, structural edits still work" begin
     using ComposedDistributions: event
     using Distributions, Random
     using ComposedDistributions: update
@@ -1116,17 +1116,8 @@ end
         :path, :immediate
     ) == Gamma(4.0, 2.0)
 
-    # But sampling the flat value vector fails with a clear, actionable error
-    # naming the limitation, not the cryptic inner `as_mixture` failure.
-    err = try
-        rand(Xoshiro(1), tree)
-    catch e
-        e
-    end
-    @test err isa ArgumentError
-    msg = sprint(showerror, err)
-    @test occursin("non-terminal", msg)
-    @test occursin("Structural edits", msg)
+    # But a draw is refused, naming the outcome.
+    @test_throws ":delayed of this `compete`" rand(Xoshiro(1), tree)
 
     # A terminal (leaf-outcome) one_of nested in a chain still samples fine.
     terminal = sequential(

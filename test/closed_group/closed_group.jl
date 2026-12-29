@@ -26,6 +26,14 @@
         began = zeros(n)
         H(u) = u > 0 ? -logccdf(d.pair, u) : 0.0
         h(u) = exp(logpdf(d.pair, u) - logccdf(d.pair, u))
+        # The date factor, and the stretches from `a` to `b` between breaks.
+        cuts = d.by_date === nothing ? Float64[] : d.by_date.breaks
+        f(t) = d.by_date === nothing ? 1.0 :
+            d.by_date.multipliers[count(<=(t), cuts) + 1]
+        function stretches(a, b)
+            inside = filter(c -> a < c < b, cuts)
+            return zip([a; inside], [inside; b])
+        end
         function quiet(a, b)
             r = 0.0
             for i in 1:n
@@ -34,7 +42,10 @@
                 for j in 1:n
                     g = d.groups[gr[i], gr[j]]
                     (j != i && st[j] == d.passing && g > 0) || continue
-                    r += g * (H(b - began[j]) - H(a - began[j]))
+                    for (z, y) in stretches(a, b)
+                        f(z) > 0 || continue
+                        r += g * f(z) * (H(y - began[j]) - H(z - began[j]))
+                    end
                 end
             end
             return r
@@ -51,7 +62,7 @@
             if st[i] == 0
                 L += log(
                     sum(
-                        d.groups[gr[i], gr[j]] * h(now - began[j])
+                        d.groups[gr[i], gr[j]] * f(now) * h(now - began[j])
                             for j in 1:n if j != i && st[j] == d.passing;
                         init = 0.0
                     )
@@ -76,10 +87,12 @@
         :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
         :waned => Gamma(2.0, 0.8)
     )
-    law(a = 2.0, θ = 2.0, mv = 0.2) = closed_group(
+    law(a = 2.0, θ = 2.0, mv = 0.2; by_date = nothing) = closed_group(
         Gamma(a, θ), course, during(:infectious); returns = true,
-        groups = [1.0 0.3; 0.2 0.8], moves = [-mv 0.1; mv -0.1]
+        groups = [1.0 0.3; 0.2 0.8], moves = [-mv 0.1; mv -0.1], by_date
     )
+    # Contact falls to 0.4 of usual from day 2 to day 4, and to none after 5.
+    by_date = (breaks = [2.0, 4.0, 5.0], multipliers = [1.0, 0.4, 1.5, 0.0])
     start = [
         (state = i <= 2 ? :infectious : :susceptible, group = isodd(i) ? 1 : 2)
             for i in 1:8
@@ -373,4 +386,118 @@ end
     @test twice.groups == 2 .* d.groups
     @test twice.moves == 2 .* d.moves
     @test twice.pair == Gamma(4.0, 4.0)
+end
+
+@testitem "closed_group: a factor by date, by hand" setup = [
+    ClosedGroupSetup,
+] begin
+    # One person passing it on from time 0 at a constant rate of 1 / 2, and
+    # one who can be caught. The factor is 1 to day 2 and 0.5 after.
+    forever = sequential(:recovered => Dirac(Inf))
+    d = closed_group(
+        Exponential(2.0), forever, during(:birth);
+        by_date = (breaks = [2.0], multipliers = [1.0, 0.5])
+    )
+    start = [(state = :birth, group = 1), (state = :susceptible, group = 1)]
+    caught = (;
+        start, obs_time = 4.0,
+        events = [(time = 3.0, id = 2, event = :birth, group = 1)],
+    )
+    @test logpdf(d, caught) ≈ -(2 * 0.5 + 0.5 * 0.5) + log(0.5 * 0.5)
+    @test logpdf(d, (; start, obs_time = 4.0, events = [])) ≈
+        -(2 * 0.5 + 0.5 * 2 * 0.5)
+    # A factor of one throughout is no factor, and a constant factor is a
+    # pair rate that many times as high.
+    plain = closed_group(Exponential(2.0), forever, during(:birth))
+    flat = closed_group(
+        Exponential(2.0), forever, during(:birth);
+        by_date = (breaks = [1.0, 2.5], multipliers = [1.0, 1.0, 1.0])
+    )
+    @test logpdf(flat, caught) ≈ logpdf(plain, caught)
+    twice = closed_group(
+        Exponential(2.0), forever, during(:birth);
+        by_date = (breaks = Float64[], multipliers = [2.0])
+    )
+    @test logpdf(twice, caught) ≈
+        logpdf(closed_group(Exponential(1.0), forever, during(:birth)), caught)
+end
+
+@testitem "closed_group: a factor by date is the event by event score" setup = [
+    ClosedGroupSetup,
+] begin
+    d = law(; by_date)
+    for k in 1:200
+        x = rand(Xoshiro(k), d; start, obs_time = 6.0)
+        @test logpdf(d, x) ≈ walk(d, x) atol = 1.0e-10
+        # Nobody is caught while the factor is zero.
+        @test all(e -> e.event != :birth || e.time < 5.0, x.events)
+    end
+    # Draws from one law, weighted by the ratio of the scores of a law with
+    # other factors, average to one.
+    other = (breaks = [2.0, 4.0, 5.0], multipliers = [1.2, 0.6, 1.0, 0.0])
+    d1 = law(; by_date = other)
+    w = map(1:4000) do k
+        x = rand(Xoshiro(k), d; start, obs_time = 6.0)
+        exp(logpdf(d1, x) - logpdf(d, x))
+    end
+    @test abs(mean(w) - 1) < 4 * std(w) / sqrt(length(w))
+end
+
+@testitem "closed_group: a factor by date and a contact law that ends" setup = [
+    ClosedGroupSetup,
+] begin
+    # No contact up to day 6 spends none of a contact law that ends at 5, so
+    # someone not caught by then is no surprise.
+    forever = sequential(:recovered => Dirac(Inf))
+    d = closed_group(
+        Uniform(0.0, 5.0), forever, during(:birth);
+        by_date = (breaks = [6.0], multipliers = [0.0, 1.0])
+    )
+    start = [(state = :birth, group = 1), (state = :susceptible, group = 1)]
+    @test logpdf(d, (; start, obs_time = 6.0, events = [])) == 0
+    caught = (;
+        start, obs_time = 6.0,
+        events = [(time = 3.0, id = 2, event = :birth, group = 1)],
+    )
+    @test logpdf(d, caught) == -Inf
+    draws = [rand(Xoshiro(k), d; start, obs_time = 6.0) for k in 1:20]
+    @test all(x -> isempty(x.events), draws)
+end
+
+@testitem "closed_group: gradients through a factor by date" setup = [
+    ClosedGroupSetup,
+] begin
+    using ForwardDiff
+    x = rand(Xoshiro(3), law(; by_date); start, obs_time = 6.0)
+    f(m) = logpdf(
+        law(; by_date = (breaks = by_date.breaks, multipliers = m)), x
+    )
+    m = [1.0, 0.4, 1.5, 0.5]
+    g = ForwardDiff.gradient(f, m)
+    fd = map(1:4) do k
+        e = zeros(4)
+        e[k] = 1.0e-6
+        (f(m + e) - f(m - e)) / 2.0e-6
+    end
+    @test g ≈ fd rtol = 1.0e-5
+    # map_params reaches the multipliers and not the breaks.
+    twice = ComposedDistributions.map_params(x -> 2x, law(; by_date))
+    @test twice.by_date.multipliers == 2 .* by_date.multipliers
+    @test twice.by_date.breaks == by_date.breaks
+end
+
+@testitem "closed_group: a factor by date, clear errors" setup = [
+    ClosedGroupSetup,
+] begin
+    bad(by_date) = closed_group(Gamma(), course, during(:infectious); by_date)
+    @test_throws "one more multiplier than break" bad(
+        (breaks = [1.0], multipliers = [1.0])
+    )
+    @test_throws "increasing order" bad(
+        (breaks = [2.0, 1.0], multipliers = [1.0, 1.0, 1.0])
+    )
+    @test_throws "not negative" bad(
+        (breaks = [1.0], multipliers = [1.0, -1.0])
+    )
+    @test_throws "(; breaks, multipliers)" bad([1.0, 2.0])
 end

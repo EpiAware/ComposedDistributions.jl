@@ -5,9 +5,10 @@
 # `Sequential` takes one value slot of the step-keyed record. A draw fills that
 # slot with a nested record keyed by the node's outcomes: the winning outcome
 # holds its time and the others are `missing`, as in the node's own event
-# record without its origin. A record may give the slot either way: a nested
-# record scores the time and the outcome jointly, and a plain time scores the
-# time alone, marginal over the outcome.
+# record without its origin. An outcome that is a chain has a time for each of
+# its events, all from the start of the node. A record may give the slot either
+# way: a nested record scores the time and the outcome jointly, and a plain time
+# scores the time alone, marginal over the outcome.
 
 # Whether a step-keyed record holds a nested outcome record anywhere.
 _has_outcome_record(::Type{<:NamedTuple{K, T}}) where {K, T} = any(
@@ -69,6 +70,7 @@ _value_logpdf(c, k, ::NamedTuple) = _throw_not_an_outcome_slot(k)
 function _value_logpdf(c::AbstractOneOf, k, v::NamedTuple)
     t = coalesce(values(v)...)
     t === missing && return false
+    _is_nonterminal(c) && return _event_record_logpdf(c, v)
     names = component_names(c)
     (keys(v) === names || issetequal(keys(v), names)) &&
         count(!ismissing, values(v)) == 1 ||
@@ -88,10 +90,10 @@ end
 
 # A nested record the direct scorer does not take (other keys, or more than one
 # outcome observed) goes through the node's own record scorer, which checks it.
-function _event_record_logpdf(c::AbstractOneOf, v::NamedTuple)
+function _event_record_logpdf(c::AbstractOneOf, v::NamedTuple, more = (;))
     t = coalesce(values(v)...)
     origin = NamedTuple{(first(_flat_event_names(c)),)}((zero(t),))
-    return logpdf(c, merge(origin, v))
+    return logpdf(c, merge(origin, v, more))
 end
 
 # The record's keys must be exactly the composer's value names.
@@ -166,14 +168,13 @@ function _outcome_rand!(vals, rng::AbstractRNG, d::Union{Sequential, Parallel})
             _push_unrealised!(vals, c)
         else
             _outcome_rand!(vals, rng, c)
-            d isa Sequential && !(c isa Parallel) && _unrealised(vals[end]) &&
-                (stopped = true)
+            d isa Sequential && !(c isa Parallel) &&
+                !_has_ended(c, vals[end]) && (stopped = true)
         end
     end
     return vals
 end
 function _outcome_rand!(vals, rng::AbstractRNG, c::AbstractOneOf)
-    _is_nonterminal(c) && _throw_nonterminal_nesting(c)
     push!(vals, _settle(Base.tail(rand(rng, c))))
     return vals
 end
@@ -187,6 +188,14 @@ end
 
 _unrealised(v) = v === missing
 _unrealised(v::NamedTuple) = all(ismissing, v)
+# Whether a step reached its end, for the next step of a chain to start from.
+_has_ended(c, v) = !_unrealised(v)
+function _has_ended(c::Resolve, v::NamedTuple)
+    _is_nonterminal(c) || return !_unrealised(v)
+    ends = map(last, _outcome_blocks(typeof(c)))
+    times = values(NamedTuple{Base.tail(_flat_event_names(c))}(v))
+    return any(k -> times[k] !== missing, ends)
+end
 
 function _push_unrealised!(vals, d::Union{Sequential, Parallel})
     foreach(c -> _push_unrealised!(vals, c), d.components)
