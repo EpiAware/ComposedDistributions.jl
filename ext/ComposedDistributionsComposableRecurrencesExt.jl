@@ -156,12 +156,12 @@ function ComposableRecurrences.delay_masses(d::Compete, lags; width = 1)
         ComposableRecurrences.delay_masses,
         Tuple{ContinuousUnivariateDistribution, Any}, race, lags; width
     )
-    masses = ntuple(Val(length(d.delays))) do k
-        later = _later_links(d.delays[k])
-        links = (_HazardCauseDelay(race, k), later...)
-        ComposableRecurrences.delay_masses(
-            map(l -> _with_fixed_time(l, lags, width), links), lags; width
+    wins = ntuple(k -> _HazardCauseDelay(race, k), Val(length(d.delays)))
+    masses = map(wins, d.delays) do won, cause
+        links = map(
+            l -> _with_fixed_time(l, lags, width), (won, _later_links(cause)...)
         )
+        ComposableRecurrences.delay_masses(links, lags; width)
     end
     return reduce(+, masses)
 end
@@ -582,11 +582,16 @@ function _walk(d::Compete, at, rule)
     return _concat(map(first, parts)...), _concat(map(last, parts)...)
 end
 # The events and ends of each cause: its win, and then its later steps.
-function _walk_causes(d::Compete, at, rule)
-    race = _first_race(d)
-    return ntuple(Val(length(d.delays))) do k
-        won = _after(at, _HazardCauseDelay(race, k), rule)
-        _walk_later(d.delays[k], won, rule)
+# Written out for each cause, since what is returned differs in type by cause.
+@generated function _walk_causes(d::Compete, at, rule)
+    causes = eachindex(ComposedDistributions._node_names(d))
+    walked = map(causes) do k
+        won = :(_after(at, _HazardCauseDelay(race, $k), rule))
+        return :(_walk_later(d.delays[$k], $won, rule))
+    end
+    return quote
+        race = _first_race(d)
+        return ($(walked...),)
     end
 end
 _walk_later(c, won, rule) = (won,), (won,)
