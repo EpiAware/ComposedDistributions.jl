@@ -24,7 +24,7 @@ is_composable(::Distribution{GroupHistory}) = false
 
 @doc """
 
-    ClosedGroup{P, C, G, D, X}
+    ClosedGroup{P, C, G, D, X, B}
 
 A distribution over the histories of a closed group in which every event is
 seen, built with
@@ -43,8 +43,10 @@ seen, built with
 - `by_date`: the factor on every pair rate by date, or `nothing`.
 - `exits`: the other ways out of susceptible, each a law of the time since
   a person became susceptible, by the name of its event.
+- `by_type`: the factor on the pair rate from a person of each type, or
+  `nothing`.
 """
-struct ClosedGroup{P, C, G, D, X <: NamedTuple} <:
+struct ClosedGroup{P, C, G, D, X <: NamedTuple, B} <:
     Distribution{GroupHistory, Continuous}
     "The contact interval law."
     pair::P
@@ -62,6 +64,14 @@ struct ClosedGroup{P, C, G, D, X <: NamedTuple} <:
     by_date::D
     "The other ways out of susceptible, by the name of their event."
     exits::X
+    "The factor on the pair rate from a person of each type, or `nothing`."
+    by_type::B
+end
+
+# A factor on the pair rate from a person by their type, which is seen and
+# does not change: `passes_on[k]` for a person of type `k`.
+struct _ByType{M}
+    passes_on::Vector{M}
 end
 
 # A factor on every pair rate that is constant between dates: `multipliers[k]`
@@ -79,11 +89,14 @@ function map_params(g::F, d::ClosedGroup) where {F}
     return ClosedGroup(
         map_params(g, d.pair), map_params(g, d.course), d.passing, d.returns,
         convert(Matrix{T}, G), convert(Matrix{T}, Q),
-        _map_by_date(g, d.by_date), map(l -> map_params(g, l), d.exits)
+        _map_by_date(g, d.by_date), map(l -> map_params(g, l), d.exits),
+        _map_by_type(g, d.by_type)
     )
 end
 _map_by_date(g, ::Nothing) = nothing
 _map_by_date(g, d::_ByDate) = _ByDate(d.breaks, map(g, d.multipliers))
+_map_by_type(g, ::Nothing) = nothing
+_map_by_type(g, d::_ByType) = _ByType(map(g, d.passes_on))
 
 # The event that starts a course, before the events the course names, as in
 # `branching`'s records.
@@ -92,7 +105,7 @@ const _BIRTH = :birth
 @doc """
 
     closed_group(pair, course, stay; returns = false, groups = nothing,
-        moves = nothing, by_date = nothing, exits = ())
+        moves = nothing, by_date = nothing, exits = (), by_type = nothing)
 
 Build a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup) distribution
 over the histories of a closed group seen from time 0 to its `obs_time`, in
@@ -184,11 +197,33 @@ is a group in which susceptible people are vaccinated after a mean of 60
 days, and a vaccinated person can no longer be caught.
 An exit takes no factor by date or group.
 
+`by_type` says how much more some people pass it on than others, for a
+reason that is seen.
+Each person has a type, a whole number from 1 given as `type` in their row
+of `start`, which does not change.
+With `by_type = (; passes_on)`, `passes_on[k]` multiplies the pair rate from
+a person of type `k`, along with the factors by group and date, so
+
+```julia
+closed_group(
+    Gamma(2.0, 2.0), course, during(:infectious);
+    by_type = (; passes_on = [1.0, 4.0])
+)
+```
+
+is a group in which people of type 2 pass it on at four times the rate of
+people of type 1.
+The type of each person is seen: a type that is not seen would mix over the
+types each person could have, and the log of the summed hazards at each
+catch would tie people together, so the score would no longer go pair by
+pair.
+
 A history is `(; start, events, obs_time)`:
 
-- `start`: for each person, `(; state, group)` at time 0. `state` is
-  `:susceptible`, `:birth`, an event of the course or an exit, the last one
-  they had; a stay that is under way at time 0 is taken to start then.
+- `start`: for each person, `(; state, group)` at time 0, and their `type`
+  with `by_type`. `state` is `:susceptible`, `:birth`, an event of the course
+  or an exit, the last one they had; a stay that is under way at time 0 is
+  taken to start then.
 - `events`: rows `(; time, id, event, group)`: the person `id`, numbered as
   the rows of `start`, has `event` at `time`. `event` is `:birth`, an event of
   the course, an exit or `:moved`, and `group` is the person's group after
@@ -208,7 +243,8 @@ treats those as exact times.
 
 The score is exact when everyone mixes as `groups` says. It is not a good
 model when some people pass it on far more than others for reasons it does
-not include. Events that are not seen, and people caught from outside the
+not include; `by_type` includes a reason that is seen, but not one that is
+not. Events that are not seen, and people caught from outside the
 group, are errors.
 
 # Arguments
@@ -228,6 +264,8 @@ group, are errors.
   date, or `nothing` for none.
 - `exits`: the other ways out of susceptible, `event => law` pairs, or `()`
   for none.
+- `by_type`: `(; passes_on)`, the factor on the pair rate from a person of
+  each type, or `nothing` for none.
 
 # Examples
 
@@ -272,7 +310,7 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
 function closed_group(
         pair::UnivariateDistribution, course::Sequential, stay::During;
         returns::Bool = false, groups = nothing, moves = nothing,
-        by_date = nothing, exits = ()
+        by_date = nothing, exits = (), by_type = nothing
     )
     _is_plain_chain(course) &&
         all(c -> c isa UnivariateDistribution, course.components) ||
@@ -289,7 +327,7 @@ function closed_group(
     return ClosedGroup(
         pair, course, passing, returns, convert(Matrix{T}, G),
         convert(Matrix{T}, Q), _check_by_date(by_date),
-        _check_exits(exits, course)
+        _check_exits(exits, course), _check_by_type(by_type)
     )
 end
 function closed_group(pair, course, stay = nothing; kwargs...)
@@ -342,6 +380,51 @@ function _check_by_date(x)
     )
     return _ByDate(breaks, multipliers)
 end
+_check_by_type(::Nothing) = nothing
+function _check_by_type(x)
+    x isa NamedTuple && keys(x) == (:passes_on,) ||
+        _throw_by_type("got $(repr(x))")
+    passes_on = collect(x.passes_on)
+    !isempty(passes_on) && all(m -> 0 <= _break_value(m) < Inf, passes_on) ||
+        _throw_by_type(
+        "`passes_on` has a factor for each type, finite and not negative; " *
+            "got $(x.passes_on)"
+    )
+    return _ByType(passes_on)
+end
+@noinline _throw_by_type(why) = throw(
+    ArgumentError(
+        "`by_type` is `(; passes_on)`, a factor on the pair rate from a " *
+            "person of each type; $why"
+    )
+)
+
+# The type of each person, read from `start` with `by_type`; without it no
+# type is read.
+_person_types(::Nothing, start) = nothing
+function _person_types(d::_ByType, start)
+    k = length(d.passes_on)
+    return map(enumerate(start)) do (i, s)
+        hasproperty(s, :type) || throw(
+            ArgumentError(
+                "with `by_type` each row of `start` has a `type`; person $i " *
+                    "has none"
+            )
+        )
+        s.type isa Integer && 1 <= s.type <= k || throw(
+            ArgumentError(
+                "a type is a whole number from 1 to $k; person $i has " *
+                    "$(repr(s.type))"
+            )
+        )
+        Int(s.type)
+    end
+end
+
+# The factor on the pair rate from person `j`, of type `types[j]`.
+_type_factor(::Nothing, types, j) = true
+_type_factor(d::_ByType, types, j) = d.passes_on[types[j]]
+
 # The exits as a named tuple of laws, by the names of their events, which are
 # not those of anything else in a history.
 _check_exits(x::Pair, course) = _check_exits((x,), course)

@@ -1126,6 +1126,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, x) -> logpdf(exiting(θ), x), exiting_at,
         (Constant(exiting_history),)
     )
+    # The same group with a factor on the pair rate by the type of the one
+    # passing it on, the factors fitted.
+    typed(m) = ComposedDistributions.closed_group(
+        Gamma(2.0, 2.0),
+        sequential(
+            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :waned => Gamma(2.0, 0.8)
+        ), during(:infectious);
+        returns = true, groups = [1.0 0.3; 0.2 0.8],
+        moves = [-0.2 0.1; 0.2 -0.1], by_type = (; passes_on = m)
+    )
+    typed_at = [1.0, 3.0]
+    typed_start = [
+        (; s..., type = i % 3 == 0 ? 2 : 1)
+            for (i, s) in enumerate(closed_start)
+    ]
+    typed_history = rand(
+        Xoshiro(3), typed(typed_at); start = typed_start, obs_time = 6.0
+    )
+    _push!(
+        "Closed group by type logpdf",
+        (m, x) -> logpdf(typed(m), x), typed_at, (Constant(typed_history),)
+    )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
