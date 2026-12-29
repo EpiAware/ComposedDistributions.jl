@@ -41,7 +41,8 @@ fitted times in, and keep fitted times in fields that are never `missing`.
 With `observed = :births` the record keeps only the children that were born,
 as when only born individuals are seen, and `n_children` counts those.
 It carries `observed = :births` so that `logpdf` scores it that way.
-It is the only record of a law with `sizes`, and its default.
+It is the only record of a law with `sizes` or a [`during`](@ref) child, and
+its default.
 
 # See also
 - [`branching`](@ref),
@@ -51,18 +52,19 @@ function Base.rand(
         rng::AbstractRNG, b::_TreeLaw; given = nothing,
         max_individuals::Real = Inf, max_generations::Real = Inf,
         max_time::Real = Inf,
-        observed::Symbol = _is_sized(b) ? :births : :children
+        observed::Symbol = _shows_births(b) ? :births : :children
     )
     observed in (:children, :births) || throw(
         ArgumentError(
             "`observed` is `:children` or `:births`; got `:$(observed)`"
         )
     )
-    _is_sized(b) && (
+    _shows_births(b) && (
         observed === :births && given === nothing || throw(
             ArgumentError(
-                "with `sizes` a tree is a record of births alone, " *
-                    "`observed = :births`, and has no forecast from `given`"
+                "with `sizes` or a `during` child a tree is a record of " *
+                    "births alone, `observed = :births`, and has no forecast " *
+                    "from `given`"
             )
         )
     )
@@ -244,11 +246,11 @@ function _draw_children!(
         n_children, children, pending, max_generations
     )
     generation[id] >= max_generations && return nothing
-    n = rand(rng, b.offspring)
-    n_children[id] = n
     child = _child_at(
         b, _course_times(b.course, courses[id]), 0.0
     )
+    n = _draw_count(rng, b.offspring, child)
+    n_children[id] = n
     for _ in 1:n
         outcome, time = _draw_child(rng, child)
         _push_child!(children, pending, id, birth[id], outcome, time)

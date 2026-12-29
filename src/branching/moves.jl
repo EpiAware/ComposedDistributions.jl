@@ -86,6 +86,11 @@ function _with_moves(b, offspring, Q::AbstractMatrix{<:Real})
     _is_sized(b) && throw(
         ArgumentError("`branching` takes `sizes` or `moves`, and not both")
     )
+    first(b.laws).child isa During && throw(
+        ArgumentError(
+            "`branching` with `moves` does not take a `during` child"
+        )
+    )
     _check_steps(b.laws)
     return MovingBranching(b, offspring, convert(Matrix, float.(Q)))
 end

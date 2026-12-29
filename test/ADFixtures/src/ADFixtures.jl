@@ -707,6 +707,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ),
         )
     )
+    # Births while a parent is in one step of its course, which a race ends,
+    # and the same with groups that run out.
+    function lasting(θ)
+        out = compete(:hospital => Gamma(2.0, θ[4]), :well => Gamma(θ[3], 1.6))
+        course = sequential(:infectious => Gamma(2.0, θ[2]), :out => out)
+        return branching(Poisson(θ[1]), course, during(:infectious))
+    end
+    lasting_groups(θ) = branching(
+        Poisson, sequential(:well => Gamma(θ[2], 1.5)), during(:origin);
+        groups = [θ[1] θ[3]; 0.9 1.4], sizes = [θ[4], 8.0]
+    )
+    for (name, law, at) in (
+            ("one step", lasting, [2.5, 1.5, 3.0, 4.0]),
+            (
+                "one step, with groups that run out", lasting_groups, [
+                    1.5, 2.0, 0.8, 6.5,
+                ],
+            ),
+        )
+        trees = (rand(Xoshiro(s), law(at); max_time = 9.0) for s in 1:500)
+        tree = first(t for t in trees if 6 <= length(t.individuals) <= 15)
+        _push!(
+            "Branching during " * name * " logpdf",
+            (θ, tree, law) -> logpdf(law(θ), tree), at,
+            (Constant(tree), Constant(law))
+        )
+    end
     moving_births(θ) = branching(
         Poisson, Gamma(θ[3], 1.5), Gamma(2.0, θ[4]);
         groups = [θ[5] θ[6]; 0.5 0.3], moves = moving_rates(θ)

@@ -1,0 +1,332 @@
+# --- births during one step of a parent's course ------------------------------
+#
+# Children come at a constant rate while their parent is in a step of its
+# course. Given the course, a parent's births are those of a potential child
+# whose time has a flat density over that stretch, one over the average stay, so
+# that a stay twice as long has twice the children. Everything else is as for
+# any other `child`, with births alone seen.
+
+@doc """
+
+    during(from; until = nothing)
+
+A `child` for [`branching`](@ref) that is born only while its parent is in one
+step of its course.
+
+The step starts at the event `from` of the parent's course and lasts to the
+next event, or to `until`.
+Births come at a constant rate within it.
+The mean of the `offspring` law, which has to be `Poisson`, is the number of
+children over an average stay, so someone who stays twice as long has twice as
+many on average.
+
+The course is a [`sequential`](@ref) or [`parallel`](@ref) tree, and its events
+are named as in [`event_names`](@ref), so `during(:origin)` starts at birth when
+the course does not name its first event.
+A stay can end in a `resolve` or `compete` step, at whichever outcome happens.
+`until` names such a step, and not one of its outcomes.
+The steps of the stay have to be certain to end.
+
+A tree of such a law is a record of births alone (`observed = :births`), as the
+children still to come from someone whose stay has not ended are not known.
+`logpdf` counts the stay up to `obs_time`, whether it ends after that or not.
+`during` goes with `groups` and `sizes`, but not with `moves`, a forecast from
+`given`, or `lower`.
+
+# Arguments
+- `from`: the event of the parent's course that starts the stay.
+
+# Keyword Arguments
+- `until`: the event that ends it, or the name of a `resolve` or `compete` step
+  that does (default: the next event).
+
+# Examples
+An infectious person passes the infection on until they recover:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+person = sequential(
+    :infectious => Gamma(2.0, 1.5), :recovered => Gamma(3.0, 1.6)
+)
+outbreak = branching(Poisson(2.0), person, during(:infectious))
+tree = rand(Xoshiro(2), outbreak; max_time = 20.0)
+(length(tree.individuals) > 1, isfinite(logpdf(outbreak, tree)))
+
+# output
+
+(true, true)
+```
+
+A yeast cell buds only while it is mature:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+cell = sequential(:mature => Gamma(4.0, 0.5), :old => Gamma(8.0, 2.0))
+budding = branching(Poisson(9.0), cell, during(:mature))
+tree = rand(Xoshiro(1), budding; max_time = 5.0)
+isfinite(logpdf(budding, tree))
+
+# output
+
+true
+```
+
+# See also
+- [`branching`](@ref): the law it is a part of.
+"""
+Base.@constprop :aggressive during(
+    from::Symbol; until::Union{Symbol, Nothing} = nothing
+) = During{from, until}(nothing)
+
+@doc """
+
+    During{from, until}
+
+A child born during one step of its parent's course, built with
+[`during`](@ref).
+
+The events that start and end the stay are its type parameters, with `until`
+`nothing` for the next event.
+
+# Fields
+- `mean_stay`: the average length of the stay once it is the `child` of a
+  [`Branching`](@ref), whose births then come at the rate
+  `mean(offspring) / mean_stay`, and `nothing` before.
+
+# See also
+- [`during`](@ref): the constructor.
+"""
+struct During{from, until, M}
+    "The average length of the stay, or `nothing` outside a law."
+    mean_stay::M
+end
+During{from, until}(mean_stay::M) where {from, until, M} =
+    During{from, until, M}(mean_stay)
+function Base.show(io::IO, ::During{from, until}) where {from, until}
+    print(io, "during(", repr(from))
+    until === nothing || print(io, "; until = ", repr(until))
+    return print(io, ")")
+end
+map_params(g, ::During{from, until}) where {from, until} =
+    During{from, until}(nothing)
+
+# The child as a law holds it.
+_child_in(child, offspring, course) = child
+function _child_in(
+        ::During{from, until}, offspring, course
+    ) where {from, until}
+    offspring isa Distributions.Poisson || _throw_not_poisson(offspring)
+    stay = _stay_in(course, during(from; until))
+    return During{from, until}(_mean_stay(_tree_leaves(course), stay.within))
+end
+# The steps of `course` that a stay is, or an error that says why it is none.
+function _stay_in(course, ::During{from, until}) where {from, until}
+    course isa Union{Sequential, Parallel} || _throw_no_steps(course)
+    stay = _stay_of(typeof(course), Val(from), Val(until))
+    stay isa _StaySteps || _throw_no_stay(stay, course, from, until)
+    return stay
+end
+# The names of the steps whose ends start and end it, as `_course_times` keys
+# them. One that starts at birth has no `from`.
+function _stay_ends(course, child::During)
+    stay, names = _stay_in(course, child), _value_names(course)
+    ends = (until = names[stay.stop],)
+    return stay.start == 0 ? ends : merge(ends, (from = names[stay.start],))
+end
+@noinline function _throw_not_poisson(offspring)
+    throw(
+        ArgumentError(
+            "children born `during` a step come at a constant rate, so their " *
+                "number needs a `Poisson` offspring law; got $offspring"
+        )
+    )
+end
+@noinline function _throw_no_steps(course)
+    throw(
+        ArgumentError(
+            "`during` names an event of a course that is a `sequential` or " *
+                "`parallel` tree; got $(something(course, "no course"))"
+        )
+    )
+end
+
+# Where a stay is in a course: the number of the step whose end starts it (zero
+# for birth), of the one whose end ends it, and whether each step is within it.
+struct _StaySteps{N}
+    start::Int
+    stop::Int
+    within::NTuple{N, Bool}
+end
+# It follows from the type of the course, so a law's type is known.
+@generated function _stay_of(
+        ::Type{T}, ::Val{from}, ::Val{until}
+    ) where {T, from, until}
+    return QuoteNode(_find_stay(T, from, until))
+end
+# A stay, or what is wrong.
+function _find_stay(::Type{T}, from, until) where {T}
+    events, slots = _event_names_of(T), _value_names_of(T)
+    count(==(from), events) == 1 || return :no_start
+    before, step_of = _steps_before(T), _event_steps(T)
+    start = step_of[findfirst(==(from), events)]
+    start === nothing && return :start_is_outcome
+    if until === nothing
+        next = findall(==(start), before)
+        isempty(next) && return :no_end
+        length(next) == 1 || return :several_ends
+        stop = only(next)
+    elseif count(==(until), events) == 1
+        stop = step_of[findfirst(==(until), events)]
+        stop === nothing && return :end_is_outcome
+    else
+        count(==(until), slots) == 1 || return :no_until
+        stop = findfirst(==(until), slots)
+    end
+    within = falses(length(slots))
+    at = stop
+    while at != start
+        at > 0 || return :not_after
+        within[at] = true
+        at = before[at]
+    end
+    any(within) || return :not_after
+    return _StaySteps(start, stop, Tuple(within))
+end
+# For each step of a tree, the one it starts at the end of, or zero for birth.
+function _steps_before(::Type{T}) where {T}
+    before = Int[]
+    _push_steps!(before, T, 0)
+    return before
+end
+function _push_steps!(before, ::Type{T}, from) where {T <: Sequential}
+    foreach(C -> from = _push_steps!(before, C, from), _child_types(T))
+    return from
+end
+function _push_steps!(before, ::Type{T}, from) where {T <: Parallel}
+    foreach(C -> _push_steps!(before, C, from), _child_types(T))
+    return from
+end
+function _push_steps!(before, ::Type, from)
+    push!(before, from)
+    return length(before)
+end
+# For each event, the step that ends in it, or `nothing` for an outcome.
+function _event_steps(::Type{T}) where {T}
+    steps = Union{Int, Nothing}[0]
+    _push_ends!(steps, Ref(0), T)
+    return steps
+end
+function _push_ends!(
+        steps, count, ::Type{T}
+    ) where {T <: Union{Sequential, Parallel}}
+    foreach(C -> _push_ends!(steps, count, C), _child_types(T))
+    return nothing
+end
+function _push_ends!(steps, count, ::Type{T}) where {T}
+    count[] += 1
+    events = Symbol[]
+    _walk_edge!(events, :step, T, :origin, Ref(0))
+    outcomes = T <: Union{AbstractOneOf, Choose}
+    append!(steps, fill(outcomes ? nothing : count[], length(events)))
+    return nothing
+end
+@noinline function _throw_no_stay(why, course, from, until)
+    events, name = join(repr.(event_names(course)), ", "), repr(from)
+    what = why === :no_start ? "$name is not one event of the course" :
+        why === :start_is_outcome ? "$name is one outcome of a step, " *
+        "and no step follows it alone" :
+        why === :no_end ? "no step follows $name" :
+        why === :several_ends ? "more than one step starts at $name; say " *
+        "which event ends the stay with `until`" :
+        why === :end_is_outcome ? "$(repr(until)) is one outcome of a step " *
+        "and may not happen; give `until` the name of the step, which " *
+        "ends at any of them" :
+        why === :no_until ? "$(repr(until)) is not one event or step of the " *
+        "course" : "$(repr(until)) does not come after $name"
+    throw(ArgumentError("`during`: $what. The events in order are $events"))
+end
+
+# The average length of a stay, over the steps `within` it.
+_mean_stay(::Tuple{}, ::Tuple{}) = false
+function _mean_stay(steps::Tuple, within::Tuple)
+    rest = _mean_stay(Base.tail(steps), Base.tail(within))
+    return first(within) ? _mean_step(first(steps)) + rest : rest
+end
+function _mean_step(step)
+    isempty(required_covariates(step)) || throw(
+        ArgumentError(
+            "`during` needs the average length of the stay, and a step of " *
+                "it depends on $(join(keys(required_covariates(step)), ", "))"
+        )
+    )
+    occurrence_probability(step) ≈ 1 || throw(
+        ArgumentError(
+            "`during`: a step of the stay may never end, so there is no end " *
+                "to the births"
+        )
+    )
+    average = mean(step)
+    0 < _break_value(average) < Inf || throw(
+        ArgumentError(
+            "`during` needs a stay with an average length that is positive " *
+                "and finite; a step of it has $average"
+        )
+    )
+    return average
+end
+
+# The two times that a stay is read from, among a parent's course times.
+_parent_events(child::During, course) = _stay_ends(course, child)
+_instantiate_at(d::During, covs::NamedTuple) =
+    _Stay(get(covs, :from, 0.0), covs.until, d.mean_stay)
+
+# One parent's stay, from its birth, as the law of the time of a potential
+# child: of density `1 / mean_stay` while it lasts. A stay not seen to end has
+# no end.
+struct _Stay{M}
+    from::Float64
+    until::Float64
+    mean_stay::M
+end
+_birth_law(s::_Stay) = s
+function _born_by(s::_Stay, h)
+    h > s.from || return zero(1 / s.mean_stay)
+    stayed = min(s.until, h) - s.from
+    isfinite(stayed) || throw(
+        ArgumentError(
+            "a stay that is not seen to end, in a tree with no `obs_time`, " *
+                "does not say for how long there were no more births"
+        )
+    )
+    return stayed / s.mean_stay
+end
+function _safe_step_logpdf(s::_Stay, t)
+    s.from <= t <= s.until && return -log(s.mean_stay)
+    return oftype(log(s.mean_stay), -Inf)
+end
+
+# How many children a parent has, and one of them.
+_draw_count(rng, offspring, child) = rand(rng, offspring)
+function _draw_count(rng, offspring, s::_Stay)
+    isfinite(s.from) || return 0
+    share = (s.until - s.from) / _break_value(s.mean_stay)
+    return rand(rng, Distributions.Poisson(mean(offspring) * share))
+end
+_draw_child(rng::AbstractRNG, s::_Stay) =
+    (:birth, s.from + rand(rng) * (s.until - s.from))
+
+# A law whose trees are records of births alone.
+_shows_births(b) = _is_sized(b) || _law_of(b, 1).child isa During
+_check_shows_births(child, tree) = nothing
+function _check_shows_births(::During, tree)
+    _observed(tree) === :births && return nothing
+    throw(
+        ArgumentError(
+            "`branching` with a `during` child scores a record of births " *
+                "alone, `observed = :births`, as those still to come are not " *
+                "known"
+        )
+    )
+end
