@@ -81,7 +81,7 @@ function _law_at(d, c)
     return law isa AbstractComposedDistribution ? observed_distribution(law) :
         law
 end
-_law_at(d::_Read, c) = _one_time(d.f(c))
+_law_at(d::_Read, c) = _one_time(_as_leaf(d.f(c)))
 _one_time(d) = d
 _one_time(d::AbstractComposedDistribution) = observed_distribution(d)
 _chance_at(p, c) = p

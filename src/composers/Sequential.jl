@@ -38,7 +38,8 @@ struct Sequential{names, C <: Tuple} <:
     nested composer)."
     components::C
 
-    function Sequential{names}(components::C) where {names, C <: Tuple}
+    function Sequential{names}(given::Tuple) where {names}
+        components = map(_as_leaf, given)
         length(components) >= 1 ||
             throw(ArgumentError("Sequential needs at least one component"))
         all(is_composable, components) ||
@@ -58,7 +59,7 @@ struct Sequential{names, C <: Tuple} <:
             throw(ArgumentError("every Sequential name must be a Symbol"))
         allunique(names) ||
             throw(ArgumentError("Sequential step names must be unique"))
-        return new{names, C}(components)
+        return new{names, typeof(components)}(components)
     end
 end
 

@@ -51,6 +51,7 @@ function branching(
         offspring::Function, course, child; groups, start = 1, seeds = nothing
     )
     K, ancestors = _check_groups(groups), _check_seeds(seeds)
+    course, child = _as_leaf(course), _as_leaf(child)
     laws = map(axes(K, 2)) do g
         ctx = _InGroup(g)
         return Branching(
