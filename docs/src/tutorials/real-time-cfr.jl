@@ -116,6 +116,26 @@ fit_at(30)
 # At day 30 the naive estimate is well below the true 0.3, while the fitted
 # CFR is close to it, and the fitted mean delay is near the true 12 days.
 
+# ## The chance that an open case dies
+#
+# `probs` takes a record too, and gives the chance of each outcome for someone who has had none by the cut-off.
+# The longer a case has gone without dying, the less likely that is.
+
+still_open(days) = (
+    origin = 0.0, death = missing, recover = missing, obs_time = days,
+)
+days = 0:40
+truth = model_of(true_cfr, true_delay)
+chance = [probs(truth, still_open(Float64(d))).death for d in days]
+
+fig_open = Figure(size = (700, 400))
+ax_open = Axis(
+    fig_open[1, 1]; xlabel = "Days since onset without an outcome",
+    ylabel = "Chance of dying", limits = (nothing, (0, nothing))
+)
+lines!(ax_open, collect(days), chance)
+fig_open
+
 # ## Over several cut-off dates
 #
 # Refitting as the outbreak unfolds shows the naive estimate climbing towards
