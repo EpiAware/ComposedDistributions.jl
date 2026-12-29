@@ -4,7 +4,7 @@
 # state and one group. State 0 is susceptible, state 1 the stay that starts when
 # they are caught, state `k + 1` the stay that starts with the `k`th event of
 # the course, and the state after the last event, when people do not return, is
-# a stay with no end.
+# a stay with no end. State `-k` is having left by the `k`th exit, for good.
 #
 # The log score is the sum of
 # 1. for each susceptible spell of `i` from `a` to `b`, and each spell of `j`
@@ -14,10 +14,14 @@
 # 2. for each timed stay with `u` since it began, `log f(u)` if it ended and
 #    `log S(u)` if not; a move does not restart `u`;
 # 3. for each spell, its rate of moving times its length, and the log of the
-#    rate of each move.
+#    rate of each move;
+# 4. for each susceptible spell and each exit, minus the exit's cumulative
+#    hazard over the spell, measured from when the person became susceptible,
+#    and the log of its hazard at `b` when they leave by it then.
 
 # How a spell ends: still under way at `obs_time`, by a move, or by the
-# person's own next event.
+# person's own next event. A spell that ends when the person leaves by the
+# `k`th exit ends by `-k`.
 const _OPEN, _MOVED, _OWN = 0, 1, 2
 
 struct _Spell
@@ -43,11 +47,13 @@ function _state_code(d::ClosedGroup, state::Symbol)
     names = _value_names(d.course)
     state === :susceptible && return 0
     state === _BIRTH && return 1
+    out = findfirst(==(state), keys(d.exits))
+    out === nothing || return -out
     k = findfirst(==(state), names)
     k === nothing && throw(
         ArgumentError(
-            "a state is `:susceptible`, `:birth` or an event of the course, " *
-                "$(names); got `:$state`"
+            "a state is `:susceptible`, `:birth`, an event of the course, " *
+                "$(names), or an exit, $(keys(d.exits)); got `:$state`"
         )
     )
     k == length(names) && d.returns && throw(
@@ -125,7 +131,23 @@ function _group_spells(d::ClosedGroup, x)
             )
             push!(spells, _spell(since, t, i, state, group, began, _MOVED))
             group[i], since[i] = e.group, t
+        elseif (out = findfirst(==(e.event), keys(d.exits))) !== nothing
+            state[i] == 0 || throw(
+                ArgumentError(
+                    "person $i has `:$(e.event)` at $t, an exit, and is not " *
+                        "susceptible"
+                )
+            )
+            _check_own_group(e, group, i, t)
+            push!(spells, _spell(since, t, i, state, group, began, -out))
+            state[i], since[i] = -out, t
         else
+            state[i] < 0 && throw(
+                ArgumentError(
+                    "person $i has `:$(e.event)` at $t after they left by " *
+                        "`:$(keys(d.exits)[-state[i]])`, which is final"
+                )
+            )
             expected = _ending_event(d, state[i])
             state[i] == m + 1 && throw(
                 ArgumentError(
@@ -139,12 +161,7 @@ function _group_spells(d::ClosedGroup, x)
                         "is `:$expected`"
                 )
             )
-            e.group == group[i] || throw(
-                ArgumentError(
-                    "person $i is in group $(group[i]) and has `:$(e.event)` " *
-                        "at $t in group $(e.group); a move is its own row"
-                )
-            )
+            _check_own_group(e, group, i, t)
             push!(spells, _spell(since, t, i, state, group, began, _OWN))
             state[i] = _next_state(d, state[i])
             since[i], began[i] = t, t
@@ -155,6 +172,13 @@ function _group_spells(d::ClosedGroup, x)
     end
     return spells, T
 end
+
+_check_own_group(e, group, i, t) = e.group == group[i] || throw(
+    ArgumentError(
+        "person $i is in group $(group[i]) and has `:$(e.event)` at $t in " *
+            "group $(e.group); a move is its own row"
+    )
+)
 
 _throw_unseen() = throw(
     ArgumentError(
@@ -214,6 +238,22 @@ function _stay_term(::Type{T}, laws::Tuple, k, u, how) where {T}
     return zero(T)
 end
 
+# The exits' term for a susceptible spell from `lo` to `hi` since the person
+# became susceptible, which ends by the `k`th exit, or by none when `k < 1`.
+_exit_term(::Type{T}, ::Tuple{}, k, lo, hi) where {T} = zero(T)
+function _exit_term(::Type{T}, laws::Tuple, k, lo, hi) where {T}
+    law = first(laws)
+    exposure = _pair_exposure(law, lo, hi)
+    # Nobody still susceptible past the end of an exit law with an end.
+    isfinite(_break_value(exposure)) || return T(-Inf)
+    term = T(-exposure)
+    if k == 1
+        _pair_open(law, hi) || return T(-Inf)
+        term += T(log(_pair_hazard(law, hi)))
+    end
+    return term + _exit_term(T, Base.tail(laws), k - 1, lo, hi)
+end
+
 function Distributions.logpdf(d::ClosedGroup, x)
     spells, _ = _group_spells(d, x)
     T = _score_type(typeof(d))
@@ -222,6 +262,7 @@ end
 
 function _group_logpdf(::Type{T}, d::ClosedGroup, spells) where {T}
     (; pair, groups, moves, passing, by_date) = d
+    exits = values(d.exits)
     laws = d.course.components
     m = length(laws)
     passers = filter(s -> s.state == passing, spells)
@@ -234,6 +275,10 @@ function _group_logpdf(::Type{T}, d::ClosedGroup, spells) where {T}
             total += log(moves[to, s.group])
         end
         if s.state == 0
+            # 4. the other ways out of susceptible
+            total += _exit_term(
+                T, exits, -s.how, s.a - s.entered, s.b - s.entered
+            )
             # 1. the pairs that could catch this person while susceptible
             h, passed_on = zero(T), false
             for q in passers
