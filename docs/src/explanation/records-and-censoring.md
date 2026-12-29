@@ -15,7 +15,7 @@ Event times are what line lists record, so censoring, missing events and follow-
 In a step-keyed record, a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) node nested as a step or branch takes one slot.
 A draw fills that slot with a nested record keyed by the node's outcomes: the outcome that occurred holds its time and the others are `missing`.
 For example, `(contact = (transmit = missing, isolate = 1.29), onset = 3.73)`.
-An outcome of a `Resolve` that is a chain has a time for each of its events, all measured from the start of the node.
+An outcome that is a chain has a time for each of its events, all measured from the start of the node.
 `logpdf` scores a nested record as the time and the outcome jointly.
 A plain time in the slot, such as `(contact = 1.29, onset = 3.73)`, is scored marginal over the outcome.
 
@@ -56,7 +56,7 @@ A record whose time is integrated over scores `-Inf` once its log-likelihood is 
 For a [`Resolve`](@ref ComposedDistributions.Resolve) or [`Compete`](@ref ComposedDistributions.Compete) node, the observed outcome's delay links the origin to the outcome.
 For a `Resolve`, that delay is scaled by the outcome's share.
 When the outcome is a chain, its steps follow the origin, and the same probability multiplies their score.
-For a `Compete`, the delay is the cause's share of the race.
+For a `Compete`, the delay is the cause's share of the race; when the outcome is a chain, that is its first step, and the others follow.
 An observed non-occurrence (a [`no_event`](@ref) outcome) scores its probability alone.
 
 Branches that start together, such as a report beside an admission that ends in death or discharge, share the first event.

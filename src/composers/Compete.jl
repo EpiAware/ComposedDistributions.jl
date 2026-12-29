@@ -26,6 +26,9 @@ of the node is one minus that. ModifiedDistributions' `thin` and `gate` are
 defective laws of this kind, so either is a race cause. A point-mass cause
 such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause
 is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes.
+An outcome can also be a chain of delays.
+The race then decides which chain is entered, by the first step of each, and the rest of that chain follows; a record holds only its steps.
+
 A race takes at most one other discrete delay, because two can tie, and then
 scores records but has no [`probs`](@ref) or [`outcome_time`](@ref).
 A custom cause type also defines `EpiAwareADTools.map_params` when its `params`
@@ -77,15 +80,17 @@ struct Compete{names, D <: Tuple} <: AbstractOneOf
                     "an explicit no-event mass"
             )
         )
-        # `count(_can_tie, delays)` inside a `sum` over records stops inference.
-        sum(map(_can_tie, delays)) > 1 && throw(
+        # An outcome that is a chain races with its first step.
+        racing = map(_first_step, delays)
+        # `count(_can_tie, racing)` inside a `sum` over records stops inference.
+        sum(map(_can_tie, racing)) > 1 && throw(
             ArgumentError(
                 "a race takes at most one discrete delay, because two can " *
                     "tie. Race continuous delays, and mark daily records " *
                     "with `interval = 1`"
             )
         )
-        _check_no_fixed_tie(map(_fixed_time, delays), names)
+        _check_no_fixed_tie(map(_fixed_time, racing), names)
         return new{names, typeof(delays)}(delays)
     end
 end
@@ -214,6 +219,8 @@ end
 # quantities read the density through `branch_logdensity`, so a likelihood
 # weight on a cause does not distort the race.
 _cause_logsurvival(d, t::Real) = logccdf_ad_safe(d, t)
+_cause_logsurvival(::Union{Sequential, Parallel}, t::Real) =
+    _nonterminal_marginal_error("cdf")
 
 # Cause-resolved log sub-density `log f_j(t) ∏_{k≠j} S_k(t) = log f_j(t) +
 # Σ_{k≠j} logccdf_k(t)`, the likelihood term for an observed `(cause j, time
@@ -405,22 +412,7 @@ an error.
 See also: `rand`, [`event_names`](@ref),
 [`reserved_record_fields`](@ref)
 """
-function logpdf(c::Compete, x::NamedTuple)
-    Tables.istable(x) && return _one_of_columns_logpdf(c, x)
-    haskey(x, :count) && return _counted_logpdf(c, x)
-    _has_open_field(typeof(x)) && return _settled_logpdf(c, x)
-    _check_outcomes(c)
-    enames = _flat_event_names(c)
-    _uses_event_windows(Val(enames), typeof(x)) &&
-        return _one_of_event_logpdf(c, x)
-    obs_i = _recorded_outcome(c, enames, x)
-    T = _score_type(typeof(x))
-    times = _event_times(T, Val(enames), x)
-    return _one_of_times_logpdf(
-        c, obs_i, first(times), times[obs_i + 1],
-        _time_or_nan(T, get(x, :obs_time, missing))
-    )
-end
+logpdf(c::Compete, x::NamedTuple) = _one_of_record_logpdf(c, x)
 
 # Score one record of a `Compete` from the outcome `obs_i` it observed (`0` for
 # none), its origin `o`, that outcome's time `y` and its follow-up time `D`,
@@ -435,6 +427,11 @@ end
 # comment on `function _rand_outcome end` in `Resolve.jl`. Draws a latent time
 # per cause and returns the `argmin` cause name with its `min` time.
 function _rand_outcome(rng::AbstractRNG, c::Compete)
+    if _is_nonterminal(c)
+        name, t = _rand_outcome(rng, _first_steps(c))
+        won = c.delays[findfirst(==(name), component_names(c))]
+        return name, t + _total_time(map(d -> rand(rng, d), _later_steps(won)))
+    end
     n = _n_branches(c)
     best_i = 0
     best_t = missing
@@ -490,7 +487,7 @@ map(p -> round(p; digits = 6), probs(node))
 See also: [`Compete`](@ref), [`occurrence_probability`](@ref)
 """
 function probs(c::Compete)
-    _is_nonterminal(c) && _nonterminal_marginal_error("probs")
+    _is_nonterminal(c) && return probs(_first_steps(c))
     _check_no_discrete_cause(c, "`probs`")
     winning = _chosen_again_tuple(_race_probs, c, Val(_n_branches(c)))
     return NamedTuple{component_names(c)}(winning)
@@ -923,6 +920,12 @@ occurrence_probability(node)
 - `Distributions.probs`: the per-outcome winning split.
 """
 function occurrence_probability(c::Compete)
+    if _is_nonterminal(c)
+        # The rest of an outcome that is a chain can also stop short.
+        later = map(d -> _all_occur(_later_steps(d)), c.delays)
+        all(isone, later) && return occurrence_probability(_first_steps(c))
+        return sum(map(*, values(probs(c)), later))
+    end
     # Each cause eventually fires with its own occurrence probability, so the
     # race fires unless every cause fails to.
     return 1 - prod(d -> 1 - occurrence_probability(d), c.delays)

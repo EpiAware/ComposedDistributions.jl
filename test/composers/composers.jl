@@ -1125,7 +1125,7 @@ end
     @test isfinite(logpdf(seq, draw))
 end
 
-@testitem "a race of a chain: clear rand error, structural edits still work" begin
+@testitem "a race of a fork: clear rand error, structural edits still work" begin
     using ComposedDistributions: event
     using Distributions, Random
     using ComposedDistributions: update
@@ -1133,7 +1133,7 @@ end
 
     # A non-terminal one_of: an outcome payload is itself a subtree, so the node
     # spans several event slots rather than collapsing to one scalar marginal.
-    onward = sequential(:icu => Gamma(1.2, 1.0), :death => Gamma(1.5, 1.0))
+    onward = parallel(:icu => Gamma(1.2, 1.0), :death => Gamma(1.5, 1.0))
     nonterminal = compete(:delayed => onward, :immediate => Gamma(2.0, 1.5))
     @test _is_nonterminal(nonterminal)
 
