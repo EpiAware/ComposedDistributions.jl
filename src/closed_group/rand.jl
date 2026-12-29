@@ -2,10 +2,11 @@
 #
 # Event by event. Each pair that can catch someone keeps the time it would,
 # each person the time they would move and each timed stay the end it drew when
-# it began; the earliest of these happens. A pair's time is drawn given that it
-# has not caught anyone by then, so it stays right until one of the two changes
-# state or group, and only the pairs of the person an event changes are drawn
-# again.
+# it began, and each susceptible person the time and the way they would leave
+# by an exit; the earliest of these happens. A pair's time is drawn given that
+# it has not caught anyone by then, so it stays right until one of the two
+# changes state or group, and only the pairs of the person an event changes are
+# drawn again.
 
 @doc """
 
@@ -21,15 +22,18 @@ function Base.rand(rng::AbstractRNG, d::ClosedGroup; start, obs_time)
     )
     n = length(start)
     n > 0 || throw(ArgumentError("`start` has a row for each person"))
-    laws = d.course.components
+    laws, exits = d.course.components, values(d.exits)
     state = [_state_code(d, s.state) for s in start]
     group = Int[s.group for s in start]
     foreach(g -> _check_group(d, g), group)
     w = _GroupDraw(
         state, group, zeros(n), [_draw_stay(rng, laws, k) for k in state],
         [_draw_move(rng, d, g, 0.0) for g in group], fill(Inf, n, n),
-        fill(Inf, n), zeros(Int, n)
+        fill(Inf, n), zeros(Int, n), fill(Inf, n), zeros(Int, n)
     )
+    for i in 1:n
+        state[i] == 0 && _draw_exit!(rng, w, exits, i, 0.0)
+    end
     for i in 1:n
         _redraw_row!(rng, w, d, i, 0.0)
     end
@@ -40,6 +44,7 @@ function Base.rand(rng::AbstractRNG, d::ClosedGroup; start, obs_time)
             w.till[i] < now && ((now, kind, who) = (w.till[i], _OWN, i))
             w.move_at[i] < now && ((now, kind, who) = (w.move_at[i], _MOVED, i))
             w.first[i] < now && ((now, kind, who) = (w.first[i], _OWN, i))
+            w.exit_at[i] < now && ((now, kind, who) = (w.exit_at[i], _EXIT, i))
         end
         now > T && return (; start, events, obs_time = T)
         if kind == _MOVED
@@ -48,12 +53,18 @@ function Base.rand(rng::AbstractRNG, d::ClosedGroup; start, obs_time)
             group[who] = findfirst(>=(rand(rng) * sum(q)), cumsum(q))
             w.move_at[who] = _draw_move(rng, d, group[who], now)
             event = :moved
+        elseif kind == _EXIT
+            out = w.exit_by[who]
+            event = keys(d.exits)[out]
+            state[who], w.exit_at[who] = -out, Inf
         else
             # Caught by a pair, or the end of a stay.
             event = _ending_event(d, state[who])
             state[who] = _next_state(d, state[who])
             w.began[who] = now
             w.till[who] = now + _draw_stay(rng, laws, state[who])
+            w.exit_at[who] = Inf
+            state[who] == 0 && _draw_exit!(rng, w, exits, who, now)
         end
         push!(events, (time = now, id = who, event, group = group[who]))
         _redraw_row!(rng, w, d, who, now)
@@ -64,7 +75,8 @@ end
 
 # What a draw keeps between events: each person's state and group, when their
 # stay began and ends, when they would move, each pair's time to catch someone,
-# and the earliest such time and its pair for each person who can be caught.
+# the earliest such time and its pair for each person who can be caught, and
+# when and by which exit each susceptible person would leave.
 struct _GroupDraw
     state::Vector{Int}
     group::Vector{Int}
@@ -74,6 +86,25 @@ struct _GroupDraw
     contact::Matrix{Float64}
     first::Vector{Float64}
     by::Vector{Int}
+    exit_at::Vector{Float64}
+    exit_by::Vector{Int}
+end
+
+# How a draw's next event happens, besides `_MOVED` and `_OWN`.
+const _EXIT = 3
+
+# When and by which exit person `i`, susceptible from `now`, would leave: the
+# first of a draw from each exit.
+function _draw_exit!(rng, w, exits, i, now)
+    u, k = _first_exit(rng, exits, 1)
+    w.exit_at[i], w.exit_by[i] = now + u, k
+    return nothing
+end
+_first_exit(rng, ::Tuple{}, k) = (Inf, 0)
+function _first_exit(rng, laws::Tuple, k)
+    u = float(rand(rng, first(laws)))
+    v, j = _first_exit(rng, Base.tail(laws), k + 1)
+    return u < v ? (u, k) : (v, j)
 end
 
 function _draw_move(rng, d, g, now)
