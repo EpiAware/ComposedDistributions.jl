@@ -16,9 +16,16 @@
 # [`event_tree`](@ref); convert a drawn record's per-step increments to absolute
 # positions with [`event_times`](@ref).
 
-# Draw `n` independent labelled records into a Tables.jl column table, each with
-# parameters of its own where a parameter has a prior. The `rng`-less form
-# threads the default RNG, matching `rand(::Distribution, n)`.
+@doc """
+
+    rand([rng], tree, n)
+
+Draw `n` people, as a column table with a row for each.
+
+Each has parameters of their own where a parameter has a prior.
+For `n` people with the same ones use [`draw_priors`](@ref) first,
+`rand(draw_priors(tree), n)`.
+"""
 function Base.rand(rng::AbstractRNG, d::Union{Sequential, Parallel}, n::Int)
     return Tables.columntable([_named_composer_rand(rng, d) for _ in 1:n])
 end
