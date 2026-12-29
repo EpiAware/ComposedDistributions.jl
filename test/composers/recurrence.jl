@@ -271,6 +271,7 @@ end
     )
     @test_throws "a chain that starts with one" expectation(nested)
     @test_throws "a chain that starts with one" masses(nested, lags)
+    @test_throws "leaves out" lower(root, Expectation; max_delay = 2)
 end
 
 @testitem "Expectation lowering: rejected trees" setup = [RecurrenceTrees] begin
@@ -1177,4 +1178,36 @@ end
     # Without a longest delay the kernel finds its own length.
     @test length(ops.birth.kernel.kernel) > per_day
     @test_throws "larger max_delay" lower(b, Expectation; max_delay = 5)
+end
+
+@testitem "Expectation lowering: a birth after a race with the parent's event" setup = [
+    RecurrenceTrees,
+] begin
+    # The first step races the parent's event, and the birth follows its win.
+    ready, wait, onset = Gamma(2.0, 1.5), Gamma(2.0, 2.0), Gamma(3.0, 1.5)
+    course = sequential(:onset => onset, :stay => Exponential(3.0))
+    blocked = varying(
+        Dirac; covariate = :parent_onset, reference = Dirac(Inf)
+    )
+    n = 60
+    function births(child, course)
+        b = branching(Dirac(1), course, child)
+        ops = lower(b, Expectation; max_delay = n - 1, cutoff = nothing)
+        return ops.birth(ones(n); history = [0.0], add = ops.seeds(n))
+    end
+    chain = sequential(:ready => ready, :birth => wait)
+    reads = births(compete(:birth => chain, :blocked => blocked), course)
+    plain = births(compete(:birth => chain, :blocked => onset), nothing)
+    @test reads ≈ plain rtol = 1.0e-6
+
+    # A chain that blocks does so at its first step.
+    slow = sequential(:start => blocked, :end => Exponential(5.0))
+    reads = births(compete(:birth => ready, :blocked => slow), course)
+    plain = births(compete(:birth => ready, :blocked => onset), nothing)
+    @test reads ≈ plain rtol = 1.0e-6
+
+    late = sequential(:ready => ready, :birth => blocked)
+    @test_throws "later steps read" births(
+        compete(:birth => late, :blocked => onset), course
+    )
 end

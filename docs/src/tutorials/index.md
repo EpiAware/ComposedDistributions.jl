@@ -9,6 +9,8 @@ using Pkg
 Pkg.add("ComposedDistributions")
 ```
 
+The example below also uses Distributions and Random, and the tutorials plot with AlgebraOfGraphics and CairoMakie.
+
 Load the package:
 
 ```julia

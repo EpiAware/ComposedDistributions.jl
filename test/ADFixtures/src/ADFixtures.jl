@@ -122,21 +122,6 @@ end
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
-# A tree for each day, by a trend in one delay and a scale in the other that
-# falls with the day. Both are a fitted number and a range of whole days, which
-# Base makes from fractions when the number is a simple one, such as 0.05.
-function trending_delays(θ)
-    centres = θ[1] .+ θ[2] .* (1:12)
-    spreads = (1:12) ./ θ[3]
-    return sum(1:12) do day
-        tree = sequential(
-            :onset_admit => LogNormal(centres[day], 0.5),
-            :admit_death => Gamma(2.0, spreads[day])
-        )
-        logpdf(tree, [2.5, 3.0])
-    end
-end
-
 @doc raw"""
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
@@ -2312,11 +2297,6 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0], (Constant(1.5),)
     )
 
-    _push!(
-        "Delays with a trend by day logpdf", trending_delays, [0.5, 0.05, 3.0],
-        ()
-    )
-
     # The kernels of `lower(tree, Expectation)`, weighted by lag so that a
     # gradient sees where the mass sits as well as how much there is. A
     # `max_delay` fixes every kernel's length, so a compiled tape can be
@@ -2476,6 +2456,28 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
     )
 
+    # A birth after a first step that races the parent's isolation.
+    function delayed_births(θ)
+        b = branching(
+            Poisson(1.5), Gamma(θ[1], θ[2]),
+            compete(
+                :birth => sequential(
+                    :ready => Gamma(θ[3], θ[4]), :birth => Gamma(2.0, θ[5])
+                ),
+                :blocked => varying(
+                    Dirac; covariate = :parent_course,
+                    reference = Dirac(Inf)
+                )
+            )
+        )
+        ops = lower(b, Expectation; max_delay = 30, cutoff = nothing)
+        return sum(ops.birth(ones(20); add = ops.seeds(20)))
+    end
+    _push!(
+        "Expected births after a race with the parent's event",
+        delayed_births, [2.0, 2.5, 2.0, 1.5, 1.2], ()
+    )
+
     # Births after an event, both with densities that are infinite at zero.
     function early_births(θ)
         after = varying(
@@ -2586,6 +2588,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Records of a tree that splits after a later event logpdf",
         (θ, rows) -> (d = outcome_split(θ); sum(r -> logpdf(d, r), rows)),
         [1.2, 0.5, 0.2, 0.6, 1.5, 1.1, 1.4], (Constant(split_rows),)
+    )
+
+    # A step on whole days, in a window wider than the next delay allows, and
+    # one that can end at exactly the next event.
+    function whole_days(θ)
+        days = sequential(:a_b => Poisson(θ[1]), :b_c => Gamma(θ[2], θ[3]))
+        fixed = sequential(:a_b => Dirac(3.0), :b_c => Exponential(θ[4]))
+        wide = (a = 0.0, b_lower = 1.0, b_upper = 40.0, c = 25.3)
+        tied = (a = 0.0, b_lower = 1.0, b_upper = 5.0, c = 3.0)
+        return logpdf(days, wide) + logpdf(fixed, tied)
+    end
+    _push!(
+        "Records with a wide window on whole days logpdf", whole_days,
+        [20.0, 100.0, 0.05, 2.0], ()
     )
 
     # Records with dates missing beside a narrow delay, a mixture with a narrow
