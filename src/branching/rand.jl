@@ -84,7 +84,7 @@ function Base.rand(
             rng, b, given, max_individuals, max_generations, float(max_time)
         )
     end
-    return _observe(tree, observed)
+    return _with_group_names(b, _observe(tree, observed))
 end
 
 # What a tree's record shows of the children: every potential child
@@ -137,7 +137,9 @@ function _with_drawn_parameters(rng, b::GroupedBranching)
             b.alike.child ? child : _draw_part(rng, law.child, memo), seeds
         )
     end
-    return GroupedBranching(laws, b.groups, b.start, b.sizes, b.alike)
+    return GroupedBranching(
+        laws, b.groups, b.start, b.sizes, b.alike, b.names
+    )
 end
 _with_drawn_parameters(rng, b::MovingBranching) =
     MovingBranching(_with_drawn_parameters(rng, b.groups), b.offspring, b.moves)

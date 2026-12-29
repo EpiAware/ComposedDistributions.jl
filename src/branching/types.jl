@@ -301,10 +301,13 @@ function branching(
         offspring, course, child; groups = nothing, start = nothing,
         moves = nothing, sizes = nothing, seeds = nothing
     )
-    groups === nothing || return _grouped_branching(
-        _as_law_of_mean(offspring), course, child, seeds;
-        groups, start = something(start, 1), moves, sizes
-    )
+    if groups !== nothing
+        build = groups isa NamedTuple ? _named_branching : _grouped_branching
+        return build(
+            _as_law_of_mean(offspring), course, child, seeds;
+            groups, start = something(start, 1), moves, sizes
+        )
+    end
     all(isnothing, (start, moves, sizes)) && offspring isa _Offspring ||
         _throw_no_groups(start, moves, sizes)
     return Branching(

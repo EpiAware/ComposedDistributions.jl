@@ -18,6 +18,7 @@ A [`Branching`](@ref) whose individuals are in groups, built with
 - `start`: the chance that an ancestor is in each group.
 - `sizes`: how many can be born into each group, or `nothing` for no limit.
 - `alike`: whether the course, and the child, is one law for every group.
+- `names`: the names of the groups in order, or empty for groups by number.
 
 # See also
 - [`branching`](@ref): the constructor.
@@ -34,12 +35,15 @@ struct GroupedBranching{L <: Branching, K, P, S} <:
     sizes::S
     "Whether the course, and the child, is one law for every group."
     alike::@NamedTuple{course::Bool, child::Bool}
+    "The names of the groups in order, or empty for groups by number."
+    names::Vector{Symbol}
 end
 
 # The offspring, course and child of `branching` are each for every group, or a
 # vector with one for each.
 function _grouped_branching(
-        offspring, course, child, seeds; groups, start, moves, sizes
+        offspring, course, child, seeds; groups, start, moves, sizes,
+        names = Symbol[]
     )
     K, ancestors = _check_groups(groups), _check_seeds(seeds)
     n = size(K, 1)
@@ -55,12 +59,20 @@ function _grouped_branching(
     end
     grouped = GroupedBranching(
         _of_one_type(laws), K, _check_start(start, n), _check_sizes(sizes, n),
-        (course = !_is_for_each(course), child = !_is_for_each(child))
+        (course = !_is_for_each(course), child = !_is_for_each(child)), names
     )
     return _with_moves(grouped, offspring, moves)
 end
 _for_each_group(law, n, name) = fill(law, n)
 _is_for_each(laws) = laws isa Union{AbstractVector, Tuple}
+function _for_each_group(laws::NamedTuple, n, name)
+    throw(
+        ArgumentError(
+            "`$name` is by the names of groups, $(keys(laws)), so `groups` " *
+                "needs names too, as in `(ward = (icu = 0.2,),)`"
+        )
+    )
+end
 function _for_each_group(laws::Union{AbstractVector, Tuple}, n, name)
     length(laws) == n || throw(
         ArgumentError(
@@ -220,10 +232,131 @@ function _draw_index(rng, chances)
     return last
 end
 
+# --- groups by name -----------------------------------------------------------
+
+# `groups = (from = (to = share, ...), ...)` and laws by name, as the matrix and
+# the laws in order. The names are those of the parents and then any others.
+# They are read from the types, so that the type of a law is known.
+function _named_branching(
+        offspring, course, child, seeds; groups::NamedTuple, start, moves, sizes
+    )
+    all(to -> to isa NamedTuple, values(groups)) || throw(
+        ArgumentError(
+            "`groups` by name gives the groups of the children of each, as " *
+                "in `(ward = (icu = 0.2, home = 0.8), icu = (ward = 1.0,))`"
+        )
+    )
+    names = _names_in(groups)
+    order = _name_tuple(names)
+    # Only a group with children needs a law for them.
+    parents = keys(groups)
+    return _grouped_branching(
+        _by_order(names, offspring, "offspring", parents),
+        _by_order(names, course, "course", order),
+        _by_order(names, child, "child", parents), seeds;
+        groups = _named_matrix(names, groups, "groups"),
+        start = _named_start(names, start), moves = _named_moves(names, moves),
+        sizes = _in_vector(_by_order(names, sizes, "sizes", order)),
+        names = collect(order)
+    )
+end
+_name_tuple(::Val{names}) where {names} = names
+@generated function _names_in(::NamedTuple{K, V}) where {K, V}
+    names = unique((K..., (n for to in fieldtypes(V) for n in fieldnames(to))...))
+    return :(Val($(Tuple(names))))
+end
+# What is given for each group in the order of `names`. One that does not need
+# its own takes the first, which is never used.
+_by_order(::Val, x, what, needed) = x
+@generated function _by_order(
+        ::Val{names}, x::NamedTuple{K}, what, needed
+    ) where {names, K}
+    given = map(n -> n in K ? :(x.$n) : :(first(x)), names)
+    return quote
+        _check_names($names, $K, what, needed)
+        return ($(given...),)
+    end
+end
+_in_vector(x) = x
+_in_vector(x::Tuple) = collect(promote(x...))
+function _check_names(names, given, what, needed)
+    extra, missed = setdiff(given, names), setdiff(needed, given)
+    isempty(extra) && isempty(missed) && return nothing
+    said = isempty(extra) ? "has nothing for $(join(repr.(missed), ", "))" :
+        "names $(join(repr.(extra), ", "))"
+    throw(
+        ArgumentError(
+            "`$what` $said; the groups are $(join(repr.(names), ", "))"
+        )
+    )
+end
+# A matrix from what each group gives to others, zero where nothing is said.
+@generated function _named_matrix(
+        ::Val{names}, from::NamedTuple{K, V}, what
+    ) where {names, K, V}
+    entries = [
+        f in K && t in fieldnames(fieldtype(V, findfirst(==(f), K))) ?
+            :(float(from.$f.$t)) : 0.0 for t in names, f in names
+    ]
+    told = Tuple(unique(n for to in fieldtypes(V) for n in fieldnames(to)))
+    n = length(names)
+    return quote
+        _check_names($names, $((K..., told...)), what, ())
+        return reshape(collect(promote($(entries...))), $n, $n)
+    end
+end
+_named_moves(names, moves) = moves
+function _named_moves(names::Val, moves::NamedTuple)
+    rates = _named_matrix(names, moves, "moves")
+    n = size(rates, 1)
+    out = [sum(@view rates[:, j]) for j in 1:n]
+    return [i == j ? rates[i, j] - out[j] : rates[i, j] for i in 1:n, j in 1:n]
+end
+_named_start(names, start) = start
+function _named_start(names::Val, start::Symbol)
+    _check_names(_name_tuple(names), (start,), "start", ())
+    return findfirst(==(start), _name_tuple(names))
+end
+function _named_start(names::Val, start::NamedTuple)
+    _check_names(_name_tuple(names), keys(start), "start", ())
+    return [float(get(start, n, 0.0)) for n in _name_tuple(names)]
+end
+
+# A drawn tree with the names of its groups in place of their numbers.
+_groups_named(::Branching) = Symbol[]
+_groups_named(b::GroupedBranching) = b.names
+function _with_group_names(b, tree)
+    names = _groups_named(b)
+    isempty(names) && return tree
+    rows = tree.individuals.rows
+    R = _named_row(eltype(rows))
+    named = R[R(map(_group_names(names), keys(row), values(row))) for row in rows]
+    return merge(tree, (individuals = _DataTable(named),))
+end
+_group_names(names) = (field, value) ->
+field === :group ? names[value] :
+    field === :moves ? map(m -> (time = m.time, group = names[m.group]), value) :
+    value
+const _NamedMove = @NamedTuple{time::Float64, group::Symbol}
+_named_row(::Type{NamedTuple{K, V}}) where {K, V} = NamedTuple{
+    K, Tuple{
+        map(K, fieldtypes(V)) do field, F
+            field === :group ? Union{Missing, Symbol} :
+                field === :moves ? Union{Missing, Vector{_NamedMove}} : F
+        end...,
+    },
+}
+
+# The number of a group in a record, by its number or its name, or zero.
+_group_number(group, n, names) = 0
+_group_number(group::Integer, n, names) = group in 1:n ? Int(group) : 0
+_group_number(group::Symbol, n, names) =
+    something(findfirst(==(group), names), 0)
+
 # The groups of an observed tree, which a forecast continues.
 _seen_groups(::Branching, individuals) = zeros(Int, length(individuals))
 function _seen_groups(b::GroupedBranching, individuals)
-    groups = _group_column(individuals, length(b.laws))
+    groups = _group_column(b, individuals)
     0 in groups && throw(
         ArgumentError(
             "a forecast needs the group of every individual of the observed " *
@@ -234,23 +367,27 @@ function _seen_groups(b::GroupedBranching, individuals)
 end
 
 # The group of each individual, `0` when it is `missing`.
-function _group_column(individuals, n)
-    return Int[_checked_group(c, n) for c in individuals]
+function _group_column(b, individuals)
+    n, names = length(b.laws), b.names
+    return Int[_checked_group(c, n, names) for c in individuals]
 end
-function _checked_group(c, n)
+function _checked_group(c, n, names)
+    known = isempty(names) ? "a number from 1 to $n" :
+        "one of $(join(repr.(names), ", "))"
     hasproperty(c, :group) || throw(
         ArgumentError(
-            "individual $(c.id) has no `group`; it is a number from 1 to " *
-                "$n, or `missing`"
+            "individual $(c.id) has no `group`; it is $known, or `missing`"
         )
     )
     c.group isa Missing && return 0
-    c.group in 1:n || throw(
+    g = _group_number(c.group, n, names)
+    g == 0 && throw(
         ArgumentError(
-            "individual $(c.id) has group $(c.group), and there are $n groups"
+            "individual $(c.id) has group $(repr(c.group)), and a group is " *
+                known
         )
     )
-    return Int(c.group)
+    return g
 end
 
 # --- scoring ------------------------------------------------------------------
@@ -278,7 +415,7 @@ function _tree_groups(b, individuals, index)
         append!(order, children[i + 1])
     end
     length(order) == n || _throw_tree("an individual is its own ancestor")
-    groups = _group_column(individuals, length(b.laws))
+    groups = _group_column(b, individuals)
     _by_birth!(order, b, groups, individuals, index)
     return _TreeGroups(groups, parents, order)
 end
