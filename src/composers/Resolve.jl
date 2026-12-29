@@ -1349,13 +1349,21 @@ function _one_of_table_logpdf(c::AbstractOneOf, ::Type{R}, table) where {R}
         return _sum_settled(c, Tables.namedtupleiterator(table))
     outcomes = _recorded_outcomes(c, enames, table)
     times = _recorded_times(_score_type(R), Val(enames), table)
-    return sum(eachindex(outcomes)) do i
-        k = outcomes[i]
-        _one_of_times_logpdf(
-            c, k, _time_at(times, i, 1), _time_at(times, i, k + 1),
-            _time_at(times, i, size(times, 2))
-        )
+    # Not a closure, as Enzyme's forward mode refuses one that holds the times,
+    # which are data, with a fitted node.
+    T = promote_type(_score_type(typeof(c)), eltype(times))
+    total = zero(T)
+    for i in eachindex(outcomes)
+        total += _score_term(T, _timed_row_logpdf(c, outcomes, times, i))
     end
+    return total
+end
+function _timed_row_logpdf(c, outcomes, times, i)
+    k = outcomes[i]
+    return _one_of_times_logpdf(
+        c, k, _time_at(times, i, 1), _time_at(times, i, k + 1),
+        _time_at(times, i, size(times, 2))
+    )
 end
 
 # Which outcome each record of a table observed, and a row for each record with
