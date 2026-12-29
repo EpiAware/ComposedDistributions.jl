@@ -30,11 +30,11 @@ struct GroupedBranching{L <: Branching, K, P} <:
     start::Vector{P}
 end
 
-const _TreeLaw = Union{Branching, GroupedBranching}
-
 # The offspring, course and child of `branching` are each for every group, or a
 # vector with one for each.
-function _grouped_branching(offspring, course, child, seeds; groups, start)
+function _grouped_branching(
+        offspring, course, child, seeds; groups, start, moves
+    )
     K, ancestors = _check_groups(groups), _check_seeds(seeds)
     n = size(K, 1)
     given = _for_each_group(offspring, n, "offspring")
@@ -47,7 +47,8 @@ function _grouped_branching(offspring, course, child, seeds; groups, start)
     ) do count, own, birth
         return Branching(count, _as_leaf(own), _as_leaf(birth), ancestors)
     end
-    return GroupedBranching(_of_one_type(laws), K, _check_start(start, n))
+    grouped = GroupedBranching(_of_one_type(laws), K, _check_start(start, n))
+    return _with_moves(grouped, offspring, moves)
 end
 _for_each_group(law, n, name) = fill(law, n)
 function _for_each_group(laws::Union{AbstractVector, Tuple}, n, name)
@@ -112,6 +113,8 @@ for f in (:logpdf, :pdf, :cdf, :quantile)
 end
 Base.rand(rng::AbstractRNG, d::_OneOfFamilies) =
     _own_law((law, r) -> rand(r, law), d.laws, d.at, rng)
+_count_logpdf(d::_OneOfFamilies, n::Int) =
+    _own_law(_count_logpdf, d.laws, d.at, n)
 _thinned_count_logweight(d::_OneOfFamilies, m::Int, p) =
     _own_law(_thinned_count_logweight, d.laws, d.at, m, p)
 map_params(g::G, d::_OneOfFamilies) where {G} =
@@ -193,7 +196,9 @@ _law_of(b::GroupedBranching, g::Int) = b.laws[g]
 # an ancestor.
 _draw_group(rng, ::Branching, from::Int) = 0
 function _draw_group(rng, b::GroupedBranching, from::Int)
-    chances = from == 0 ? b.start : @view b.groups[:, from]
+    return _draw_index(rng, from == 0 ? b.start : @view b.groups[:, from])
+end
+function _draw_index(rng, chances)
     u = rand(rng) * sum(chances)
     last = 0
     for (g, p) in enumerate(chances)
@@ -330,7 +335,7 @@ function _grouped_logpdf(
     ) where {T}
     n, shares = length(b.laws), _group_shares(b)
     scores = zeros(T, n, _tree_size(table))
-    _add_courses!(scores, T, b.laws, table, who, Val(1))
+    _add_courses!(scores, T, b.laws, table, who, nothing, Val(1))
     total = _score_term(T, _seeds_logpdf(first(b.laws).seeds, table, index))
     # What is done for each individual is in calls that are not inlined, as
     # Enzyme then keeps less for its reverse pass.
@@ -395,25 +400,28 @@ end
     )
     births isa Val{true} && return total
     return total +
-        _score_term(T, logpdf(law.offspring, _n_child_rows(index, i)))
+        _score_term(T, _count_logpdf(law.offspring, _n_child_rows(index, i)))
 end
 
 # As `_courses_logpdf`, one type of record at a time, but kept apart.
 function _add_courses!(
-        scores, ::Type{T}, laws, table, who, ::Val{k}
+        scores, ::Type{T}, laws, table, who, paths, ::Val{k}
     ) where {T, k}
     k > _n_course_groups(table) && return nothing
     for r in 1:_course_group_size(table, Val(k))
         i = _course_group_index(table, Val(k), r)
         record = _course_group_record(table, Val(k), r)
         for g in _first_group(who, i):_last_group(who, i, length(laws))
-            course = _instantiate_at(
-                laws[g].course, _course_covariates(table, i)
+            course = _course_of(
+                laws, g, paths, i, record, _course_covariates(table, i)
             )
             scores[g, i] += _course_logpdf(
                 T, course, record, _horizon(table, i)
             )
         end
     end
-    return _add_courses!(scores, T, laws, table, who, Val(k + 1))
+    return _add_courses!(scores, T, laws, table, who, paths, Val(k + 1))
 end
+# Only a law with moves reads where the individual goes (see `moves.jl`).
+_course_of(laws, g, ::Nothing, i, record, covs) =
+    _instantiate_at(laws[g].course, covs)

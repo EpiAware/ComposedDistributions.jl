@@ -94,8 +94,13 @@ const _Offspring = Distributions.DiscreteUnivariateDistribution
 
     branching(offspring, course, child; seeds = nothing)
     branching(offspring, child; seeds = nothing)
-    branching(offspring, course, child; groups, start = 1, seeds = nothing)
-    branching(offspring, child; groups, start = 1, seeds = nothing)
+    branching(
+        offspring, course, child;
+        groups, start = 1, moves = nothing, seeds = nothing
+    )
+    branching(
+        offspring, child; groups, start = 1, moves = nothing, seeds = nothing
+    )
 
 Build a [`Branching`](@ref) distribution over branching trees.
 
@@ -166,6 +171,32 @@ one that is `missing`.
 The average over a parent's event not seen by `obs_time` is not available with
 groups.
 
+With `moves` as well, individuals move between the groups at constant rates:
+`moves[i, j]` is the rate of moving to group `i` from group `j`, and each column
+adds up to zero, as `move_rates` of ComposableStructure gives.
+A child's group comes from the column of the group its parent is in at that
+birth.
+A parent's mean number of potential children is the mean of the column totals
+over where it goes, weighted by the density of the delay to a birth, and the
+times of births are weighted in the same way.
+The `group` of an individual is the one it is born in, and is the one that
+`child` is for.
+Each step of a `course` has the law of the group the individual is in when that
+step starts.
+`offspring` is one law, or one function of the mean, for every group.
+Every individual of a drawn tree has `moves`, a vector of the `time` from its
+birth and the `group` of each, and `logpdf` scores them.
+
+What an individual does after `obs_time` then matters when the columns of
+`groups` have different totals, so `logpdf` takes a tree with one of:
+
+- columns of `groups` with the same total;
+- births alone (`observed = :births`), with a `Poisson` offspring law;
+- `moves_until`, the time that the moves in the record go up to, after which an
+  individual stays where it is. A tree drawn with no end of follow-up has it.
+
+Any other is an error, as are moves or groups that are `missing`.
+
 The composer is the tree law only.
 Right-censoring at an observation time is the tree record's `obs_time`, and
 `truncated(b; on = :birth, upper = T)` is the law of a tree observed to `T`.
@@ -184,6 +215,8 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
   each group (columns) are spread over the groups (rows).
 - `start`: with `groups`, the group of an ancestor (default 1), or the chance of
   each group.
+- `moves`: with `groups`, a square matrix of the rates of moving to each group
+  (rows) from each (columns), or `nothing` when nobody moves.
 
 # Examples
 ```jldoctest
@@ -217,20 +250,22 @@ tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 
 # See also
 - [`Branching`](@ref): the distribution type.
-- [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching): the type
-  with `groups`.
+- [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching) and
+  [`MovingBranching`](@ref ComposedDistributions.MovingBranching): the types
+  with `groups` and with `moves`.
 - [`open_individuals`](@ref ComposedDistributions.open_individuals):
   individuals whose children are not fully seen.
 """
 function branching(
         offspring, course, child; groups = nothing, start = nothing,
-        seeds = nothing
+        moves = nothing, seeds = nothing
     )
     groups === nothing || return _grouped_branching(
         _as_law_of_mean(offspring), course, child, seeds;
-        groups, start = something(start, 1)
+        groups, start = something(start, 1), moves
     )
-    start === nothing && offspring isa _Offspring || _throw_no_groups(start)
+    start === nothing && moves === nothing && offspring isa _Offspring ||
+        _throw_no_groups(start, moves)
     return Branching(
         offspring, _as_leaf(course), _as_leaf(child), _check_seeds(seeds)
     )
@@ -241,7 +276,10 @@ branching(offspring, child; keywords...) =
 # inferred.
 _as_law_of_mean(::Type{T}) where {T} = R -> T(R)
 _as_law_of_mean(law) = law
-@noinline function _throw_no_groups(start)
+@noinline function _throw_no_groups(start, moves)
+    moves === nothing || throw(
+        ArgumentError("`moves` is between groups, and needs `groups`")
+    )
     start === nothing || throw(
         ArgumentError("`start` is the group of an ancestor, and needs `groups`")
     )

@@ -250,6 +250,25 @@ grouped = lower(by_age, Expectation)
 by_group = grouped.birth(ones(2, 30); add = grouped.seeds(30))
 sum(by_group; dims = 2)
 
+# Cases can also move, such as between places.
+# `moves` holds the rate of moving to each group (rows) from each (columns), and
+# a case infects as the group it is in at the time does.
+
+travelling = branching(
+    Poisson, Gamma(4.0, 1.25), Gamma(2.0, 2.5);
+    groups = mixing, moves = [-0.1 0.05; 0.1 -0.05]
+)
+journeys = rand(
+    Xoshiro(8), travelling; max_time = 30.0, observed = :births
+)
+[c.moves for c in journeys.individuals][1:3]
+
+# The columns of `mixing` have different totals, so how many a case infects
+# depends on where it goes later.
+# A record of the infections alone needs no more than was seen.
+
+logpdf(travelling, journeys)
+
 # ## When only infections are seen
 #
 # Contact tracing is rarely complete.

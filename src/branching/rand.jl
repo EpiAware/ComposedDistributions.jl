@@ -16,7 +16,8 @@ or the birth time of the `max_individuals`-th individual, returned as
 `max_generations` leaves the children of the last generation undrawn
 (`n_children` is `missing`).
 
-With `given`, an observed tree, the draw is a forecast that continues it: the
+With `given`, an observed tree of a law without `moves`, the draw is a forecast
+that continues it: the
 observed individuals and children are kept, what each individual had not
 shown by the observed `obs_time` is drawn given that it happens after it, the
 children of individuals whose children were not observed are drawn afresh,
@@ -26,7 +27,10 @@ and the tree then grows as above.
 `individuals` has one row per individual: `id`, `parent` (`missing` for an
 ancestor), `generation` (0 for an ancestor), `birth_time`, `n_children` (the
 number of potential children), `open` and `course` (the individual's course,
-steps not seen by `obs_time` `missing`), and `group` when the law has groups.
+steps not seen by `obs_time` `missing`), and `group` and `moves` when
+the law has them.
+A tree with `moves` and no `obs_time` also has `moves_until`, the time that its
+moves are drawn to.
 `children` has one row per potential child: `parent`, `child` (`missing`
 unless it was born), `outcome` and `time` (from the parent's birth; both
 `missing` when not resolved by `obs_time`).
@@ -83,7 +87,8 @@ function _observe(tree, observed::Symbol)
         merge(c, (n_children = c.n_children isa Missing ? missing : n,))
     end
     individuals = _individual_rows(
-        individuals, hasfield(eltype(tree.individuals), :group)
+        individuals, hasfield(eltype(tree.individuals), :group),
+        hasfield(eltype(tree.individuals), :moves)
     )
     rows = _child_rows(rows)
     return merge(
@@ -162,30 +167,33 @@ function _grow_tree(
         children, pending, max_individuals, max_generations, horizon
     )
     obs_time = horizon
+    paths = _Path[]
     while !isempty(pending)
         t, from, row = popfirst!(pending)
         t > obs_time && break
         push!(birth, t)
-        push!(groups, _draw_group(rng, b, from == 0 ? 0 : groups[from]))
+        at = from == 0 ? 0 :
+            _group_now(b, groups[from], paths, from, t - birth[from])
+        push!(groups, _draw_group(rng, b, at))
         law = _law_of(b, groups[end])
+        _start_path!(rng, b, paths, groups[end])
         if from == 0
             push!(parent, missing)
             push!(generation, 0)
             push!(
-                courses, _draw_course(
-                    rng, _course_at(law, (;), 0.0)
-                )
+                courses,
+                _draw_course_of(rng, b, law, paths, length(birth), (;), 0.0)
             )
             law.seeds isa UnivariateDistribution &&
                 _enqueue_seeds!(rng, pending, law.seeds, t)
         else
             push!(parent, from)
             push!(generation, generation[from] + 1)
-            course = _course_at(
-                law, _course_times(law.course, courses[from]),
-                t - birth[from]
+            course = _draw_course_of(
+                rng, b, law, paths, length(birth),
+                _course_times(law.course, courses[from]), t - birth[from]
             )
-            push!(courses, _draw_course(rng, course))
+            push!(courses, course)
         end
         push!(n_children, missing)
         id = length(birth)
@@ -195,16 +203,26 @@ function _grow_tree(
             obs_time = t
             break
         end
-        _draw_children!(
-            rng, law, id, birth, generation, courses,
-            n_children, children, pending, max_generations
+        rest = (
+            id, birth, generation, courses, n_children, children, pending,
+            max_generations,
         )
+        b isa MovingBranching ?
+            _draw_children!(rng, b, law, paths[id], rest...) :
+            _draw_children!(rng, law, rest...)
     end
-    return _censored_tree(
+    tree = _censored_tree(
         b, birth, parent, generation, groups, courses,
         n_children, children, obs_time
     )
+    return _with_paths(rng, b, tree, paths)
 end
+# Only a law with moves keeps where each individual goes (see `moves.jl`).
+_group_now(b, group, paths, i, age) = group
+_start_path!(rng, b, paths, group) = nothing
+_with_paths(rng, b, tree, paths) = tree
+_draw_course_of(rng, b, law, paths, id, times, shift) =
+    _draw_course(rng, _course_at(law, times, shift))
 
 function _draw_children!(
         rng, b, id, birth, generation, courses,
@@ -218,16 +236,18 @@ function _draw_children!(
     )
     for _ in 1:n
         outcome, time = _draw_child(rng, child)
-        push!(
-            children, (
-                parent = id, child = missing,
-                outcome = outcome, time = time,
-            )
-        )
-        if outcome === :birth && isfinite(time)
-            row = (Float64(birth[id] + time), id, length(children))
-            _enqueue!(pending, row)
-        end
+        _push_child!(children, pending, id, birth[id], outcome, time)
+    end
+    return nothing
+end
+function _push_child!(children, pending, id, birth, outcome, time)
+    push!(
+        children,
+        (parent = id, child = missing, outcome = outcome, time = time)
+    )
+    if outcome === :birth && isfinite(time)
+        row = (Float64(birth + time), id, length(children))
+        _enqueue!(pending, row)
     end
     return nothing
 end
@@ -266,7 +286,7 @@ function _censored_tree(
         return b isa Branching ? row : merge(row, (group = groups[i],))
     end
     return (;
-        individuals = _individual_rows(individuals, b isa GroupedBranching),
+        individuals = _individual_rows(individuals, !(b isa Branching)),
         children = _child_rows(rows), obs_time,
     )
 end
@@ -274,7 +294,7 @@ end
 # Every tree of a law has one type, whatever it holds: a field that can be
 # `missing` always admits it, so that trees can share a vector, and a tree of
 # one individual has the same type as a larger one.
-function _individual_rows(rows::AbstractVector, grouped::Bool)
+function _individual_rows(rows::AbstractVector, grouped::Bool, moved = false)
     course = _open_type([row.course for row in rows])
     names = (
         :id, :parent, :generation, :birth_time, :n_children, :open, :course,
@@ -287,6 +307,7 @@ function _individual_rows(rows::AbstractVector, grouped::Bool)
         NamedTuple{
             (names..., :group), Tuple{types..., Union{Missing, Int}},
         } : NamedTuple{names, Tuple{types...}}
+    moved && (R = _moved_row(R))
     return _DataTable(R[R(row) for row in rows])
 end
 const _ChildRow = NamedTuple{

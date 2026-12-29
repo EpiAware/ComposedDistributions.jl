@@ -571,6 +571,139 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
     )
 
+    # Groups that individuals move between, with every rate fitted: a whole
+    # tree, whose totals differ, and births alone.
+    moving_rates(θ) = [-θ[1] θ[2]; θ[1] -θ[2]]
+    moving_law(θ) = branching(
+        R -> NegativeBinomial(0.7, 0.7 / (0.7 + R)), Gamma(θ[3], 1.5),
+        compete(:birth => Gamma(2.0, θ[4]), :stop => Gamma(3.0, 2.0));
+        groups = [θ[5] θ[6]; 0.5 0.3], moves = moving_rates(θ)
+    )
+    moving_at = [0.3, 0.1, 2.0, 1.8, 1.0, 0.2]
+    _push!(
+        "Branching with moves logpdf",
+        (θ, tree) -> logpdf(moving_law(θ), tree), moving_at,
+        (
+            Constant(
+                rand(Xoshiro(2), moving_law(moving_at); max_generations = 2)
+            ),
+        )
+    )
+    # A group that infects nobody, which someone is in for life, in each kind of
+    # record.
+    quiet(offspring, θ) = branching(
+        offspring, Gamma(θ[3], 1.5),
+        compete(:birth => Gamma(2.0, θ[4]), :stop => Gamma(3.0, 2.0));
+        groups = [θ[5] 0.0; θ[6] 0.0], moves = moving_rates(θ),
+        start = [0.6, 0.4]
+    )
+    uneven(R) = NegativeBinomial(0.7, 0.7 / (0.7 + R))
+    quiet_at = [0.3, 0.001, 2.0, 1.8, 1.2, 0.8]
+    function stays(law; draw...)
+        trees = (rand(Xoshiro(s), law; draw...) for s in 1:500)
+        return first(
+            t for t in trees if 4 <= length(t.individuals) <= 12 &&
+                any(c -> c.group == 2 && isempty(c.moves), t.individuals)
+        )
+    end
+    quiet_trees = (
+        stays(quiet(uneven, quiet_at); max_generations = 2),
+        stays(
+            quiet(uneven, quiet_at); max_generations = 2, observed = :births
+        ),
+        stays(quiet(Poisson, quiet_at); max_time = 9.0, observed = :births),
+        stays(quiet(Poisson, quiet_at); max_generations = 2),
+    )
+    _push!(
+        "Branching with moves, a group that infects nobody, logpdf",
+        (θ, trees) -> logpdf(quiet(uneven, θ), trees[1]) +
+            logpdf(quiet(uneven, θ), trees[2]) +
+            logpdf(quiet(Poisson, θ), trees[3]) +
+            logpdf(quiet(Poisson, θ), trees[4]),
+        quiet_at, (Constant(quiet_trees),)
+    )
+    # The same with nobody moving.
+    quiet_still(offspring, θ) = branching(
+        offspring, Gamma(θ[1], 1.5), Gamma(2.0, θ[2]);
+        groups = [θ[3] 0.0; θ[4] 0.0], start = [0.6, 0.4]
+    )
+    still_row(id, parent, birth_time, n_children, group) =
+        (; id, parent, birth_time, n_children, course = 1.0, group)
+    still_tree = (;
+        individuals = [
+            still_row(1, missing, 0.0, 1, 1), still_row(2, 1, 3.0, 0, 2),
+        ],
+        children = [(parent = 1, child = 2, outcome = :birth, time = 3.0)],
+        obs_time = 9.0,
+    )
+    still_births = merge(still_tree, (observed = :births,))
+    _push!(
+        "Branching with groups, one that infects nobody, logpdf",
+        (θ, tree, births) -> logpdf(quiet_still(uneven, θ), tree) +
+            logpdf(quiet_still(uneven, θ), births) +
+            logpdf(quiet_still(Poisson, θ), tree) +
+            logpdf(quiet_still(Poisson, θ), births),
+        [2.0, 1.8, 1.2, 0.8], (Constant(still_tree), Constant(still_births))
+    )
+    # Totals that are alike at this point and not elsewhere.
+    alike_at = [0.3, 0.1, 2.0, 1.8, 1.0, 1.2]
+    _push!(
+        "Branching with moves, totals alike at first, logpdf",
+        (θ, tree) -> logpdf(moving_law(θ), tree), alike_at,
+        (
+            Constant(
+                rand(Xoshiro(2), moving_law(alike_at); max_generations = 2)
+            ),
+        )
+    )
+    # A law for each group, where a step of the course has the law of the group
+    # it starts in.
+    moving_laws(θ) = branching(
+        NegativeBinomial(0.7, θ[5]), [
+            sequential(:onset => Gamma(2.0, θ[1]), :report => Gamma(m, θ[2]))
+                for m in (1.0, 3.0)
+        ], [Gamma(2.0, θ[3]), Gamma(3.0, θ[4])];
+        groups = [θ[6] 0.3; 1 - θ[6] 0.7], moves = [-0.3 0.1; 0.3 -0.1]
+    )
+    moving_laws_at = [1.5, 1.0, 2.0, 1.0, 0.35, 0.6]
+    _push!(
+        "Branching with moves, a law for each, logpdf",
+        (θ, tree) -> logpdf(moving_laws(θ), tree), moving_laws_at,
+        (
+            Constant(
+                first(
+                    t for t in (
+                            rand(
+                                Xoshiro(s), moving_laws(moving_laws_at);
+                                max_time = 12.0
+                            )
+                            for s in 1:500
+                        ) if 8 <= length(t.individuals) <= 15
+                )
+            ),
+        )
+    )
+    moving_births(θ) = branching(
+        Poisson, Gamma(θ[3], 1.5), Gamma(2.0, θ[4]);
+        groups = [θ[5] θ[6]; 0.5 0.3], moves = moving_rates(θ)
+    )
+    _push!(
+        "Branching with moves read once logpdf, births",
+        (θ, groups) -> logpdf(moving_births(θ), groups), moving_at,
+        (
+            Constant(
+                group_records(
+                    moving_births(moving_at), [
+                        rand(
+                            Xoshiro(s), moving_births(moving_at);
+                            max_time = 9.0, observed = :births
+                        ) for s in 1:6
+                    ]
+                )
+            ),
+        )
+    )
+
     # Drawn outbreaks of several sizes, a case alone among them, read once with
     # `group_records` so that each score only does the law's arithmetic. A
     # compiled tape is replayed at other parameters, so the trees, being data,
@@ -2032,6 +2165,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     _push!(
         "Expected births of a branching with groups", grouped_births,
         [1.0, 2.0, 1.0, 0.4, 0.3, 0.7], ()
+    )
+
+    function moved_births(θ)
+        ops = lower(moving_births(θ), Expectation; max_delay = 60)
+        y = ops.birth(
+            ones(eltype(θ), 2, 20); history = zeros(eltype(θ), 2, 1),
+            add = ops.seeds(20)
+        )
+        return sum(ops.course(y)[1, :])
+    end
+    _push!(
+        "Expected births of a branching with moves", moved_births, moving_at, ()
     )
 
     # Contacts blocked when their parent isolates, which is an average over the

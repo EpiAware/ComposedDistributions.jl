@@ -12,7 +12,7 @@ operators are built by the ComposableRecurrences extension.
 module ComposedDistributionsLoweredDistributionsExt
 
 using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
-    Choose, GroupedBranching, Parallel, Sequential
+    Choose, GroupedBranching, MovingBranching, Parallel, Sequential
 using LoweredDistributions: LoweredDistributions, Expectation
 
 @doc raw"""
@@ -187,6 +187,11 @@ parent's course, as each generation then depends on the one before.
 With `groups`, each group is a stratum: the recurrence takes and gives a row for
 each, `seeds(n)` has a row for each, and the coupling is the chance that a child
 is in each group by the group of its parent.
+With `moves` the kernel is instead one for each pair of groups, and holds the
+moves within a lag too.
+ComposableRecurrences' `Moving` kernel moves people between lags alone, so on
+daily lags it is an approximation of this, which improves with smaller steps.
+A child that reads its parent's course is refused with `moves`.
 
 # Examples
 ```julia
@@ -201,7 +206,8 @@ births = ops.birth(ones(30); history = [0.0], add = ops.seeds(30))
 ```
 """
 function LoweredDistributions.lower(
-        b::Union{Branching, GroupedBranching}, ::Type{Expectation};
+        b::Union{Branching, GroupedBranching, MovingBranching},
+        ::Type{Expectation};
         max_delay = nothing, cutoff = 1.0e-3, width = 1
     )
     return ComposedDistributions._branching_expectation(
