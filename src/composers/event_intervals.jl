@@ -162,11 +162,12 @@ Base.@assume_effects :foldable function _elapsed_paths(
 end
 
 # The numbers of the delays from the first event to `name`: `missing` when it is
-# not an event, an `_OutcomePath` when it is an outcome of a branching node, of
-# which it is the one numbered `outcome`, and `nothing` when it follows one.
+# not an event, an `_OutcomePath` when it is of a branching node, as step `step`
+# of the outcome numbered `outcome`, and `nothing` when it follows one.
 struct _OutcomePath{N}
     steps::NTuple{N, Int}
     outcome::Int
+    step::Int
 end
 Base.@assume_effects :foldable function _event_path(
         ::Type{T}, name::Symbol
@@ -196,13 +197,27 @@ function _walk_paths!(
     count[] += 1
     names = Symbol[]
     _walk_edge!(names, :outcome, T, :origin, Ref(0))
-    outcomes = T <: Union{Resolve, Compete} ? _node_names(T) : ()
-    for name in names
-        k = path === nothing ? nothing : findfirst(==(name), outcomes)
-        push!(paths, k === nothing ? k : _OutcomePath((path..., count[]), k))
+    reached = T <: Union{Resolve, Compete} && path !== nothing
+    for event in eachindex(names)
+        place = reached ? _outcome_step(T, event) : nothing
+        push!(
+            paths,
+            place === nothing ? nothing :
+                _OutcomePath((path..., count[]), place...)
+        )
     end
     return nothing
 end
+# The outcome that a node's event numbered `event` is of, and its step in it.
+function _outcome_step(::Type{T}, event) where {T <: AbstractOneOf}
+    all(D -> _is_leaf_type(D) || D <: Sequential, _outcome_types(T)) ||
+        return nothing
+    for (k, block) in enumerate(_outcome_blocks(T))
+        event in block && return k, event - first(block) + 1
+    end
+    return nothing
+end
+_is_leaf_type(D) = !(D <: AbstractComposedDistribution)
 function _walk_paths!(paths, count, ::Type, path)
     count[] += 1
     here = path === nothing ? nothing : (path..., count[])
