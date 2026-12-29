@@ -466,6 +466,40 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 0.3], (Constant(hidden_tree),)
     )
+    # A child whose timing, or whose outcomes, come from a function of its
+    # parent's course, in a tree where every course was seen.
+    follows(θ) = varying(
+        onset -> Normal(onset + θ[3], θ[4]); covariate = :parent_course
+    )
+    follows_in_groups(θ) = branching(
+        Poisson, LogNormal(θ[1], θ[2]), follows(θ);
+        groups = [θ[5] 0.3; 0.4 0.7], start = 1
+    )
+    stops_after(θ) = branching(
+        Poisson(1.2), LogNormal(θ[1], θ[2]), varying(
+            onset -> compete(
+                :birth => Gamma(2.0, θ[3]),
+                :stop => Exponential(θ[4] + min(onset, 20.0))
+            ); covariate = :parent_course
+        )
+    )
+    # The first drawn tree of 8 to 15 individuals.
+    drawn_from(law) = first(
+        tree for tree in (
+                rand(Xoshiro(s), law; max_time = 200.0) for s in 1:500
+            ) if 8 <= length(tree.individuals) <= 15
+    )
+    follows_at, stops_at = [1.0, 0.5, 0.2, 1.5, 0.6], [1.0, 0.5, 1.5, 2.0]
+    _push!(
+        "Branching with groups, timing from the onset, logpdf",
+        (θ, tree) -> logpdf(follows_in_groups(θ), tree), follows_at,
+        (Constant(drawn_from(follows_in_groups(follows_at))),)
+    )
+    _push!(
+        "Branching with a race from a function of the onset logpdf",
+        (θ, tree) -> logpdf(stops_after(θ), tree), stops_at,
+        (Constant(drawn_from(stops_after(stops_at))),)
+    )
     # Fitted numbers as leaves: a cut-off that a delay races, first and last
     # among the causes, and values read back from a tree.
     _push!(
