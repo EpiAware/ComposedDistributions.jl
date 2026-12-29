@@ -93,7 +93,7 @@ struct _OneOfFamilies{T <: Tuple} <:
     at::Int
 end
 _family_of(law) = Base.typename(typeof(law)).wrapper
-_of_one_family(laws::NTuple{N, L}) where {N, L} = collect(laws)
+_of_one_family(laws::Tuple{L, Vararg{L}}) where {L} = collect(laws)
 _of_one_family(laws::Tuple) =
     [_OneOfFamilies(laws, g) for g in eachindex(laws)]
 function _of_one_family(laws::AbstractVector)
