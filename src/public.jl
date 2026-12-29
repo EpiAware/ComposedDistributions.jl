@@ -190,7 +190,7 @@ public open_individuals, BranchingTree, TruncatedBranching, GroupedBranching,
 public offspring_counts, chain_summary, cluster_share
 
 # A closed group in which every event is seen, scored by pairs of people: its
-# working name, the law and its variate.
+# constructor, the law and its variate.
 public closed_group, ClosedGroup, GroupHistory
 
 # A record with its times measured from its first event, so that records of the
