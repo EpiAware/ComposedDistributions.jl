@@ -77,7 +77,7 @@
         :waned => Gamma(2.0, 0.8)
     )
     law(a = 2.0, θ = 2.0, mv = 0.2) = closed_group(
-        Gamma(a, θ), course; during = :infectious, returns = true,
+        Gamma(a, θ), course, during(:infectious); returns = true,
         groups = [1.0 0.3; 0.2 0.8], moves = [-mv 0.1; mv -0.1]
     )
     start = [
@@ -94,8 +94,8 @@ end
     # named, take off log(4 * 3 * 2).
     d = closed_group(
         ScaledHazard(Gamma(2.0, 2.0), 2 / 5),
-        sequential(:recovered => Dirac(Inf));
-        during = :birth, returns = false
+        sequential(:recovered => Dirac(Inf)), during(:birth);
+        returns = false
     )
     start = [(state = i == 1 ? :birth : :susceptible, group = 1) for i in 1:5]
     events = [
@@ -138,8 +138,8 @@ end
         Exponential(3.0), sequential(
             :infectious => Gamma(2.0, 1.0),
             :recovered => Gamma(2.0, 2.0)
-        );
-        during = :infectious, returns = false
+        ), during(:infectious);
+        returns = false
     )
     s = [(state = i == 1 ? :infectious : :susceptible, group = 1) for i in 1:5]
     for k in 1:50
@@ -168,36 +168,46 @@ end
 @testitem "closed_group: clear errors" setup = [ClosedGroupSetup] begin
     d = law()
     x = rand(Xoshiro(1), d; start, obs_time = 6.0)
-    # A `sequential` tree of delays, with a stay named by `during`.
+    # A `sequential` tree of delays, with a stay given by `during`.
     @test_throws ArgumentError closed_group(
-        Gamma(), Gamma(); during = :a, returns = true
+        Gamma(), Gamma(), during(:a); returns = true
     )
     @test_throws ArgumentError closed_group(
-        Gamma(), course; during = :typo, returns = true
+        Gamma(), course, during(:typo); returns = true
     )
-    # The error lists each stay by the events that start and end it.
+    # The error lists the events of the course in order.
     msg = try
-        closed_group(Gamma(), course; during = :typo)
+        closed_group(Gamma(), course, during(:typo))
         ""
     catch e
         sprint(showerror, e)
     end
     @test occursin(
-        "`:birth` starts the stay that ends with `:infectious`", msg
+        "The events in order are :birth, :infectious, :recovered, :waned", msg
     )
-    @test occursin("`:recovered` starts the stay that ends with `:waned`", msg)
+    # The stay is one stay of the course, and one comes after its start.
+    @test_throws "runs over 2 stays" closed_group(
+        Gamma(), course, during(:birth; until = :recovered)
+    )
+    @test_throws ArgumentError closed_group(Gamma(), course, during(:waned))
+    @test closed_group(
+        Gamma(), course, during(:infectious; until = :recovered)
+    ).passing == 2
+    # The stay is given as `during(from)`.
+    @test_throws "during(:infectious)" closed_group(Gamma(), course)
+    @test_throws "during(:infectious)" closed_group(Gamma(), course, :birth)
     # `:birth` is the stay that starts when a person is caught.
-    @test closed_group(Gamma(), course; during = :birth).passing == 1
-    @test !closed_group(Gamma(), course; during = :infectious).returns
+    @test closed_group(Gamma(), course, during(:birth)).passing == 1
+    @test !closed_group(Gamma(), course, during(:infectious)).returns
     @test_throws ArgumentError closed_group(
-        Gamma(), course; during = :susceptible, returns = true
+        Gamma(), course, during(:susceptible); returns = true
     )
     @test_throws ArgumentError closed_group(
-        Gamma(), course; during = :infectious, returns = true,
+        Gamma(), course, during(:infectious); returns = true,
         groups = [1.0 0.0], moves = nothing
     )
     @test_throws ArgumentError closed_group(
-        Gamma(), course; during = :infectious, returns = true,
+        Gamma(), course, during(:infectious); returns = true,
         groups = [1.0 0.0; 0.0 1.0], moves = [0.1 0.1; 0.1 0.1]
     )
     # An event that is not seen.
@@ -259,8 +269,8 @@ end
     end
     function closed_score(N)
         d = closed_group(
-            ScaledHazard(g, R / N), sequential(:recovered => Dirac(Inf));
-            during = :birth, returns = false
+            ScaledHazard(g, R / N), sequential(:recovered => Dirac(Inf)),
+            during(:birth); returns = false
         )
         start = [
             (state = i == 1 ? :birth : :susceptible, group = 1) for i in 1:N
@@ -295,13 +305,13 @@ end
     # The groups do not meet, by a fitted entry at zero: impossible, not an
     # error.
     apart = closed_group(
-        Exponential(2.0), forever; during = :birth,
+        Exponential(2.0), forever, during(:birth);
         groups = [1.0 0.0; 0.0 1.0]
     )
     @test logpdf(apart, caught) == -Inf
     # A contact law that starts later.
     late = closed_group(
-        2.0 + Exponential(1.0), forever; during = :birth,
+        2.0 + Exponential(1.0), forever, during(:birth);
         groups = [1.0 1.0; 1.0 1.0]
     )
     @test logpdf(late, caught) == -Inf
@@ -320,7 +330,7 @@ end
     # Every contact happens within 5 of the start of the stay that passes it
     # on, so someone who can be caught throughout is caught by then.
     forever = sequential(:recovered => Dirac(Inf))
-    d = closed_group(Uniform(0.0, 5.0), forever; during = :birth)
+    d = closed_group(Uniform(0.0, 5.0), forever, during(:birth))
     start = [(state = :birth, group = 1), (state = :susceptible, group = 1)]
     missed = (; start, obs_time = 6.0, events = [])
     @test logpdf(d, missed) == -Inf
@@ -334,7 +344,7 @@ end
     # Someone who can be caught only after the end meets no contact.
     course = sequential(:waned => Dirac(5.5))
     back = closed_group(
-        Uniform(0.0, 5.0), course; during = :birth,
+        Uniform(0.0, 5.0), course, during(:birth);
         returns = true
     )
     both = [(state = :birth, group = 1), (state = :birth, group = 1)]
