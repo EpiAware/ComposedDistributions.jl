@@ -1060,6 +1060,26 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, x) -> logpdf(closed([2.0, θ[1], 1.0, 0.8, 0.3, θ[2]]), x),
         [2.0, 0.2], (Constant(closed_history),)
     )
+    # The same group with a factor on every pair rate by date, the factors
+    # fitted and the dates fixed.
+    dated(m) = ComposedDistributions.closed_group(
+        Gamma(2.0, 2.0),
+        sequential(
+            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :waned => Gamma(2.0, 0.8)
+        ), during(:infectious);
+        returns = true, groups = [1.0 0.3; 0.2 0.8],
+        moves = [-0.2 0.1; 0.2 -0.1],
+        by_date = (breaks = [2.0, 4.0], multipliers = m)
+    )
+    dated_at = [1.0, 0.4, 1.5]
+    dated_history = rand(
+        Xoshiro(3), dated(dated_at); start = closed_start, obs_time = 6.0
+    )
+    _push!(
+        "Closed group by date logpdf",
+        (m, x) -> logpdf(dated(m), x), dated_at, (Constant(dated_history),)
+    )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
