@@ -181,8 +181,9 @@ end
 # --- events that had not happened --------------------------------------------
 
 # The times of a part's events, given that it started at `start` and that those
-# not in `seen` had not happened by `D`: they, the time that the next part starts
-# from and what is left of `seen`. A `start` of `missing` is one that never happens.
+# not in `seen` had not happened by `D`: they, the time that the next part
+# starts from and what is left of `seen`. A `start` of `missing` is one that
+# never happens.
 function _finish(rng, d, start, seen::Tuple, D)
     o, left = first(seen), Base.tail(seen)
     t = o isa _Exact ? o.t : start + _draw_after(rng, d, D - start)
