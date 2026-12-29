@@ -15,10 +15,19 @@ step of its course.
 
 The step starts at the event `from` of the parent's course and lasts to the
 next event, or to `until`.
-Births come at a constant rate within it.
-The mean of the `offspring` law, which has to be `Poisson`, is the number of
-children over an average stay, so someone who stays twice as long has twice as
-many on average.
+Births come at a constant rate within it, and the `offspring` law has to be
+`Poisson`.
+Its mean is the mean number of children of a person whose stay is of average
+length.
+The rate per day is that number over the average stay, so someone who stays
+twice as long has twice as many on average.
+With 4.8 days infectious on average, `Poisson(2.0)` is a rate of 2.0 / 4.8 a
+day, and 4.0 children on average for someone infectious for 9.6 days:
+
+```julia
+person = sequential(:infectious => Gamma(2.0, 1.5), :recovered => Gamma(3.0, 1.6))
+branching(Poisson(2.0), person, during(:infectious))
+```
 
 The course is a [`sequential`](@ref) or [`parallel`](@ref) tree, and its events
 are named as in [`event_names`](@ref), so `during(:origin)` starts at birth when
@@ -263,15 +272,16 @@ function _mean_step(step)
     )
     occurrence_probability(step) ≈ 1 || throw(
         ArgumentError(
-            "`during`: a step of the stay may never end, so there is no end " *
-                "to the births"
+            "`during`: a step of the stay may never end, so there is no " *
+                "average stay to spread the births over"
         )
     )
     average = mean(step)
     0 < _break_value(average) < Inf || throw(
         ArgumentError(
-            "`during` needs a stay with an average length that is positive " *
-                "and finite; a step of it has $average"
+            "`during` spreads the mean number of children over the average " *
+                "stay, which has to be positive and finite; a step of the " *
+                "stay has an average of $average"
         )
     )
     return average

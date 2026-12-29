@@ -306,3 +306,10 @@ end
     using ComposableRecurrences
     @test_throws "no expected-value lowering" lower(outbreak, Expectation)
 end
+
+@testitem "during: a stay with no average length" setup = [DuringTrees] begin
+    endless = sequential(:infectious => Gamma(1.0), :recovered => Pareto(0.8))
+    @test_throws "positive and finite" branching(
+        Poisson(2.0), endless, during(:infectious)
+    )
+end
