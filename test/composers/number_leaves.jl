@@ -1,6 +1,6 @@
 @testitem "a plain number is a fixed leaf" begin
     using ComposedDistributions, Distributions
-    using ComposedDistributions: event, fill_events, splice, update
+    using ComposedDistributions: event, splice, update
 
     g = Gamma(2.0, 1.0)
     # Each builds the same tree from a number as from the `Dirac` at it.
@@ -32,11 +32,10 @@
         @test typeof(build(x)) == typeof(build(Dirac(x))) ||
             build in builders[[9, 15]]
     end
-    skeleton = @events begin
-        onset → (death | discharge)
-    end
-    fills = (onset = 2.0, death = (3, 0.2), discharge = g)
-    @test fill_events(skeleton; fills...) == sequential(
+    pathway = @events start --> onset --> (death | discharge)
+    @test uncertain(
+        pathway; onset = 2.0, death = 3, discharge = g, share = (; death = 0.2)
+    ) == sequential(
         :onset => Dirac(2.0),
         :death_or_discharge => resolve(
             :death => Dirac(3), :discharge => g; share = (; death = 0.2)

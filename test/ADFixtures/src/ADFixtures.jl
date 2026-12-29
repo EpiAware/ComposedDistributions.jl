@@ -46,6 +46,7 @@ using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
 using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
+const HOSPITAL_STAY = @events onset --> admit --> (home | (icu --> out))
 # The lowering of a tree to ComposableRecurrences operators, with the default
 # double interval censoring of each link.
 using ComposableRecurrences: ComposableRecurrences
@@ -1487,6 +1488,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Records of an outcome that is a chain logpdf",
         (θ, rows) -> (d = outcome_chain(θ); sum(r -> logpdf(d, r), rows)),
         [1.5, 1.2, 2.5, 0.3, 1.8, 2.0], (Constant(stay_rows),)
+    )
+    # The same tree drawn and then filled in.
+    _push!(
+        "Records of a drawn pathway logpdf",
+        (θ, rows) -> sum(
+            r -> logpdf(
+                uncertain(
+                    HOSPITAL_STAY; admit = Gamma(θ[1], θ[2]),
+                    home = Gamma(2.0, θ[3]), icu = Gamma(θ[5], 1.0),
+                    out = Gamma(3.0, θ[6]), share = (; icu = θ[4])
+                ), r
+            ), rows
+        ), [1.5, 1.2, 2.5, 0.3, 1.8, 2.0],
+        (
+            Constant(
+                (
+                    (
+                        origin = 0.0, admit = 2.0, home = missing, icu = 3.5,
+                        out = 9.0,
+                    ),
+                    (
+                        origin = 0.0, admit = 2.0, home = 6.0, icu = missing,
+                        out = missing, interval = 1.0,
+                    ),
+                )
+            ),
+        )
     )
 
     # Event-time records for a chain: whole-day onset, admission and death

@@ -124,7 +124,7 @@ See [Concepts](@ref concepts) for how it relates to its sibling [`Varying`](@ref
 - Find the right verb by intent on the [Concepts](@ref concepts) page.
 - Work through the composers end to end in [Composing distributions](@ref composing-distributions).
 - See mutually exclusive outcomes in [Competing outcomes](@ref competing-outcomes) and multi-step delays in [Delay chains, additive moments, and collapsing](@ref linear-chain).
-- Write a tree as a diagram with [`@events`](@ref) in [Drawing a tree](@ref event-skeletons).
+- Write a tree as a diagram with [`@events`](@ref) in [Drawing a tree](@ref drawing-trees).
 - Want the full interface?
   See the [Public API](@ref public-api).
 - Want the packages ComposedDistributions works alongside?

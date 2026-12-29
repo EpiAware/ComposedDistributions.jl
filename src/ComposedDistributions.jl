@@ -146,11 +146,8 @@ export uncertain, has_uncertain, @uncertain
 # applies it to every currently-fixed free parameter.
 export no_prior
 
-# Event-skeleton topology: `@events` declares an event tree's structure (named
-# holes joined by → / | / & operators) with no distributions attached;
-# `fill_events(skeleton; name = dist, ...)` fills the holes and builds the
-# concrete composed tree through the existing verbs (a `|` node becomes a
-# `Resolve` or `Compete` decided by the fill value type).
+# `@events` draws the events of one person with no delays, and `@uncertain` gives
+# them their delays.
 export @events
 
 # Partial pooling: a parameter drawn, across the leaves of a group, from one
@@ -219,12 +216,6 @@ include("composers/introspection.jl")
 # introspection so it reuses `node_rebuild`, `component_names`, `_split_edge`
 # and the `update` value method.
 include("composers/structural_edits.jl")
-# Event-skeleton topology + the `@events` macro, filled by `fill_events`.
-# After the composer verbs (`sequential` / `parallel` / `resolve` /
-# `compete`) it lowers to. The macro file loads after the spec types it
-# references.
-include("composers/events.jl")
-include("composers/events_macro.jl")
 # Shared (name-tagged tied leaf): after introspection so it can extend
 # `free_leaf`/`rewrap_leaf`, and after the structural edits (reuses `_edit_at`).
 include("composers/Shared.jl")
@@ -236,6 +227,9 @@ include("composers/Uncertain.jl")
 # The `@uncertain` syntax front-end over the positional `uncertain` family
 # form: pure `Expr` rewriting, so it loads right after the constructor it emits.
 include("composers/uncertain_macro.jl")
+# Drawing a tree with `@events`, after `uncertain`, which fills it in.
+include("composers/events.jl")
+include("composers/events_macro.jl")
 # Partial pooling (a parameter pooled, across a group of leaves, through one
 # estimated population). After Uncertain (a `Pool` rides an uncertain leaf's
 # specs) and introspection (it reuses `node_children`/`_split_edge`/`_join_path`

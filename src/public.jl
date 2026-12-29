@@ -15,9 +15,8 @@ public update
 # ties a leaf across branches; `pool` partially pools a parameter.
 public event, inspect, prune, splice, tie, pool
 
-# `fill_events(skeleton; name = dist, ...)` fills the holes of an `@events`
-# skeleton and builds the concrete tree.
-public fill_events
+# What `@events` draws.
+public Pathway
 
 # The composer node-extension contract (see
 # `docs/src/developer/extending.md`, "Writing a new composer node"): a new
