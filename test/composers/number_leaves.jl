@@ -81,6 +81,28 @@ end
     @test_throws "has to be finite" uncertain(NaN; value = Normal())
 end
 
+@testitem "a leaf read by a name that is written out has a known type" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: event
+
+    tree(x) = compose(
+        (
+            level = x, gap = Gamma(2.0, x),
+            path = (stay = LogNormal(1.0, x), end_of = x),
+        )
+    )
+    level(x) = event(tree(x), :level).value
+    one_step(x) = event(tree(x), :gap)
+    dotted(x) = event(tree(x), Symbol("path.stay"))
+    by_steps(x) = event(tree(x), :path, :stay)
+    outcome(x) = event(compete(:stop => x, :go => Gamma(2.0, x)), :go)
+    @test (@inferred level(1.5)) === 1.5
+    @test (@inferred one_step(1.5)) === Gamma(2.0, 1.5)
+    @test dotted(1.5) === LogNormal(1.0, 1.5)
+    @test (@inferred by_steps(1.5)) === LogNormal(1.0, 1.5)
+    @test (@inferred outcome(1.5)) === Gamma(2.0, 1.5)
+end
+
 @testitem "uncertain takes a prior and nothing else" begin
     using ComposedDistributions, Distributions
     using ComposedDistributions: pool, uncertain_specs, update
