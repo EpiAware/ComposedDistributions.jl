@@ -104,7 +104,8 @@ function _series_at_time(m, (vs, ws), v)
     N = length(_PANEL_RULE.nodes)
     first = length(vs) - N + 1
     at, near = _break_value(v), _nudge(v)
-    at > _panel_end(vs, ws, first) + near && return zero(_on_panel(m, vs, ws, v, 1))
+    at > _panel_end(vs, ws, first) + near &&
+        return zero(_on_panel(m, vs, ws, v, 1))
     while first > 1 && at < _panel_start(vs, ws, first) - near
         first -= N
     end
