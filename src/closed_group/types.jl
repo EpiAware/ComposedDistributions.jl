@@ -56,13 +56,19 @@ struct ClosedGroup{P, C, G} <: Distribution{GroupHistory, Continuous}
     moves::Matrix{G}
 end
 
-map_params(g::F, d::ClosedGroup) where {F} = ClosedGroup(
-    map_params(g, d.pair), map_params(g, d.course), d.passing, d.returns,
-    d.groups, d.moves
-)
+# `groups` and `moves` hold numbers that can be fitted, so they are mapped too.
+function map_params(g::F, d::ClosedGroup) where {F}
+    G, Q = map(g, d.groups), map(g, d.moves)
+    T = promote_type(eltype(G), eltype(Q))
+    return ClosedGroup(
+        map_params(g, d.pair), map_params(g, d.course), d.passing, d.returns,
+        convert(Matrix{T}, G), convert(Matrix{T}, Q)
+    )
+end
 
-# The event that starts a course, before the events the course names.
-const _CAUGHT = :caught
+# The event that starts a course, before the events the course names, as in
+# `branching`'s records.
+const _BIRTH = :birth
 
 @doc """
 
@@ -93,8 +99,9 @@ With `returns = true` the last stay ends with the person susceptible again,
 so they can be caught again; with `returns = false`, the default, the course
 happens once and the person stays as they are after its last event.
 `during` names the event that starts the stay that passes it on, here
-`during = :infectious` for the infectious stay; `during = :origin` is the
-stay that starts when a person is caught.
+`during = :infectious` for the infectious stay. Being caught is the event
+`:birth`, as in the records of [`branching`](@ref), so `during = :birth` is
+the stay that starts when a person is caught.
 
 `pair` is the contact interval of Kenah et al. (2008): the time from when
 person `j` starts passing it on to when `j` would catch person `i`.
@@ -116,13 +123,21 @@ A move does not restart a stay.
 A history is `(; start, events, obs_time)`:
 
 - `start`: for each person, `(; state, group)` at time 0. `state` is
-  `:susceptible`, `:caught` or an event of the course, the last one they had;
+  `:susceptible`, `:birth` or an event of the course, the last one they had;
   a stay that is under way at time 0 is taken to start then.
 - `events`: rows `(; time, id, event, group)`: the person `id`, numbered as
-  the rows of `start`, has `event` at `time`. `event` is `:caught`, an event of
+  the rows of `start`, has `event` at `time`. `event` is `:birth`, an event of
   the course or `:moved`, and `group` is the person's group after it.
 - `obs_time`: the end of follow-up. A stay not seen to end by then counts up
   to it.
+
+Times are continuous: someone is caught only by a person who started passing
+it on strictly before.
+Records in whole days have ties, such as someone caught on the day their only
+source became infectious, and a tie of that kind is an error.
+Place each event within its day so that their order is right, for example a
+catch half a day after the start of the stay that passed it on, and the score
+treats those as exact times.
 
 `rand(rng, d; start, obs_time)` draws one.
 
@@ -135,7 +150,7 @@ group, are errors.
 - `pair`: the contact interval, a univariate distribution.
 - `course`: the timed stays of a person's course, a `sequential` tree of
   delays.
-- `during`: the event that starts the stay that passes it on, or `:origin`.
+- `during`: the event that starts the stay that passes it on, or `:birth`.
 - `returns`: whether the last stay ends with the person susceptible again.
 - `groups`: the factor on the pair rate to a person in group `i` from one in
   group `j`, or `nothing` for one group.
@@ -153,7 +168,7 @@ julia> course = sequential(
        );
 
 julia> d = ComposedDistributions.closed_group(
-           Exponential(4.0), course; during = :infectious, returns = true
+           Exponential(2.0), course; during = :infectious, returns = true
        );
 
 julia> start = [(state = i == 1 ? :infectious : :susceptible, group = 1)
@@ -161,9 +176,18 @@ julia> start = [(state = i == 1 ? :infectious : :susceptible, group = 1)
 
 julia> x = rand(Xoshiro(1), d; start, obs_time = 10.0);
 
-julia> logpdf(d, x) isa Float64
-true
+julia> [(round(e.time; digits = 2), e.id, e.event) for e in x.events[1:3]]
+3-element Vector{Tuple{Float64, Int64, Symbol}}:
+ (2.65, 2, :birth)
+ (3.15, 1, :recovered)
+ (5.77, 2, :infectious)
+
+julia> round(logpdf(d, x); digits = 3)
+-14.828
 ```
+
+Person 2 is caught at 2.65 by person 1, who then recovers, and becomes
+infectious at 5.77.
 
 # References
 Kenah E, Lipsitch M, Robins JM (2008). Generation interval contraction and
@@ -210,7 +234,7 @@ end
 # The stay that passes it on: stay 1 starts when a person is caught and stay
 # `k + 1` with the `k`th event of the course.
 function _passing_stay(course::Sequential, during::Symbol)
-    during in (_CAUGHT, :origin) && return 1
+    during === _BIRTH && return 1
     names = _value_names(course)
     k = findfirst(==(during), names)
     (k === nothing || k == length(names)) && throw(
@@ -225,7 +249,7 @@ end
 
 # Each stay of a course, by the event that starts it and the one that ends it.
 function _stays_text(names)
-    from = (:caught, names[1:(end - 1)]...)
+    from = (_BIRTH, names[1:(end - 1)]...)
     return join(
         (
             "`:$a` starts the stay that ends with `:$b`" for (a, b) in
@@ -252,4 +276,4 @@ _check_pair_groups(K) =
 
 # The names of the states a person can be in: susceptible, caught, then each
 # event of the course.
-_stay_names(d::ClosedGroup) = (:susceptible, _CAUGHT, _value_names(d.course)...)
+_stay_names(d::ClosedGroup) = (:susceptible, _BIRTH, _value_names(d.course)...)

@@ -42,11 +42,11 @@ const _GroupEvent = NamedTuple{
 function _state_code(d::ClosedGroup, state::Symbol)
     names = _value_names(d.course)
     state === :susceptible && return 0
-    state === _CAUGHT && return 1
+    state === _BIRTH && return 1
     k = findfirst(==(state), names)
     k === nothing && throw(
         ArgumentError(
-            "a state is `:susceptible`, `:caught` or an event of the course, " *
+            "a state is `:susceptible`, `:birth` or an event of the course, " *
                 "$(names); got `:$state`"
         )
     )
@@ -70,10 +70,10 @@ _check_group(d::ClosedGroup, g) =
 _next_state(d::ClosedGroup, state) =
     state == length(d.course.components) && d.returns ? 0 : state + 1
 
-# The event that ends `state`: `:caught` from susceptible, else the next event
+# The event that ends `state`: `:birth` from susceptible, else the next event
 # of the course.
 _ending_event(d::ClosedGroup, state) =
-    state == 0 ? _CAUGHT : _value_names(d.course)[state]
+    state == 0 ? _BIRTH : _value_names(d.course)[state]
 
 function _group_spells(d::ClosedGroup, x)
     hasproperty(x, :start) && hasproperty(x, :events) &&
@@ -167,6 +167,18 @@ _throw_unseen() = throw(
 _pair_cumhaz(pair, u) =
     u > 0 ? -logccdf_ad_safe(pair, u) : zero(-logccdf_ad_safe(pair, 1.0))
 _pair_hazard(pair, u) = exp(logpdf(pair, u) - logccdf_ad_safe(pair, u))
+# Whether the pair can still catch someone at `u`: a contact law with an end
+# has caught them by then.
+_pair_open(pair, u) = isfinite(_break_value(_pair_cumhaz(pair, u)))
+
+# The pair's cumulative hazard from `lo` to `hi` since the one passing it on
+# started. A window that starts after the end of a contact law with an end
+# holds no contact, and one that runs past that end is `Inf`.
+function _pair_exposure(pair, lo, hi)
+    H = _pair_cumhaz(pair, max(lo, zero(lo)))
+    (lo < hi && _pair_open(pair, lo)) || return zero(H)
+    return _pair_cumhaz(pair, hi) - H
+end
 
 # A timed stay's term, by recursion over the course so that its type is known.
 _stay_term(::Type{T}, ::Tuple{}, k, u, how) where {T} = zero(T)
@@ -198,30 +210,32 @@ function _group_logpdf(::Type{T}, d::ClosedGroup, spells) where {T}
         end
         if s.state == 0
             # 1. the pairs that could catch this person while susceptible
-            h = zero(T)
+            h, passed_on = zero(T), false
             for q in passers
                 q.person == s.person && continue
+                by_q = s.how == _OWN && q.a < s.b <= q.b
+                passed_on |= by_q
                 g = groups[s.group, q.group]
                 iszero(g) && continue
-                lo, hi = max(s.a, q.a), min(s.b, q.b)
-                if lo < hi
-                    total -= g * (
-                        _pair_cumhaz(pair, hi - q.entered) -
-                            _pair_cumhaz(pair, lo - q.entered)
-                    )
-                end
-                if s.how == _OWN && q.a < s.b <= q.b
+                exposure = _pair_exposure(
+                    pair, max(s.a, q.a) - q.entered, min(s.b, q.b) - q.entered
+                )
+                # Nobody caught by the end of a contact law with an end.
+                isfinite(_break_value(exposure)) || return T(-Inf)
+                total -= g * exposure
+                if by_q && _pair_open(pair, s.b - q.entered)
                     h += g * _pair_hazard(pair, s.b - q.entered)
                 end
             end
             if s.how == _OWN
-                _break_value(h) > 0 || throw(
+                passed_on || throw(
                     ArgumentError(
                         "person $(s.person) is caught at $(s.b) with nobody " *
                             "passing it on to them; people caught from " *
                             "outside the group are not supported"
                     )
                 )
+                # A hazard of zero, from a parameter, is a score of -Inf.
                 total += log(h)
             end
         elseif s.state <= m

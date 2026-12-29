@@ -130,6 +130,8 @@ end
 # When a pair whose rate is `g` times the hazard of `pair`, from `origin`,
 # next catches someone after `now`: invert its cumulative hazard.
 function _next_contact(rng, pair, origin, now, g)
+    # Past the end of a contact law with an end, the pair holds no contact.
+    _pair_open(pair, now - origin) || return Inf
     x = _pair_cumhaz(pair, now - origin) + randexp(rng) / g
     u = Distributions.invlogccdf(pair, -x)
     return isfinite(u) ? origin + u : Inf
