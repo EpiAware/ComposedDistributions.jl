@@ -365,8 +365,11 @@ end
 
 function _select_logpdf(d::Choose, x, kind)
     kind === nothing && throw(_no_kind_error())
-    return logpdf(_pick(d, kind), x)
+    return _alternative_logpdf(_pick(d, kind), x)
 end
+_alternative_logpdf(alt, x) = logpdf(alt, x)
+_alternative_logpdf(alt::UnivariateDistribution, x::Real) =
+    _step_logpdf(alt, x)
 
 function _no_kind_error()
     return ArgumentError(
@@ -387,7 +390,8 @@ function _alternative_vector_logpdf(
     )
     return logpdf(alt, x)
 end
-_alternative_vector_logpdf(alt, x) = sum(logpdf(alt, xi) for xi in x)
+_alternative_vector_logpdf(alt, x) =
+    sum(_alternative_logpdf(alt, xi) for xi in x)
 
 @doc """
 
@@ -481,7 +485,7 @@ function _choose_record_logpdf(d, inner::NamedTuple)
                 "fields $(collect(keys(inner)))"
         )
     )
-    return logpdf(d, inner.value)
+    return _alternative_logpdf(d, inner.value)
 end
 
 # Drop a single named field from a NamedTuple, preserving the order of the

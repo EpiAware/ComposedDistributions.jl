@@ -438,22 +438,39 @@ end
 # The derivative of `log` there is infinite, and times the zero of a chance that
 # cannot change it would be `NaN`, so that score is a constant.
 _log_chance_of(p) = iszero(_break_value(p)) ? oftype(log(one(p)), -Inf) : log(p)
-# The density of a step that may be seen to end sooner than it can, where some
-# densities have no derivative.
-function _gap_logpdf(L, gap)
-    T = _score_type(Tuple{typeof(L), typeof(gap)})
-    _break_value(gap) < _break_value(_shortest(L)) && return T(-Inf)
-    return logpdf(L, gap)
+# Whether a step cannot end after `gap`, as that is before its shortest time or
+# is that time, and its density starts from zero. The derivative of its log
+# density there can be `NaN`.
+function _is_too_short(L, gap)
+    shortest = _break_value(_shortest(L))
+    _break_value(gap) > shortest && return false
+    return _break_value(gap) < shortest ||
+        iszero(_break_value(pdf(L, shortest)))
 end
-# The same for a step given by how long it took. Its record is not one
-# instruction on a ReverseDiff tape, which would keep the choice made here (see
-# the extension).
-_step_logpdf(L, gap) =
-    _step_logpdf_as(_score_type(Tuple{typeof(L), typeof(gap)}), L, gap)
-_step_logpdf_as(::Type{T}, L, gap) where {T} = _gap_logpdf(L, gap)
+# The density of a step that may be seen to end sooner than it can.
+function _gap_logpdf(L, gap, density::F = logpdf) where {F}
+    T = _score_type(Tuple{typeof(L), typeof(gap)})
+    _is_too_short(L, gap) && return T(-Inf)
+    return density(L, gap)
+end
+_branch_gap_logpdf(L, gap) = _gap_logpdf(L, gap, branch_logdensity)
+# The same wherever a leaf is scored at how long it took. Such a score is not
+# part of one instruction on a ReverseDiff tape, which would keep the choice
+# made here (see the extension).
+function _step_logpdf(L, gap, density::F = logpdf) where {F}
+    T = _score_type(Tuple{typeof(L), typeof(gap)})
+    return _step_logpdf_as(T, L, gap, density)
+end
+_step_logpdf_as(::Type{T}, L, gap, density::F) where {T, F} =
+    _gap_logpdf(L, gap, density)
+_safe_step_logpdf(L, gap) = _step_logpdf(L, gap, logpdf_ad_safe)
+# These start at zero, which `logpdf_ad_safe` allows for. Without a test of the
+# time, the compiler works out what depends on the law alone once for a tree.
+_safe_step_logpdf(L::Union{Exponential, Gamma, LogNormal, Weibull}, gap) =
+    logpdf_ad_safe(L, gap)
 function _gap_pdf(L, gap)
     T = _score_type(Tuple{typeof(L), typeof(gap)})
-    _break_value(gap) < _break_value(_shortest(L)) && return zero(T)
+    _is_too_short(L, gap) && return zero(T)
     return pdf(L, gap)
 end
 
