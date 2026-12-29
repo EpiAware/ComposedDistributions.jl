@@ -1,6 +1,6 @@
 # A share given as a function of a covariate.
 #
-# `resolve(:death => (delay, age -> p(age)), :recover => delay; covariate =
+# `resolve((; death, recover); share = (; death = age -> p(age)), covariate =
 # :age)` builds a `_CovariateResolve`: a one_of node whose outcome delays are
 # ordinary children (so tables, updates and the codec see and fit them) and
 # whose shares are kept as given, callables beside numbers.
