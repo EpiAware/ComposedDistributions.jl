@@ -1,0 +1,280 @@
+# ============================================================================
+# A closed group in which every event is seen, scored by pairs of people
+# ============================================================================
+#
+# Each person goes round a course: they are caught by someone who is passing it
+# on, go through the timed stays of the course and, when the call says so,
+# become able to be caught again. The chance that person `j` catches person `i`
+# is a law of the time since `j` started passing it on, the contact interval of
+# Kenah et al. (2008), counted only while `i` can be caught and both are in
+# groups that meet. Scored pair by pair, a fully seen history of the group
+# needs no event-by-event walk.
+
+@doc """
+
+    GroupHistory
+
+The variate form of a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup)
+distribution: the history of one group, drawn and scored as
+`(; start, events, obs_time)`.
+"""
+struct GroupHistory <: VariateForm end
+
+is_composable(::Distribution{GroupHistory}) = false
+
+@doc """
+
+    ClosedGroup{P, C, G}
+
+A distribution over the histories of a closed group in which every event is
+seen, built with
+[`closed_group`](@ref ComposedDistributions.closed_group).
+
+# Fields
+- `pair`: the contact interval, from when a person starts passing it on to
+  when they would catch another.
+- `course`: the timed stays of a person's course, as a `sequential` tree.
+- `passing`: which stay of the course passes it on, counted from the stay
+  that starts when a person is caught.
+- `returns`: whether the last stay ends with the person susceptible again.
+- `groups`: the factor on the pair rate to a person in group `i` from one in
+  group `j`.
+- `moves`: the rate of moving to group `i` from group `j`.
+"""
+struct ClosedGroup{P, C, G} <: Distribution{GroupHistory, Continuous}
+    "The contact interval law."
+    pair::P
+    "The timed stays of a person's course."
+    course::C
+    "Which stay passes it on, counted from the one that starts when caught."
+    passing::Int
+    "Whether the last stay ends with the person susceptible again."
+    returns::Bool
+    "The pair rate factor to group `i` from group `j`."
+    groups::Matrix{G}
+    "The rate of moving to group `i` from group `j`."
+    moves::Matrix{G}
+end
+
+# `groups` and `moves` hold numbers that can be fitted, so they are mapped too.
+function map_params(g::F, d::ClosedGroup) where {F}
+    G, Q = map(g, d.groups), map(g, d.moves)
+    T = promote_type(eltype(G), eltype(Q))
+    return ClosedGroup(
+        map_params(g, d.pair), map_params(g, d.course), d.passing, d.returns,
+        convert(Matrix{T}, G), convert(Matrix{T}, Q)
+    )
+end
+
+# The event that starts a course, before the events the course names, as in
+# `branching`'s records.
+const _BIRTH = :birth
+
+@doc """
+
+    closed_group(pair, course, stay; returns = false, groups = nothing,
+        moves = nothing)
+
+Build a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup) distribution
+over the histories of a closed group seen from time 0 to its `obs_time`, in
+which every event is seen.
+
+Each person is caught, then goes through the timed stays of `course`.
+`course` is a `sequential` tree of delays, and its names are the events that
+end each stay, as everywhere in ComposedDistributions.
+In
+
+```julia
+sequential(
+    :infectious => Gamma(3.0, 1.0), :recovered => Gamma(2.0, 2.0),
+    :waned => Gamma(5.0, 4.0)
+)
+```
+
+a person caught at time 0 has a latent stay of `Gamma(3.0, 1.0)` that ends
+when they become `:infectious`, an infectious stay of `Gamma(2.0, 2.0)` that
+ends when they have `:recovered`, and an immune stay of `Gamma(5.0, 4.0)`
+that ends when their immunity has `:waned`.
+With `returns = true` the last stay ends with the person susceptible again,
+so they can be caught again; with `returns = false`, the default, the course
+happens once and the person stays as they are after its last event.
+`stay` is the stay that passes it on, given as a [`during`](@ref) child, here
+`during(:infectious)` for the infectious stay.
+Being caught is the event `:birth`, as in the records of
+[`branching`](@ref), so `during(:birth)` is the stay that starts when a person
+is caught.
+`during` says only when a person passes it on, and the stay is one stay of
+the course.
+
+`pair` is the contact interval of Kenah et al. (2008): the time from when
+person `j` starts passing it on to when `j` would catch person `i`.
+Its hazard is the rate per unit of time, such as per day, at which `j`
+catches `i`.
+With [`branching`](@ref), `during` takes a `Poisson` offspring law whose mean
+is for a person whose stay is of average length; here there is no offspring
+law and nothing is spread over an average stay.
+It is counted only while `i` can be caught and `j` is passing it on, so nobody
+is charged for contact while they cannot be caught, and its clock runs from
+when `j` started passing it on, whatever happens to `i`.
+
+With `groups`, each person is in a group, such as a place.
+`groups[i, j]` multiplies the rate at which a person in group `j` catches one
+in group `i`; the identity matrix is contact only within a group.
+With `moves` as well, people move between groups at constant rates:
+`moves[i, j]` is the rate of moving to group `i` from group `j`, and each
+column adds up to zero, as for [`branching`](@ref).
+A move does not restart a stay.
+
+A history is `(; start, events, obs_time)`:
+
+- `start`: for each person, `(; state, group)` at time 0. `state` is
+  `:susceptible`, `:birth` or an event of the course, the last one they had;
+  a stay that is under way at time 0 is taken to start then.
+- `events`: rows `(; time, id, event, group)`: the person `id`, numbered as
+  the rows of `start`, has `event` at `time`. `event` is `:birth`, an event of
+  the course or `:moved`, and `group` is the person's group after it.
+- `obs_time`: the end of follow-up. A stay not seen to end by then counts up
+  to it.
+
+Times are continuous: someone is caught only by a person who started passing
+it on strictly before.
+Records in whole days have ties, such as someone caught on the day their only
+source became infectious, and a tie of that kind is an error.
+Place each event within its day so that their order is right, for example a
+catch half a day after the start of the stay that passed it on, and the score
+treats those as exact times.
+
+`rand(rng, d; start, obs_time)` draws one.
+
+The score is exact when everyone mixes as `groups` says. It is not a good
+model when some people pass it on far more than others for reasons it does
+not include. Events that are not seen, and people caught from outside the
+group, are errors.
+
+# Arguments
+- `pair`: the contact interval, a univariate distribution.
+- `course`: the timed stays of a person's course, a `sequential` tree of
+  delays.
+- `stay`: the stay that passes it on, `during(from)` with `from` the event
+  that starts it or `:birth`.
+
+# Keyword Arguments
+- `returns`: whether the last stay ends with the person susceptible again.
+- `groups`: the factor on the pair rate to a person in group `i` from one in
+  group `j`, or `nothing` for one group.
+- `moves`: the rate of moving to group `i` from group `j`, or `nothing` when
+  nobody moves.
+
+# Examples
+
+```jldoctest
+julia> using Distributions, Random
+
+julia> course = sequential(
+           :infectious => Gamma(3.0, 1.0), :recovered => Gamma(2.0, 2.0),
+           :waned => Gamma(5.0, 4.0)
+       );
+
+julia> d = ComposedDistributions.closed_group(
+           Exponential(2.0), course, during(:infectious); returns = true
+       );
+
+julia> start = [(state = i == 1 ? :infectious : :susceptible, group = 1)
+           for i in 1:4];
+
+julia> x = rand(Xoshiro(1), d; start, obs_time = 10.0);
+
+julia> [(round(e.time; digits = 2), e.id, e.event) for e in x.events[1:3]]
+3-element Vector{Tuple{Float64, Int64, Symbol}}:
+ (2.65, 2, :birth)
+ (3.15, 1, :recovered)
+ (5.77, 2, :infectious)
+
+julia> round(logpdf(d, x); digits = 3)
+-14.828
+```
+
+Person 2 is caught at 2.65 by person 1, who then recovers, and becomes
+infectious at 5.77.
+
+# References
+Kenah E, Lipsitch M, Robins JM (2008). Generation interval contraction and
+epidemic data analysis. Mathematical Biosciences 213(1):71-79.
+
+# See also
+- [`branching`](@ref): the same contact interval with an open group, as a
+  branching process.
+"""
+function closed_group(
+        pair::UnivariateDistribution, course::Sequential, stay::During;
+        returns::Bool = false, groups = nothing, moves = nothing
+    )
+    _is_plain_chain(course) &&
+        all(c -> c isa UnivariateDistribution, course.components) ||
+        throw(
+        ArgumentError(
+            "`course` is a `sequential` tree of delays, one for each stay"
+        )
+    )
+    passing = _passing_stay(course, stay)
+    G = _check_pair_groups(groups)
+    Q = moves === nothing ? zeros(eltype(G), size(G)) :
+        _check_moves(moves, size(G, 1))
+    T = promote_type(eltype(G), eltype(Q))
+    return ClosedGroup(
+        pair, course, passing, returns, convert(Matrix{T}, G),
+        convert(Matrix{T}, Q)
+    )
+end
+function closed_group(pair, course, stay = nothing; kwargs...)
+    pair isa UnivariateDistribution || throw(
+        ArgumentError(
+            "`pair` is a univariate distribution; got $(typeof(pair))"
+        )
+    )
+    course isa Sequential || throw(
+        ArgumentError(
+            "`course` is a `sequential` tree of delays; got $(typeof(course))"
+        )
+    )
+    throw(
+        ArgumentError(
+            "the stay that passes it on is given as `during(from)`, such as " *
+                "`during(:infectious)`; got $(something(stay, "none"))"
+        )
+    )
+end
+
+# The stay that passes it on: stay 1 starts when a person is caught and stay
+# `k + 1` with the `k`th event of the course. `during` finds it, and it is one
+# stay.
+function _passing_stay(course::Sequential, child::During)
+    stay = _stay_in(course, child)
+    stay.stop == stay.start + 1 || throw(
+        ArgumentError(
+            "`closed_group` passes it on during one stay of the course; " *
+                "$child runs over $(stay.stop - stay.start) stays"
+        )
+    )
+    return stay.stop
+end
+
+_check_pair_groups(::Nothing) = ones(1, 1)
+function _check_pair_groups(K::AbstractMatrix{<:Real})
+    n, m = size(K)
+    n == m && n > 0 && all(k -> 0 <= _break_value(k) < Inf, K) || throw(
+        ArgumentError(
+            "`groups` is a square matrix of factors on the pair rate, finite " *
+                "and not negative, a row for the group of the person caught " *
+                "and a column for that of the one passing it on; got a $n by " *
+                "$m matrix"
+        )
+    )
+    return convert(Matrix, float.(K))
+end
+_check_pair_groups(K) =
+    throw(ArgumentError("`groups` is a square matrix; got $(typeof(K))"))
+
+# The names of the states a person can be in: susceptible, caught, then each
+# event of the course.
+_stay_names(d::ClosedGroup) = (:susceptible, _BIRTH, _value_names(d.course)...)

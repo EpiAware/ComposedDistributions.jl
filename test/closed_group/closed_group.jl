@@ -1,0 +1,376 @@
+@testsnippet ClosedGroupSetup begin
+    using ComposedDistributions, Distributions, Random
+    using ComposedDistributions: closed_group, component_names
+    using Statistics: mean, std
+
+    # A law whose hazard is `k` times the density of `g`: a pair rate of
+    # R g(u) / N, as for a branching process with mean R and generation time
+    # g in a group of N.
+    struct ScaledHazard{D} <: ContinuousUnivariateDistribution
+        g::D
+        k::Float64
+    end
+    Distributions.logccdf(d::ScaledHazard, u::Real) = -d.k * cdf(d.g, u)
+    Distributions.logpdf(d::ScaledHazard, u::Real) =
+        log(d.k * pdf(d.g, u)) + logccdf(d, u)
+
+    # An independent score, event by event: between events nothing changes,
+    # so each rate is integrated by its cumulative hazard, and each event adds
+    # the log of its rate.
+    function walk(d, x)
+        names = (:susceptible, :birth, component_names(d.course)...)
+        laws = d.course.components
+        n, T = length(x.start), x.obs_time
+        st = [findfirst(==(s.state), names) - 1 for s in x.start]
+        gr = [s.group for s in x.start]
+        began = zeros(n)
+        H(u) = u > 0 ? -logccdf(d.pair, u) : 0.0
+        h(u) = exp(logpdf(d.pair, u) - logccdf(d.pair, u))
+        function quiet(a, b)
+            r = 0.0
+            for i in 1:n
+                r -= d.moves[gr[i], gr[i]] * (b - a)
+                st[i] == 0 || continue
+                for j in 1:n
+                    g = d.groups[gr[i], gr[j]]
+                    (j != i && st[j] == d.passing && g > 0) || continue
+                    r += g * (H(b - began[j]) - H(a - began[j]))
+                end
+            end
+            return r
+        end
+        L, now = 0.0, 0.0
+        for e in sort(x.events; by = e -> e.time)
+            L -= quiet(now, e.time)
+            now, i = e.time, e.id
+            if e.event == :moved
+                L += log(d.moves[e.group, gr[i]])
+                gr[i] = e.group
+                continue
+            end
+            if st[i] == 0
+                L += log(
+                    sum(
+                        d.groups[gr[i], gr[j]] * h(now - began[j])
+                            for j in 1:n if j != i && st[j] == d.passing;
+                        init = 0.0
+                    )
+                )
+            else
+                L += logpdf(laws[st[i]], now - began[i])
+            end
+            st[i] = st[i] == length(laws) && d.returns ? 0 : st[i] + 1
+            began[i] = now
+        end
+        L -= quiet(now, T)
+        for i in 1:n
+            1 <= st[i] <= length(laws) &&
+                (L += logccdf(laws[st[i]], T - began[i]))
+        end
+        return L
+    end
+
+    # Waning immunity, a contact interval that depends on time since a
+    # person became infectious, two groups that meet a little, and moves.
+    course = sequential(
+        :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+        :waned => Gamma(2.0, 0.8)
+    )
+    law(a = 2.0, θ = 2.0, mv = 0.2) = closed_group(
+        Gamma(a, θ), course, during(:infectious); returns = true,
+        groups = [1.0 0.3; 0.2 0.8], moves = [-mv 0.1; mv -0.1]
+    )
+    start = [
+        (state = i <= 2 ? :infectious : :susceptible, group = isodd(i) ? 1 : 2)
+            for i in 1:8
+    ]
+end
+
+@testitem "closed_group: a group by hand" setup = [ClosedGroupSetup] begin
+    # Five people, one infectious at 0 and nobody recovers. Pair rate
+    # R g(u) / N with R = 2 and a Gamma(2, 2) generation time; people are
+    # caught at 2.1, 3.0 and 6.5, and the group is followed to day 9. The
+    # score for "one of the others" is -5.824315757095839; for the people
+    # named, take off log(4 * 3 * 2).
+    d = closed_group(
+        ScaledHazard(Gamma(2.0, 2.0), 2 / 5),
+        sequential(:recovered => Dirac(Inf)), during(:birth);
+        returns = false
+    )
+    start = [(state = i == 1 ? :birth : :susceptible, group = 1) for i in 1:5]
+    events = [
+        (time = t, id = i, event = :birth, group = 1)
+            for (t, i) in ((2.1, 2), (3.0, 3), (6.5, 4))
+    ]
+    x = (; start, events, obs_time = 9.0)
+    @test logpdf(d, x) ≈ -5.824315757095839 - log(24) atol = 1.0e-12
+end
+
+@testitem "closed_group: the pair score is the event by event score" setup = [
+    ClosedGroupSetup,
+] begin
+    d = law()
+    for k in 1:200
+        x = rand(Xoshiro(k), d; start, obs_time = 6.0)
+        @test logpdf(d, x) ≈ walk(d, x) atol = 1.0e-10
+    end
+    # People who come back and are caught again, and moves, both occur.
+    xs = [rand(Xoshiro(k), d; start, obs_time = 6.0) for k in 1:200]
+    @test any(x -> any(e -> e.event == :waned, x.events), xs)
+    @test any(x -> any(e -> e.event == :moved, x.events), xs)
+end
+
+@testitem "closed_group: draws and scores agree" setup = [
+    ClosedGroupSetup,
+] begin
+    # Draws from one law, weighted by the ratio of two laws' scores, average
+    # to one.
+    d0, d1 = law(), law(2.2, 1.9, 0.25)
+    w = map(1:4000) do k
+        x = rand(Xoshiro(k), d0; start, obs_time = 6.0)
+        exp(logpdf(d1, x) - logpdf(d0, x))
+    end
+    @test abs(mean(w) - 1) < 4 * std(w) / sqrt(length(w))
+end
+
+@testitem "closed_group: a course that ends" setup = [ClosedGroupSetup] begin
+    d = closed_group(
+        Exponential(3.0), sequential(
+            :infectious => Gamma(2.0, 1.0),
+            :recovered => Gamma(2.0, 2.0)
+        ), during(:infectious);
+        returns = false
+    )
+    s = [(state = i == 1 ? :infectious : :susceptible, group = 1) for i in 1:5]
+    for k in 1:50
+        x = rand(Xoshiro(k), d; start = s, obs_time = 12.0)
+        @test logpdf(d, x) ≈ walk(d, x) atol = 1.0e-10
+        # Nobody is caught twice.
+        caught = [e.id for e in x.events if e.event == :birth]
+        @test allunique(caught)
+    end
+end
+
+@testitem "closed_group: gradients" setup = [ClosedGroupSetup] begin
+    using ForwardDiff
+    x = rand(Xoshiro(3), law(); start, obs_time = 6.0)
+    f(θ) = logpdf(law(θ[1], θ[2], θ[3]), x)
+    θ = [2.0, 2.0, 0.2]
+    g = ForwardDiff.gradient(f, θ)
+    fd = map(1:3) do k
+        e = zeros(3)
+        e[k] = 1.0e-6
+        (f(θ + e) - f(θ - e)) / 2.0e-6
+    end
+    @test g ≈ fd rtol = 1.0e-5
+end
+
+@testitem "closed_group: clear errors" setup = [ClosedGroupSetup] begin
+    d = law()
+    x = rand(Xoshiro(1), d; start, obs_time = 6.0)
+    # A `sequential` tree of delays, with a stay given by `during`.
+    @test_throws ArgumentError closed_group(
+        Gamma(), Gamma(), during(:a); returns = true
+    )
+    @test_throws ArgumentError closed_group(
+        Gamma(), course, during(:typo); returns = true
+    )
+    # The error lists the events of the course in order.
+    msg = try
+        closed_group(Gamma(), course, during(:typo))
+        ""
+    catch e
+        sprint(showerror, e)
+    end
+    @test occursin(
+        "The events in order are :birth, :infectious, :recovered, :waned", msg
+    )
+    # The stay is one stay of the course, and one comes after its start.
+    @test_throws "runs over 2 stays" closed_group(
+        Gamma(), course, during(:birth; until = :recovered)
+    )
+    @test_throws ArgumentError closed_group(Gamma(), course, during(:waned))
+    @test closed_group(
+        Gamma(), course, during(:infectious; until = :recovered)
+    ).passing == 2
+    # The stay is given as `during(from)`.
+    @test_throws "during(:infectious)" closed_group(Gamma(), course)
+    @test_throws "during(:infectious)" closed_group(Gamma(), course, :birth)
+    # `:birth` is the stay that starts when a person is caught.
+    @test closed_group(Gamma(), course, during(:birth)).passing == 1
+    @test !closed_group(Gamma(), course, during(:infectious)).returns
+    @test_throws ArgumentError closed_group(
+        Gamma(), course, during(:susceptible); returns = true
+    )
+    @test_throws ArgumentError closed_group(
+        Gamma(), course, during(:infectious); returns = true,
+        groups = [1.0 0.0], moves = nothing
+    )
+    @test_throws ArgumentError closed_group(
+        Gamma(), course, during(:infectious); returns = true,
+        groups = [1.0 0.0; 0.0 1.0], moves = [0.1 0.1; 0.1 0.1]
+    )
+    # An event that is not seen.
+    unseen = [(; e..., time = missing) for e in x.events]
+    missing_time = (; x..., events = unseen)
+    isempty(x.events) || @test_throws ArgumentError logpdf(d, missing_time)
+    # Someone caught with nobody passing it on.
+    lone = [(state = :susceptible, group = 1) for _ in 1:3]
+    outside = (;
+        start = lone, obs_time = 5.0,
+        events = [(time = 1.0, id = 1, event = :birth, group = 1)],
+    )
+    @test_throws ArgumentError logpdf(d, outside)
+    # An event out of order.
+    wrong = (;
+        start, obs_time = 5.0,
+        events = [(time = 1.0, id = 3, event = :recovered, group = 1)],
+    )
+    @test_throws ArgumentError logpdf(d, wrong)
+end
+
+@testitem "closed_group: a large group is a branching process" setup = [
+    ClosedGroupSetup,
+] begin
+    # With a pair rate of R g(u) / N, a few cases in a large group are the
+    # branching process with Poisson(R) offspring and generation time g, seen
+    # by its births, summed over who caught whom. The closed group names who
+    # is caught, so add the log of how many could have been at each catch.
+    R, g, T = 1.5, Gamma(2.0, 2.0), 9.0
+    times = [0.0, 2.1, 3.0, 6.5]
+    function branching_score()
+        b = branching(Poisson(R), g)
+        scores = Float64[]
+        for p3 in 1:2, p4 in 1:3
+            parent = [0, 1, p3, p4]
+            generation = zeros(Int, 4)
+            for i in 2:4
+                generation[i] = generation[parent[i]] + 1
+            end
+            individuals = [
+                (
+                    id = i, parent = i == 1 ? missing : parent[i],
+                    generation = generation[i], birth_time = times[i],
+                    n_children = count(==(i), parent), open = true,
+                    course = nothing,
+                ) for i in 1:4
+            ]
+            children = [
+                (
+                    parent = parent[i], child = i, outcome = :birth,
+                    time = times[i] - times[parent[i]],
+                ) for i in 2:4
+            ]
+            tree = (; individuals, children, obs_time = T, observed = :births)
+            push!(scores, logpdf(b, tree))
+        end
+        top = maximum(scores)
+        return top + log(sum(exp.(scores .- top)))
+    end
+    function closed_score(N)
+        d = closed_group(
+            ScaledHazard(g, R / N), sequential(:recovered => Dirac(Inf)),
+            during(:birth); returns = false
+        )
+        start = [
+            (state = i == 1 ? :birth : :susceptible, group = 1) for i in 1:N
+        ]
+        events = [
+            (time = times[i], id = i, event = :birth, group = 1)
+                for i in 2:4
+        ]
+        x = (; start, events, obs_time = T)
+        # Who was caught among those who could have been.
+        return logpdf(d, x) + sum(log(N - k) for k in 1:3)
+    end
+    target = branching_score()
+    gaps = [abs(closed_score(N) - target) for N in (1_000, 10_000, 100_000)]
+    @test gaps[3] < 1.0e-3
+    # The gap shrinks as one over the size of the group.
+    @test 8 < gaps[1] / gaps[2] < 12
+    @test 8 < gaps[2] / gaps[3] < 12
+end
+
+@testitem "closed_group: a catch the parameters make impossible" setup = [
+    ClosedGroupSetup,
+] begin
+    forever = sequential(:recovered => Dirac(Inf))
+    # Person 1 passes it on from time 0 in group 1, and person 2, in group 2,
+    # is caught at 1.
+    start = [(state = :birth, group = 1), (state = :susceptible, group = 2)]
+    caught = (;
+        start, obs_time = 4.0,
+        events = [(time = 1.0, id = 2, event = :birth, group = 2)],
+    )
+    # The groups do not meet, by a fitted entry at zero: impossible, not an
+    # error.
+    apart = closed_group(
+        Exponential(2.0), forever, during(:birth);
+        groups = [1.0 0.0; 0.0 1.0]
+    )
+    @test logpdf(apart, caught) == -Inf
+    # A contact law that starts later.
+    late = closed_group(
+        2.0 + Exponential(1.0), forever, during(:birth);
+        groups = [1.0 1.0; 1.0 1.0]
+    )
+    @test logpdf(late, caught) == -Inf
+    # Someone caught with nobody passing it on at that time is still an error.
+    nobody = (;
+        start = [(state = :susceptible, group = 1) for _ in 1:2],
+        obs_time = 4.0,
+        events = [(time = 1.0, id = 2, event = :birth, group = 1)],
+    )
+    @test_throws ArgumentError logpdf(late, nobody)
+end
+
+@testitem "closed_group: a contact law with an end" setup = [
+    ClosedGroupSetup,
+] begin
+    # Every contact happens within 5 of the start of the stay that passes it
+    # on, so someone who can be caught throughout is caught by then.
+    forever = sequential(:recovered => Dirac(Inf))
+    d = closed_group(Uniform(0.0, 5.0), forever, during(:birth))
+    start = [(state = :birth, group = 1), (state = :susceptible, group = 1)]
+    missed = (; start, obs_time = 6.0, events = [])
+    @test logpdf(d, missed) == -Inf
+    @test logpdf(d, (; start, obs_time = 4.0, events = [])) ≈ log(1 / 5)
+    caught = (;
+        start, obs_time = 6.0,
+        events = [(time = 3.0, id = 2, event = :birth, group = 1)],
+    )
+    # Caught at 3: the contact interval's density there.
+    @test logpdf(d, caught) ≈ logpdf(Uniform(0.0, 5.0), 3.0)
+    # Someone who can be caught only after the end meets no contact.
+    course = sequential(:waned => Dirac(5.5))
+    back = closed_group(
+        Uniform(0.0, 5.0), course, during(:birth);
+        returns = true
+    )
+    both = [(state = :birth, group = 1), (state = :birth, group = 1)]
+    late = (;
+        start = both, obs_time = 8.0,
+        events = [
+            (time = 5.5, id = 1, event = :waned, group = 1),
+            (time = 5.5, id = 2, event = :waned, group = 1),
+        ],
+    )
+    @test isfinite(logpdf(back, late))
+    # Draws: nobody is left uncaught past the end, and every score is finite.
+    many = [(state = i == 1 ? :birth : :susceptible, group = 1) for i in 1:6]
+    for k in 1:50
+        x = rand(Xoshiro(k), d; start = many, obs_time = 12.0)
+        @test count(e -> e.event == :birth, x.events) == 5
+        @test isfinite(logpdf(d, x))
+    end
+end
+
+@testitem "closed_group: map_params reaches groups and moves" setup = [
+    ClosedGroupSetup,
+] begin
+    d = law()
+    twice = ComposedDistributions.map_params(x -> 2x, d)
+    @test twice.groups == 2 .* d.groups
+    @test twice.moves == 2 .* d.moves
+    @test twice.pair == Gamma(4.0, 4.0)
+end

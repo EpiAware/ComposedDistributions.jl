@@ -635,6 +635,27 @@ end
     return (getproperty(nt, names[1]), rest...)
 end
 
+# --- the priors of a pool's own numbers ---------------------------------------
+
+# A leaf whose pools take the entry of their group, at the top of a merge
+# update, as any leaf takes its own. Every member of a pool holds its
+# population, so each is given the same.
+_merge_pools(leaf, shared) = leaf
+_merge_pools(leaf::Shared{tag}, shared) where {tag} =
+    Shared{tag}(_merge_pools(leaf.dist, shared))
+function _merge_pools(leaf::Uncertain, shared)
+    specs = map(spec -> _merge_pool(spec, shared), leaf.specs)
+    return specs === leaf.specs ? leaf : Uncertain(leaf.template, specs)
+end
+_merge_pool(spec, shared) = spec
+function _merge_pool(
+        spec::Pool{group, noncentred}, shared
+    ) where {group, noncentred}
+    haskey(shared, group) || return spec
+    population = _merge_leaf(spec.population, shared[group])
+    return Pool{group, noncentred}(population)
+end
+
 # --- pooled leaf reconstruction ---------------------------------------------
 #
 # Rebuild a pooled leaf at a draw. A non-centred pooled parameter is
