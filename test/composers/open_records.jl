@@ -3,7 +3,7 @@
 
     admit, home = Gamma(2.0, 1.0), Gamma(2.0, 5.0)
     death, icu = Gamma(2.0, 2.0), Gamma(2.0, 1.5)
-    ward = resolve(:death => (death, 0.2), :home => home)
+    ward = resolve(:death => death, :home => home; share = (; death = 0.2))
     tree = sequential(:onset_admit => admit, :stay => ward)
     open = (
         onset = 0.0, admit = 1.0, death = missing, home = missing,
@@ -75,8 +75,9 @@ end
     # Whoever is in intensive care is on that path. Before, its first step says
     # how likely it is, and an outcome that is no event never shows.
     paths = resolve(
-        :home => (home, 0.5), :none => (no_event(), 0.2),
-        :worse => (sequential(:icu => icu, :out => home), 0.3)
+        :home => home, :none => no_event(),
+        :worse => sequential(:icu => icu, :out => home);
+        share = (home = 0.5, none = 0.2, worse = 0.3)
     )
     nothing_yet = (
         origin = 0.0, home = missing, none = missing, icu = missing,
