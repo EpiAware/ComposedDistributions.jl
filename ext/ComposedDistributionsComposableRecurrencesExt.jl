@@ -70,8 +70,11 @@ end
 # types, and so the result, are inferred.
 function ComposableRecurrences.delay_masses(d::Sequential, lags; width = 1)
     _check_fixed(d)
-    links = map(l -> _with_fixed_time(l, lags, width), _links(d))
-    return ComposableRecurrences.delay_masses(links, lags; width)
+    return _link_masses(_links(d), lags, width)
+end
+function _link_masses(links, lags, width)
+    fixed = map(l -> _with_fixed_time(l, lags, width), links)
+    return ComposableRecurrences.delay_masses(fixed, lags; width)
 end
 
 # A fixed time after a start spread over its lag ends in two lags, unless it is
@@ -158,15 +161,13 @@ function ComposableRecurrences.delay_masses(d::Compete, lags; width = 1)
     )
     wins = ntuple(k -> _HazardCauseDelay(race, k), Val(length(d.delays)))
     masses = map(wins, d.delays) do won, cause
-        links = map(
-            l -> _with_fixed_time(l, lags, width), (won, _later_links(cause)...)
-        )
-        ComposableRecurrences.delay_masses(links, lags; width)
+        _link_masses((won, _later_links(cause)...), lags, width)
     end
     return reduce(+, masses)
 end
 _later_links(c) = ()
-_later_links(c::Sequential) = _chain_links(c, Base.tail(c.components)...)
+_later_links(c::Sequential) =
+    _chain_links(c, ComposedDistributions._later_steps(c)...)
 
 # The race itself, which is between the causes' first steps. One that is a
 # split of single delays, such as a delay that may not happen, takes part as
@@ -596,7 +597,7 @@ end
 end
 _walk_later(c, won, rule) = (won,), (won,)
 function _walk_later(c::Sequential, won, rule)
-    later = Base.tail(c.components)
+    later = ComposedDistributions._later_steps(c)
     isempty(later) && return (won,), (won,)
     out, ends = _walk_steps(c, later, won, rule, 2)
     return (won, out...), ends
@@ -786,10 +787,15 @@ function _averaged_births(b, rule)
         )
     )
     event = only(values(read))
-    masses(lags) = ComposedDistributions._parent_masses(
-        b.child, _birth_place(b.child), b.course, event, float(rule.width),
-        lags
-    )
+    place = _birth_place(b.child)
+    race, later = _birth_race(b.child, place)
+    function masses(lags)
+        births = ComposedDistributions._parent_masses(
+            race, place, b.course, event, float(rule.width), lags
+        )
+        isempty(later) && return births
+        return _link_masses((births, later...), lags, rule.width)
+    end
     enough() = Float64(_enough_lags(masses, rule))
     rule.fixed === nothing &&
         return masses(Int(EpiAwareADTools.nondifferentiable(enough)()))
@@ -798,6 +804,20 @@ function _averaged_births(b, rule)
     lost() = _lost_births(masses, kernel, rule)::Float64
     EpiAwareADTools.nondifferentiable(lost)()
     return kernel
+end
+# A race is between the causes' first steps. When the birth ends a chain its
+# later steps follow the win, and are the same whatever the event.
+_birth_race(c, place) = c, ()
+function _birth_race(c::Compete, ::Val{i}) where {i}
+    later = _later_links(c.delays[i])
+    any(has_varying, later) && throw(
+        ArgumentError(
+            "a birth at the end of a chain whose later steps read an event " *
+                "of the parent has no expected-value lowering; let the first " *
+                "step read it, or draw trees with `rand` and average them"
+        )
+    )
+    return ComposedDistributions._first_steps(c), later
 end
 # The birth's place among the outcomes, read from the type.
 @generated function _birth_place(c::AbstractOneOf)

@@ -2462,6 +2462,28 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
     )
 
+    # A birth after a first step that races the parent's isolation.
+    function delayed_births(θ)
+        b = branching(
+            Poisson(1.5), Gamma(θ[1], θ[2]),
+            compete(
+                :birth => sequential(
+                    :ready => Gamma(θ[3], θ[4]), :birth => Gamma(2.0, θ[5])
+                ),
+                :blocked => varying(
+                    Dirac; covariate = :parent_course,
+                    reference = Dirac(Inf)
+                )
+            )
+        )
+        ops = lower(b, Expectation; max_delay = 30, cutoff = nothing)
+        return sum(ops.birth(ones(20); add = ops.seeds(20)))
+    end
+    _push!(
+        "Expected births after a race with the parent's event",
+        delayed_births, [2.0, 2.5, 2.0, 1.5, 1.2], ()
+    )
+
     # Births after an event, both with densities that are infinite at zero.
     function early_births(θ)
         after = varying(

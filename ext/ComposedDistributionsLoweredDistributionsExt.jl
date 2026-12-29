@@ -46,11 +46,11 @@ links are convolved, so the kernel is as long as the chain needs:
     [`NoEvent`](@ref ComposedDistributions.NoEvent) outcome has no event, and
     its mass is left out rather than renormalised;
   - a [`Compete`](@ref ComposedDistributions.Compete) cause adds its
-    cause-resolved (defective) delay; a cause that is itself a tree races on
-    its total time, which is censored once;
+    cause-resolved (defective) delay; a cause that is a chain races by its
+    first step, and its later steps follow for the share that wins;
   - a step after a `Resolve` or `Compete` starts from whichever outcome
     happened, so it follows the node's own kernel, the sum over outcomes;
-  - a `Resolve` at the root whose outcomes are trees keys each outcome by
+  - a `Resolve` or `Compete` at the root keys each outcome that is a tree by
     its terminal event, and an outcome with several endpoints, such as a
     `Parallel`, by the names of its own events.
 
