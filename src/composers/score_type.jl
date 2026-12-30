@@ -1,3 +1,9 @@
+# `T` without `Missing`. Read from the signature because `nonmissingtype` in
+# code that Mooncake differentiates stops Julia, with no error to catch.
+_present_type(::Type{Missing}) = Union{}
+_present_type(::Type{Union{Missing, T}}) where {T} = T
+_present_type(::Type{T}) where {T} = T
+
 # The type of a record's log-likelihood, shared by the one_of nodes, the named
 # outputs and `branching`: the promoted number type of every parameter the law
 # holds (an AD number when it is being differentiated). The rows of a record
@@ -11,7 +17,7 @@ end
 Base.@assume_effects :foldable function _promoted_real(
         T::Type, depth::Int
     )
-    T = Missing <: T ? nonmissingtype(T) : T
+    T = _present_type(T)
     T <: Real && return T
     depth > 16 && return Union{}
     T <: AbstractArray && return _promoted_real(eltype(T), depth + 1)

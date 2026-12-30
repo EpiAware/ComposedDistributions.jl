@@ -1207,6 +1207,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0, 0.4], (Constant(obs),)
     )
 
+    # A vector of values that can be missing, a leaf's own and in a chain.
+    # `nonmissingtype` here stops Julia with no error under Mooncake.
+    _push!(
+        "Vector with a missing value logpdf",
+        (θ, x) -> logpdf(
+            parallel(
+                :path => sequential(
+                    :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.5)
+                ), :c => Gamma(2.0, θ[1])
+            ), x
+        ),
+        [2.0, 1.5, 0.4],
+        (Constant(Union{Missing, Float64}[1.0, missing, 2.5]),)
+    )
+
     # A step-keyed record: each value scores its own step, and a missing value
     # is not observed, so it is marginalised.
     _push!(
