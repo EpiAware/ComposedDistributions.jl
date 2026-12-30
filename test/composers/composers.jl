@@ -546,7 +546,7 @@ end
     @test_throws MethodError compose()
 end
 
-@testitem "compose: table compete/prob column builds a Resolve" begin
+@testitem "compose: table compete/share column builds a Resolve" begin
     using ComposedDistributions: Resolve
     using ComposedDistributions: event
     using Distributions

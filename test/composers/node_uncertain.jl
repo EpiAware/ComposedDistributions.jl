@@ -330,6 +330,48 @@ end
     @test flat_dimension(promoted) == length(tbl.edge)
 end
 
+@testitem "share: what resolve does not take" begin
+    using ComposedDistributions, Distributions
+
+    a, b, c = Gamma(2.0, 1.0), Gamma(3.0, 1.0), Gamma(1.5, 1.0)
+    # Shares for the outcomes `a` and `b`, and `c` when there are three.
+    two(share) = resolve((; a, b); share)
+    three(share) = resolve((; a, b, c); share)
+    by_age(age) = 0.01 * age
+
+    @test_throws "cannot be named `share`" resolve(
+        :share => a, :b => b; share = (; b = 0.3)
+    )
+    @test_throws "`share` names :d; the outcomes are :a, :b" two((; d = 0.3))
+    @test_throws "by name" two([0.3, 0.7])
+    @test_throws "or a function of a covariate; got high" two((; a = "high"))
+    @test_throws "leaves nothing" three((; a = 0.7, b = 0.6))
+    @test_throws "but one needs its share" three((; a = 0.7))
+    @test_throws "share = (; a = 0.3)" resolve(
+        :a => (a, 0.3), :b => b; share = (; a = 0.3)
+    )
+
+    # A prior beside a function of a covariate, whichever comes first.
+    @test_throws "beside a function of a covariate" two(
+        (a = by_age, b = Beta(1, 1))
+    )
+    @test_throws "beside a function of a covariate" three(
+        (a = Beta(1, 1), b = by_age)
+    )
+    @test_throws "got high" two((a = by_age, b = "high"))
+    @test two((; a = by_age)) isa ComposedDistributions._CovariateResolve
+
+    @test_throws "needs a `compete` column" compose(
+        (name = [:a, :b], dist = [a, b], share = [0.3, 0.7])
+    )
+    # The shares given keep the type of the node known.
+    built(x, y) = resolve(
+        (a = Gamma(2.0), b = Gamma(3.0), c = Gamma(1.5));
+        share = (c = x, a = y)
+    )
+    @test (@inferred built(0.2, 0.3)).share == (0.3, 0.5, 0.2)
+end
+
 @testitem "share: update rejects ill-typed share values" begin
     using ComposedDistributions: Resolve
     using ComposedDistributions: update, _param_rows
