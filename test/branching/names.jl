@@ -37,6 +37,37 @@ end
     @inferred branching(Bernoulli, (; ward, icu); groups = given, start = :ward)
 end
 
+@testitem "branching: chances that add up to one by rounding" setup = [
+    NamedGroups,
+] begin
+    using ForwardDiff
+    law(θ; icu_groups = given.icu, kw...) = branching(
+        Bernoulli, (; ward, icu); start = :ward, groups = (
+            ward = (icu = θ, home = 0.9 - θ, died = 0.1), icu = icu_groups,
+        ), kw...
+    )
+    over = 0.399998
+    @test over + (0.9 - over) + 0.1 > 1
+    tree = rand(Xoshiro(1), law(over))
+    @test logpdf(law(over), tree) ≈ logpdf(law(0.4), tree) atol = 1.0e-4
+    @test all(θ -> isfinite(logpdf(law(θ), tree)), 0.399:1.0e-5:0.401)
+    kids = [
+        (tree.individuals[c.parent].group, c.group)
+            for c in tree.individuals[2:end]
+    ]
+    n(group) = count(==((:ward, group)), kids)
+    @test ForwardDiff.derivative(θ -> logpdf(law(θ), tree), over) ≈
+        n(:icu) / over - n(:home) / (0.9 - over)
+    # Up to 1e-8 over one is rounding, and more than that is refused.
+    just_over(x) = law(0.4; icu_groups = (ward = 0.9 + x, died = 0.1))
+    @test logpdf(just_over(1.0e-9), tree) ≈ logpdf(law(0.4), tree)
+    @test_throws "add up to one or less" just_over(1.0e-7)
+    @test_throws "add up to one or less" just_over(0.05)
+    @test_throws "add up to one or less; got 1.2" law(
+        0.4; icu_groups = (ward = 0.9, died = 0.3)
+    )
+end
+
 @testitem "branching by name averages over a missing group" setup = [
     NamedGroups,
 ] begin

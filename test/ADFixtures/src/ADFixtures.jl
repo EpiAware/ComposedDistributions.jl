@@ -122,6 +122,21 @@ end
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
+# A tree for each day, by a trend in one delay and a scale in the other that
+# falls with the day. Both are a fitted number and a range of whole days, which
+# Base makes from fractions when the number is a simple one, such as 0.05.
+function trending_delays(θ)
+    centres = θ[1] .+ θ[2] .* (1:12)
+    spreads = (1:12) ./ θ[3]
+    return sum(1:12) do day
+        tree = sequential(
+            :onset_admit => LogNormal(centres[day], 0.5),
+            :admit_death => Gamma(2.0, spreads[day])
+        )
+        logpdf(tree, [2.5, 3.0])
+    end
+end
+
 @doc raw"""
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
@@ -432,7 +447,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (Constant(hidden_tree),)
     )
     # Groups by name: stays that go back to where they were, with fitted chances
-    # and delays.
+    # and delays. The chances from the ward add up to just over one here, by
+    # rounding.
+    loop_at = [3.0, 2.0, 0.399998, 0.2]
     loop_law(θ) = branching(
         Bernoulli, (ward = Gamma(2.0, θ[1]), icu = Gamma(3.0, θ[2]));
         groups = (
@@ -442,12 +459,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
     _push!(
         "Branching with groups by name logpdf",
-        (θ, tree) -> logpdf(loop_law(θ), tree), [3.0, 2.0, 0.4, 0.2],
+        (θ, tree) -> logpdf(loop_law(θ), tree), loop_at,
         (
             Constant(
                 first(
                     tree for tree in (
-                            rand(Xoshiro(s), loop_law([3.0, 2.0, 0.4, 0.2]))
+                            rand(Xoshiro(s), loop_law(loop_at))
                             for s in 1:100
                         ) if length(tree.individuals) >= 5
                 )
@@ -1205,6 +1222,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             return sum(x -> logpdf(law, x) + cdf(law, x), obs) + mean(law)
         end,
         [2.0, 3.0, 0.4], (Constant(obs),)
+    )
+
+    # A vector of values that can be missing, a leaf's own and in a chain.
+    _push!(
+        "Vector with a missing value logpdf",
+        (θ, x) -> logpdf(
+            parallel(
+                :path => sequential(
+                    :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.5)
+                ), :c => Gamma(2.0, θ[1])
+            ), x
+        ),
+        [2.0, 1.5, 0.4],
+        (Constant(Union{Missing, Float64}[1.0, missing, 2.5]),)
     )
 
     # A step-keyed record: each value scores its own step, and a missing value
@@ -2281,6 +2312,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             x
         ),
         [2.0], (Constant(1.5),)
+    )
+
+    _push!(
+        "Delays with a trend by day logpdf", trending_delays, [0.5, 0.05, 3.0],
+        ()
     )
 
     # The kernels of `lower(tree, Expectation)`, weighted by lag so that a

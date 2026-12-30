@@ -1,3 +1,8 @@
+# `T` without `Missing`, found when the call is compiled. A call of
+# `nonmissingtype` itself can make Mooncake build a rule that stops Julia with
+# no error to catch.
+@generated _present_type(::Type{T}) where {T} = nonmissingtype(T)
+
 # The type of a record's log-likelihood, shared by the one_of nodes, the named
 # outputs and `branching`: the promoted number type of every parameter the law
 # holds (an AD number when it is being differentiated). The rows of a record
@@ -11,7 +16,7 @@ end
 Base.@assume_effects :foldable function _promoted_real(
         T::Type, depth::Int
     )
-    T = Missing <: T ? nonmissingtype(T) : T
+    T = _present_type(T)
     T <: Real && return T
     depth > 16 && return Union{}
     T <: AbstractArray && return _promoted_real(eltype(T), depth + 1)
