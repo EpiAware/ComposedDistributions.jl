@@ -40,6 +40,7 @@ end
 @testitem "branching: chances that add up to one by rounding" setup = [
     NamedGroups,
 ] begin
+    using ForwardDiff
     law(θ; icu_groups = given.icu, kw...) = branching(
         Bernoulli, (; ward, icu); start = :ward, groups = (
             ward = (icu = θ, home = 0.9 - θ, died = 0.1), icu = icu_groups,
@@ -50,6 +51,13 @@ end
     tree = rand(Xoshiro(1), law(over))
     @test logpdf(law(over), tree) ≈ logpdf(law(0.4), tree) atol = 1.0e-4
     @test all(θ -> isfinite(logpdf(law(θ), tree)), 0.399:1.0e-5:0.401)
+    kids = [
+        (tree.individuals[c.parent].group, c.group)
+            for c in tree.individuals[2:end]
+    ]
+    n(group) = count(==((:ward, group)), kids)
+    @test ForwardDiff.derivative(θ -> logpdf(law(θ), tree), over) ≈
+        n(:icu) / over - n(:home) / (0.9 - over)
     # Chances that do add up to more than one are still refused.
     @test_throws "add up to one or less; got 1.2" law(
         0.4; icu_groups = (ward = 0.9, died = 0.3)
