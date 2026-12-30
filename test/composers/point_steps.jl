@@ -121,3 +121,60 @@ end
     @test sum(ops.b.kernel) ≈ 1 - sum(wins) rtol = 1.0e-6
     @test score(b = 3.0, interval = 1.0) ≈ ops.b.kernel[4]
 end
+
+@testitem "a window that ends at an event a fixed step can reach" begin
+    using ComposedDistributions, Distributions
+
+    # `b` can be at 3, which is where `c` is too.
+    last_step, side = Exponential(2.0), Gamma(2.0, 1.0)
+    record = (a = 0.0, b_lower = 1.0, b_upper = 5.0, c = 3.0)
+    for (step, days) in ((Dirac(3.0), 3:3), (Poisson(3.0), 1:3))
+        tree = sequential(:a_b => step, :b_c => last_step)
+        score = log(sum(k -> pdf(step, k) * pdf(last_step, 3.0 - k), days))
+        @test logpdf(tree, record) ≈ score atol = 5.0e-6
+        # The same where the window starts at that time.
+        @test logpdf(tree, (; record..., b_lower = 3.0, b_upper = 4.0)) ≈
+            logpdf(step, 3) + logpdf(last_step, 0.0) atol = 5.0e-6
+        @test logpdf(
+            parallel(:p => tree, :a_d => side), (; record..., d = 1.0)
+        ) ≈ score + logpdf(side, 1.0) atol = 5.0e-6
+        split = sequential(
+            :a_b => step, :s => parallel(:c => last_step, :d => side)
+        )
+        @test logpdf(split, (; record..., d = 5.0)) ≈ log(
+            sum(days) do k
+                pdf(step, k) * pdf(last_step, 3.0 - k) * pdf(side, 5.0 - k)
+            end
+        ) atol = 5.0e-6
+    end
+end
+
+@testitem "a window on whole days is wider than the next delay allows" begin
+    using ComposedDistributions, Distributions
+
+    # Only a few of the days in the window leave the next delay a chance.
+    function check(step, delay, lo, hi, c; atol = 1.0e-6)
+        tree = sequential(:a_b => step, :b_c => delay)
+        record = (a = 0.0, b_lower = lo, b_upper = hi, c = c)
+        days = Int(lo):Int(hi - 1)
+        total = sum(k -> pdf(step, k) * pdf(delay, c - k), days)
+        @test logpdf(tree, record) ≈ log(total) atol = atol
+    end
+    for delay in (Gamma(100.0, 0.05), LogNormal(1.0, 0.1), Normal(4.0, 0.1))
+        check(Poisson(20.0), delay, 1.0, 40.0, 25.3)
+    end
+    # A day at either end of the range that the delay can take.
+    check(Poisson(3.0), Exponential(2.0), 1.0, 5.0, 3.0; atol = 5.0e-6)
+    check(
+        Poisson(3.0), truncated(Exponential(2.0); upper = 2.0), 0.0, 9.0, 5.0;
+        atol = 5.0e-6
+    )
+
+    # A window that stays open holds the day that the record was followed to.
+    open_until(a, D) = logpdf(
+        sequential(:a_b => Poisson(3.0)),
+        (a = a, b_lower = a + 1, b_upper = Inf, obs_time = D)
+    )
+    @test open_until(0.0, 3.0) ≈ log(sum(pdf.(Poisson(3.0), 1:3)))
+    @test open_until(10.0, 13.0) ≈ open_until(0.0, 3.0)
+end
