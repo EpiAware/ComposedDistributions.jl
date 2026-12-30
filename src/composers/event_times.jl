@@ -24,7 +24,7 @@
 function _record_valtype(rec::NamedTuple)
     return promote_type(Float64, map(_value_type, values(rec))...)
 end
-_value_type(x) = nonmissingtype(typeof(x))
+_value_type(x) = _present_type(typeof(x))
 function _value_type(x::NamedTuple)
     return promote_type(Float64, map(_value_type, values(x))...)
 end

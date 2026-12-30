@@ -510,7 +510,7 @@ function _resolved(
     foreach(_check_outcome_delay, names, given)
     delays = map(_as_leaf, given)
     return _with_share(
-        Val(names), delays, _share_in_order(Val(names), share), covariate
+        _share_kind(share), Val(names), delays, share, covariate
     )
 end
 _check_outcome_delay(name, d) = _is_leaf_value(d) || _throw_not_a_delay(name, d)
@@ -528,8 +528,18 @@ _check_outcome_delay(name, d) = _is_leaf_value(d) || _throw_not_a_delay(name, d)
     )
 end
 
+# What the shares are, from their types alone. Before Julia knows the names of
+# the outcomes it follows every kind that is left, and the code for a prior
+# makes it lose the type of a node that is built inside a `sum`.
+_share_kind(::Union{Distributions.Dirichlet, NoPrior}) = Val(:prior)
+@generated function _share_kind(::NamedTuple{K, S}) where {K, S}
+    holds(T) = any(P -> P <: T, fieldtypes(S))
+    return holds(Function) ? Val(:functions) :
+        holds(Distribution) ? Val(:split_prior) : Val(:numbers)
+end
+_share_kind(share) = Val(:none)
+
 # The share of each outcome in order, `nothing` for one that has none.
-_share_in_order(::Val, prior::Union{Distributions.Dirichlet, NoPrior}) = prior
 @generated function _share_in_order(
         ::Val{names}, share::NamedTuple{K}
     ) where {names, K}
@@ -537,8 +547,9 @@ _share_in_order(::Val, prior::Union{Distributions.Dirichlet, NoPrior}) = prior
     isempty(unknown) || return :(_throw_share_of($unknown, $names))
     return :(($((n in K ? :(share.$n) : nothing for n in names)...),))
 end
-_share_in_order(::Val{names}, ::Nothing) where {names} = _throw_no_share(names)
-_share_in_order(::Val{names}, share) where {names} = throw(
+_with_share(::Val{:none}, ::Val{names}, delays, ::Nothing, _) where {names} =
+    _throw_no_share(names)
+_with_share(::Val{:none}, ::Val{names}, delays, share, _) where {names} = throw(
     ArgumentError(
         "`share` gives the chance of each outcome by name, as in " *
             "`(; $(first(names)) = 0.3)`, or a `Dirichlet` for them all; got " *
@@ -564,7 +575,9 @@ end
     )
 end
 
-function _with_share(::Val{names}, delays, prior, covariate) where {names}
+function _with_share(
+        ::Val{:prior}, ::Val{names}, delays, prior, covariate
+    ) where {names}
     _validate_share_prior(prior, length(names))
     centre = _prior_centre(prior)
     share = ntuple(k -> centre[k], Val(length(names)))
@@ -578,20 +591,27 @@ _prior_centre(::NoPrior) = throw(
     )
 )
 function _with_share(
-        ::Val{names}, delays, share::Tuple, covariate
+        ::Val{:split_prior}, ::Val{names}, delays, share, covariate
     ) where {names}
-    # A share that is a function makes the node depend on a covariate.
-    if any(p -> p isa Function, share)
-        all(p -> p isa Union{Real, Nothing, Function}, share) ||
-            _throw_not_a_share(share)
-        return _covariate_resolve(names, covariate, delays, share)
-    end
-    any(p -> p isa Distribution, share) && return _with_share(
-        Val(names), delays, _split_prior(names, share), covariate
-    )
-    all(p -> p isa Union{Real, Nothing}, share) || _throw_not_a_share(share)
-    count(isnothing, share) <= 1 || _throw_no_share(names)
-    filled = _fill_share(share)
+    prior = _split_prior(names, _share_in_order(Val(names), share))
+    return _with_share(Val(:prior), Val(names), delays, prior, covariate)
+end
+# A share that is a function makes the node depend on a covariate.
+function _with_share(
+        ::Val{:functions}, ::Val{names}, delays, share, covariate
+    ) where {names}
+    shares = _share_in_order(Val(names), share)
+    all(p -> p isa Union{Real, Nothing, Function}, shares) ||
+        _throw_not_a_share(shares)
+    return _covariate_resolve(names, covariate, delays, shares)
+end
+function _with_share(
+        ::Val{:numbers}, ::Val{names}, delays, share, covariate
+    ) where {names}
+    shares = _share_in_order(Val(names), share)
+    all(p -> p isa Union{Real, Nothing}, shares) || _throw_not_a_share(shares)
+    count(isnothing, shares) <= 1 || _throw_no_share(names)
+    filled = _fill_share(shares)
     _validate_share_sum(filled)
     return Resolve{names}(delays, filled, nothing)
 end

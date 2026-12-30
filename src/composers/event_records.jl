@@ -1596,7 +1596,7 @@ function _shift_columns(E::Val, table::NamedTuple{K}) where {K}
     ]
     all(ismissing, origins) && return table
     times = _time_fields(E)
-    none = zero(nonmissingtype(eltype(origins)))
+    none = zero(_present_type(eltype(origins)))
     return NamedTuple{K}(
         map(K, values(table)) do k, column
             k in times || return column
@@ -1622,7 +1622,7 @@ end
         return :(NamedTuple{K}(($(shifted...),)))
     types = map(K, fieldtypes(T)) do k, F
         k in times && F !== Missing || return F
-        S = Base.promote_op(-, nonmissingtype(F), origin)
+        S = Base.promote_op(-, _present_type(F), origin)
         return Missing <: F ? Union{Missing, S} : S
     end
     return :(NamedTuple{K, $(Tuple{types...})}(($(shifted...),)))

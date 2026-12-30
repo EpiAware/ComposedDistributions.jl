@@ -56,6 +56,20 @@ import CensoredDistributions
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
 
+# A closed group with every number fitted that passes its keywords on, as a
+# user's model would. It is defined here rather than inside `scenarios`,
+# where the call to a local function with keywords was dynamic and Enzyme
+# refused it.
+_forwarded_closed_group(θ; kwargs...) = ComposedDistributions.closed_group(
+    Gamma(θ[1], θ[2]),
+    sequential(
+        :infectious => Gamma(θ[3], θ[4]), :recovered => Gamma(θ[5], θ[6]),
+        :waned => Gamma(θ[7], θ[8])
+    ), during(:infectious);
+    returns = true, groups = [θ[9] θ[10]; θ[11] θ[12]],
+    moves = [-θ[13] θ[14]; θ[13] -θ[14]], kwargs...
+)
+
 function _reference(f, θ, contexts)
     return DifferentiationInterface.gradient(
         f, AutoForwardDiff(), θ, contexts...
@@ -122,6 +136,21 @@ end
 
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
+
+# A tree for each day, by a trend in one delay and a scale in the other that
+# falls with the day. Both are a fitted number and a range of whole days, which
+# Base makes from fractions when the number is a simple one, such as 0.05.
+function trending_delays(θ)
+    centres = θ[1] .+ θ[2] .* (1:12)
+    spreads = (1:12) ./ θ[3]
+    return sum(1:12) do day
+        tree = sequential(
+            :onset_admit => LogNormal(centres[day], 0.5),
+            :admit_death => Gamma(2.0, spreads[day])
+        )
+        logpdf(tree, [2.5, 3.0])
+    end
+end
 
 @doc raw"""
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
@@ -433,7 +462,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (Constant(hidden_tree),)
     )
     # Groups by name: stays that go back to where they were, with fitted chances
-    # and delays.
+    # and delays. The chances from the ward add up to just over one here, by
+    # rounding.
+    loop_at = [3.0, 2.0, 0.399998, 0.2]
     loop_law(θ) = branching(
         Bernoulli, (ward = Gamma(2.0, θ[1]), icu = Gamma(3.0, θ[2]));
         groups = (
@@ -443,12 +474,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
     _push!(
         "Branching with groups by name logpdf",
-        (θ, tree) -> logpdf(loop_law(θ), tree), [3.0, 2.0, 0.4, 0.2],
+        (θ, tree) -> logpdf(loop_law(θ), tree), loop_at,
         (
             Constant(
                 first(
                     tree for tree in (
-                            rand(Xoshiro(s), loop_law([3.0, 2.0, 0.4, 0.2]))
+                            rand(Xoshiro(s), loop_law(loop_at))
                             for s in 1:100
                         ) if length(tree.individuals) >= 5
                 )
@@ -1057,17 +1088,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # A closed group in which every event is seen, scored by pairs: a contact
     # interval by time since infection, waning immunity, two groups that meet
-    # a little and moves, every number fitted.
+    # a little and moves, every number fitted: the contact law, each stay's
+    # law, every entry of the group matrix and both rates of moving.
     closed(θ) = ComposedDistributions.closed_group(
         Gamma(θ[1], θ[2]),
         sequential(
-            :infectious => Gamma(2.0, θ[3]), :recovered => Gamma(2.0, 1.5),
-            :waned => Gamma(2.0, θ[4])
+            :infectious => Gamma(θ[3], θ[4]),
+            :recovered => Gamma(θ[5], θ[6]),
+            :waned => Gamma(θ[7], θ[8])
         ), during(:infectious);
         returns = true,
-        groups = [1.0 θ[5]; 0.2 0.8], moves = [-θ[6] 0.1; θ[6] -0.1]
+        groups = [θ[9] θ[10]; θ[11] θ[12]],
+        moves = [-θ[13] θ[14]; θ[13] -θ[14]]
     )
-    closed_at = [2.0, 2.0, 1.0, 0.8, 0.3, 0.2]
+    closed_at = [
+        2.0, 2.0, 2.0, 1.0, 2.0, 1.5, 2.0, 0.8, 1.0, 0.3, 0.2, 0.8, 0.2, 0.1,
+    ]
     closed_start = [
         (state = i <= 2 ? :infectious : :susceptible, group = isodd(i) ? 1 : 2)
             for i in 1:8
@@ -1081,10 +1117,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (Constant(closed_history),)
     )
     # A fit with only some numbers unknown: the contact interval's scale and
-    # the rate of moving.
+    # the rate of moving out of the first group.
     _push!(
         "Closed group, some fixed, logpdf",
-        (θ, x) -> logpdf(closed([2.0, θ[1], 1.0, 0.8, 0.3, θ[2]]), x),
+        (θ, x) -> logpdf(
+            closed(
+                [
+                    2.0, θ[1], 2.0, 1.0, 2.0, 1.5, 2.0, 0.8, 1.0, 0.3, 0.2,
+                    0.8, θ[2], 0.1,
+                ]
+            ), x
+        ),
         [2.0, 0.2], (Constant(closed_history),)
     )
     # The same group with a factor on every pair rate by date, the factors
@@ -1108,11 +1151,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (m, x) -> logpdf(dated(m), x), dated_at, (Constant(dated_history),)
     )
     # The same group with two other ways out of susceptible, their laws
-    # fitted.
+    # fitted with the contact law and the infectious stay's.
     exiting(θ) = ComposedDistributions.closed_group(
-        Gamma(2.0, 2.0),
+        Gamma(θ[4], θ[5]),
         sequential(
-            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :infectious => Gamma(θ[6], 1.0), :recovered => Gamma(2.0, 1.5),
             :waned => Gamma(2.0, 0.8)
         ), during(:infectious);
         returns = true, groups = [1.0 0.3; 0.2 0.8],
@@ -1121,7 +1164,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             :vaccinated => Exponential(θ[1]), :left => Gamma(θ[2], θ[3]),
         )
     )
-    exiting_at = [8.0, 3.0, 2.0]
+    exiting_at = [8.0, 3.0, 2.0, 2.0, 2.0, 2.0]
     exiting_history = rand(
         Xoshiro(3), exiting(exiting_at); start = closed_start, obs_time = 12.0
     )
@@ -1129,6 +1172,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Closed group with exits logpdf",
         (θ, x) -> logpdf(exiting(θ), x), exiting_at,
         (Constant(exiting_history),)
+    )
+    # The same group with every number fitted and the exits a named tuple,
+    # passed on through another function's keywords as a user's model would.
+    named_exits(θ) = _forwarded_closed_group(
+        θ;
+        exits = (; vaccinated = Exponential(θ[15]), left = Gamma(θ[16], θ[17]))
+    )
+    named_at = [closed_at; 8.0; 3.0; 2.0]
+    named_history = rand(
+        Xoshiro(3), named_exits(named_at); start = closed_start, obs_time = 12.0
+    )
+    _push!(
+        "Closed group with exits by name, passed on, logpdf",
+        (θ, x) -> logpdf(named_exits(θ), x), named_at,
+        (Constant(named_history),)
     )
     # The same group with a factor on the pair rate by the type of the one
     # passing it on, the factors fitted.
@@ -1209,6 +1267,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             return sum(x -> logpdf(law, x) + cdf(law, x), obs) + mean(law)
         end,
         [2.0, 3.0, 0.4], (Constant(obs),)
+    )
+
+    # A vector of values that can be missing, a leaf's own and in a chain.
+    _push!(
+        "Vector with a missing value logpdf",
+        (θ, x) -> logpdf(
+            parallel(
+                :path => sequential(
+                    :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.5)
+                ), :c => Gamma(2.0, θ[1])
+            ), x
+        ),
+        [2.0, 1.5, 0.4],
+        (Constant(Union{Missing, Float64}[1.0, missing, 2.5]),)
     )
 
     # A step-keyed record: each value scores its own step, and a missing value
@@ -2323,6 +2395,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             x
         ),
         [2.0], (Constant(1.5),)
+    )
+
+    _push!(
+        "Delays with a trend by day logpdf", trending_delays, [0.5, 0.05, 3.0],
+        ()
     )
 
     # The kernels of `lower(tree, Expectation)`, weighted by lag so that a
