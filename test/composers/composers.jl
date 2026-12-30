@@ -1794,3 +1794,22 @@ end
     @test_throws UndefVarError _try_or(() -> not_defined_anywhere, 1.0)
     @test_throws BoundsError _try_or(() -> [1.0][2], 1.0)
 end
+
+@testitem "a vector with missing values scores what was seen" begin
+    using ComposedDistributions, Distributions
+    using ComposedDistributions: _present_type
+
+    tree = parallel(
+        :path => sequential(:a => Gamma(2.0, 1.0), :b => Gamma(3.0, 1.0)),
+        :c => LogNormal(0.4, 0.5)
+    )
+    M = Union{Missing, Float64}
+    @test (@inferred logpdf(tree, M[1.0, missing, 2.5])) ≈
+        logpdf(Gamma(2.0, 1.0), 1.0) + logpdf(LogNormal(0.4, 0.5), 2.5)
+    @test logpdf(tree, M[missing, missing, missing]) === 0.0
+    @test logpdf(tree, M[1.0, 2.0, 2.5]) ≈ logpdf(tree, [1.0, 2.0, 2.5])
+
+    for T in (Missing, Float64, M, Union{Missing, Int, Float64}, Real, Any)
+        @test (@inferred _present_type(T)) == nonmissingtype(T)
+    end
+end
