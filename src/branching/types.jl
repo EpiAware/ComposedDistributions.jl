@@ -377,7 +377,7 @@ _as_law_of_mean(::Type{T}) where {T} = R -> T(R)
 function _as_law_of_mean(::Type{T}) where {T <: Bernoulli}
     return function (R)
         total = _break_value(R)
-        total <= 1 || total ≈ 1 || throw(
+        total <= 1 + 1.0e-8 || throw(
             ArgumentError(
                 "a `Bernoulli` parent has one child at most, so the chances " *
                     "of its groups add up to one or less; got $total"

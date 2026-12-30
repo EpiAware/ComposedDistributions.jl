@@ -58,7 +58,11 @@ end
     n(group) = count(==((:ward, group)), kids)
     @test ForwardDiff.derivative(θ -> logpdf(law(θ), tree), over) ≈
         n(:icu) / over - n(:home) / (0.9 - over)
-    # Chances that do add up to more than one are still refused.
+    # Up to 1e-8 over one is rounding, and more than that is refused.
+    just_over(x) = law(0.4; icu_groups = (ward = 0.9 + x, died = 0.1))
+    @test logpdf(just_over(1.0e-9), tree) ≈ logpdf(law(0.4), tree)
+    @test_throws "add up to one or less" just_over(1.0e-7)
+    @test_throws "add up to one or less" just_over(0.05)
     @test_throws "add up to one or less; got 1.2" law(
         0.4; icu_groups = (ward = 0.9, died = 0.3)
     )
