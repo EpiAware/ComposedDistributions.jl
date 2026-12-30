@@ -439,7 +439,7 @@ end
 Base.@assume_effects :foldable function _open_float_fields(::Type{R}) where {R}
     R <: NamedTuple && isconcretetype(R) || return false
     return any(fieldtypes(R)) do F
-        F isa Union && F !== Missing && _present_type(F) <: AbstractFloat ||
+        F isa Union && F <: Union{Missing, AbstractFloat} ||
             F <: NamedTuple && _open_float_fields(F)
     end
 end

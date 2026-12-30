@@ -1,8 +1,7 @@
-# `T` without `Missing`. Use this and not `nonmissingtype`, which can make
-# Mooncake build a rule that stops Julia with no error to catch.
-_present_type(::Type{Missing}) = Union{}
-_present_type(::Type{Union{Missing, T}}) where {T} = T
-_present_type(::Type{T}) where {T} = T
+# `T` without `Missing`, found when the call is compiled. A call of
+# `nonmissingtype` itself can make Mooncake build a rule that stops Julia with
+# no error to catch.
+@generated _present_type(::Type{T}) where {T} = nonmissingtype(T)
 
 # The type of a record's log-likelihood, shared by the one_of nodes, the named
 # outputs and `branching`: the promoted number type of every parameter the law
