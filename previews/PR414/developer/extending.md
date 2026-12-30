@@ -371,7 +371,7 @@ The uncertain leg is now a concrete `Gamma` with shape 4.
 
 ## The one_of-outcome family: `AbstractOneOf`
 
-The two one_of-outcome nodes share the supertype `AbstractOneOf`: [`Resolve`](/lib/internals#ComposedDistributions.Resolve) (the fixed-probability mixture, cause and timing independent) and [`Compete`](/lib/internals#ComposedDistributions.Compete) (racing hazards, with the winning probability derived from the hazards). `AbstractOneOf` subtypes `AbstractComposedDistribution{Univariate, Continuous}`, so the one_of family is the univariate arm of the composer hierarchy. Both are univariate marginals, so each occupies a single flat slot and satisfies the node contract through the univariate-leaf base case, and is not subject to the "what this does not yet cover" gap above.
+The two one_of-outcome nodes share the supertype `AbstractOneOf`: [`Resolve`](/lib/internals#ComposedDistributions.Resolve) (the fixed-probability mixture, cause and timing independent) and [`Compete`](/lib/internals#ComposedDistributions.Compete) (racing hazards, with the winning probability derived from the hazards). `AbstractOneOf` subtypes `AbstractComposedDistribution{Univariate, Continuous}`, so the one_of family is the univariate arm of the composer hierarchy. Both are univariate marginals, so each occupies a single flat slot and satisfies the node contract through the univariate-leaf base case.
 
 A valid member subtypes `AbstractOneOf`, stores its outcome `names`, and implements the standard univariate interface (`logpdf`, `rand`, and the moments it can compute) so the marginal is a proper distribution.
 

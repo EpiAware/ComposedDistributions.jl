@@ -51,12 +51,20 @@ composed table (8 rows)
 ## `@events`
 
 
-Declare an event-tree topology as a readable operator diagram.
+Build an event tree from a diagram of its events and their delays.
 
-`@events` lowers an operator diagram of event names to an [`EventSkeleton`](@ref)
-carrying structure only, no distributions. Fill the holes later with
-[`fill_events`](@ref)`(skeleton; name = dist, ...)` to build the concrete
-composed tree, so one delay topology is reused across pathogens or settings.
+A diagram joins the names of the events.
+Each line `name ~ delay` below it gives the delay of the step to that event, and
+`@events` returns the tree.
+With no such lines it returns an [`EventSkeleton`](@ref), a diagram to fill with
+[`fill_events`](@ref)`(skeleton; name = delay, ...)`, so one diagram serves
+several diseases or settings.
+
+A delay is anything [`fill_events`](@ref) takes: a distribution, a plain number,
+a `(delay, probability)` pair, [`no_event`](@ref)`()` or another tree.
+Inside it, `name ~ prior` marks an unknown parameter, as in
+[`@uncertain`](@ref).
+Every event needs a delay, or none has one.
 
 The operators (parentheses group for precedence):
 
@@ -75,27 +83,43 @@ e.g. `death | discharge` names its enclosing step `death_or_discharge`); a fill
 names only the branch holes, never the group.
 
 # Arguments
-- `body`: the event diagram, either a bare expression or a `begin ... end` block
-  holding exactly one diagram expression.
+- `body`: a diagram, or a `begin ... end` block with one diagram and the delays.
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
+
+@events begin
+    onset → admission → (death | discharge)
+    onset ~ Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
+    admission ~ LogNormal(0.5, 0.4)
+    death ~ (Gamma(1.5, 1.0), 0.3)
+    discharge ~ Gamma(2.0, 1.5)
+end
+
+# output
+
+Sequential (3 steps)
+├─ onset: Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
+├─ admission: LogNormal(0.5, 0.4)
+└─ death_or_discharge: Resolve (2 outcomes)
+   ├─ death (p = 0.3): Gamma(1.5, 1.0)
+   └─ discharge (p = 0.7): Gamma(2.0, 1.5)
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
 using ComposedDistributions: fill_events
 
-skeleton = @events begin
-    onset → admission → (death | discharge)
-end
-tree = fill_events(skeleton;
-    onset = Gamma(2.0, 1.0),
-    admission = LogNormal(0.5, 0.4),
-    death = (Gamma(1.5, 1.0), 0.3),
-    discharge = Gamma(2.0, 1.5))
+skeleton = @events onset → admission
+tree = fill_events(
+    skeleton; onset = Gamma(2.0, 1.0), admission = LogNormal(0.5, 0.4)
+)
 event_names(tree)
 
 # output
 
-(:origin, :onset, :admission, :death, :discharge)
+(:origin, :onset, :admission)
 ```
 
 # See also
@@ -107,55 +131,49 @@ event_names(tree)
 ## `@uncertain`
 
 
-Read distribution-valued constructor arguments as parameter priors.
+Mark the unknown parameters of a distribution, each with its prior.
 
-`@uncertain expr` rewrites `expr` so that a distribution literal passed as a
-positional argument to a distribution constructor becomes that parameter's
-prior, the natural spelling of the positional [`uncertain`](@ref) family form.
-It walks the whole expression, so it composes with [`compose`](@ref), the
-composer verbs and the ModifiedDistributions wrappers.
+`name ~ prior` among the arguments of a call says that the parameter `name` is
+unknown and has that prior.
+Everything else in the expression is left as it is, so it can be one
+distribution or a whole tree.
 
-Each call `D(pos_args...)` whose head `D` is a distribution type (a bare name
-beginning with an uppercase letter) and at least one of whose positional
-arguments is itself such a distribution literal is rewritten to
-`uncertain(D, pos_args...)`. The runtime then sorts each positional argument: a
-`UnivariateDistribution` marks that parameter uncertain (a prior), a `Real`
-fixes it. So `@uncertain LogNormal(Normal(0.0, 1.0), 0.5)` is
-`uncertain(LogNormal, Normal(0.0, 1.0), 0.5)` (`mu` uncertain, `sigma` fixed at
-`0.5`). A constructor with only literal arguments (`LogNormal(0.5, 0.4)`) has no
-distribution-valued argument and is left unchanged, and lowercase-headed calls
-(`compose`, `affine`, ...) are not themselves rewritten, though their arguments
-still are, so a modifier wraps the rewritten uncertain leaf.
+- The other arguments are fixed. Each is given by name, or in the order of the
+  parameters that are not named.
+- It works for any distribution, for a name such as `Distributions.Gamma`, and
+  for a function that builds a leaf, such as the modifiers of
+  ModifiedDistributions, by the names [`composed_to_table`](@ref) gives.
+- A prior can have unknown parameters itself.
 
-A keyword-carrying constructor call and a qualified head (`Base.Gamma`) are left
-unrewritten; reach those through the explicit [`uncertain`](@ref) constructor.
+`f(name ~ prior, other)` is [`uncertain`](@ref)`(f, :name => prior, other)`,
+which does the same for names that are not known until the code runs.
 
 # Arguments
-- `expr`: an expression building a (possibly composed) distribution, with a
-  distribution literal in a parameter slot standing for that parameter's prior.
+- `expr`: an expression that builds a distribution or a tree.
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
 
-# `alpha` uncertain, `theta` fixed at 1.0.
-@uncertain Gamma(Normal(0.7, 0.2), 1.0)
+# `alpha` is unknown, `theta` is fixed.
+@uncertain Gamma(alpha ~ Normal(0.7, 0.2), theta = 1.0)
 
-# A whole tree: only the Gamma leaf's alpha is made uncertain.
-@uncertain compose((
-    onset = Gamma(LogNormal(log(2.0), 0.2), 1.0),
-    admit = LogNormal(0.5, 0.4)))
+# One leaf of a tree.
+@uncertain sequential(
+    :onset => Gamma(alpha ~ LogNormal(0.7, 0.2), 1.0),
+    :admit => LogNormal(0.5, 0.4)
+)
 
 # output
 
-Parallel (2 branches)
-├─ onset: uncertain(Gamma(1.0, 1.0); alpha = LogNormal(0.6931471805599453, 0.2))
+Sequential (2 steps)
+├─ onset: Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
 └─ admit: LogNormal(0.5, 0.4)
 ```
 
 # See also
-- [`uncertain`](@ref): the constructor this expands to.
-- [`Uncertain`](@ref): the leaf type it builds.
+- [`uncertain`](@ref): the function this expands to.
+- [`@events`](@ref): the same `~` inside a diagram of a tree.
 
 ## `AbstractComposedDistribution`
 
@@ -304,6 +322,31 @@ centred-pooled row's prior to `nothing`.
 See also: [`centred_pool_rows`](@ref), [`pool_centred_logprior`](@ref),
 [`pool`](@ref)
 
+## `ClosedGroup`
+
+
+    ClosedGroup{P, C, G, D, X, B}
+
+A distribution over the histories of a closed group in which every event is
+seen, built with
+[`closed_group`](@ref ComposedDistributions.closed_group).
+
+# Fields
+- `pair`: the contact interval, from when a person starts passing it on to
+  when they would catch another.
+- `course`: the timed stays of a person's course, as a `sequential` tree.
+- `passing`: which stay of the course passes it on, counted from the stay
+  that starts when a person is caught.
+- `returns`: whether the last stay ends with the person susceptible again.
+- `groups`: the factor on the pair rate to a person in group `i` from one in
+  group `j`.
+- `moves`: the rate of moving to group `i` from group `j`.
+- `by_date`: the factor on every pair rate by date, or `nothing`.
+- `exits`: the other ways out of susceptible, each a law of the time since
+  a person became susceptible, by the name of its event.
+- `by_type`: the factor on the pair rate from a person of each type, or
+  `nothing`.
+
 ## `FromEvent`
 
 
@@ -324,19 +367,48 @@ It is built with [`from_event`](@ref); see there for what is supported.
 
 See also: [`from_event`](@ref)
 
+## `GroupHistory`
+
+
+    GroupHistory
+
+The variate form of a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup)
+distribution: the history of one group, drawn and scored as
+`(; start, events, obs_time)`.
+
 ## `GroupedBranching`
 
 
-    GroupedBranching{L, K, P}
+    GroupedBranching{L, K, P, S}
 
 A [`Branching`](@ref) whose individuals are in groups, built with
 [`branching`](@ref) and its `groups` keyword.
 
 # Fields
 - `laws`: the law of an individual of each group.
-- `groups`: the expected number of potential children in each group (rows) of
-  one individual of each group (columns).
+- `groups`: how the potential children of one individual of each group (columns)
+  are spread over the groups (rows), as expected numbers or as shares.
 - `start`: the chance that an ancestor is in each group.
+- `sizes`: how many can be born into each group, or `nothing` for no limit.
+- `alike`: whether the course, and the child, is one law for every group.
+- `names`: the names of the groups in order, or empty for groups by number.
+
+# See also
+- [`branching`](@ref): the constructor.
+
+## `MovingBranching`
+
+
+    MovingBranching{B, F, Q}
+
+A [`GroupedBranching`](@ref) whose individuals move between the groups, built
+with [`branching`](@ref) and its `groups` and `moves` keywords.
+
+# Fields
+- `groups`: the law of the individuals, by the group they are born in.
+- `offspring`: the function that gives the offspring law from its mean, or the
+  law itself.
+- `moves`: the rates of moving to each group (rows) from each (columns).
 
 # See also
 - [`branching`](@ref): the constructor.
@@ -395,8 +467,8 @@ of its own.
 - `groups`: a tuple with a member for each concrete type of record. Its `rows`
   are the distinct records and `counts` how often each occurs. `windows` and
   `selected` hold what the records share, or `nothing`.
-- `days`: the records of dates known to a day that are scored together, or
-  `nothing`. They are not in `groups`.
+- `days`: the records of dates known to a day, or to a range of them, that are
+  scored together, or `nothing`. They are not in `groups`.
 
 See also: [`group_records`](@ref)
 
@@ -494,8 +566,14 @@ true
 
     branching(offspring, course, child; seeds = nothing)
     branching(offspring, child; seeds = nothing)
-    branching(offspring, course, child; groups, start = 1, seeds = nothing)
-    branching(offspring, child; groups, start = 1, seeds = nothing)
+    branching(
+        offspring, course, child;
+        groups, start = 1, moves = nothing, sizes = nothing, seeds = nothing
+    )
+    branching(
+        offspring, child;
+        groups, start = 1, moves = nothing, sizes = nothing, seeds = nothing
+    )
 
 Build a [`Branching`](@ref) distribution over branching trees.
 
@@ -512,6 +590,8 @@ Each potential child is resolved by the `child` tree, measured from its
 parent's birth: its `:birth` outcome starts a new individual at that time, and
 any other outcome blocks it.
 A plain distribution as `child` is a child that is always born.
+With [`during`](@ref) as `child`, children are born at a constant rate while
+their parent is in one step of its course.
 Each individual's own course is one draw of the `course` tree, measured from
 its birth; the two-argument form has no course.
 
@@ -543,18 +623,80 @@ A draw with a gap law needs a budget (`max_time`, `max_individuals` or
 `max_generations`), since arrivals do not stop on their own.
 
 With `groups`, each individual is in a group, such as an age band or a place.
-`groups[i, j]` is the expected number of potential children in group `i` of one
-individual in group `j`, as for the `coupling` of a ComposableRecurrences
-`Recurrence`, so column `j` adds up to the mean number for group `j`.
-`offspring` is then a function that gives the offspring law from that mean, such
-as `Poisson` or `R -> NegativeBinomial(k, k / (k + R))`, and each potential
-child's group is drawn from the shares of its parent's column.
-A [`varying`](@ref) leaf reads the group's number through the covariate `group`:
-the individual's own in its `course`, and the parent's in `child`.
+`groups[i, j]` is for the potential children in group `i` of one individual in
+group `j`, as for the `coupling` of a ComposableRecurrences `Recurrence`.
+Each potential child's group is drawn from the shares of its parent's column.
+`offspring`, `course` and `child` are each one law for every group, or a vector
+with a law for each: `offspring[j]` and `child[j]` are for a parent in group
+`j`, and `course[j]` for an individual in it.
+How many children a parent has comes from one of two places:
+
+- `offspring` is a function of the mean, such as `Poisson` or
+  `R -> NegativeBinomial(k, k / (k + R))`: column `j` of `groups` holds expected
+  numbers, and adds up to the mean for group `j`.
+- `offspring` is a distribution, or a vector of them: it has its own mean, and
+  each column of `groups` adds up to 1, or to that mean.
+
+Groups can have names, with
+`groups = (ward = (icu = 0.2, home = 0.8), icu = (ward = 1.0,))` for what each
+gives to others; one not said is zero.
+Laws for each group are then by name, as in `(ward = ..., icu = ...)`, and so
+are `start`, `moves` (rates of leaving, `(ward = (icu = 0.1,),)`) and `sizes`.
+A group that is only ever given to, such as `home`, has no children and needs
+no law for them.
+The groups of a drawn tree, and of a tree to score, are then names.
+
+The offspring laws can be of different families.
+Give them as a tuple when their parameters are fitted, so that the type of the
+result is known.
+A `course` or a `child` has the same shape and families in every group.
 Every individual of a drawn tree has a `group`, and `logpdf` averages over each
 one that is `missing`.
 The average over a parent's event not seen by `obs_time` is not available with
 groups.
+
+With `moves` as well, individuals move between the groups at constant rates:
+`moves[i, j]` is the rate of moving to group `i` from group `j`, and each column
+adds up to zero, as `move_rates` of ComposableStructure gives.
+A child's group comes from the column of the group its parent is in at that
+birth.
+A parent's mean number of potential children is the mean of the column totals
+over where it goes, weighted by the density of the delay to a birth, and the
+times of births are weighted in the same way.
+The `group` of an individual is the one it is born in, and is the one that
+`child` is for.
+Each step of a `course` has the law of the group the individual is in when that
+step starts.
+`offspring` is one law, or one function of the mean, for every group.
+Every individual of a drawn tree has `moves`, a vector of the `time` from its
+birth and the `group` of each, and `logpdf` scores them.
+
+What an individual does after `obs_time` then matters when the columns of
+`groups` have different totals, so `logpdf` takes a tree with one of:
+
+- columns of `groups` with the same total;
+- births alone (`observed = :births`), with a `Poisson` offspring law;
+- `moves_until`, the time that the moves in the record go up to, after which an
+  individual stays where it is. A tree drawn with no end of follow-up has it.
+
+Any other is an error, as are moves or groups that are `missing`.
+
+With `sizes`, only so many can ever be born into each group, as when a case can
+be infected once.
+A potential child of group `i` is born with the chance `left / sizes[i]`, where
+`left` is how many of the `sizes[i]` have not been born, and is not seen
+otherwise.
+An ancestor counts towards the size of its group.
+`sizes[i]` is how many can be infected, and row `i` of `groups` is for a group
+where all of them still can be.
+With 30 of a group's 300 immune at the start, `sizes[i]` is 270, and row `i` is
+0.9 times what it is with no immunity, as one contact in ten is with someone
+immune.
+A tree of such a law is a record of births alone (`observed = :births`), with
+every group known.
+`sizes` does not go with `moves`, nor with a forecast from `given`.
+`lower` draws from a pool of each size, which is what a large group does on
+average; the ancestors passed as `add` are drawn from it too.
 
 The composer is the tree law only.
 Right-censoring at an observation time is the tree record's `obs_time`, and
@@ -566,12 +708,20 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
 - `course`: a composed tree, or a plain distribution, for an individual's
   course.
 - `child`: a [`compete`](@ref) or [`resolve`](@ref) node with a `:birth`
-  outcome, or a plain distribution of the time from the parent's birth.
+  outcome, a plain distribution of the time from the parent's birth, or
+  [`during`](@ref) a step of the parent's course.
+  With `groups`, each of these three can be a vector with one for each group,
+  or a named tuple when the groups have names.
 - `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
   gap between ancestor arrivals.
-- `groups`: a square matrix of the expected potential children in each group
-  (rows) of one individual of each group (columns).
-- `start`: the group of an ancestor, or the chance of each group.
+- `groups`: a square matrix of how the potential children of one individual of
+  each group (columns) are spread over the groups (rows), or the same by name.
+- `start`: with `groups`, the group of an ancestor (default 1), or the chance of
+  each group.
+- `moves`: with `groups`, a square matrix of the rates of moving to each group
+  (rows) from each (columns), or `nothing` when nobody moves.
+- `sizes`: with `groups`, a vector of how many can ever be born into each, or
+  `nothing` for no limit.
 
 # Examples
 ```jldoctest
@@ -591,10 +741,9 @@ Children and adults, whose delays differ:
 ```jldoctest
 using ComposedDistributions, Distributions, Random
 
-scale = [1.5, 2.0]
 outbreak = branching(
-    Poisson, varying(g -> Gamma(2.0, scale[g]); covariate = :group),
-    Gamma(2.0, 2.5); groups = [1.0 0.3; 0.4 0.7], start = 1
+    Poisson, [Gamma(2.0, 1.5), Gamma(2.0, 2.0)], Gamma(2.0, 2.5);
+    groups = [1.0 0.3; 0.4 0.7], start = 1
 )
 tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 (tree.individuals[1].group, isfinite(logpdf(outbreak, tree)))
@@ -604,10 +753,56 @@ tree = rand(Xoshiro(1), outbreak; max_time = 15.0)
 (1, true)
 ```
 
+A patient who goes between a ward and an intensive care unit until they leave,
+with a delay from each place.
+Each stay is an individual with one child, the next stay:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+stays = branching(
+    Bernoulli, (ward = Gamma(2.0, 3.0), icu = Gamma(3.0, 2.0));
+    groups = (
+        ward = (icu = 0.2, home = 0.7, died = 0.1),
+        icu = (ward = 0.9, died = 0.1),
+    ), start = :ward
+)
+patient = rand(Xoshiro(6), stays)
+[stay.group for stay in patient.individuals]
+
+# output
+
+6-element Vector{Symbol}:
+ :ward
+ :icu
+ :ward
+ :icu
+ :ward
+ :home
+```
+
+A household of four, each infected at most once:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+contacts = [i == j ? 0.0 : 0.5 for i in 1:4, j in 1:4]
+household = branching(
+    Poisson, Gamma(2.0, 1.5); groups = contacts, sizes = ones(4)
+)
+tree = rand(Xoshiro(1), household)
+(length(tree.individuals) <= 4, isfinite(logpdf(household, tree)))
+
+# output
+
+(true, true)
+```
+
 # See also
 - [`Branching`](@ref): the distribution type.
-- [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching): the type
-  with `groups`.
+- [`GroupedBranching`](@ref ComposedDistributions.GroupedBranching) and
+  [`MovingBranching`](@ref ComposedDistributions.MovingBranching): the types
+  with `groups` and with `moves`.
 - [`open_individuals`](@ref ComposedDistributions.open_individuals):
   individuals whose children are not fully seen.
 
@@ -864,6 +1059,212 @@ logpdf(d, 3.0; kind = :index)
 # See also
 - [`Choose`](@ref): the disjunction type
 
+## `closed_group`
+
+
+    closed_group(pair, course, stay; returns = false, groups = nothing,
+        moves = nothing, by_date = nothing, exits = (), by_type = nothing)
+
+Build a [`ClosedGroup`](@ref ComposedDistributions.ClosedGroup) distribution
+over the histories of a closed group seen from time 0 to its `obs_time`, in
+which every event is seen.
+
+Each person is caught, then goes through the timed stays of `course`.
+`course` is a `sequential` tree of delays, and its names are the events that
+end each stay, as everywhere in ComposedDistributions.
+In
+
+```julia
+sequential(
+    :infectious => Gamma(3.0, 1.0), :recovered => Gamma(2.0, 2.0),
+    :waned => Gamma(5.0, 4.0)
+)
+```
+
+a person caught at time 0 has a latent stay of `Gamma(3.0, 1.0)` that ends
+when they become `:infectious`, an infectious stay of `Gamma(2.0, 2.0)` that
+ends when they have `:recovered`, and an immune stay of `Gamma(5.0, 4.0)`
+that ends when their immunity has `:waned`.
+With `returns = true` the last stay ends with the person susceptible again,
+so they can be caught again; with `returns = false`, the default, the course
+happens once and the person stays as they are after its last event.
+`stay` is the stay that passes it on, given as a [`during`](@ref) child, here
+`during(:infectious)` for the infectious stay.
+Being caught is the event `:birth`, as in the records of
+[`branching`](@ref), so `during(:birth)` is the stay that starts when a person
+is caught.
+`during` says only when a person passes it on, and the stay is one stay of
+the course.
+
+`pair` is the contact interval of Kenah et al. (2008): the time from when
+person `j` starts passing it on to when `j` would catch person `i`.
+Its hazard is the rate per unit of time, such as per day, at which `j`
+catches `i`.
+With [`branching`](@ref), `during` takes a `Poisson` offspring law whose mean
+is for a person whose stay is of average length; here there is no offspring
+law and nothing is spread over an average stay.
+It is counted only while `i` can be caught and `j` is passing it on, so nobody
+is charged for contact while they cannot be caught, and its clock runs from
+when `j` started passing it on, whatever happens to `i`.
+
+With `groups`, each person is in a group, such as a place.
+`groups[i, j]` multiplies the rate at which a person in group `j` catches one
+in group `i`; the identity matrix is contact only within a group.
+With `moves` as well, people move between groups at constant rates:
+`moves[i, j]` is the rate of moving to group `i` from group `j`, and each
+column adds up to zero, as for [`branching`](@ref).
+A move does not restart a stay.
+
+With `by_date = (; breaks, multipliers)`, every pair rate is multiplied by a
+factor that changes with the date, such as for a lockdown or a school
+holiday, as in `piecewise_effect` of ModifiedDistributions.
+The factor is `multipliers[1]` before `breaks[1]`, `multipliers[k + 1]` from
+`breaks[k]`, and the last one after the last break, so there is one more
+multiplier than break.
+Dates are on the same clock as the history, from time 0, while the contact
+interval runs from when each person started passing it on:
+
+```julia
+closed_group(
+    Gamma(2.0, 2.0), course, during(:infectious);
+    by_date = (breaks = [20.0, 50.0], multipliers = [1.0, 0.3, 0.8])
+)
+```
+
+is contact as usual up to day 20, at 0.3 of that from day 20 to day 50, and
+at 0.8 of it after.
+
+`exits` says how else a person stops being susceptible, and leaving that way
+is final.
+Each exit is an `event => law` pair, with `law` the time from when the person
+became susceptible to when they would leave that way: from time 0 for someone
+susceptible at the start, and from when their immunity wanes with
+`returns = true`.
+The exits compete with being caught and with each other.
+A person who leaves has that event, is not caught again and does not start
+the course, so
+
+```julia
+closed_group(
+    Gamma(2.0, 2.0), course, during(:infectious);
+    exits = (:vaccinated => Exponential(60.0),)
+)
+```
+
+is a group in which susceptible people are vaccinated after a mean of 60
+days, and a vaccinated person can no longer be caught.
+An exit takes no factor by date or group.
+
+`by_type` says how much more some people pass it on than others, for a
+reason that is seen.
+Each person has a type, a whole number from 1 given as `type` in their row
+of `start`, which does not change.
+With `by_type = (; passes_on)`, `passes_on[k]` multiplies the pair rate from
+a person of type `k`, along with the factors by group and date, so
+
+```julia
+closed_group(
+    Gamma(2.0, 2.0), course, during(:infectious);
+    by_type = (; passes_on = [1.0, 4.0])
+)
+```
+
+is a group in which people of type 2 pass it on at four times the rate of
+people of type 1.
+The type of each person is seen: a type that is not seen would mix over the
+types each person could have, and the log of the summed hazards at each
+catch would tie people together, so the score would no longer go pair by
+pair.
+
+A history is `(; start, events, obs_time)`:
+
+- `start`: for each person, `(; state, group)` at time 0, and their `type`
+  with `by_type`. `state` is `:susceptible`, `:birth`, an event of the course
+  or an exit, the last one they had; a stay that is under way at time 0 is
+  taken to start then.
+- `events`: rows `(; time, id, event, group)`: the person `id`, numbered as
+  the rows of `start`, has `event` at `time`. `event` is `:birth`, an event of
+  the course, an exit or `:moved`, and `group` is the person's group after
+  it.
+- `obs_time`: the end of follow-up. A stay not seen to end by then counts up
+  to it.
+
+Times are continuous: someone is caught only by a person who started passing
+it on strictly before.
+Records in whole days have ties, such as someone caught on the day their only
+source became infectious, and a tie of that kind is an error.
+Place each event within its day so that their order is right, for example a
+catch half a day after the start of the stay that passed it on, and the score
+treats those as exact times.
+
+`rand(rng, d; start, obs_time)` draws one.
+
+The score is exact when everyone mixes as `groups` says. It is not a good
+model when some people pass it on far more than others for reasons it does
+not include; `by_type` includes a reason that is seen, but not one that is
+not. Events that are not seen, and people caught from outside the
+group, are errors.
+
+# Arguments
+- `pair`: the contact interval, a univariate distribution.
+- `course`: the timed stays of a person's course, a `sequential` tree of
+  delays.
+- `stay`: the stay that passes it on, `during(from)` with `from` the event
+  that starts it or `:birth`.
+
+# Keyword Arguments
+- `returns`: whether the last stay ends with the person susceptible again.
+- `groups`: the factor on the pair rate to a person in group `i` from one in
+  group `j`, or `nothing` for one group.
+- `moves`: the rate of moving to group `i` from group `j`, or `nothing` when
+  nobody moves.
+- `by_date`: `(; breaks, multipliers)`, the factor on every pair rate by
+  date, or `nothing` for none.
+- `exits`: the other ways out of susceptible, `event => law` pairs, or `()`
+  for none.
+- `by_type`: `(; passes_on)`, the factor on the pair rate from a person of
+  each type, or `nothing` for none.
+
+# Examples
+
+```jldoctest
+julia> using Distributions, Random
+
+julia> course = sequential(
+           :infectious => Gamma(3.0, 1.0), :recovered => Gamma(2.0, 2.0),
+           :waned => Gamma(5.0, 4.0)
+       );
+
+julia> d = ComposedDistributions.closed_group(
+           Exponential(2.0), course, during(:infectious); returns = true
+       );
+
+julia> start = [(state = i == 1 ? :infectious : :susceptible, group = 1)
+           for i in 1:4];
+
+julia> x = rand(Xoshiro(1), d; start, obs_time = 10.0);
+
+julia> [(round(e.time; digits = 2), e.id, e.event) for e in x.events[1:3]]
+3-element Vector{Tuple{Float64, Int64, Symbol}}:
+ (2.65, 2, :birth)
+ (3.15, 1, :recovered)
+ (5.77, 2, :infectious)
+
+julia> round(logpdf(d, x); digits = 3)
+-14.828
+```
+
+Person 2 is caught at 2.65 by person 1, who then recovers, and becomes
+infectious at 5.77.
+
+# References
+Kenah E, Lipsitch M, Robins JM (2008). Generation interval contraction and
+epidemic data analysis. Mathematical Biosciences 213(1):71-79.
+
+# See also
+- [`branching`](@ref): the same contact interval with an open group, as a
+  branching process.
+
 ## `cluster_share`
 
 
@@ -907,18 +1308,19 @@ cluster_share((; individuals); size = 1)
 ## `compete`
 
 
-Build a racing-hazard [`Compete`](@ref) node from bare `name => delay`
-outcomes: the cause-specific delays race, the first wins, and the winning
-probability of each cause is *derived* from the hazards (cause coupled to timing).
+Build a [`Compete`](@ref) node, in which the first outcome to happen wins.
 
-Each outcome is `name => delay` (a bare delay, no branch probability). At least
-two outcomes are required. To give an explicit fixed probability per outcome (a
-mixture where cause is independent of timing) use [`resolve`](@ref) instead.
+Each outcome is a name and a delay.
+The chance of each outcome follows from the delays, and so does the time to it.
+To give the chances instead use [`resolve`](@ref).
+
+An outcome can be a chain of delays, such as a move to intensive care and then the stay there: the first steps race, the winner decides which chain is entered, and the rest of that chain follows.
+For a race between whole chains, give the total time of each as one delay, as in `compete(:home => home, :out => convolved(icu, out))`.
 
 # Arguments
-- `outcomes`: two or more bare `name => delay` pairs, each giving the outcome
-  name (a `Symbol`) and its cause-specific delay distribution (no branch
-  probability). A single named tuple `(name = delay, …)` is the equivalent
+- `outcomes`: two or more `name => delay` pairs, each giving the outcome
+  name (a `Symbol`) and the delay to it if nothing else happened first.
+  A single named tuple `(name = delay, …)` is the equivalent
   positional spelling for hand-written outcomes; use Pairs for data-driven or
   computed names. Literal names, in either spelling, stay in the node's type,
   so a function building the node infers its type; names computed at run time
@@ -946,6 +1348,21 @@ map(p -> round(p; digits = 6), probs(node))
 # output
 
 (death = 0.5248, recover = 0.4752)
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+# A patient goes home, or first gets worse and is in intensive care for a time.
+stay = compete(
+    :home => Gamma(2.0, 2.5),
+    :worse => sequential(:icu => Gamma(2.0, 4.0), :discharge => Gamma(3.0, 2.0))
+)
+event_names(stay)
+
+# output
+
+(:origin, :home, :icu, :discharge)
 ```
 
 # See also
@@ -1004,7 +1421,8 @@ composers, not a new tree type.
 - `NamedTuple` (named, recursive): a [`Parallel`](@ref) over the named children.
   A child that is itself a `NamedTuple` nests as a `Parallel`, a child that is a
   `Vector` or `Tuple` of distributions nests as a [`Sequential`](@ref), and a
-  bare `UnivariateDistribution` is a leaf branch.
+  bare `UnivariateDistribution` is a leaf branch. A plain number is a fixed
+  value, so `level = 1.5` is `level = Dirac(1.5)`.
 - Tables.jl AUTHORING table, with `name` and `dist` columns: a
   [`Parallel`](@ref) over the rows, the column-table equivalent of a flat
   `NamedTuple`. An optional `chain` column folds rows sharing a non-zero group
@@ -1194,6 +1612,123 @@ ComposedDistributions.density_scale(Beta(2.0, 3.0))
 ```
 
 See also: [`group_records`](@ref)
+
+## `draw_priors`
+
+
+    draw_priors([rng], d)
+
+The same tree, or law of a tree, with a draw from its prior in place of each
+parameter that has one.
+
+Each prior is drawn once, however many places a [`shared`](@ref) leaf or a
+[`pool`](@ref) puts it in.
+`rand(draw_priors(tree), 100)` is then 100 people with the same parameters, as
+in one study, where `rand(tree, 100)` is 100 people who each have their own.
+
+# Arguments
+- `rng`: a random number generator.
+- `d`: a tree, a delay or a [`branching`](@ref) law.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+using ComposedDistributions: draw_priors
+
+tree = @uncertain sequential(
+    :onset_admit => Normal(mu ~ Normal(20.0, 5.0), sigma = 0.1),
+    :admit_death => Gamma(2.0, 4.0)
+)
+study = draw_priors(Xoshiro(1), tree)
+spread(x) = maximum(x.onset_admit) - minimum(x.onset_admit)
+spread(rand(Xoshiro(2), study, 100)) < 1 < spread(rand(Xoshiro(2), tree, 100))
+
+# output
+
+true
+```
+
+See also: [`uncertain`](@ref), [`has_uncertain`](@ref)
+
+## `during`
+
+
+    during(from; until = nothing)
+
+A `child` for [`branching`](@ref) that is born only while its parent is in one
+step of its course.
+
+The step starts at the event `from` of the parent's course and lasts to the
+next event, or to `until`.
+Births come at a constant rate within it, and the `offspring` law has to be
+`Poisson`.
+Its mean is the mean number of children of a person whose stay is of average
+length.
+The rate per day is that number over the average stay, so someone who stays
+twice as long has twice as many on average.
+With 4.8 days infectious on average, `Poisson(2.0)` is a rate of 2.0 / 4.8 a
+day, and 4.0 children on average for someone infectious for 9.6 days:
+
+```julia
+person = sequential(:infectious => Gamma(2.0, 1.5), :recovered => Gamma(3.0, 1.6))
+branching(Poisson(2.0), person, during(:infectious))
+```
+
+The course is a [`sequential`](@ref) or [`parallel`](@ref) tree, and its events
+are named as in [`event_names`](@ref).
+`during(:birth)` starts at the start of the course.
+A stay can end in a `resolve` or `compete` step, at whichever outcome happens.
+`until` names such a step, and not one of its outcomes.
+The steps of the stay have to be certain to end.
+
+A tree of such a law is a record of births alone (`observed = :births`), as the
+children still to come from someone whose stay has not ended are not known.
+`logpdf` counts the stay up to `obs_time`, whether it ends after that or not.
+`during` goes with `groups` and `sizes`, but not with `moves`, a forecast from
+`given`, or `lower`.
+
+# Arguments
+- `from`: the event of the parent's course that starts the stay.
+
+# Keyword Arguments
+- `until`: the event that ends it, or the name of a `resolve` or `compete` step
+  that does (default: the next event).
+
+# Examples
+An infectious person passes the infection on until they recover:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+person = sequential(
+    :infectious => Gamma(2.0, 1.5), :recovered => Gamma(3.0, 1.6)
+)
+outbreak = branching(Poisson(2.0), person, during(:infectious))
+tree = rand(Xoshiro(4), outbreak; max_time = 20.0)
+(length(tree.individuals) > 1, isfinite(logpdf(outbreak, tree)))
+
+# output
+
+(true, true)
+```
+
+A yeast cell buds only while it is mature:
+
+```jldoctest
+using ComposedDistributions, Distributions, Random
+
+cell = sequential(:mature => Gamma(4.0, 0.5), :old => Gamma(8.0, 2.0))
+budding = branching(Poisson(9.0), cell, during(:mature))
+tree = rand(Xoshiro(1), budding; max_time = 5.0)
+isfinite(logpdf(budding, tree))
+
+# output
+
+true
+```
+
+# See also
+- [`branching`](@ref): the law it is a part of.
 
 ## `elapsed_between`
 
@@ -1399,8 +1934,12 @@ later event at its absolute time. It is the record shape that
 The branches of a [`Parallel`](@ref) tree all start at the same event: the
 origin, or the last event of a chain that ends in them.
 A chain or branch ending in a [`Resolve`](@ref) or [`Compete`](@ref) node draws
-a nested record for that node; each of its outcomes becomes an event, at its
-time if it occurred and `missing` otherwise.
+a nested record for that node; each of its outcomes, or each step of an outcome
+that is a chain, becomes an event, at its time if it occurred and `missing`
+otherwise.
+
+For a `Resolve` or `Compete` node by itself the times of its record are moved to
+start at `origin`, and for one delay the result is the date of its event.
 
 # Arguments
 - `d`: the tree the draw came from: a chain of leaf delays that may end in a
@@ -1898,7 +2437,8 @@ The result is only meant to be passed to `logpdf`.
 `logpdf(tree, group_records(tree, records))` is the score of `records`, up to
 rounding.
 Sorting once, before a model is fitted, makes each score and gradient faster.
-Records known to the day share most of their work, so those gain most.
+Records known to the day, or to a range of whole days, share most of their work,
+so those gain most.
 A tree that splits after an event other than its first, such as an admission
 that leads to a test and to a death, scores records of dates only when they are
 grouped.
@@ -2145,7 +2685,8 @@ A leaf must *implement* the univariate `Distributions` interface (`params`,
 `UnivariateDistribution`, so this is a blacklist rather than a whitelist: only
 the shapes the [`compose`](@ref) front ends already spend on something else are
 rejected, and any other object composes with no method defined here. A `Real`
-is a one_of branch probability, a `Tuple`/`AbstractVector` is a chain to lower
+can be a one_of branch probability, so it is not a child itself; given as a step
+it becomes a `Dirac`, a `Tuple`/`AbstractVector` is a chain to lower
 and a `NamedTuple` a subtree to recurse, a `Pair` is an unsplatted outcome, a
 `Symbol`/`AbstractString` is a label, a `Type` is a distribution left
 unconstructed and a `Function` a [`varying`](@ref) body left unwrapped.
@@ -2502,10 +3043,7 @@ uncertain(Gamma(2.0, 1.0); alpha = no_prior())
 
 # output
 
-Uncertain distribution
-Parameters:
-  template = Gamma(2.0, 1.0)
-  specs    = (alpha = no_prior(),)
+Gamma(alpha ~ no_prior(), theta = 1.0)
 ```
 
 # See also
@@ -2860,11 +3398,12 @@ tree's first event, so it adds the steps before the node.
 
 The result is a `UnivariateDistribution` with `pdf`, `logpdf`, `cdf`, `ccdf`,
 `quantile` and `rand`. A draw from a race resolves the race until `name` wins.
+For an outcome that is a chain it is the time to the end of the chain, or to one of its events.
 A [`NoEvent`](@ref) outcome has no time, so asking for it is an error.
 
 # Arguments
 - `node`: a [`Compete`](@ref) or [`Resolve`](@ref) node, or a tree with one.
-- `name`: the outcome's name.
+- `name`: the outcome's name, or an event of an outcome that is a chain.
 
 # Examples
 ```jldoctest
@@ -3049,10 +3588,7 @@ uncertain(Gamma(2.0, 1.0);
 
 # output
 
-Uncertain distribution
-Parameters:
-  template = Gamma(2.0, 1.0)
-  specs    = (alpha = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))),)
+Gamma(alpha ~ pool(:district, LogNormal(mu ~ Normal(0.0, 1.0), sigma ~ truncated(Normal(0.0, 1.0), 0.0, nothing))), theta = 1.0)
 ```
 
 reading as: *`alpha` is partially pooled across the `:district` leaves — each
@@ -3073,10 +3609,8 @@ population takes the *centred* path (each member's parameter scored directly
 against the population). Pass `noncentred = false` to force the centred form on
 a location-scale population; `noncentred = true` is rejected for a general one.
 
-`rand` on a pooled leaf draws that one parameter's marginal from the population;
-the joint prior-predictive of a whole pooled tree (population shared across
-members) comes from sampling the flat priors and rebuilding with
-[`update`](@ref)`(tree, `[`unflatten`](@ref)`(tree, x))`.
+A draw of a tree draws the population once and then each member's parameter
+from it, and a pooled leaf by itself has a population of its own.
 
 # Arguments
 - `group`: the pooling-group name (`Symbol`).
@@ -3519,6 +4053,10 @@ With more, give every outcome as a bare delay and pass a `Dirichlet` prior as
 `branch_probs`.
 The node's own probabilities are then the means of the prior.
 
+An outcome can also be a chain of delays, such as a stay on a ward that goes on to intensive care.
+A record then has a time for each event of the chain (see [`event_names`](@ref)), and `logpdf` scores those that were seen.
+Such a node has no single time, so it has no `mean` or `cdf`; `outcome_time(node, name)` gives the time to the end of one outcome.
+
 A branch probability may be a function of a covariate, such as
 `age -> 1 / (1 + exp(-(age - 60) / 10))`.
 The node then depends on the `covariate` keyword's value: [`instantiate`](@ref)
@@ -3581,6 +4119,19 @@ mean(node)
 # output
 
 2.55
+```
+
+```jldoctest
+using ComposedDistributions, Distributions
+
+# One in five go on to intensive care.
+stay = resolve(:home => (Gamma(2.0, 2.5), 0.8),
+    :worse => sequential(:icu => Gamma(2.0, 1.0), :discharge => Gamma(3.0, 2.0)))
+event_names(stay)
+
+# output
+
+(:origin, :home, :icu, :discharge)
 ```
 
 ```jldoctest
@@ -4019,14 +4570,17 @@ distributions, nestable to any depth.
   parameters are drawn from the given distributions rather than fixed. Each
   keyword is a parameter name of the template's free delay (as in
   [`composed_to_table`](@ref)'s `param` column); a distribution value makes that
-  parameter uncertain, a `Real` value re-pins it to a new fixed value.
-- `uncertain(Family, args...)` (a type, e.g. `Gamma`) takes one positional
-  argument per parameter, in the family's constructor order: a
-  `UnivariateDistribution` makes that parameter uncertain, a `Real` fixes it.
-  The template is the family's default instance with the `Real` slots pinned;
-  the uncertain slots are driven by their specs.
-- `uncertain(Family; kwargs...)` is the keyword form on the family's
-  default-constructed template; every parameter must then be given explicitly.
+  parameter uncertain, a `Real` value re-pins it to a new fixed value. A plain
+  number is a template too, whose one parameter is `value`.
+- `uncertain(Family, args...; kwargs...)` (a type, e.g. `Gamma`) takes every
+  parameter once: by name, as `name = value` or `:name => value`, or in the
+  order of the parameters that are not named. A distribution makes that
+  parameter uncertain, a `Real` fixes it.
+- `uncertain(f, args...; kwargs...)` calls a function that builds a leaf, such
+  as a modifier. An argument `:name => prior` makes that parameter of the leaf
+  uncertain, and is a value of the prior in the call.
+
+[`@uncertain`](@ref) writes the last two as `Family(name ~ prior, ...)`.
 
 A spec may itself be an [`uncertain`](@ref) distribution, so hyper-uncertainty
 nests. The template may be a wrapped leaf (`truncated(...)`, a censoring
@@ -4055,8 +4609,8 @@ sees through a composite leaf to its component parameters).
 # Arguments
 - `template`: the concrete (possibly wrapped) leaf distribution, or a
   distribution type (e.g. `Gamma`).
-- `args...`: for the positional family form, one value per parameter (a
-  distribution for an uncertain parameter, a `Real` for a fixed one).
+- `args...`: the arguments of the family or the function, with `:name => prior`
+  for an uncertain parameter given by name.
 
 # Keyword Arguments
 - `kwargs...`: parameter name `=` spec pairs. A distribution spec makes the
@@ -4070,8 +4624,11 @@ using ComposedDistributions, Distributions
 u = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(log(2.0), 0.2))
 rand(u)
 
-# The positional family form: alpha uncertain, theta fixed at 1.0.
-uncertain(Gamma, LogNormal(log(2.0), 0.2), 1.0)
+# A single number to estimate, as a leaf.
+uncertain(1.5; value = Normal(1.5, 0.5))
+
+# The family form: alpha uncertain, theta fixed at 1.0.
+uncertain(Gamma; alpha = LogNormal(log(2.0), 0.2), theta = 1.0)
 
 # Nested: the alpha's prior location is itself uncertain.
 uncertain(Gamma(2.0, 1.0);
@@ -4079,10 +4636,7 @@ uncertain(Gamma(2.0, 1.0);
 
 # output
 
-Uncertain distribution
-Parameters:
-  template = Gamma(2.0, 1.0)
-  specs    = (alpha = uncertain(LogNormal(0.6931471805599453, 0.2); mu = Normal(0.6931471805599453, 0.1)),)
+Gamma(alpha ~ LogNormal(mu ~ Normal(0.6931471805599453, 0.1), sigma = 0.2), theta = 1.0)
 ```
 
 # See also
@@ -4300,7 +4854,13 @@ gradient is well-defined. The probabilities are recovered from any draw: a
 strict `update` from the stick coordinates (as read back from a chain)
 collapses the node to concrete probabilities summing to one (read them with
 `Distributions.probs`). `uncertain(tree)` (bare) marks the simplex
-`no_prior()` per `Resolve`, no prior chosen.
+`no_prior()` per `Resolve`, no prior chosen. Numbers fix them, by outcome or in
+order: `branch_probs = (death = 0.3, disch = 0.7)` or `[0.3, 0.7]`.
+
+The numbers of a [`pool`](@ref)'s population are under the pool's name, at the
+top: `update(tree, (district = (sigma = Exponential(0.1),),))`.
+A name at the top that is not a branch, a shared tag or a pool of the tree is
+an error.
 
 DistributionsInference.jl fits a tree and reads the fitted chain back as a
 NamedTuple that `update` takes.
@@ -4544,8 +5104,8 @@ ComposedDistributions.validate_pool_groups(tree)
 # output
 
 Parallel (2 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
-└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:region, Beta(2.0, 3.0)))
+├─ north: Gamma(alpha ~ pool(:region, Beta(2.0, 3.0)), theta = 1.0)
+└─ south: Gamma(alpha ~ pool(:region, Beta(2.0, 3.0)), theta = 1.0)
 ```
 
 # See also
@@ -4675,17 +5235,14 @@ Build a [`Varying`](@ref) context-indexed leaf.
 value to a `UnivariateDistribution`) as a leaf that varies with the named
 `covariate`. The `reference` distribution gives the leaf its parameters
 and event names. It is never scored or drawn from. It defaults to `f(0.0)`,
-which suits a `:time` covariate, or to `f(1)` for `covariate = :group`, the
-group of an individual in [`branching`](@ref). Pass one for a covariate that is
-not a number.
+which suits a `:time` covariate. Pass one for a covariate that is not a number.
 
 # Arguments
 - `f`: map from a covariate value to a `UnivariateDistribution`.
 
 # Keyword Arguments
 - `covariate`: the [`Context`](@ref) field name to read (default `:time`).
-- `reference`: a distribution of the shape `f` gives (default `f(0.0)`, or
-  `f(1)` for `covariate = :group`).
+- `reference`: a distribution of the shape `f` gives (default `f(0.0)`).
 
 # Examples
 ```jldoctest

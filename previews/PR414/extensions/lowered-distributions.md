@@ -36,7 +36,7 @@ The recurrence's input multiplies the birth rate, so `ones(T)` runs the process 
 
 Each lag is a window of `width`, and an individual born on a lag is taken as spread evenly over it, as for every delay `lower(tree, Expectation)` censors. That holds for the births the recurrence makes, but an ancestor at an exact time, such as the one at time 0 that `branching` puts there by default, is not spread: on a grid of whole days the first days then run a few per cent low. For such an ancestor use a smaller `width`; the difference shrinks in proportion. `max_delay` and `cutoff` act as for `lower(tree, Expectation)`: the course kernels have `1 + ceil(max_delay / width)` lags, and so does the birth kernel, whose lag 0 is the recurrence's same-day weight, so the recurrence itself holds one lag fewer. A child can read the time of one event of its parent's course, through a `parent_<event>` covariate, such as contacts blocked when the parent isolates. Its birth kernel is then the average over that time. It is most accurate when births start, or are blocked, a fixed time after the event; when they follow it in another way, such as half as fast or only once it is late enough, a lag can be out by up to about 0.007. On ReverseDiff this is slow when the function that reads the event holds a fitted number, and a compiled tape is an error; other backends are not slow. A child that reads two events is refused, and so is a course that reads its parent's course, as each generation then depends on the one before.
 
-With `groups`, each group is a stratum: the recurrence takes and gives a row for each, `seeds(n)` has a row for each, and the coupling is the chance that a child is in each group by the group of its parent.
+With `groups`, each group is a stratum: the recurrence takes and gives a row for each, `seeds(n)` has a row for each, and the coupling is the chance that a child is in each group by the group of its parent. With `moves` the kernel is instead one for each pair of groups, and holds the moves within a lag too. ComposableRecurrences' `Moving` kernel moves people between lags alone, so on daily lags it is an approximation of this, which improves with smaller steps. A child that reads its parent's course is refused with `moves`.
 
 **Examples**
 
@@ -71,11 +71,11 @@ Each event's kernel is the chain of delays from the root origin to it: each dela
 
 - a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) outcome scales the chain by the outcome probability; a [`NoEvent`](/lib/internals#ComposedDistributions.NoEvent) outcome has no event, and its mass is left out rather than renormalised;
 
-- a [`Compete`](/lib/internals#ComposedDistributions.Compete) cause adds its cause-resolved (defective) delay; a cause that is itself a tree races on its total time, which is censored once;
+- a [`Compete`](/lib/internals#ComposedDistributions.Compete) cause adds its cause-resolved (defective) delay; a cause that is a chain races by its first step, and its later steps follow for the share that wins;
 
 - a step after a `Resolve` or `Compete` starts from whichever outcome happened, so it follows the node's own kernel, the sum over outcomes;
 
-- a `Resolve` at the root whose outcomes are trees keys each outcome by its terminal event, and an outcome with several endpoints, such as a `Parallel`, by the names of its own events.
+- a `Resolve` or `Compete` at the root keys each outcome that is a tree by its terminal event, and an outcome with several endpoints, such as a `Parallel`, by the names of its own events.
 
 With `max_delay`, every event's kernel has `1 + ceil(max_delay / width)` lags from lag 0, whatever the delays' parameters, so a model can be laid out before they are drawn, and the result's type is known when it compiles. A delay that ends sooner is padded with zeros. An event whose chain of delays puts more than `cutoff` of its mass past the last lag is an error, which names a larger `max_delay` and `cutoff = nothing` as the ways out. With `cutoff = nothing` what lies past it is left out: pass that where the delays are drawn at each step, and say what is left out.
 

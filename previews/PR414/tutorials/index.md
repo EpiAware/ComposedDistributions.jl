@@ -9,6 +9,8 @@ using Pkg
 Pkg.add("ComposedDistributions")
 ```
 
+The example below also uses Distributions and Random, and the tutorials plot with AlgebraOfGraphics and CairoMakie.
+
 Load the package:
 
 ```julia
@@ -35,7 +37,7 @@ cfr = 0.12   # case-fatality ratio among admitted cases
 
 admission = @uncertain compose((
     path = sequential(
-        :onset_admit => LogNormal(Normal(0.0, 0.2), 0.4),
+        :onset_admit => LogNormal(mu ~ Normal(0.0, 0.2), sigma = 0.4),
         :admit_outcome => resolve(:death => (Gamma(1.5, 1.0), cfr),
             :discharge => Gamma(2.0, 1.5))),
     onset_report = truncated(Gamma(1.5, 1.0); upper = 21.0),
@@ -45,7 +47,7 @@ admission = @uncertain compose((
 ```ansi
 Parallel (3 branches)
 ├─ path: Sequential (2 steps)
-│  ├─ onset_admit: uncertain(LogNormal(0.0, 0.4); mu = Normal(0.0, 0.2))
+│  ├─ onset_admit: LogNormal(mu ~ Normal(0.0, 0.2), sigma = 0.4)
 │  └─ admit_outcome: Resolve (2 outcomes)
 │     ├─ death (p = 0.12): Gamma(1.5, 1.0)
 │     └─ discharge (p = 0.88): Gamma(2.0, 1.5)
@@ -167,7 +169,7 @@ Use the equals form for hand-written, fixed names, and the arrow form for data-d
 
 ## Uncertain distributions
 
-A literature-reported delay rarely comes with exact parameters. Write the uncertainty inline with [`@uncertain`](/lib/public#ComposedDistributions.@uncertain) (as `onset_admit` does above): a distribution literal in a parameter slot reads as that parameter's prior, the natural spelling of the positional [`uncertain`](/lib/public#ComposedDistributions.uncertain) family form. The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call). Scoring refuses until concrete values are pinned with [`update`](/lib/public#ComposedDistributions.update), and quantiles and moments report a fixed placeholder for each uncertain parameter (check for a forgotten collapse with `has_uncertain`).
+A literature-reported delay rarely comes with exact parameters. Write the uncertainty inline with [`@uncertain`](/lib/public#ComposedDistributions.@uncertain), as `onset_admit` does above: `mu ~ Normal(0.0, 0.2)` gives the parameter `mu` that prior, and the other arguments are fixed. The function [`uncertain`](/lib/public#ComposedDistributions.uncertain) does the same for names that are only known when the code runs. The result is still a univariate distribution, so it composes as a leaf everywhere, and `rand` draws the marginal (a fresh parameter draw each call). Scoring refuses until concrete values are pinned with [`update`](/lib/public#ComposedDistributions.update), and so do quantiles and moments (check for a forgotten collapse with `has_uncertain`).
 
 An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf is one of two _deferred leaves_, resolved to a concrete distribution later rather than fixed at build time. See [Concepts](/explanation/concepts#concepts) for how it relates to its sibling [`Varying`](/lib/internals#ComposedDistributions.Varying).
 
@@ -178,7 +180,7 @@ An [`uncertain`](/lib/public#ComposedDistributions.uncertain) leaf is one of two
 
 - See mutually exclusive outcomes in [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes) and multi-step delays in [Delay chains, additive moments, and collapsing](/tutorials/linear-chain#linear-chain).
 
-- Reuse one topology across pathogens or settings with [`@events`](/lib/public#ComposedDistributions.@events) in [Event skeletons](/tutorials/event-skeletons#event-skeletons).
+- Write a tree as a diagram with [`@events`](/lib/public#ComposedDistributions.@events) in [Drawing a tree](/tutorials/event-skeletons#event-skeletons).
 
 - Want the full interface? See the [Public API](/lib/public#public-api).
 

@@ -1,6 +1,6 @@
-# Event skeletons: reusable topologies with `@events`
+# Drawing a tree with `@events`
 
-Several pathogens can share one pathway and differ only in their delays. [`@events`](/lib/public#ComposedDistributions.@events) draws the pathway once, and [`fill_events`](/lib/public#ComposedDistributions.fill_events) puts in the delays for each pathogen.
+[`@events`](/lib/public#ComposedDistributions.@events) builds a tree from a diagram of its events and a line for each delay. The diagram alone can be filled more than once, for several pathogens that share a pathway.
 
 ```julia
 using ComposedDistributions
@@ -14,23 +14,52 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 
 ## Draw the pathway
 
-`→` (typed `\to`) means "then" and `|` means "or".
+`→` (typed `\to`) means "then" and `|` means "or". Each line with `~` gives the delay to one event. An outcome with a probability makes a [`resolve`](/lib/public#ComposedDistributions.resolve) node, and the last outcome takes what is left.
 
 ```julia
-pathway = @events begin
+@events begin
     onset → admission → (death | discharge)
+    onset ~ Gamma(2.0, 1.0)
+    admission ~ LogNormal(1.5, 0.4)
+    death ~ (Gamma(4.0, 2.0), 0.12)
+    discharge ~ Gamma(3.0, 3.0)
 end
 ```
 
 ```ansi
-EventSkeleton(onset → admission → (death | discharge))
+Sequential (3 steps)
+├─ onset: Gamma(2.0, 1.0)
+├─ admission: LogNormal(1.5, 0.4)
+└─ death_or_discharge: Resolve (2 outcomes)
+   ├─ death (p = 0.12): Gamma(4.0, 2.0)
+   └─ discharge (p = 0.88): Gamma(3.0, 3.0)
+
 ```
 
-## Fill in the delays
-
-Each name in the diagram takes a delay. An outcome with a probability makes a [`resolve`](/lib/public#ComposedDistributions.resolve) node, and the last outcome takes what is left.
+`~` inside a delay gives a parameter a prior, as in [`@uncertain`](/lib/public#ComposedDistributions.@uncertain).
 
 ```julia
+@events begin
+    onset → admission
+    onset ~ Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
+    admission ~ LogNormal(1.5, 0.4)
+end
+```
+
+```ansi
+Sequential (2 steps)
+├─ onset: Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
+└─ admission: LogNormal(1.5, 0.4)
+
+```
+
+## One pathway for two pathogens
+
+With no delays, `@events` keeps the diagram, and [`fill_events`](/lib/public#ComposedDistributions.fill_events) puts in the delays for each pathogen.
+
+```julia
+pathway = @events onset → admission → (death | discharge)
+
 pathogen_a = fill_events(
     pathway;
     onset = Gamma(2.0, 1.0),
@@ -99,7 +128,7 @@ draw(
 )
 ```
 
-![](qgmngrq.png){width=600px height=450px}
+![](almcgey.png){width=600px height=450px}
 
 ## Other pathways
 

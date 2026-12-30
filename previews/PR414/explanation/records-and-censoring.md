@@ -6,7 +6,7 @@ A composed tree can score a record in which some event times are only known to a
 
 A record keyed by a chain's steps (`onset_admit`, `admit_death`) gives each step's duration. A record keyed by the tree's events (`onset`, `admit`, `death`, from [`event_names`](/lib/public#ComposedDistributions.event_names)) gives each event's time. A step named after one event, such as `:admit`, gives its name to both. So a record of times must include the first event, as in `(origin = 0.0, admit = 2.0, death = 5.0)`. Without it, `(admit = 2.0, death = 5.0)` is read as two durations. Event times are what line lists record, so censoring, missing events and follow-up are all expressed on the event-time record. [`event_record`](/lib/public#ComposedDistributions.event_record) converts a step draw into an event-time record.
 
-In a step-keyed record, a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) or [`Compete`](/lib/internals#ComposedDistributions.Compete) node nested as a step or branch takes one slot. A draw fills that slot with a nested record keyed by the node's outcomes: the outcome that occurred holds its time and the others are `missing`. For example, `(contact = (transmit = missing, isolate = 1.29), onset = 3.73)`. `logpdf` scores a nested record as the time and the outcome jointly. A plain time in the slot, such as `(contact = 1.29, onset = 3.73)`, is scored marginal over the outcome.
+In a step-keyed record, a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) or [`Compete`](/lib/internals#ComposedDistributions.Compete) node nested as a step or branch takes one slot. A draw fills that slot with a nested record keyed by the node's outcomes: the outcome that occurred holds its time and the others are `missing`. For example, `(contact = (transmit = missing, isolate = 1.29), onset = 3.73)`. An outcome that is a chain has a time for each of its events, all measured from the start of the node. `logpdf` scores a nested record as the time and the outcome jointly. A plain time in the slot, such as `(contact = 1.29, onset = 3.73)`, is scored marginal over the outcome.
 
 ## What each event field can say
 
@@ -30,13 +30,13 @@ The reserved field `interval` turns every exact time into a window of that width
 
 Double interval censoring needs nothing extra: the origin event's window and the later event's window are both windows on event times. A chain censors its observed event times, not its steps. A step built with `primary_censored` or `double_interval_censored` has had its start censored already, so a record that gives that start as a window is an error.
 
-A step can also take whole days only, as a `Poisson` does, or one fixed time, as a `Dirac` does. The likelihood then sums over the values that end in the window. A value on day 3 is in `[3, 4)` and not in `[2, 3)`.
+A step can also take whole days only, as a `Poisson` does, or one fixed time, given as a plain number such as `2.0`. The likelihood then sums over the values that end in the window. A value on day 3 is in `[3, 4)` and not in `[2, 3)`.
 
 ## How a record is scored
 
 The observed events (exact or windowed) anchor the likelihood. Between two anchors, the steps act as one delay: when an intermediate event is missing, the steps on either side of it are convolved. A windowed anchor's time is integrated over its window, and the first anchor's time is taken as uniform on its window. A record whose time is integrated over scores `-Inf` once its log-likelihood is below about -700, as its density is then too small for a `Float64`.
 
-For a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) or [`Compete`](/lib/internals#ComposedDistributions.Compete) node, the observed outcome's delay links the origin to the outcome. For a `Resolve`, that delay is scaled by the outcome's branch probability. For a `Compete`, the delay is the cause's share of the race. An observed non-occurrence (a [`no_event`](/lib/public#ComposedDistributions.no_event) outcome) scores its probability alone.
+For a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) or [`Compete`](/lib/internals#ComposedDistributions.Compete) node, the observed outcome's delay links the origin to the outcome. For a `Resolve`, that delay is scaled by the outcome's branch probability. When the outcome is a chain, its steps follow the origin, and the same probability multiplies their score. For a `Compete`, the delay is the cause's share of the race; when the outcome is a chain, that is its first step, and the others follow. An observed non-occurrence (a [`no_event`](/lib/public#ComposedDistributions.no_event) outcome) scores its probability alone.
 
 Branches that start together, such as a report beside an admission that ends in death or discharge, share the first event. Its time must be observed, exactly or by a window, and is integrated over once for all of them. Each branch is a delay, a `Resolve` or `Compete` node, or a chain that may end in one.
 
@@ -67,7 +67,7 @@ groups = ComposedDistributions.group_records(tree, records)
 logpdf(tree, groups)    # as often as the sampler asks
 ```
 
-Dates known to the day gain most, as records share the work for steps that take the same number of days. Seven thousand people take a few milliseconds.
+Dates known to the day, or to a range of whole days, gain most, as records share the work for steps that take the same number of days. Seven thousand people take a few milliseconds.
 
 ## Follow-up: `obs_time`
 
@@ -76,7 +76,7 @@ Dates known to the day gain most, as records share the work for steps that take 
 
 - A record whose next event is missing had not seen that event by `D`. It scores the probability that the event had not happened by then: `1 - F(D - t)` for the step from the last observed event at time `t`. Only the next step's survival enters, because later events cannot happen before it.
 
-- A `Resolve` or `Compete` with no outcome by `D` scores the probability that no outcome has occurred by then. For a `Resolve` that is `1 - Σ p_k F_k(D - t)`, which keeps a `no_event()` outcome's mass.
+- A `Resolve` or `Compete` with no outcome by `D` scores the probability that no outcome has occurred by then. For a `Resolve` that is `1 - Σ p_k F_k(D - t)`, which keeps a `no_event()` outcome's mass. `F_k` is the first step of an outcome that is a chain.
 
 - Observed events are not conditioned on having been seen by `D`.
 

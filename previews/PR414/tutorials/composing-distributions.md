@@ -91,7 +91,7 @@ draw(
 )
 ```
 
-![](gdavwpd.png){width=600px height=450px}
+![](pyohaql.png){width=600px height=450px}
 
 ## Score a data set
 
@@ -112,7 +112,7 @@ draw(
 )
 ```
 
-![](sagzyow.png){width=600px height=450px}
+![](nyuwcxu.png){width=600px height=450px}
 
 To fit a tree, use [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/).
 
@@ -181,6 +181,23 @@ Parallel (2 branches)
 
 ```
 
+A plain number is a step of fixed length. Here every report comes two days after onset.
+
+```julia
+update(tree, :onset_report => 2.0)
+```
+
+```ansi
+Parallel (2 branches)
+├─ path: Sequential (2 steps)
+│  ├─ onset_admit: LogNormal(1.5, 0.4)
+│  └─ admit_outcome: Resolve (2 outcomes)
+│     ├─ death (p = 0.3): Gamma(4.0, 2.0)
+│     └─ discharge (p = 0.7): Gamma(3.0, 3.0)
+└─ onset_report: Dirac(2.0)
+
+```
+
 [`prune`](/lib/public#ComposedDistributions.prune) removes a branch.
 
 ```julia
@@ -237,7 +254,7 @@ Parallel (2 branches)
 │  └─ admit_outcome: Resolve (2 outcomes)
 │     ├─ death (p = 0.3): Gamma(4.0, 2.0)
 │     └─ discharge (p = 0.7): Gamma(3.0, 3.0)
-└─ onset_report: uncertain(Gamma(2.0, 2.0); alpha = LogNormal(0.7, 0.3), theta = LogNormal(0.7, 0.3))
+└─ onset_report: Gamma(alpha ~ LogNormal(0.7, 0.3), theta ~ LogNormal(0.7, 0.3))
 
 ```
 

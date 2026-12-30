@@ -4,15 +4,16 @@
 
 Every other composer describes the events of one individual. [`branching`](/lib/public#ComposedDistributions.branching) repeats them across generations: each individual has a course of its own and a number of potential children, and each child that is born starts an individual of its own. This is the branching process, which describes dividing cells, family trees and outbreaks alike. The result is a distribution over branching trees, so simulation is `rand` and the likelihood of an observed tree is `logpdf`.
 
-|                                        Concept |                              Composed primitive |
-| ----------------------------------------------:| -----------------------------------------------:|
-|              potential children per individual |                an offspring law, e.g. `Poisson` |
-|                     an individual's own course |              a composed tree, or a single delay |
-|           a child is born unless blocked first | `compete(:birth => delay, :blocked => blocker)` |
-| a child's timing read from its parent's course |            a `varying` leaf on `parent_<event>` |
-|                   ancestors arriving over time |               `branching(...; seeds = gap_law)` |
-|               follow-up ends at a cut-off time |                    the tree record's `obs_time` |
-|          only children that were born are seen |                            `observed = :births` |
+|                                              Concept |                              Composed primitive |
+| ----------------------------------------------------:| -----------------------------------------------:|
+|                    potential children per individual |                an offspring law, e.g. `Poisson` |
+|                           an individual's own course |              a composed tree, or a single delay |
+|                 a child is born unless blocked first | `compete(:birth => delay, :blocked => blocker)` |
+| a child is born only while its parent is in one step |                                 `during(event)` |
+|       a child's timing read from its parent's course |            a `varying` leaf on `parent_<event>` |
+|                         ancestors arriving over time |               `branching(...; seeds = gap_law)` |
+|                     follow-up ends at a cut-off time |                    the tree record's `obs_time` |
+|                only children that were born are seen |                            `observed = :births` |
 
 ```julia
 using ComposedDistributions
@@ -47,14 +48,13 @@ A draw grows the tree in time order, here to 40 hours. Each row of `individuals`
 
 ```julia
 culture = rand(Xoshiro(1), cells; max_time = 40.0)
-first(culture.individuals, 3)
+foreach(println, first(culture.individuals, 3))
 ```
 
 ```ansi
-3-element Vector{@NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::Union{Missing, Float64}}}:
- @NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::Union{Missing, Float64}}((1, missing, 0, 0.0, 2, false, 8.832910259628845))
- @NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::Union{Missing, Float64}}((2, 1, 1, 8.832910259628845, 2, false, 5.821264763525183))
- @NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::Union{Missing, Float64}}((3, 1, 1, 8.832910259628845, 2, false, 15.950285476379026))
+@NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::Union{Missing, Float64}}((1, missing, 0, 0.0, 2, false, 8.832910259628845))
+@NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::Union{Missing, Float64}}((2, 1, 1, 8.832910259628845, 2, false, 5.821264763525183))
+@NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::Union{Missing, Float64}}((3, 1, 1, 8.832910259628845, 2, false, 15.950285476379026))
 ```
 
 A cell is alive at 40 hours when it was born by then and had not divided.
@@ -106,7 +106,7 @@ plt = data(paths) *
 draw(plt)
 ```
 
-![](tedfbaf.png){width=600px height=450px}
+![](cyriijr.png){width=600px height=450px}
 
 ## An outbreak
 
@@ -177,13 +177,12 @@ tree = rand(Xoshiro(3), b; max_individuals = 200)
 Each row of `individuals` holds a case's infector, its generation, its infection time and its course; each row of `children` holds a contact's outcome and time.
 
 ```julia
-first(tree.individuals, 2)
+foreach(println, first(tree.individuals, 2))
 ```
 
 ```ansi
-2-element Vector{@NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::@NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}}}:
- @NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::@NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}}((1, missing, 0, 0.0, 6, false, @NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}((3.2159352719161802, 6.772790282150256))))
- @NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::@NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}}((2, 1, 1, 1.5816485403853584, 1, false, @NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}((4.430477759673312, 1.0551519603052197))))
+@NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::@NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}}((1, missing, 0, 0.0, 6, false, @NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}((3.2159352719161802, 6.772790282150256))))
+@NamedTuple{id::Int64, parent::Union{Missing, Int64}, generation::Int64, birth_time::Float64, n_children::Union{Missing, Int64}, open::Bool, course::@NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}}((2, 1, 1, 1.5816485403853584, 1, false, @NamedTuple{onset::Union{Missing, Float64}, isolation::Union{Missing, Float64}}((4.430477759673312, 1.0551519603052197))))
 ```
 
 A case is open when its onward transmission is not fully seen by `obs_time`.
@@ -205,6 +204,39 @@ logpdf(b, tree)
 ```ansi
 -1125.2059279541807
 ```
+
+## Children during one step of a course
+
+In many epidemic models a person infects others at a constant rate while infectious. [`during`](/lib/public#ComposedDistributions.during) says that: it names the event that starts the step, which lasts until the next event.
+
+```julia
+person = sequential(
+    :infectious => Gamma(2.0, 1.5), :recovered => Gamma(3.0, 1.6)
+)
+outbreak = branching(Poisson(2.0), person, during(:infectious))
+spread = rand(Xoshiro(4), outbreak; max_time = 15.0)
+logpdf(outbreak, spread)
+```
+
+```ansi
+-11.850367184485194
+```
+
+Two people are infected on average over an average infectious period, so someone infectious for twice as long infects twice as many on average. With a delay such as `Gamma(2.0, 2.5)` in the place of `during(:infectious)`, the number of infections and their times would not depend on when the person was infectious. Someone still infectious at `obs_time` counts for the days seen so far.
+
+The same law describes a yeast cell, which buds only while it is mature.
+
+```julia
+yeast = sequential(:mature => Gamma(4.0, 0.5), :old => Gamma(8.0, 2.0))
+budding = branching(Poisson(9.0), yeast, during(:mature))
+length(rand(Xoshiro(1), budding; max_time = 6.0).individuals)
+```
+
+```ansi
+4
+```
+
+The cells above that divide in two need no `during`, as both daughters are born at the end of the cycle.
 
 ## Introductions over time
 
@@ -237,7 +269,7 @@ plt = data(infections) *
 draw(plt; axis = (ylabel = "Infections",))
 ```
 
-![](odbxfyq.png){width=600px height=450px}
+![](ohhxgfg.png){width=600px height=450px}
 
 ## Expected infections
 
@@ -270,18 +302,17 @@ draw(
 )
 ```
 
-![](edebvzc.png){width=600px height=450px}
+![](hvcrobl.png){width=600px height=450px}
 
 ## Groups
 
-With `groups` each case is in a group, such as an age band, and a matrix gives the infections in each group (rows) from one case in each (columns). The first argument then turns a mean into the offspring law, and a `varying` leaf reads the group of a case.
+With `groups` each case is in a group, such as an age band, and a matrix gives the infections in each group (rows) from one case in each (columns). The first argument then turns a mean into the offspring law. Each argument can be a vector with a law for each group, as the incubation period is here.
 
 ```julia
 mixing = [1.0 0.3; 0.4 0.7]
-incubation = [4.0, 6.0]
 by_age = branching(
     R -> NegativeBinomial(0.5, 0.5 / (0.5 + R)),
-    varying(g -> Gamma(4.0, incubation[g] / 4); covariate = :group),
+    [Gamma(4.0, 1.0), Gamma(4.0, 1.5)],
     Gamma(2.0, 2.5); groups = mixing, start = 1
 )
 aged = rand(Xoshiro(20), by_age; max_time = 30.0)
@@ -332,7 +363,94 @@ sum(by_group; dims = 2)
 ```ansi
 2×1 Matrix{Float64}:
  10.328837270115429
-  6.416023828705979
+  6.4160238287059785
+```
+
+Groups can have names in place of the rows and columns of a matrix. Cases can also move between them, and a case infects as the group it is in at the time does. Here `moves` holds the rate of leaving each place for another.
+
+```julia
+travelling = branching(
+    Poisson, Gamma(4.0, 1.25), Gamma(2.0, 2.5);
+    groups = (
+        city = (city = 1.0, village = 0.4),
+        village = (city = 0.3, village = 0.7),
+    ), moves = (city = (village = 0.1,), village = (city = 0.05,))
+)
+journeys = rand(
+    Xoshiro(8), travelling; max_time = 30.0, observed = :births
+)
+[c.moves for c in journeys.individuals][1:3]
+```
+
+```ansi
+3-element Vector{Vector{@NamedTuple{time::Float64, group::Symbol}}}:
+ [(time = 0.571043606780486, group = :village), (time = 6.053389200640833, group = :city), (time = 17.522111144457895, group = :village), (time = 23.926055778966386, group = :city)]
+ [(time = 14.92293314661168, group = :village)]
+ [(time = 24.29985127838658, group = :village)]
+```
+
+A case infects more in the city than in the village, so how many it infects depends on where it goes later. A record of the infections alone needs no more than was seen.
+
+```julia
+logpdf(travelling, journeys)
+```
+
+```ansi
+-510.9129157361704
+```
+
+The same law holds a loop, such as a patient who can go back to a place. Each stay is a case with one child, the next stay, and nobody comes after `home` or `died`.
+
+```julia
+stays = branching(
+    Bernoulli, (ward = Gamma(2.0, 3.0), icu = Gamma(3.0, 2.0));
+    groups = (
+        ward = (icu = 0.2, home = 0.7, died = 0.1),
+        icu = (ward = 0.9, died = 0.1),
+    ), start = :ward
+)
+patient = rand(Xoshiro(6), stays)
+[(stay.group, stay.birth_time) for stay in patient.individuals]
+```
+
+```ansi
+6-element Vector{Tuple{Symbol, Float64}}:
+ (:ward, 0.0)
+ (:icu, 2.3255442000566227)
+ (:ward, 5.4777504600043905)
+ (:icu, 15.971984972590214)
+ (:ward, 24.62892290680935)
+ (:home, 39.47402930911307)
+```
+
+## Groups that run out
+
+In a household, or a school, a case can only infect those who have not been infected. `sizes` holds how many can be infected in each group, the first cases among them. Here 30 of the 300 in the first group are immune, so 270 can be infected, and one contact in ten with that group is with someone immune.
+
+```julia
+closed = branching(
+    Poisson, Gamma(4.0, 1.25), Gamma(2.0, 2.5);
+    groups = [0.9, 1.0] .* 1.8 .* mixing, sizes = [270, 100],
+    seeds = zeros(3)
+)
+spread = rand(Xoshiro(5), closed)
+[count(c -> c.group == g, spread.individuals) for g in 1:2]
+```
+
+```ansi
+2-element Vector{Int64}:
+ 209
+  94
+```
+
+The record holds the infections alone, and its score takes in how many were left at each time.
+
+```julia
+logpdf(closed, spread)
+```
+
+```ansi
+-1867.3771288552045
 ```
 
 ## When only infections are seen
@@ -370,7 +488,7 @@ draw(
 )
 ```
 
-![](xwqkpmm.png){width=600px height=450px}
+![](nuorgnz.png){width=600px height=450px}
 
 ## Forecasting from what is seen
 

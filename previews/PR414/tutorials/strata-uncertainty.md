@@ -11,7 +11,7 @@ Delays differ between regions and change over time, and some are not known exact
 
 ```julia
 using ComposedDistributions
-using ComposedDistributions: event, pool, reconstruct, update
+using ComposedDistributions: draw_priors, event, pool, update
 using Distributions
 using Random
 using AlgebraOfGraphics, CairoMakie
@@ -75,7 +75,7 @@ draw(
 )
 ```
 
-![](bvyenww.png){width=600px height=450px}
+![](awazknw.png){width=600px height=450px}
 
 ## A parameter you do not know
 
@@ -98,7 +98,7 @@ draw(
 )
 ```
 
-![](kkykkab.png){width=600px height=450px}
+![](zwhmqvp.png){width=600px height=450px}
 
 In a fit that distribution is the prior. A tree with an uncertain leaf cannot be scored until the parameter has a value, which [`update`](/lib/public#ComposedDistributions.update) gives it.
 
@@ -114,6 +114,20 @@ Sequential (2 steps)
 
 ```
 
+Each draw of a tree has parameters of its own, so `rand(tree, 100)` is 100 people who each have another `mu`. For 100 people with one `mu`, as in one study, draw the parameters first with [`draw_priors`](/lib/public#ComposedDistributions.draw_priors). The means of five studies then differ by as much as the prior allows.
+
+```julia
+study_mean(tree, i) = mean(rand(Xoshiro(i), tree, 1000).admit_death)
+(
+    each_person = [study_mean(tree, i) for i in 1:5],
+    each_study = [study_mean(draw_priors(Xoshiro(i), tree), i) for i in 1:5],
+)
+```
+
+```ansi
+(each_person = [5.3784756454376685, 5.312742417541805, 5.329153761877029, 5.239128925224541, 5.343687395001486], each_study = [4.753900400084391, 4.981386122220874, 3.7377485678463396, 9.693254554104213, 4.88320693986123])
+```
+
 ## Similar, but not the same, across groups
 
 Three districts might have similar delays. `pool(:district)` draws each district's parameter from one distribution, whose own parameters are estimated too. Districts with few data then borrow from the others.
@@ -125,9 +139,9 @@ pooled = compose((north = district(), east = district(), south = district()))
 
 ```ansi
 Parallel (3 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); alpha = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))))
-├─ east: uncertain(Gamma(2.0, 1.0); alpha = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))))
-└─ south: uncertain(Gamma(2.0, 1.0); alpha = pool(:district, uncertain(LogNormal(0.0, 1.0); mu = Normal(0.0, 1.0), sigma = truncated(Normal(0.0, 1.0), 0.0, nothing))))
+├─ north: Gamma(alpha ~ pool(:district, LogNormal(mu ~ Normal(0.0, 1.0), sigma ~ truncated(Normal(0.0, 1.0), 0.0, nothing))), theta = 1.0)
+├─ east: Gamma(alpha ~ pool(:district, LogNormal(mu ~ Normal(0.0, 1.0), sigma ~ truncated(Normal(0.0, 1.0), 0.0, nothing))), theta = 1.0)
+└─ south: Gamma(alpha ~ pool(:district, LogNormal(mu ~ Normal(0.0, 1.0), sigma ~ truncated(Normal(0.0, 1.0), 0.0, nothing))), theta = 1.0)
 
 ```
 
@@ -140,9 +154,9 @@ separate = compose((north = alone(), east = alone(), south = alone()))
 
 ```ansi
 Parallel (3 branches)
-├─ north: uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
-├─ east: uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
-└─ south: uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.0, 1.0))
+├─ north: Gamma(alpha ~ LogNormal(0.0, 1.0), theta = 1.0)
+├─ east: Gamma(alpha ~ LogNormal(0.0, 1.0), theta = 1.0)
+└─ south: Gamma(alpha ~ LogNormal(0.0, 1.0), theta = 1.0)
 
 ```
 
@@ -150,8 +164,7 @@ Draws from the two priors show the difference: with pooling, a district with a h
 
 ```julia
 function prior_shapes(tree, label; n = 400)
-    priors = filter(p -> p isa Distribution, composed_to_table(tree).prior)
-    trees = [reconstruct(tree, rand.(Xoshiro(i), priors)) for i in 1:n]
+    trees = [draw_priors(Xoshiro(i), tree) for i in 1:n]
     return (
         north = [shape(event(t, :north)) for t in trees],
         east = [shape(event(t, :east)) for t in trees],
@@ -172,7 +185,7 @@ draw(
 )
 ```
 
-![](smuwjas.png){width=600px height=450px}
+![](gnqdmdf.png){width=600px height=450px}
 
 `pool(:district, population)` takes a population distribution of your own.
 

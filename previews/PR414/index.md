@@ -15,6 +15,13 @@ Join the delays between events, such as symptom onset, admission and death, into
 
 See [documentation](https://composeddistributions.epiaware.org/stable/) for a worked example.
 
+```julia
+using Pkg
+Pkg.add("ComposedDistributions")
+```
+
+The examples below also use Distributions and Random.
+
 A patient is admitted some time after symptom onset, and dies some time after admission. Each step is a delay from Distributions.jl, and `sequential` joins them into one distribution.
 
 ```julia
@@ -83,11 +90,11 @@ logpdf(tree, rand(Xoshiro(1), tree))
 -6.557734916567648
 ```
 
-A parameter that is not known exactly can be a distribution. `rand` then draws the parameter before the delays.
+A parameter that is not known exactly can have a prior, written with `~`. `rand` then draws the parameter before the delays.
 
 ```julia
 uncertain_pathway = @uncertain sequential(
-    :onset_admit => LogNormal(Normal(1.5, 0.2), 0.5),
+    :onset_admit => LogNormal(mu ~ Normal(1.5, 0.2), sigma = 0.5),
     :admit_death => Gamma(2.0, 4.0))
 rand(Xoshiro(1), uncertain_pathway)
 ```

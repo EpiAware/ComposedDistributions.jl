@@ -72,7 +72,7 @@ The composition verbs are shown working together in these pages:
 
 - timing a step from an event other than its immediate predecessor: [Timing a delay from another event](/how-to/delays-from-another-event#delays-from-another-event);
 
-- reusing one declared topology by refilling it: [Event skeletons](/tutorials/event-skeletons#event-skeletons);
+- filling one diagram with several sets of delays: [Drawing a tree](/tutorials/event-skeletons#event-skeletons);
 
 - mutually exclusive outcomes, contrasting the racing form, whose split follows from the hazards and cannot be set directly, with the fixed-probability form, whose split is stated and estimable: [Competing outcomes](/tutorials/competing-outcomes#competing-outcomes);
 

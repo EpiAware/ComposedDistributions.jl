@@ -71,7 +71,7 @@ draw(
 )
 ```
 
-![](ouskbzc.png){width=600px height=450px}
+![](oexnxdt.png){width=600px height=450px}
 
 ## What a treatment changes
 
@@ -98,7 +98,7 @@ draw(
 )
 ```
 
-![](hhpggxw.png){width=600px height=450px}
+![](gtpylju.png){width=600px height=450px}
 
 Use `resolve` when you know the split, and `compete` when it should follow from the delays.
 
@@ -128,7 +128,7 @@ draw(
 )
 ```
 
-![](fyjurzb.png){width=600px height=450px}
+![](upouffg.png){width=600px height=450px}
 
 With more than two outcomes, give each its delay and pass a `Dirichlet` prior.
 
@@ -140,10 +140,10 @@ resolve(
 ```
 
 ```ansi
-Resolve (3 outcomes)
-├─ death (p = 0.2): Gamma(4.0, 3.0)
-├─ recovery (p = 0.6): Gamma(5.0, 2.0)
-└─ transfer (p = 0.2): Gamma(2.0, 2.0)
+Resolve (3 outcomes, p ~ Dirichlet([2, 6, 2]))
+├─ death (p[1]): Gamma(4.0, 3.0)
+├─ recovery (p[2]): Gamma(5.0, 2.0)
+└─ transfer (p[3]): Gamma(2.0, 2.0)
 
 ```
 
@@ -158,6 +158,56 @@ rand(Xoshiro(4), with_survivors)
 
 ```ansi
 @NamedTuple{origin::Union{Missing, Float64}, death::Union{Missing, Float64}, survive::Union{Missing, Float64}}((0.0, missing, missing))
+```
+
+## An outcome with steps of its own
+
+An outcome can be a chain. Here one in five patients on a ward goes on to intensive care.
+
+```julia
+ward = resolve(
+    :home => (Gamma(2.0, 2.5), 0.8),
+    :worse => sequential(:icu => Gamma(2.0, 1.0), :discharge => Gamma(3.0, 2.0))
+)
+rand(Xoshiro(5), ward)
+```
+
+```ansi
+@NamedTuple{origin::Union{Missing, Float64}, home::Union{Missing, Float64}, icu::Union{Missing, Float64}, discharge::Union{Missing, Float64}}((0.0, missing, 5.102437013524025, 15.71226930224408))
+```
+
+A record has a time for each step. This patient went to intensive care on day 2 and was still there on day 6.
+
+```julia
+logpdf(ward, (origin = 0.0, home = missing, icu = 2.0, discharge = missing, obs_time = 6.0))
+```
+
+```ansi
+-3.3068528194400546
+```
+
+In `compete` the first steps race: a patient goes to intensive care if that happens before they would have gone home.
+
+```julia
+race = compete(
+    :home => Gamma(2.0, 2.5),
+    :worse => sequential(:icu => Gamma(2.0, 4.0), :discharge => Gamma(3.0, 2.0))
+)
+probs(race)
+```
+
+```ansi
+(home = 0.6700045516613565, worse = 0.3299954483386435)
+```
+
+`outcome_time` gives the time to an outcome, or to a step of it, for those it happens to.
+
+```julia
+mean(outcome_time(race, :icu)), mean(outcome_time(race, :discharge))
+```
+
+```ansi
+(3.9257294429708223, 9.925729442970823)
 ```
 
 ## At the end of a longer path

@@ -8,4 +8,9 @@ It keeps gradients right when a compiled ReverseDiff tape is used again at new p
 
 A compiled tape that is itself differentiated, as for a Hessian, keeps the choices it was recorded with.
 
+Two kinds of score need `AutoReverseDiff(compile = false)` away from where the tape was recorded:
+- a [`branching`](/lib/public#ComposedDistributions.branching) tree whose `logpdf` averages over a parent's event that was not seen by its `obs_time`, where a function in `varying` holds a fitted number; a replay too far away is an error that says so.
+
+- a step that is a mixture of different families, where a parameter says when one of them can end, as in `MixtureModel([Gamma(a, b) + shift, LogNormal(m, s)])`; a replay is then wrong with no error.
+
 ## Public API
