@@ -15,6 +15,9 @@ public update
 # ties a leaf across branches; `pool` partially pools a parameter.
 public event, inspect, prune, splice, tie, pool
 
+# `draw_priors` puts a draw in place of each prior.
+public draw_priors
+
 # `fill_events(skeleton; name = dist, ...)` fills the holes of an `@events`
 # skeleton and builds the concrete tree.
 public fill_events
