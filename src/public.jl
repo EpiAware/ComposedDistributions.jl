@@ -18,6 +18,9 @@ public event, inspect, prune, splice, tie, pool
 # What `@events` draws.
 public Pathway
 
+# `draw_priors` puts a draw in place of each prior.
+public draw_priors
+
 # The composer node-extension contract (see
 # `docs/src/developer/extending.md`, "Writing a new composer node"): a new
 # node implements `node_children` / `node_rebuild` / `component_names`, which

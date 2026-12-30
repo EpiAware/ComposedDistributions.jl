@@ -47,7 +47,7 @@ cells = branching(Dirac(2), division, daughter)
 # time and its course.
 
 culture = rand(Xoshiro(1), cells; max_time = 40.0)
-first(culture.individuals, 3)
+foreach(println, first(culture.individuals, 3))
 
 # A cell is alive at 40 hours when it was born by then and had not divided.
 
@@ -147,7 +147,7 @@ tree = rand(Xoshiro(3), b; max_individuals = 200)
 # infection time and its course; each row of `children` holds a contact's
 # outcome and time.
 
-first(tree.individuals, 2)
+foreach(println, first(tree.individuals, 2))
 
 # A case is open when its onward transmission is not fully seen by `obs_time`.
 

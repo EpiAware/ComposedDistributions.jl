@@ -423,6 +423,54 @@ function Base.rand(rng::AbstractRNG, d::_LoweredTime)
     return rand(rng, d.wrap(_scalar_time(tree, d.verb)))
 end
 
+@doc """
+
+    draw_priors([rng], d)
+
+The same tree, or law of a tree, with a draw from its prior in place of each
+parameter that has one.
+
+Each prior is drawn once, however many places a [`shared`](@ref) leaf or a
+[`pool`](@ref) puts it in.
+`rand(draw_priors(tree), 100)` is then 100 people with the same parameters, as
+in one study, where `rand(tree, 100)` is 100 people who each have their own.
+
+# Arguments
+- `rng`: a random number generator.
+- `d`: a tree, a delay or a [`branching`](@ref) law.
+
+# Examples
+```jldoctest
+using ComposedDistributions, Distributions, Random
+using ComposedDistributions: draw_priors
+
+tree = @uncertain sequential(
+    :onset_admit => Normal(mu ~ Normal(20.0, 5.0), sigma = 0.1),
+    :admit_death => Gamma(2.0, 4.0)
+)
+study = draw_priors(Xoshiro(1), tree)
+spread(x) = maximum(x.onset_admit) - minimum(x.onset_admit)
+spread(rand(Xoshiro(2), study, 100)) < 1 < spread(rand(Xoshiro(2), tree, 100))
+
+# output
+
+true
+```
+
+See also: [`uncertain`](@ref), [`has_uncertain`](@ref)
+"""
+draw_priors(d) = draw_priors(default_rng(), d)
+function draw_priors(rng::AbstractRNG, d)
+    drawn = _with_drawn_priors(rng, d)
+    has_uncertain(drawn) && throw(
+        ArgumentError(
+            "a prior inside a `varying` leaf cannot be drawn before the leaf " *
+                "is known; use `instantiate` first"
+        )
+    )
+    return drawn
+end
+
 # What a draw of `d` comes from: its parameters are drawn first, by name, and
 # then its events from them.
 function _with_drawn_priors(rng::AbstractRNG, d)

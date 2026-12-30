@@ -128,6 +128,55 @@ _close_window(o, D) = o
 function _close_window(o::_Window{<:Any, Nothing}, D::Real)
     return isinf(o.hi) ? _Window(o.lo, D) : o
 end
+# The windows after the first, each cut to where the events seen before and
+# after it leave a time for it, so that no nodes are spent on times with no
+# chance. The first keeps its length, which its own time is uniform on. The
+# events of a `fork` all come after the last of `obs`.
+function _cut_windows(obs::Tuple, steps::Tuple, fork)
+    links = (steps..., _fork_branches(fork)...)
+    all(_only_forward, links) || return obs
+    # Whether an event can be at exactly the time of the next one.
+    ties = _any_points(links)
+    before = _earliest(first(obs), -Inf)
+    after = _latest(_fork_events(fork), Inf, ties)
+    return (first(obs), _cut_from(before, Base.tail(obs), after, ties)...)
+end
+_fork_branches(::Nothing) = ()
+_fork_branches(fork) = fork.branches
+_fork_events(::Nothing) = ()
+_fork_events(fork) = fork.rest
+_only_forward(::NoEvent) = true
+_only_forward(d::AbstractComposedDistribution) =
+    all(_only_forward, node_children(d))
+_only_forward(step) = _break_value(_shortest(step)) >= 0
+_earliest(::_Unseen, before) = before
+_earliest(o, before) = max(_start(o), before)
+# When an event before all of these was, at the latest. A window does not hold
+# its own end, so one that may tie with an exact time ends just after it.
+_latest(::Tuple{}, after, ties) = after
+_latest(obs::Tuple, after, ties) =
+    _latest(first(obs), _latest(Base.tail(obs), after, ties), ties)
+_latest(::_Unseen, after, ties) = after
+_latest(o::_Exact, after, ties) = min(ties ? _just_after(o.t) : o.t, after)
+_latest(o::_Window, after, ties) = min(o.hi, after)
+_cut_from(before, ::Tuple{}, last, ties) = ()
+function _cut_from(before, obs::Tuple, last, ties)
+    o, later = first(obs), Base.tail(obs)
+    after = _latest(later, last, ties)
+    return (
+        _cut(o, before, after, ties),
+        _cut_from(_earliest(o, before), later, last, ties)...,
+    )
+end
+_cut(o, before, after, ties) = o
+function _cut(o::_Window, before, after, ties)
+    lo, hi = max(o.lo, before), min(o.hi, after)
+    # A tie at the very start of a window needs times before it, from which the
+    # next event can follow.
+    ties && 0 < hi - lo < 4 * _nudge(lo) && (lo -= 2 * _nudge(lo))
+    # With no time left the record has no chance, as it is found further on.
+    return lo < hi ? _Window(lo, hi) : o
+end
 _check_first_window(::Tuple{}) = nothing
 _check_first_window(obs::Tuple{_Unseen, Vararg}) =
     _check_first_window(Base.tail(obs))
@@ -820,7 +869,7 @@ end
 # none).
 function _anchored_loglik(steps::Tuple, obs::Tuple, D, fork = nothing)
     _check_follow_up(obs, D)
-    closed = _close_windows(obs, _until(D, steps))
+    closed = _cut_windows(_close_windows(obs, _until(D, steps)), steps, fork)
     return _on_mesh(steps, closed, D, fork) do placed
         _from_end(placed, steps, D, fork, _Total())
     end
@@ -836,7 +885,7 @@ struct _AtFirst end
 function _message_to_first(steps::Tuple, obs::Tuple, D, fork = nothing)
     _check_follow_up(obs, D)
     until = _until(D, steps)
-    closed = map(o -> _close_window(o, until), obs)
+    closed = _cut_windows(map(o -> _close_window(o, until), obs), steps, fork)
     return _on_mesh(steps, closed, D, fork) do placed
         _from_end(placed, steps, D, fork, _AtFirst())
     end
@@ -1401,6 +1450,9 @@ a nested record for that node; each of its outcomes, or each step of an outcome
 that is a chain, becomes an event, at its time if it occurred and `missing`
 otherwise.
 
+For a `Resolve` or `Compete` node by itself the times of its record are moved to
+start at `origin`, and for one delay the result is the date of its event.
+
 # Arguments
 - `d`: the tree the draw came from: a chain of leaf delays that may end in a
   `Resolve`, a `Compete` or a `Parallel` tree, or a `Parallel` tree of such
@@ -1434,6 +1486,12 @@ function event_record(
     t0 = float(origin)
     return NamedTuple{E}((t0, _after_origin(t0, values(times)...)...))
 end
+# A node's own draw is a record already, and that of one delay is a time.
+event_record(::AbstractOneOf, draw::NamedTuple; origin::Real = 0.0) =
+    map(t -> t + float(origin), draw)
+event_record(
+    d::UnivariateDistribution, draw::Union{Real, Missing}; origin::Real = 0.0
+) = draw + float(origin)
 # A nested outcome record gives each outcome's time, `missing` for those that
 # did not occur.
 _after_origin(t0) = ()

@@ -1130,6 +1130,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, x) -> logpdf(exiting(θ), x), exiting_at,
         (Constant(exiting_history),)
     )
+    # The same group with a factor on the pair rate by the type of the one
+    # passing it on, the factors fitted.
+    typed(m) = ComposedDistributions.closed_group(
+        Gamma(2.0, 2.0),
+        sequential(
+            :infectious => Gamma(2.0, 1.0), :recovered => Gamma(2.0, 1.5),
+            :waned => Gamma(2.0, 0.8)
+        ), during(:infectious);
+        returns = true, groups = [1.0 0.3; 0.2 0.8],
+        moves = [-0.2 0.1; 0.2 -0.1], by_type = (; passes_on = m)
+    )
+    typed_at = [1.0, 3.0]
+    typed_start = [
+        (; s..., type = i % 3 == 0 ? 2 : 1)
+            for (i, s) in enumerate(closed_start)
+    ]
+    typed_history = rand(
+        Xoshiro(3), typed(typed_at); start = typed_start, obs_time = 6.0
+    )
+    _push!(
+        "Closed group by type logpdf",
+        (m, x) -> logpdf(typed(m), x), typed_at, (Constant(typed_history),)
+    )
 
     # Compete racing-hazard marginal: the survival product `∏ S_k` goes through
     # the AD-safe `logccdf_ad_safe`, so a Gamma survival differentiates w.r.t.
@@ -2336,6 +2359,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.1, 0.5], ()
     )
     _push!(
+        "Expectation kernels of a race with a chain",
+        θ -> expected(
+            sequential(
+                :onset => Exponential(2.0),
+                :out => compete(
+                    :worse => sequential(
+                        :icu => Gamma(θ[1], θ[2]), :death => Gamma(2.0, θ[4])
+                    ),
+                    :better => LogNormal(θ[3], 0.4)
+                )
+            )
+        ),
+        [2.0, 1.1, 0.5, 1.3], ()
+    )
+    _push!(
         "Expectation kernels of a race with a cause on whole days",
         θ -> expected(
             compete(
@@ -2444,6 +2482,28 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     _push!(
         "Expected births of a child that reads its parent's event",
         blocked_births, [1.0, 1.5, 2.0, 2.5], ()
+    )
+
+    # A birth after a first step that races the parent's isolation.
+    function delayed_births(θ)
+        b = branching(
+            Poisson(1.5), Gamma(θ[1], θ[2]),
+            compete(
+                :birth => sequential(
+                    :ready => Gamma(θ[3], θ[4]), :birth => Gamma(2.0, θ[5])
+                ),
+                :blocked => varying(
+                    Dirac; covariate = :parent_course,
+                    reference = Dirac(Inf)
+                )
+            )
+        )
+        ops = lower(b, Expectation; max_delay = 30, cutoff = nothing)
+        return sum(ops.birth(ones(20); add = ops.seeds(20)))
+    end
+    _push!(
+        "Expected births after a race with the parent's event",
+        delayed_births, [2.0, 2.5, 2.0, 1.5, 1.2], ()
     )
 
     # Births after an event, both with densities that are infinite at zero.
@@ -2556,6 +2616,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Records of a tree that splits after a later event logpdf",
         (θ, rows) -> (d = outcome_split(θ); sum(r -> logpdf(d, r), rows)),
         [1.2, 0.5, 0.2, 0.6, 1.5, 1.1, 1.4], (Constant(split_rows),)
+    )
+
+    # A step on whole days, in a window wider than the next delay allows, and
+    # one that can end at exactly the next event.
+    function whole_days(θ)
+        days = sequential(:a_b => Poisson(θ[1]), :b_c => Gamma(θ[2], θ[3]))
+        fixed = sequential(:a_b => Dirac(3.0), :b_c => Exponential(θ[4]))
+        wide = (a = 0.0, b_lower = 1.0, b_upper = 40.0, c = 25.3)
+        tied = (a = 0.0, b_lower = 1.0, b_upper = 5.0, c = 3.0)
+        return logpdf(days, wide) + logpdf(fixed, tied)
+    end
+    _push!(
+        "Records with a wide window on whole days logpdf", whole_days,
+        [20.0, 100.0, 0.05, 2.0], ()
     )
 
     # Records with dates missing beside a narrow delay, a mixture with a narrow
