@@ -2501,6 +2501,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.1, 0.5, 0.4], ()
     )
+    # Short delays, so that the points the replay check reaches from here, up
+    # to 2.5 times each number, keep the kernel's mass within lag 20.
     _push!(
         "Expectation kernels of a race with a chain, every number fitted",
         θ -> expected(
@@ -2515,7 +2517,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 )
             )
         ),
-        [2.0, 1.1, 0.5, 1.3, 2.0, 2.0, 0.4], ()
+        [2.0, 0.5, 0.2, 0.5, 0.8, 2.0, 0.3], ()
     )
     _push!(
         "Expectation kernels of a race with a cause on whole days, every " *
