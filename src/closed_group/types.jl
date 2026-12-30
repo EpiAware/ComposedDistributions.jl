@@ -178,10 +178,10 @@ at 0.8 of it after.
 
 `exits` says how else a person stops being susceptible, and leaving that way
 is final.
-Each exit is an `event => law` pair, with `law` the time from when the person
-became susceptible to when they would leave that way: from time 0 for someone
-susceptible at the start, and from when their immunity wanes with
-`returns = true`.
+Each exit is a law by event, given as a named tuple or as `event => law`
+pairs, with the law the time from when the person became susceptible to when
+they would leave that way: from time 0 for someone susceptible at the start,
+and from when their immunity wanes with `returns = true`.
 The exits compete with being caught and with each other.
 A person who leaves has that event, is not caught again and does not start
 the course, so
@@ -262,13 +262,13 @@ group, are errors.
   nobody moves.
 - `by_date`: `(; breaks, multipliers)`, the factor on every pair rate by
   date, or `nothing` for none.
-- `exits`: the other ways out of susceptible, as a named tuple of laws by
-  event, such as `(; vaccinated = Exponential(θ))`, or `()` for none. Use a
-  named tuple for a fit: it keeps the names in the law's type however it is
-  passed, including through another function's keywords. `event => law`
-  pairs, alone, in a tuple or in a vector, give the same law, but keep the
-  names in its type only when written in the call to `closed_group`;
-  otherwise Enzyme can refuse the gradient with an error.
+- `exits`: the other ways out of susceptible, or `()` for none. For a fit,
+  give a named tuple of laws by event, such as
+  `(; vaccinated = Exponential(θ))`, so that the names are in the law's type
+  however it is passed. `event => law` pairs give the same law but may lose
+  this, and Enzyme can then refuse the gradient with an error: a vector
+  always loses it, and a pair or tuple can when passed on through another
+  function.
 - `by_type`: `(; passes_on)`, the factor on the pair rate from a person of
   each type, or `nothing` for none.
 
@@ -312,15 +312,12 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
 - [`branching`](@ref): the same contact interval with an open group, as a
   branching process.
 """
-function closed_group(
+Base.@constprop :aggressive function closed_group(
         pair::UnivariateDistribution, course::Sequential, stay::During;
         returns::Bool = false, groups = nothing, moves = nothing,
         by_date = nothing, exits = (), by_type = nothing
     )
-    # The exits' names reach the law's type from a literal at the call
-    # through constant propagation, which a body this size would otherwise
-    # not get. The hint sits in the body so the docstring stays attached.
-    Base.@constprop :aggressive
+    # The hint lets exit names written at the call reach the law's type.
     _is_plain_chain(course) &&
         all(c -> c isa UnivariateDistribution, course.components) ||
         throw(
@@ -473,8 +470,8 @@ end
 _is_exit(p) = p isa Pair{Symbol} && p.second isa UnivariateDistribution
 @noinline _throw_exits(why) = throw(
     ArgumentError(
-        "`exits` are `event => law` pairs, the other ways out of " *
-            "susceptible; $why"
+        "`exits` are a named tuple of laws by event, or `event => law` " *
+            "pairs, the other ways out of susceptible; $why"
     )
 )
 

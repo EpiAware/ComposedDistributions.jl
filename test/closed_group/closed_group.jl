@@ -654,9 +654,21 @@ end
     )
     none(θ, c) = closed_group(Gamma(2.0, θ), c, during(:infectious))
     for build in (one, two, named, none)
-        d = @inferred build(2.0, course)
-        @test isconcretetype(typeof(d))
+        @inferred build(2.0, course)
     end
+    # A named tuple keeps its names when passed on through another function's
+    # keywords.
+    forward(θ, c; kwargs...) = closed_group(
+        Gamma(2.0, θ), c, during(:infectious); kwargs...
+    )
+    outer(θ, c) = forward(
+        θ, c; exits = (; vaccinated = Exponential(θ), left = Gamma(3.0, θ))
+    )
+    @inferred forward(
+        2.0, course; exits = (; vaccinated = Exponential(2.0))
+    )
+    @inferred outer(2.0, course)
+    @test outer(2.0, course).exits == named(2.0, course).exits
     @test keys(two(2.0, course).exits) == (:vaccinated, :left)
     @test named(2.0, course).exits == two(2.0, course).exits
     one_group = [(; s..., group = 1) for s in start]

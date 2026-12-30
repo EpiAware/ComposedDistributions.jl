@@ -55,6 +55,20 @@ import CensoredDistributions
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
 
+# A closed group with every number fitted that passes its keywords on, as a
+# user's model would. It is defined here rather than inside `scenarios`,
+# where the call to a local function with keywords was dynamic and Enzyme
+# refused it.
+_forwarded_closed_group(θ; kwargs...) = ComposedDistributions.closed_group(
+    Gamma(θ[1], θ[2]),
+    sequential(
+        :infectious => Gamma(θ[3], θ[4]), :recovered => Gamma(θ[5], θ[6]),
+        :waned => Gamma(θ[7], θ[8])
+    ), during(:infectious);
+    returns = true, groups = [θ[9] θ[10]; θ[11] θ[12]],
+    moves = [-θ[13] θ[14]; θ[13] -θ[14]], kwargs...
+)
+
 function _reference(f, θ, contexts)
     return DifferentiationInterface.gradient(
         f, AutoForwardDiff(), θ, contexts...
@@ -1137,6 +1151,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Closed group with exits logpdf",
         (θ, x) -> logpdf(exiting(θ), x), exiting_at,
         (Constant(exiting_history),)
+    )
+    # The same group with every number fitted and the exits a named tuple,
+    # passed on through another function's keywords as a user's model would.
+    named_exits(θ) = _forwarded_closed_group(
+        θ;
+        exits = (; vaccinated = Exponential(θ[15]), left = Gamma(θ[16], θ[17]))
+    )
+    named_at = [closed_at; 8.0; 3.0; 2.0]
+    named_history = rand(
+        Xoshiro(3), named_exits(named_at); start = closed_start, obs_time = 12.0
+    )
+    _push!(
+        "Closed group with exits by name, passed on, logpdf",
+        (θ, x) -> logpdf(named_exits(θ), x), named_at,
+        (Constant(named_history),)
     )
     # The same group with a factor on the pair rate by the type of the one
     # passing it on, the factors fitted.
