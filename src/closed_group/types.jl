@@ -178,10 +178,10 @@ at 0.8 of it after.
 
 `exits` says how else a person stops being susceptible, and leaving that way
 is final.
-Each exit is an `event => law` pair, with `law` the time from when the person
-became susceptible to when they would leave that way: from time 0 for someone
-susceptible at the start, and from when their immunity wanes with
-`returns = true`.
+Each exit is a law by event, given as a named tuple or as `event => law`
+pairs, with the law the time from when the person became susceptible to when
+they would leave that way: from time 0 for someone susceptible at the start,
+and from when their immunity wanes with `returns = true`.
 The exits compete with being caught and with each other.
 A person who leaves has that event, is not caught again and does not start
 the course, so
@@ -189,7 +189,7 @@ the course, so
 ```julia
 closed_group(
     Gamma(2.0, 2.0), course, during(:infectious);
-    exits = (:vaccinated => Exponential(60.0),)
+    exits = (; vaccinated = Exponential(60.0))
 )
 ```
 
@@ -262,8 +262,13 @@ group, are errors.
   nobody moves.
 - `by_date`: `(; breaks, multipliers)`, the factor on every pair rate by
   date, or `nothing` for none.
-- `exits`: the other ways out of susceptible, `event => law` pairs, or `()`
-  for none.
+- `exits`: the other ways out of susceptible, or `()` for none. For a fit,
+  give a named tuple of laws by event, such as
+  `(; vaccinated = Exponential(θ))`, so that the names are in the law's type
+  however it is passed. `event => law` pairs give the same law but may lose
+  this, and Enzyme can then refuse the gradient with an error: a vector
+  always loses it, and a pair or tuple can when passed on through another
+  function.
 - `by_type`: `(; passes_on)`, the factor on the pair rate from a person of
   each type, or `nothing` for none.
 
@@ -307,11 +312,12 @@ epidemic data analysis. Mathematical Biosciences 213(1):71-79.
 - [`branching`](@ref): the same contact interval with an open group, as a
   branching process.
 """
-function closed_group(
+Base.@constprop :aggressive function closed_group(
         pair::UnivariateDistribution, course::Sequential, stay::During;
         returns::Bool = false, groups = nothing, moves = nothing,
         by_date = nothing, exits = (), by_type = nothing
     )
+    # The hint lets exit names written at the call reach the law's type.
     _is_plain_chain(course) &&
         all(c -> c isa UnivariateDistribution, course.components) ||
         throw(
@@ -426,13 +432,31 @@ _type_factor(::Nothing, types, j) = true
 _type_factor(d::_ByType, types, j) = d.passes_on[types[j]]
 
 # The exits as a named tuple of laws, by the names of their events, which are
-# not those of anything else in a history.
-_check_exits(x::Pair, course) = _check_exits((x,), course)
-_check_exits(x::NamedTuple, course) = _check_exits(collect(pairs(x)), course)
-function _check_exits(x, course)
-    x isa Union{Tuple, AbstractVector} && all(_is_exit, x) ||
+# not those of anything else in a history. The names are read from a tuple or
+# named tuple with `map`, so that they are part of the law's type; from a
+# vector they can only be values, so the law's type is not known in advance.
+Base.@constprop :aggressive _check_exits(x::Pair, course) =
+    _check_exits((x,), course)
+function _check_exits(x::NamedTuple, course)
+    all(l -> l isa UnivariateDistribution, values(x)) ||
         _throw_exits("got $(repr(x))")
+    _check_exit_names(keys(x), course)
+    return x
+end
+Base.@constprop :aggressive function _check_exits(x::Tuple, course)
+    all(_is_exit, x) || _throw_exits("got $(repr(x))")
+    names = map(first, x)
+    _check_exit_names(names, course)
+    return NamedTuple{names}(map(last, x))
+end
+function _check_exits(x::AbstractVector, course)
+    all(_is_exit, x) || _throw_exits("got $(repr(x))")
     names = Tuple(first.(x))
+    _check_exit_names(names, course)
+    return NamedTuple{names}(Tuple(last.(x)))
+end
+_check_exits(x, course) = _throw_exits("got $(repr(x))")
+function _check_exit_names(names, course)
     taken = (:susceptible, _BIRTH, :moved, _value_names(course)...)
     for name in names
         name in taken && _throw_exits(
@@ -441,13 +465,13 @@ function _check_exits(x, course)
         )
     end
     allunique(names) || _throw_exits("each exit has its own name; got $names")
-    return NamedTuple{names}(Tuple(last.(x)))
+    return nothing
 end
 _is_exit(p) = p isa Pair{Symbol} && p.second isa UnivariateDistribution
 @noinline _throw_exits(why) = throw(
     ArgumentError(
-        "`exits` are `event => law` pairs, the other ways out of " *
-            "susceptible; $why"
+        "`exits` are a named tuple of laws by event, or `event => law` " *
+            "pairs, the other ways out of susceptible; $why"
     )
 )
 
