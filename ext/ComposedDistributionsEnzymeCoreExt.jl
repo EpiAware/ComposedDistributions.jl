@@ -2,10 +2,10 @@
     ComposedDistributionsEnzymeCoreExt
 
 Marks for Enzyme the functions whose results carry no derivative: the window
-and panel breaks a `Compete` race is integrated on, which outcome a record
-saw, and records that are read as data. Enzyme then runs them as plain code. A
-record can only be read as data when none of its times is fitted, so that is
-checked first and is an error otherwise.
+and panel breaks a `Compete` race is integrated on, whether a time is too short
+for its step, which outcome a record saw, and records that are read as data.
+Enzyme then runs them as plain code. A record can only be read as data when none
+of its times is fitted, so that is checked first and is an error otherwise.
 """
 module ComposedDistributionsEnzymeCoreExt
 
@@ -17,8 +17,8 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _time_at, _settle,
     _fitted, _tree_index, _parent_events, _data_table, _count_cutoff,
     _score_type, _DataTable, _TreeIndex, _CountTally, _Family, _TreeTable,
-    _is_resolved, _run_plan, _plan_gradient, _DatePlan, _DayRecords, _StepDays,
-    _TreeGroups, _tree_groups, _TreePaths, _read_paths
+    _is_resolved, _is_too_short, _run_plan, _plan_gradient, _DatePlan,
+    _DayRecords, _StepDays, _TreeGroups, _tree_groups, _TreePaths, _read_paths
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
@@ -30,6 +30,11 @@ EnzymeRules.inactive(::typeof(_hazard_marginal_bound), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_panel_breaks), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_starts), args...) = nothing
 EnzymeRules.inactive(::typeof(_has_edge), args...) = nothing
+
+# Whether a time is too short for its step is a yes or no. Left to work this
+# out, Enzyme reverse loses the gradient of a chain within a tree that is scored
+# on a vector that can hold a missing value, with no error.
+EnzymeRules.inactive(::typeof(_is_too_short), args...) = nothing
 
 # So are the panels of a windowed or hidden event, whose edges take a delay's
 # derivative back in `_panel_nodes`.

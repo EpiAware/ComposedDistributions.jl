@@ -560,7 +560,7 @@ function child_logpdf end
 # the AD'd path is unchanged either way.
 function child_logpdf(c, x, offset, ::Int)
     v = x[offset + 1]
-    v === missing && return zero(nonmissingtype(eltype(x)))
+    v === missing && return zero(_present_type(eltype(x)))
     return _step_logpdf(c, v)
 end
 # A nested child scores its own contiguous slice of the value vector; a `@view`
@@ -706,7 +706,7 @@ function child_rand!(
         out, offset, rng::AbstractRNG,
         d::AbstractComposedDistribution{Multivariate}
     )
-    T = float(nonmissingtype(eltype(out)))
+    T = float(_present_type(eltype(out)))
     sub = _composite_rand(rng, node_children(d), T)
     @inbounds for k in eachindex(sub)
         out[offset + k] = sub[k]
