@@ -189,7 +189,7 @@ the course, so
 ```julia
 closed_group(
     Gamma(2.0, 2.0), course, during(:infectious);
-    exits = (:vaccinated => Exponential(60.0),)
+    exits = (; vaccinated = Exponential(60.0))
 )
 ```
 
@@ -262,11 +262,13 @@ group, are errors.
   nobody moves.
 - `by_date`: `(; breaks, multipliers)`, the factor on every pair rate by
   date, or `nothing` for none.
-- `exits`: the other ways out of susceptible, `event => law` pairs, or `()`
-  for none, or a named tuple of laws. For a fit, the names need to be in the
-  law's type: a named tuple, such as `(; vaccinated = Exponential(θ))`, always
-  puts them there, and pairs written in the call to `closed_group` do too, but
-  not pairs passed on through another function's keywords, or a vector.
+- `exits`: the other ways out of susceptible, as a named tuple of laws by
+  event, such as `(; vaccinated = Exponential(θ))`, or `()` for none. Use a
+  named tuple for a fit: it keeps the names in the law's type however it is
+  passed, including through another function's keywords. `event => law`
+  pairs, alone, in a tuple or in a vector, give the same law, but keep the
+  names in its type only when written in the call to `closed_group`;
+  otherwise Enzyme can refuse the gradient with an error.
 - `by_type`: `(; passes_on)`, the factor on the pair rate from a person of
   each type, or `nothing` for none.
 
