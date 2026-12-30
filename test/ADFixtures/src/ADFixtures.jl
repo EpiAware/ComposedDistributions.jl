@@ -1208,7 +1208,6 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # A vector of values that can be missing, a leaf's own and in a chain.
-    # `nonmissingtype` in this path stops Julia under Mooncake.
     _push!(
         "Vector with a missing value logpdf",
         (θ, x) -> logpdf(
