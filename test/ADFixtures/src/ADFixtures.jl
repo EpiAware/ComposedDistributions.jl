@@ -447,7 +447,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (Constant(hidden_tree),)
     )
     # Groups by name: stays that go back to where they were, with fitted chances
-    # and delays.
+    # and delays. The chances from the ward add up to just over one here, by
+    # rounding.
+    loop_at = [3.0, 2.0, 0.399998, 0.2]
     loop_law(θ) = branching(
         Bernoulli, (ward = Gamma(2.0, θ[1]), icu = Gamma(3.0, θ[2]));
         groups = (
@@ -457,12 +459,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
     _push!(
         "Branching with groups by name logpdf",
-        (θ, tree) -> logpdf(loop_law(θ), tree), [3.0, 2.0, 0.4, 0.2],
+        (θ, tree) -> logpdf(loop_law(θ), tree), loop_at,
         (
             Constant(
                 first(
                     tree for tree in (
-                            rand(Xoshiro(s), loop_law([3.0, 2.0, 0.4, 0.2]))
+                            rand(Xoshiro(s), loop_law(loop_at))
                             for s in 1:100
                         ) if length(tree.individuals) >= 5
                 )

@@ -372,6 +372,20 @@ branching(offspring, child; keywords...) =
 # A type, such as `Poisson`, is called by a function, so that what it gives is
 # inferred.
 _as_law_of_mean(::Type{T}) where {T} = R -> T(R)
+# The chances of a parent with one child at most can add up to just over one by
+# rounding, which `Bernoulli` refuses.
+function _as_law_of_mean(::Type{T}) where {T <: Bernoulli}
+    return function (R)
+        total = _break_value(R)
+        total <= 1 || total ≈ 1 || throw(
+            ArgumentError(
+                "a `Bernoulli` parent has one child at most, so the chances " *
+                    "of its groups add up to one or less; got $total"
+            )
+        )
+        return T(min(R, one(R)))
+    end
+end
 _as_law_of_mean(law) = law
 @noinline function _throw_no_groups(start, moves, sizes)
     sizes === nothing || throw(
