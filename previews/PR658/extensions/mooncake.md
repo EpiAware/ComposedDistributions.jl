@@ -1,0 +1,19 @@
+# Mooncake extension
+
+`ComposedDistributionsMooncakeExt` is loaded automatically when Mooncake is available alongside ComposedDistributions.
+
+## Scope
+
+It gives Mooncake zero-derivative rules for the codec's path splitter and error helpers, so Mooncake can differentiate a composed tree. Loading Mooncake loads it.
+
+## Public API
+
+ComposedDistributionsMooncakeExt.ComposedDistributionsMooncakeExt
+
+```julia
+ComposedDistributionsMooncakeExt
+```
+
+Shields `_split_edge` (the flat-vector codec's `Symbol` path-splitter, `unflatten`/`flatten`'s unconditional hot-path call) and the codec's `DimensionMismatch`-throwing helpers (`_throw_unflatten_dimmismatch`, `_throw_as_named_dimmismatch`, `_throw_logpdf_dimmismatch`) with `@zero_derivative`, both forward and reverse. `_split_edge` calls `Base.split`, which lowers to `findnext` over the `Symbol`'s string form; the `DimensionMismatch` helpers interpolate their arguments into an error message via `show`. Both recurse into Base's UTF-8 string-indexing continuation machinery, for which Mooncake's whole-program rule derivation has no rule (a `sub_ptr` pointer-arithmetic intrinsic): `_split_edge` unconditionally, on every `unflatten`/`flatten` call regardless of AD, and the message helpers only when their guard branch throws, but Mooncake still derives a rule for every reachable branch whether it is taken or not. `_split_edge`'s result never carries a tangent (`Symbol` inputs and outputs), and the message helpers always throw (a constant `Union{}` result), so a zero-derivative primitive is sound for each.
+
+The `LogExpFunctions.xlogy`/`xlog1py` Mooncake primitives (forward and reverse) come from EpiAwareADTools' `EpiAwareADToolsLogExpFunctionsMooncakeExt`, not this extension; this package's hard dependencies on EpiAwareADTools and LogExpFunctions trigger it as soon as Mooncake loads. Hosting them there avoids a duplicate registration clash with DistributionsInference, and they are needed until Mooncake ships its own rule. The trigger this package supplies is the non-centred `pool`, whose reconstruction can land a stratum's shape on exactly `1.0`, where Mooncake's derived rule returns the wrong gradient.
