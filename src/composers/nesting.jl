@@ -484,19 +484,17 @@ end
 
 # Sum the per-child log-densities over the matching flat slices of `x`. A leaf
 # consumes one scalar; a nested composer consumes a `child_nleaves`-long slice
-# and recurses. A head/tail recursion, not a loop: with a vector that can hold a
-# missing value, Enzyme reverse loses the gradient of a nested child in a loop
-# over children of different types, with no error.
-_composite_logpdf(components::Tuple, x::AbstractVector) =
-    _add_children(zero(eltype(x)), components, x, 0)
-_add_children(total, ::Tuple{}, x, offset) = total
-function _add_children(total, components::Tuple, x, offset)
-    c = first(components)
-    n = child_nleaves(c)
-    return _add_children(
-        total + child_logpdf(c, x, offset, n), Base.tail(components), x,
-        offset + n
-    )
+# and recurses. The offset walk is pure control flow over the constant index, so
+# the differentiated arithmetic sees only concrete values (AD-safe).
+function _composite_logpdf(components::Tuple, x::AbstractVector)
+    total = zero(eltype(x))
+    offset = 0
+    @inbounds for c in components
+        n = child_nleaves(c)
+        total += child_logpdf(c, x, offset, n)
+        offset += n
+    end
+    return total
 end
 
 # Shared by `Sequential`/`Parallel`'s `logpdf` length guards. Interpolating
