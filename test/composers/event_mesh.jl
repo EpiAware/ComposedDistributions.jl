@@ -598,3 +598,64 @@ end
             ForwardDiff.derivative(f, s + 1.0e-9) atol = 5.0e-4
     end
 end
+
+@testitem "windows that reach past those of the events around them" begin
+    using ComposedDistributions, Distributions
+
+    log_sum(v) = maximum(v) + log(sum(exp.(v .- maximum(v))))
+    # A record with a window for each event, given as its start and its width,
+    # and the same as the sum of its days, with the first uniform on its own.
+    # `after` has the event that each one after the first follows.
+    function windowed(tree, lo, width)
+        bounds = [
+            (Symbol(e, :_lower) => float(l), Symbol(e, :_upper) => float(l + w))
+                for (e, l, w) in zip(event_names(tree), lo, width)
+        ]
+        return logpdf(tree, (; Iterators.flatten(bounds)...))
+    end
+    function by_day(tree, lo, width, after)
+        days = Iterators.product(
+            (float.(l:(l + w - 1)) for (l, w) in zip(lo, width))...
+        )
+        ordered(t) = all(t[i + 1] >= t[k] for (i, k) in enumerate(after))
+        names = (event_names(tree)..., :interval)
+        each = [
+            logpdf(tree, NamedTuple{names}((t..., 1.0)))
+                for t in days if ordered(t)
+        ]
+        return log_sum(each) - log(width[1])
+    end
+
+    ab, bc, cd = LogNormal(1.5, 0.5), Gamma(2.0, 1.5), Gamma(2.0, 1.2)
+    chain = sequential(:a_b => ab, :b_c => bc, :c_d => cd)
+    for (lo, width) in (
+            ((0, -8, -7, 0), (3, 22, 29, 1)),
+            ((0, -17, -18, 2), (10, 21, 26, 1)),
+            ((-4, 5, -17, 6), (7, 6, 31, 1)),
+        )
+        @test windowed(chain, lo, width) ≈
+            by_day(chain, lo, width, (1, 2, 3)) atol = 2.0e-5
+    end
+
+    # In a branch, for the event that branches start at, and in one of those.
+    ae = LogNormal(1.0, 0.6)
+    branch = parallel(:p => chain, :a_e => ae)
+    split = sequential(
+        :a_b => ab, :b_c => bc, :s => parallel(:d => cd, :e => ae)
+    )
+    inside = sequential(
+        :a_b => ab,
+        :s => parallel(:p => sequential(:b_c => bc, :c_d => cd), :e => ae)
+    )
+    for (tree, after) in (
+                (branch, (1, 2, 3, 1)), (split, (1, 2, 3, 3)),
+                (inside, (1, 2, 3, 2)),
+            ), (lo, width) in (
+                ((0, -5, -2, 8, 0), (3, 12, 6, 1, 1)),
+                ((0, -9, -9, 0, 1), (3, 19, 19, 1, 1)),
+                ((0, -16, -15, 1, 7), (3, 23, 18, 1, 1)),
+            )
+        @test windowed(tree, lo, width) ≈
+            by_day(tree, lo, width, after) atol = 2.0e-5
+    end
+end
