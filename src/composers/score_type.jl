@@ -1,5 +1,6 @@
-# `T` without `Missing`. Read from the signature because `nonmissingtype` in
-# code that Mooncake differentiates stops Julia, with no error to catch.
+# `T` without `Missing`. Read from the signature because a call of
+# `nonmissingtype` can make Mooncake build a rule that stops Julia, with no
+# error to catch, as it did for a vector with a missing value.
 _present_type(::Type{Missing}) = Union{}
 _present_type(::Type{Union{Missing, T}}) where {T} = T
 _present_type(::Type{T}) where {T} = T
