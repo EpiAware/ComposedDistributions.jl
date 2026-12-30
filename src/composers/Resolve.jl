@@ -581,8 +581,11 @@ function _with_share(
         ::Val{names}, delays, share::Tuple, covariate
     ) where {names}
     # A share that is a function makes the node depend on a covariate.
-    any(p -> p isa Function, share) &&
+    if any(p -> p isa Function, share)
+        all(p -> p isa Union{Real, Nothing, Function}, share) ||
+            _throw_not_a_share(share)
         return _covariate_resolve(names, covariate, delays, share)
+    end
     any(p -> p isa Distribution, share) && return _with_share(
         Val(names), delays, _split_prior(names, share), covariate
     )
@@ -596,7 +599,7 @@ end
 # element type, so it stays a differentiable function of them.
 _fill_share(share::Tuple{Vararg{Real}}) = share
 function _fill_share(share::Tuple)
-    given = _given_shares(share)
+    given = filter(!isnothing, share)
     _validate_share_bounds(given)
     total = sum(given)
     total <= 1 + 1.0e-6 || throw(
@@ -608,16 +611,17 @@ function _fill_share(share::Tuple)
     left = one(total) - total
     return map(p -> p === nothing ? left : p, share)
 end
-_given_shares(::Tuple{}) = ()
-_given_shares(share::Tuple) = first(share) === nothing ?
-    _given_shares(Base.tail(share)) :
-    (first(share), _given_shares(Base.tail(share))...)
 @noinline function _throw_not_a_share(share)
-    bad = share[findfirst(p -> !(p isa Union{Real, Nothing}), share)]
+    k = findfirst(p -> !(p isa Union{Real, Nothing, Function}), share)
+    beside = any(p -> p isa Function, share)
     throw(
         ArgumentError(
-            "a share is a number, a `Beta` prior or a function of a " *
-                "covariate; got $bad"
+            (
+                beside ? "beside a function of a covariate, a share is a " *
+                    "number or another function" :
+                    "a share is a number, a `Beta` prior or a function of a " *
+                    "covariate"
+            ) * "; got $(share[k])"
         )
     )
 end
