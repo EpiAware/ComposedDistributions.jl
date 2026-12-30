@@ -62,8 +62,8 @@ import Base: minimum, maximum
 using Distributions: Distributions, UnivariateDistribution, Distribution,
     median, Continuous, Discrete, Multivariate, Univariate,
     VariateForm, ValueSupport, MixtureModel, Truncated,
-    components, truncated, censored, Dirac, Uniform, Exponential, Gamma,
-    LogNormal, Normal, Weibull
+    components, truncated, censored, Bernoulli, Dirac, Uniform,
+    Exponential, Gamma, LogNormal, Normal, Weibull
 
 using LogExpFunctions: log1mexp, logaddexp, logsubexp
 using FastGaussQuadrature: gausslegendre
