@@ -821,6 +821,39 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             [1.5, 1.6, 2.0], (Constant(trees),)
         )
     end
+    # The same trees and law with every number fitted, drawn at those numbers.
+    isolating_all(θ) = branching(
+        NegativeBinomial(θ[1], θ[4]),
+        sequential(
+            :onset => LogNormal(θ[5], θ[6]), :isolation => Exponential(θ[3])
+        ),
+        compete(
+            :birth => LogNormal(θ[2], θ[7]),
+            :isolate => varying(
+                Dirac; covariate = :parent_isolation,
+                reference = Dirac(Inf)
+            )
+        )
+    )
+    iso_all_at = [1.5, 1.6, 2.0, 0.4, 1.5, 0.5, 0.5]
+    drawn_all = isolating_all(iso_all_at)
+    for observed in (:children, :births)
+        all_trees = [
+            rand(Xoshiro(s), drawn_all; max_individuals = 12, observed)
+                for s in 1:12
+        ]
+        _push!(
+            "Branching drawn trees read once, every number fitted, " *
+                "logpdf, $observed",
+            (θ, groups) -> logpdf(isolating_all(θ), groups), iso_all_at,
+            (Constant(group_records(drawn_all, all_trees)),)
+        )
+        _push!(
+            "Branching drawn trees, every number fitted, logpdf, $observed",
+            (θ, trees) -> sum(t -> logpdf(isolating_all(θ), t), trees),
+            iso_all_at, (Constant(all_trees),)
+        )
+    end
 
     # An outbreak cut off at day 40, in which a course ends after the cut-off,
     # so it is not seen. Mooncake once could not score such a tree.
@@ -838,6 +871,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Branching outbreak cut off with an unseen course logpdf",
         (θ, tree) -> logpdf(cut_law(θ), tree), [1.2, 2.0],
         (Constant(cut_tree),)
+    )
+    # The same outbreak with every number fitted.
+    cut_all(θ) = branching(
+        NegativeBinomial(θ[3], θ[3] / (θ[3] + θ[1])), LogNormal(θ[4], θ[5]),
+        Gamma(θ[6], θ[2])
+    )
+    cut_all_at = [1.2, 2.0, 0.5, 1.5, 0.5, 2.5]
+    cut_all_tree = first(
+        t for t in (
+                rand(Xoshiro(s), cut_all(cut_all_at); max_time = 40)
+                for s in 1:200
+            ) if any(c -> c.course isa Missing, t.individuals)
+    )
+    _push!(
+        "Branching outbreak cut off with an unseen course, every number " *
+            "fitted, logpdf",
+        (θ, tree) -> logpdf(cut_all(θ), tree), cut_all_at,
+        (Constant(cut_all_tree),)
     )
 
     # A birth before the parent's onset, which is not seen. Its density starts
@@ -2353,6 +2404,65 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             )
         ),
         [2.0, 1.1, 0.5], ()
+    )
+    # The same kernels with every number fitted. The splits wait for the new
+    # form of `resolve`.
+    _push!(
+        "Expectation kernels of a chain, every number fitted",
+        θ -> expected(
+            sequential(
+                :onset_admit => Gamma(θ[1], θ[2]),
+                :admit_death => LogNormal(θ[3], θ[4])
+            )
+        ),
+        [2.0, 1.1, 0.5, 0.4], ()
+    )
+    _push!(
+        "Expectation kernels of a race, every number fitted",
+        θ -> expected(
+            compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], θ[4]))
+        ),
+        [2.0, 1.1, 0.5, 0.4], ()
+    )
+    _push!(
+        "Expectation kernels of a race with a chain, every number fitted",
+        θ -> expected(
+            sequential(
+                :onset => Exponential(θ[5]),
+                :out => compete(
+                    :worse => sequential(
+                        :icu => Gamma(θ[1], θ[2]),
+                        :death => Gamma(θ[6], θ[4])
+                    ),
+                    :better => LogNormal(θ[3], θ[7])
+                )
+            )
+        ),
+        [2.0, 1.1, 0.5, 1.3, 2.0, 2.0, 0.4], ()
+    )
+    _push!(
+        "Expectation kernels of a race with a cause on whole days, every " *
+            "number fitted",
+        θ -> expected(
+            compete(
+                :a => Poisson(θ[1]), :b => Gamma(θ[2], θ[3]),
+                :c => LogNormal(θ[4], θ[5]), :d => Weibull(θ[6], θ[7]),
+                :e => Exponential(θ[8])
+            )
+        ),
+        [3.0, 2.0, 1.5, 1.5, 0.4, 2.0, 6.0, 9.0], ()
+    )
+    _push!(
+        "Expectation kernels of a step after a race, every number fitted",
+        θ -> expected(
+            sequential(
+                :admit => compete(
+                    :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], θ[4])
+                ),
+                :death => Exponential(θ[5])
+            )
+        ),
+        [2.0, 1.1, 0.5, 0.4, 2.0], ()
     )
 
     _push!(
