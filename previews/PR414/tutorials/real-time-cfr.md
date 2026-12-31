@@ -6,12 +6,12 @@ During an outbreak, the case fatality ratio (CFR) is often estimated as deaths d
 
 It uses three features of record scoring, described in [Records, censoring and follow-up](/explanation/records-and-censoring#records-and-censoring):
 
-|                                Modelling concept |                                                 Composed primitive |
-| ------------------------------------------------:| ------------------------------------------------------------------:|
-| death with probability `cfr`, otherwise no event |          `resolve(:death => (delay, cfr), :recover => no_event())` |
-|                 onset and death known to the day |                           the reserved record field `interval = 1` |
-|               follow-up ends at the cut-off date |                               the reserved record field `obs_time` |
-|                      a CFR that changes with age | `resolve(:death => (delay, age -> cfr(age)), …; covariate = :age)` |
+|                                Modelling concept |                                                                   Composed primitive |
+| ------------------------------------------------:| ------------------------------------------------------------------------------------:|
+| death with probability `cfr`, otherwise no event |          `resolve(:death => delay, :recover => no_event(); share = (; death = cfr))` |
+|                 onset and death known to the day |                                             the reserved record field `interval = 1` |
+|               follow-up ends at the cut-off date |                                                 the reserved record field `obs_time` |
+|                      a CFR that changes with age | `resolve(:death => delay, …; share = (; death = age -> cfr(age)), covariate = :age)` |
 
 ```julia
 using ComposedDistributions
@@ -68,7 +68,9 @@ At cut-off day `T` the line list holds every case with onset before `T`. Onset a
 The record's fields are the node's [`event_names`](/lib/public#ComposedDistributions.event_names): the origin `origin` (onset) and one field per outcome.
 
 ```julia
-model_of(cfr, delay) = resolve(:death => (delay, cfr), :recover => no_event())
+model_of(cfr, delay) = resolve(
+    :death => delay, :recover => no_event(); share = (; death = cfr)
+)
 event_names(model_of(true_cfr, true_delay))
 
 function records_at(T)
@@ -163,7 +165,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-![](gncnxdl.png){width=700px height=400px}
+![](biqrpbm.png){width=700px height=400px}
 
 The naive estimate is biased low early, when many recent cases are still within the delay to death. The fitted estimate uses each unresolved case's chance of dying later, so it is close to the truth from the first cut-off.
 
@@ -205,13 +207,13 @@ death_by_age = [
  Inf
 ```
 
-A branch probability can be a function of a covariate. Instantiating the node at a record's `age` evaluates it there.
+A share can be a function of a covariate. Instantiating the node at a record's `age` evaluates it there.
 
 ```julia
 function age_model_of(α, β, delay)
     return resolve(
-        :death => (delay, age -> cfr_at(age, α, β)), :recover => no_event();
-        covariate = :age
+        :death => delay, :recover => no_event();
+        share = (; death = age -> cfr_at(age, α, β)), covariate = :age
     )
 end
 node = age_model_of(true_α, true_β, true_delay)
@@ -283,13 +285,13 @@ axislegend(ax_age; position = :lt)
 fig_age
 ```
 
-![](tfotbpo.png){width=700px height=400px}
+![](moxsoxz.png){width=700px height=400px}
 
 ## Summary
-- `resolve(:death => (delay, cfr), :recover => no_event())` is a death that happens with probability `cfr` after a delay.
+- `resolve(:death => delay, :recover => no_event(); share = (; death = cfr))` is a death that happens with probability `cfr` after a delay.
 
 - `interval = 1` scores whole-day onset and death times.
 
 - `obs_time` right-censors cases with no outcome by the cut-off, which removes the early downward bias of the naive CFR.
 
-- A branch probability written as a function of a covariate, such as age, gives a CFR that changes with it; `instantiate` evaluates it for each record before the record is scored.
+- A share written as a function of a covariate, such as age, gives a CFR that changes with it; `instantiate` evaluates it for each record before the record is scored.

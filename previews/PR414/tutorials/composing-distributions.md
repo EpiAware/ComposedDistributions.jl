@@ -32,7 +32,8 @@ tree = compose(
         path = sequential(
             :onset_admit => LogNormal(1.5, 0.4),
             :admit_outcome => resolve(
-                :death => (Gamma(4.0, 2.0), 0.3), :discharge => Gamma(3.0, 3.0)
+                :death => Gamma(4.0, 2.0), :discharge => Gamma(3.0, 3.0);
+                share = (; death = 0.3)
             ),
         ),
         onset_report = Gamma(2.0, 2.0),
@@ -91,7 +92,7 @@ draw(
 )
 ```
 
-![](hdcxofr.png){width=600px height=450px}
+![](seztlif.png){width=600px height=450px}
 
 ## Score a data set
 
@@ -112,7 +113,7 @@ draw(
 )
 ```
 
-![](cwceazt.png){width=600px height=450px}
+![](utadkfu.png){width=600px height=450px}
 
 To fit a tree, use [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/).
 
@@ -139,25 +140,25 @@ composed_to_table(tree)
 
 ```ansi
 composed table (17 rows)
-  edge                             param      node        role   value  support      prior
-  ───────────────────────────────  ─────────  ──────────  ─────  ─────  ───────────  ─────
-                                              Parallel    node                            
-  path                                        Sequential  node                            
-  path.onset_admit                            LogNormal   node                            
-  path.onset_admit                 mu         LogNormal   param  1.5    (-Inf, Inf)       
-  path.onset_admit                 sigma      LogNormal   param  0.4    (0.0, Inf)        
-  path.admit_outcome                          Resolve     node                            
-  path.admit_outcome.death                    Gamma       node                            
-  path.admit_outcome.death         alpha      Gamma       param  4.0    (0.0, Inf)        
-  path.admit_outcome.death         theta      Gamma       param  2.0    (0.0, Inf)        
-  path.admit_outcome.discharge                Gamma       node                            
-  path.admit_outcome.discharge     alpha      Gamma       param  3.0    (0.0, Inf)        
-  path.admit_outcome.discharge     theta      Gamma       param  3.0    (0.0, Inf)        
-  path.admit_outcome.branch_probs  death      Resolve     param  0.3    (0.0, 1.0)        
-  path.admit_outcome.branch_probs  discharge  Resolve     param  0.7    (0.0, 1.0)        
-  onset_report                                Gamma       node                            
-  onset_report                     alpha      Gamma       param  2.0    (0.0, Inf)        
-  onset_report                     theta      Gamma       param  2.0    (0.0, Inf)        
+  edge                          param      node        role   value  support      prior
+  ────────────────────────────  ─────────  ──────────  ─────  ─────  ───────────  ─────
+                                           Parallel    node                            
+  path                                     Sequential  node                            
+  path.onset_admit                         LogNormal   node                            
+  path.onset_admit              mu         LogNormal   param  1.5    (-Inf, Inf)       
+  path.onset_admit              sigma      LogNormal   param  0.4    (0.0, Inf)        
+  path.admit_outcome                       Resolve     node                            
+  path.admit_outcome.death                 Gamma       node                            
+  path.admit_outcome.death      alpha      Gamma       param  4.0    (0.0, Inf)        
+  path.admit_outcome.death      theta      Gamma       param  2.0    (0.0, Inf)        
+  path.admit_outcome.discharge             Gamma       node                            
+  path.admit_outcome.discharge  alpha      Gamma       param  3.0    (0.0, Inf)        
+  path.admit_outcome.discharge  theta      Gamma       param  3.0    (0.0, Inf)        
+  path.admit_outcome.share      death      Resolve     param  0.3    (0.0, 1.0)        
+  path.admit_outcome.share      discharge  Resolve     param  0.7    (0.0, 1.0)        
+  onset_report                             Gamma       node                            
+  onset_report                  alpha      Gamma       param  2.0    (0.0, Inf)        
+  onset_report                  theta      Gamma       param  2.0    (0.0, Inf)        
 ```
 
 ## Change the model

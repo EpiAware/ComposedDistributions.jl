@@ -24,27 +24,27 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`ComposedDistributions.Varying`](#ComposedDistributions.Varying)
 - [`ComposedDistributions._AbstractEventSpec`](#ComposedDistributions._AbstractEventSpec)
 - [`ComposedDistributions._ComposedTable`](#ComposedDistributions._ComposedTable)
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose})
 - [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Pool})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose,%20ComposedDistributions.AbstractContext})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.AbstractOneOf})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20Union{ComposedDistributions.Parallel,%20ComposedDistributions.Sequential},%20Int64})
 - [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose,%20Int64})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Uncertain})
 - [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Sequential})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.ClosedGroup})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Parallel})
-- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20Union{Branching,%20ComposedDistributions.GroupedBranching,%20ComposedDistributions.MovingBranching}})
 - [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Pool,%20Int64})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Parallel})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20Union{ComposedDistributions.Parallel,%20ComposedDistributions.Sequential},%20Int64})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.ClosedGroup})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Uncertain})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.AbstractOneOf})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20Union{Branching,%20ComposedDistributions.GroupedBranching,%20ComposedDistributions.MovingBranching}})
+- [`Base.rand`](#Base.rand-Tuple{Random.AbstractRNG,%20ComposedDistributions.Choose,%20ComposedDistributions.AbstractContext})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Parallel})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Varying})
+- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Resolve})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Uncertain})
 - [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Sequential})
 - [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Shared})
-- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Parallel})
-- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Pool})
-- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Varying})
-- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Uncertain})
-- [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Resolve})
 - [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Choose})
 - [`Base.show`](#Base.show-Tuple{IO,%20MIME{Symbol("text/plain")},%20ComposedDistributions.Compete})
+- [`Base.show`](#Base.show-Tuple{IO,%20ComposedDistributions.Pool})
 - [`ComposedDistributions._composed_params`](#ComposedDistributions._composed_params)
 - [`ComposedDistributions._composer_rand`](#ComposedDistributions._composer_rand)
 - [`ComposedDistributions._edit_at`](#ComposedDistributions._edit_at)
@@ -55,27 +55,27 @@ Documentation for `ComposedDistributions`'s internal interface.
 - [`ConvolvedDistributions.difference`](#ConvolvedDistributions.difference-Tuple{ComposedDistributions.Sequential,%20Any})
 - [`Distributions.ccdf`](#Distributions.ccdf-Tuple{ComposedDistributions.Compete,%20Real})
 - [`Distributions.cdf`](#Distributions.cdf-Tuple{ComposedDistributions.Resolve,%20Real})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20NamedTuple})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector{>:Missing}})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Choose,%20AbstractVector{<:NamedTuple}})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector{<:NamedTuple}})
 - [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Choose,%20NamedTuple})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20Real})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20NamedTuple})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector{<:NamedTuple}})
 - [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Resolve,%20Real})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector{>:Missing}})
 - [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector{>:Missing}})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Choose,%20AbstractVector{<:NamedTuple}})
 - [`Distributions.logpdf`](#Distributions.logpdf-Tuple{Branching,%20NamedTuple})
 - [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Resolve,%20NamedTuple})
-- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
+- [`Distributions.logpdf`](#Distributions.logpdf-Tuple{ComposedDistributions.Compete,%20Real})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Resolve,%20Real})
-- [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Parallel,%20AbstractVector})
 - [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Choose,%20Real})
-- [`Distributions.probs`](#Distributions.probs-Tuple{ComposedDistributions.Resolve})
+- [`Distributions.pdf`](#Distributions.pdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 - [`Distributions.probs`](#Distributions.probs-Tuple{ComposedDistributions.Compete})
+- [`Distributions.probs`](#Distributions.probs-Tuple{ComposedDistributions.Resolve})
 - [`Distributions.truncated`](#Distributions.truncated-Tuple{Union{Branching,%20ComposedDistributions.GroupedBranching,%20ComposedDistributions.MovingBranching}})
-- [`Statistics.mean`](#Statistics.mean-Tuple{ComposedDistributions.Resolve})
 - [`Statistics.mean`](#Statistics.mean-Tuple{ComposedDistributions.Sequential})
+- [`Statistics.mean`](#Statistics.mean-Tuple{ComposedDistributions.Resolve})
 - [`Statistics.quantile`](#Statistics.quantile-Tuple{ComposedDistributions.AbstractOneOf,%20Real})
 - [`Statistics.std`](#Statistics.std-Tuple{ComposedDistributions.Sequential})
 - [`Statistics.var`](#Statistics.var-Tuple{ComposedDistributions.Sequential})
@@ -92,7 +92,7 @@ struct Choose{names, A<:Tuple, R} <: ComposedDistributions.AbstractComposedDistr
 
 A data-selected disjunction over independent named alternatives.
 
-`Choose` holds $n$ named alternatives $D_1, \dots, D_n$, each an independent sub-distribution, and a `selector` naming the data field that picks which alternative applies to a record. Exactly one alternative is active per record, chosen by the selector value, _not_ by a branch probability and _not_ off a shared origin. This is the disjunctive split that neither [`Parallel`](/lib/internals#ComposedDistributions.Parallel) (shared origin, product over branches) nor [`Resolve`](/lib/internals#ComposedDistributions.Resolve) (shared origin, probabilistic mixture) expresses: the alternatives are genuinely independent sub-models with different origins, and the data says which one generated the record.
+`Choose` holds $n$ named alternatives $D_1, \dots, D_n$, each an independent sub-distribution, and a `selector` naming the data field that picks which alternative applies to a record. Exactly one alternative is active per record, chosen by the selector value, _not_ by a share and _not_ off a shared origin. This is the disjunctive split that neither [`Parallel`](/lib/internals#ComposedDistributions.Parallel) (shared origin, product over branches) nor [`Resolve`](/lib/internals#ComposedDistributions.Resolve) (shared origin, probabilistic mixture) expresses: the alternatives are genuinely independent sub-models with different origins, and the data says which one generated the record.
 
 Scoring and model dispatch route to the selected alternative: `logpdf(d, x; kind)` takes the chosen name as the `kind` keyword (no default — a `Choose` has no single distribution to score without a selection). Sampling has two forms: `rand(d; kind)` draws the named alternative directly, while a bare `rand(d)` (no `kind`, the forward-simulation path) samples an alternative uniformly and returns a self-describing record tagging which was drawn (the `selector` field set to its name plus the alternative's own draw), so `logpdf(d, rand(d))` round-trips with no `kind` argument. The selection walk is type-stable: the selected alternative is found by a hand-rolled recursion over the name tuple that barriers into the chosen alternative's concrete type, so inference of the hot-path `logpdf` is preserved.
 
@@ -135,7 +135,7 @@ Resolve risks by racing hazards: the dual of `convolved` under minimum instead o
 
 Given cause-specific delay distributions `D_1, ..., D_n`, `Compete` represents the first-event time `T = min_k D_k` together with which cause won. The marginal `any-event` survival is `∏_k S_k(t)` and density `∑_j f_j(t) ∏_{k≠j} S_k(t)`, so it nests as a univariate leaf. Observing a resolved `(cause j, time t)` scores `f_j(t) ∏_{k≠j} S_k(t)`. The winning probability of each cause is _derived_ from the hazards (`P(cause = j) = ∫ f_j ∏_{k≠j} S_k`), _not_ a free parameter — this is the key difference from the fixed-probability mixture [`Resolve`](/lib/internals#ComposedDistributions.Resolve).
 
-Build it with the [`compete`](/lib/public#ComposedDistributions.compete) constructor by giving bare delays (no branch probabilities): `compete(:death => D1, :recover => D2)`.
+Build it with the [`compete`](/lib/public#ComposedDistributions.compete) constructor by giving bare delays (no shares): `compete(:death => D1, :recover => D2)`.
 
 A cause may be a defective law: one that occurs only with probability `p = occurrence_probability(D)` below one. Following the ecosystem convention (owned by ConvolvedDistributions), a defective law's `cdf` and `pdf` are already scaled by `p`, so `cdf(D, ∞) = p`, and its `rand` returns `missing` with probability `1 - p`. The race uses each cause's own survival `1 - cdf(D, t)` and density as they are. The race is then defective too: with probability `∏_k (1 - p_k)` no cause fires, and `occurrence_probability` of the node is one minus that. ModifiedDistributions' `thin` and `gate` are defective laws of this kind, so either is a race cause. A point-mass cause such as `Dirac(c)` is a deterministic cut-off: it wins when every other cause is still waiting at `c`, with probability `∏_k S_k(c)` over the other causes. An outcome can also be a chain of delays. The race then decides which chain is entered, by the first step of each, and the rest of that chain follows; a record holds only its steps.
 
@@ -149,7 +149,7 @@ Three views must agree: `rand` draws a latent time per cause (a `missing` draw i
 - `delays`: tuple of the cause-specific delay distributions.
 
 **See also**
-- [`compete`](/lib/public#ComposedDistributions.compete): the constructor (bare delays; no branch probabilities).
+- [`compete`](/lib/public#ComposedDistributions.compete): the constructor (bare delays; no shares).
 
 - [`Resolve`](/lib/internals#ComposedDistributions.Resolve): the fixed-probability mixture sibling.
 
@@ -279,7 +279,7 @@ struct NoEvent <: Distributions.Distribution{Distributions.Univariate, Distribut
 
 Marker distribution for a no-event (absorbing) outcome of a [`resolve`](/lib/public#ComposedDistributions.resolve) node: the outcome where _nothing happens_ and no event time is written.
 
-A `none => (no_event(), q)` branch carries no delay; its mass `q` is the probability that no event occurs. On `rand` a no-event win yields `missing` (no time recorded). On `logpdf` an _observed_ non-occurrence (an explicit `no event by the horizon` record) scores the survival term `log q` (mixture) or the racing-hazard survival `∏ S_k`; a _latent_ non-occurrence (a record whose no-event slot is simply missing) contributes no one_of term.
+Its share, `q`, is the chance that no event occurs. On `rand` a no-event win yields `missing` (no time recorded). On `logpdf` an _observed_ non-occurrence (an explicit `no event by the horizon` record) scores the survival term `log q` (mixture) or the racing-hazard survival `∏ S_k`; a _latent_ non-occurrence (a record whose no-event slot is simply missing) contributes no one_of term.
 
 `NoEvent` is a degenerate placeholder, not a sampling distribution: it has no support and errors if asked for a density or a draw. It exists only to mark the absorbing branch so the one_of node carries its mass `q`.
 
@@ -360,27 +360,27 @@ ComposedDistributions.Resolve
 struct Resolve{names, D<:Tuple, P<:Tuple, S} <: ComposedDistributions.AbstractOneOf
 ```
 
-Resolve outcomes composed from any univariate distributions: exactly one of several outcomes occurs, governed by branch probabilities summing to one.
+Resolve outcomes composed from any univariate distributions: exactly one of several outcomes occurs, governed by shares summing to one.
 
-`Resolve` names each one_of outcome, its delay distribution, and the branch probability of that outcome. It lowers to a `Distributions.MixtureModel` (see [`as_mixture`](@ref)) over the outcome delays weighted by the branch probabilities, so the realisation is a single time and the type is univariate. A death-versus-recovery competition makes the death branch probability the case-fatality ratio.
+`Resolve` names each one_of outcome, its delay distribution, and the share of that outcome. It lowers to a `Distributions.MixtureModel` (see [`as_mixture`](@ref)) over the outcome delays weighted by the shares, so the realisation is a single time and the type is univariate. A death-versus-recovery competition makes the death share the case-fatality ratio.
 
 Being univariate, a `Resolve` nests as a child of [`Sequential`](/lib/internals#ComposedDistributions.Sequential) or [`Parallel`](/lib/internals#ComposedDistributions.Parallel). This is the plain generic composition; per-record outcome selection and censoring are not part of this type.
 
-The branch probabilities are ordinarily fixed structure. To estimate them, give [`resolve`](/lib/public#ComposedDistributions.resolve) a prior for them, or attach a `Distributions.Dirichlet` prior (or the [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` marker, free with no prior chosen yet) with [`update`](/lib/public#ComposedDistributions.update)`(node, (branch_probs = Dirichlet(α),))`: the `Dirichlet` is what you write, but the codec estimates the node through the `Dirichlet`'s K-1 stick-breaking coordinates (`:stick_1 … :stick_{K-1}`, each a `Beta`, so every draw lands on the simplex and the gradient is well-defined), and the probabilities are recovered from any draw (via [`update`](/lib/public#ComposedDistributions.update) / `Distributions.probs`). See [`update`](/lib/public#ComposedDistributions.update) for the full story.
+The shares are ordinarily fixed structure. To estimate them, give [`resolve`](/lib/public#ComposedDistributions.resolve) a prior for them, or attach a `Distributions.Dirichlet` prior (or the [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` marker, free with no prior chosen yet) with [`update`](/lib/public#ComposedDistributions.update)`(node, (share = Dirichlet(α),))`: the `Dirichlet` is what you write, but the codec estimates the node through the `Dirichlet`'s K-1 stick-breaking coordinates (`:stick_1 … :stick_{K-1}`, each a `Beta`, so every draw lands on the simplex and the gradient is well-defined), and the probabilities are recovered from any draw (via [`update`](/lib/public#ComposedDistributions.update) / `Distributions.probs`). See [`update`](/lib/public#ComposedDistributions.update) for the full story.
 
 **Fields**
 - the one_of outcome names (`Symbol`s) live in the `names` type parameter (read with [`component_names`](@ref)).
 
 - `delays`: tuple of the one_of outcome delay distributions.
 
-- `branch_probs`: tuple of the branch probabilities, summing to one.
+- `share`: tuple of the shares, summing to one.
 
-- `branch_prob_prior`: the attached `Dirichlet` prior (or [`no_prior`](/lib/public#ComposedDistributions.no_prior) marker) when the branch probabilities are uncertain, else `nothing` (fixed structure).
+- `share_prior`: the attached `Dirichlet` prior (or [`no_prior`](/lib/public#ComposedDistributions.no_prior) marker) when the shares are uncertain, else `nothing` (fixed structure).
 
 **See also**
 - [`as_mixture`](/lib/public#ComposedDistributions.as_mixture): the `MixtureModel` lowering
 
-- [`update`](/lib/public#ComposedDistributions.update): attach a `Dirichlet`/`no_prior()` to estimate the branch probabilities
+- [`update`](/lib/public#ComposedDistributions.update): attach a `Dirichlet`/`no_prior()` to estimate the shares
 
 - [`Sequential`](/lib/internals#ComposedDistributions.Sequential): a chain of additive steps
 
@@ -391,9 +391,9 @@ The branch probabilities are ordinarily fixed structure. To estimate them, give 
 **Fields**
 - `delays::Tuple`: Tuple of the one_of outcome delay distributions.
 
-- `branch_probs::Tuple`: Tuple of the branch probabilities, summing to one.
+- `share::Tuple`: Tuple of the shares, summing to one.
 
-- `branch_prob_prior::Any`: The attached simplex-valued prior over the branch probabilities (a     `Distributions.Dirichlet`, or the `no_prior()` marker), or `nothing` when     the probabilities are fixed structure. When present the branch     probabilities are estimated through the stick-breaking codec: the user     writes the `Dirichlet` (or marks it `no_prior()`), K-1 stick     coordinates are what the sampler estimates, and the probabilities are     recovered from any draw (see [`update`](/lib/public#ComposedDistributions.update)).
+- `share_prior::Any`: The attached simplex-valued prior over the shares (a     `Distributions.Dirichlet`, or the `no_prior()` marker), or `nothing` when     the probabilities are fixed structure. When present the shares     are estimated through the stick-breaking codec: the user     writes the `Dirichlet` (or marks it `no_prior()`), K-1 stick     coordinates are what the sampler estimates, and the probabilities are     recovered from any draw (see [`update`](/lib/public#ComposedDistributions.update)).
 
 ComposedDistributions.Sequential
 
@@ -568,7 +568,7 @@ _composed_params(
 
 Nested, name-keyed parameters of a composed distribution.
 
-Returns a `NamedTuple` keyed by the node names, each value the `params` of that child (recursing into nested composers; a leaf delegates to its standard/ extended `Distributions.params`). A `Resolve` node contributes a name-keyed NamedTuple of its outcomes plus a `branch_probs` entry. This nested form is for prior introspection via [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table); a composed distribution reconstructs through [`compose`](/lib/public#ComposedDistributions.compose), not through `Distribution(params...)`.
+Returns a `NamedTuple` keyed by the node names, each value the `params` of that child (recursing into nested composers; a leaf delegates to its standard/ extended `Distributions.params`). A `Resolve` node contributes a name-keyed NamedTuple of its outcomes plus a `share` entry. This nested form is for prior introspection via [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table); a composed distribution reconstructs through [`compose`](/lib/public#ComposedDistributions.compose), not through `Distribution(params...)`.
 
 See also: [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table), [`event_names`](/lib/public#ComposedDistributions.event_names), [`event`](/lib/public#ComposedDistributions.event)
 
@@ -661,7 +661,7 @@ cdf(c::ComposedDistributions.Resolve, x::Real) -> Any
 
 Cumulative distribution function of the one_of-outcome marginal at `x`.
 
-The branch-prob-weighted mixture cdf `Σ_i p_i F_i(x)`, summed directly so the probabilities keep their (possibly AD `Dual`) element type rather than being stripped by `as_mixture`'s `float.(branch_probs)`. This keeps the cdf AD-safe on a differentiated path (e.g. a censored-survival term), matching `logpdf`.
+The share-weighted mixture cdf `Σ_i p_i F_i(x)`, summed directly so the probabilities keep their (possibly AD `Dual`) element type rather than being stripped by `as_mixture`'s `float.(share)`. This keeps the cdf AD-safe on a differentiated path (e.g. a censored-survival term), matching `logpdf`.
 
 For a defective node (a no-event branch present) a no-event branch never contributes to "occurred by `x`" at any `x`, so it is skipped rather than scored; the sum rises only to [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve})`(c)` as `x → ∞`, a proper sub-stochastic law rather than one coerced back to mass one. [`ccdf`](/lib/internals#Distributions.ccdf-Tuple{ComposedDistributions.Compete,%20Real}) of such a node flattens at the no-event probability instead of decaying to zero.
 
@@ -767,7 +767,7 @@ logpdf(c::ComposedDistributions.Resolve, x::Real) -> Any
 
 Log probability density of the one_of-outcome marginal at `x`.
 
-Routed through the AD-safe `_one_of_logmix` reduction rather than `logpdf(as_mixture(c), x)`: `as_mixture` does `float.(branch_probs)`, which strips an AD `Dual`/tracked type from the branch probabilities, breaking the gradient w.r.t. a covariate case-fatality term (`logistic(Xβ)`) when a `Resolve` is scored as a leaf of a plain (non-censored) `compose(...)` tree. The explicit log-sum-exp keeps the probabilities' element type, so a `Dual` propagates exactly as on the censored-tree scorer.
+Routed through the AD-safe `_one_of_logmix` reduction rather than `logpdf(as_mixture(c), x)`: `as_mixture` does `float.(share)`, which strips an AD `Dual`/tracked type from the shares, breaking the gradient w.r.t. a covariate case-fatality term (`logistic(Xβ)`) when a `Resolve` is scored as a leaf of a plain (non-censored) `compose(...)` tree. The explicit log-sum-exp keeps the probabilities' element type, so a `Dual` propagates exactly as on the censored-tree scorer.
 
 For a defective node (a no-event branch present) a no-event branch has no density, so it is skipped: the result is the log sub-density `log Σ_i p_i f_i(x)` over the occurring branches, which integrates to [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve})`(c)` and matches [`cdf`](/lib/internals#Distributions.cdf-Tuple{ComposedDistributions.Resolve,%20Real}).
 
@@ -812,7 +812,7 @@ logpdf(
 
 ```
 
-Score a standalone [`Compete`](/lib/internals#ComposedDistributions.Compete) cause record (the shape a bare `rand(c)` returns): the cause-resolved sub-density `f_j(t) ∏_{k≠j} S_k(t)` of the winning cause `j` at time `t` (the winning probability is derived from the hazards, so there is no branch-probability term), so `logpdf(c, rand(c))` round-trips. A column table (a `NamedTuple` of vectors) is a multi-record source, summed per row.
+Score a standalone [`Compete`](/lib/internals#ComposedDistributions.Compete) cause record (the shape a bare `rand(c)` returns): the cause-resolved sub-density `f_j(t) ∏_{k≠j} S_k(t)` of the winning cause `j` at time `t` (the winning probability is derived from the hazards, so there is no share term), so `logpdf(c, rand(c))` round-trips. A column table (a `NamedTuple` of vectors) is a multi-record source, summed per row.
 
 A record with no cause scores `0` unless it carries a follow-up time `obs_time = D`: it is then right censored at `D` and scores `Σ_k log S_k(D - o)`, the probability that no cause has fired by `D` (a defective cause's never-firing mass stays in it). A cause observed after `D` is an error.
 
@@ -942,7 +942,7 @@ mean(c::ComposedDistributions.Resolve) -> Any
 
 Mean of the one_of-outcome marginal.
 
-For a proper node this is the ordinary mixture mean. For a defective node (a no-event branch present) there is no unconditional mean — the marginal has an atom at "never", no finite time — so this reports the conditional-on- occurrence mean instead: the branch-prob-weighted average of the observed branches' means, renormalised by [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve}).
+For a proper node this is the ordinary mixture mean. For a defective node (a no-event branch present) there is no unconditional mean — the marginal has an atom at "never", no finite time — so this reports the conditional-on- occurrence mean instead: the share-weighted average of the observed branches' means, renormalised by [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve}).
 
 See also: [`as_mixture`](/lib/public#ComposedDistributions.as_mixture), [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability-Tuple{ComposedDistributions.Resolve})
 
@@ -1044,7 +1044,7 @@ pdf(c::ComposedDistributions.Resolve, x::Real) -> Any
 
 Probability density of the one_of-outcome marginal at `x`.
 
-`exp` of the AD-safe [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), so branch-prob gradients survive (see the `logpdf` note on why `as_mixture` is avoided on a differentiated path).
+`exp` of the AD-safe [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}), so share gradients survive (see the `logpdf` note on why `as_mixture` is avoided on a differentiated path).
 
 See also: [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector})
 
@@ -1066,20 +1066,22 @@ probs(c::ComposedDistributions.Resolve) -> NamedTuple
 
 ```
 
-The per-outcome probabilities of a fixed-probability [`Resolve`](/lib/internals#ComposedDistributions.Resolve) node: its declared branch probabilities (the no-event branch's mass is the non-occurrence probability), returned as a `NamedTuple` keyed by the outcome names.
+The per-outcome probabilities of a fixed-probability [`Resolve`](/lib/internals#ComposedDistributions.Resolve) node: its declared shares (the no-event branch's mass is the non-occurrence probability), returned as a `NamedTuple` keyed by the outcome names.
 
-This is the [`Resolve`](/lib/internals#ComposedDistributions.Resolve) method of `Distributions.probs`, the standard mixture-weight reader: a `Resolve` lowers to a `MixtureModel` (see [`as_mixture`](/lib/public#ComposedDistributions.as_mixture)), so its weights _are_ the declared branch probabilities. The racing-hazard [`Compete`](/lib/internals#ComposedDistributions.Compete) sibling derives the same split from the hazards instead.
+This is the [`Resolve`](/lib/internals#ComposedDistributions.Resolve) method of `Distributions.probs`, the standard mixture-weight reader: a `Resolve` lowers to a `MixtureModel` (see [`as_mixture`](/lib/public#ComposedDistributions.as_mixture)), so its weights _are_ the declared shares. The racing-hazard [`Compete`](/lib/internals#ComposedDistributions.Compete) sibling derives the same split from the hazards instead.
 
 **Arguments**
-- `c`: the [`Resolve`](/lib/internals#ComposedDistributions.Resolve) node whose declared branch probabilities to read.
+- `c`: the [`Resolve`](/lib/internals#ComposedDistributions.Resolve) node whose declared shares to read.
 
 **Examples**
 
 ```julia
 using ComposedDistributions, Distributions
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-    :disch => (Gamma(2.0, 1.5), 0.7))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (death = 0.3, disch = 0.7)
+)
 probs(node)
 
 # output
@@ -1098,7 +1100,7 @@ probs(c::ComposedDistributions.Compete) -> NamedTuple
 
 The derived per-cause winning probabilities of a racing-hazard [`Compete`](/lib/internals#ComposedDistributions.Compete) node: `P(cause = j) = ∫ f_j(t) ∏_{k≠j} S_k(t) dt`, returned as a `NamedTuple` keyed by the outcome names.
 
-This is the [`Compete`](/lib/internals#ComposedDistributions.Compete) method of `Distributions.probs`, the standard mixture-weight reader: it gives the same per-outcome split [`Resolve`](/lib/internals#ComposedDistributions.Resolve) returns from its declared branch probabilities, but derived here from the hazards rather than declared.
+This is the [`Compete`](/lib/internals#ComposedDistributions.Compete) method of `Distributions.probs`, the standard mixture-weight reader: it gives the same per-outcome split [`Resolve`](/lib/internals#ComposedDistributions.Resolve) returns from its declared shares, but derived here from the hazards rather than declared.
 
 Computed by AD-safe fixed-node Gauss-Legendre quadrature of the cause-resolved sub-density over the marginal support, panelled at each cause's own quantile (or moment) markers so a wide window doesn't starve the region where the mass actually sits (`_hazard_panelled_integrate`). The probabilities are sub-stochastic-free (they sum to one for proper, eventually-certain causes); a node whose causes can leave residual survival at `+∞` (a defective cause) sums to less than one, the deficit being the never-resolved mass.
 
@@ -1146,8 +1148,10 @@ Neither marginal has a closed-form inverse in general, so [`cdf`](/lib/internals
 ```julia
 using ComposedDistributions, Distributions
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-    :disch => (Gamma(2.0, 1.5), 0.7))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (death = 0.3, disch = 0.7)
+)
 round(quantile(node, 0.5); digits = 4)
 
 # output
@@ -1211,19 +1215,21 @@ Sample a one_of node ([`Resolve`](/lib/internals#ComposedDistributions.Resolve) 
 
 By default (`outcome = false`) the draw returns the full named event record of the outcome that fired: a `NamedTuple` keyed by [`event_names`](/lib/public#ComposedDistributions.event_names), a positional origin slot then one slot per outcome, with the fired outcome's time present and the others `missing`. This is the same self-describing record the in-tree path produces (the node nested in a `compose(...)` tree), so a standalone draw identifies which outcome won and feeds straight back into [`logpdf`](/lib/internals#Distributions.logpdf-Tuple{ComposedDistributions.Sequential,%20AbstractVector}).
 
-With `outcome = true` the draw instead returns the compact `(name, time)` pair of the outcome that fired, so a standalone draw tells you which outcome/cause won without reading the sparse record. For a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) the outcome is drawn from the branch probabilities and the time from that outcome's own delay; for a [`Compete`](/lib/internals#ComposedDistributions.Compete) a latent time is drawn per cause and the `argmin` cause with its `min` time is returned (the marginal any-event time `min_k D_k` alone is the pair's second element). A no-event win yields a `missing` time.
+With `outcome = true` the draw instead returns the compact `(name, time)` pair of the outcome that fired, so a standalone draw tells you which outcome/cause won without reading the sparse record. For a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) the outcome is drawn from the shares and the time from that outcome's own delay; for a [`Compete`](/lib/internals#ComposedDistributions.Compete) a latent time is drawn per cause and the `argmin` cause with its `min` time is returned (the marginal any-event time `min_k D_k` alone is the pair's second element). A no-event win yields a `missing` time.
 
 To recover the marginal time-to-resolution alone (the mixture over outcomes, discarding which fired) sample [`as_mixture`](/lib/public#ComposedDistributions.as_mixture)`(c)` instead.
 
-A [`Resolve`](/lib/internals#ComposedDistributions.Resolve) whose `branch_prob_prior` still carries an unresolved [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` marker has nothing to draw the branch probabilities from, so `rand` refuses eagerly, naming the node, rather than silently drawing from the node's current fixed `branch_probs` (matching [`Uncertain`](/lib/internals#ComposedDistributions.Uncertain)'s leaf-level guard).
+A [`Resolve`](/lib/internals#ComposedDistributions.Resolve) whose `share_prior` still carries an unresolved [`no_prior`](/lib/public#ComposedDistributions.no_prior)`()` marker has nothing to draw the shares from, so `rand` refuses eagerly, naming the node, rather than silently drawing from the node's current fixed `share` (matching [`Uncertain`](/lib/internals#ComposedDistributions.Uncertain)'s leaf-level guard).
 
 **Examples**
 
 ```julia
 using ComposedDistributions, Distributions, Random
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-    :disch => (Gamma(2.0, 1.5), 0.7))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (death = 0.3, disch = 0.7)
+)
 rand(MersenneTwister(1), node)                      # the named event record
 rand(MersenneTwister(1), node; outcome = true)      # the (name, time) pair
 
@@ -1542,7 +1548,7 @@ show(
 
 ```
 
-Print a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) node as a recursive indented tree, labelling each outcome with its name and branch probability and descending into any nested composer outcome so the whole structure is shown at once.
+Print a [`Resolve`](/lib/internals#ComposedDistributions.Resolve) node as a recursive indented tree, labelling each outcome with its name and share and descending into any nested composer outcome so the whole structure is shown at once.
 
 See also: [`Resolve`](/lib/internals#ComposedDistributions.Resolve)
 

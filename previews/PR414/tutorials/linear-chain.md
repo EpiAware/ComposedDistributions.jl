@@ -60,7 +60,7 @@ draw(
 )
 ```
 
-![](nyfqxvs.png){width=600px height=450px}
+![](gslmsun.png){width=600px height=450px}
 
 The mean of the total is the sum of the means of the steps, and the same is true of the variance.
 

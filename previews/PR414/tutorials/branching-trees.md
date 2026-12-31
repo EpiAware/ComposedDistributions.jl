@@ -106,7 +106,7 @@ plt = data(paths) *
 draw(plt)
 ```
 
-![](imvwjbd.png){width=600px height=450px}
+![](lnvawhr.png){width=600px height=450px}
 
 ## An outbreak
 
@@ -269,7 +269,7 @@ plt = data(infections) *
 draw(plt; axis = (ylabel = "Infections",))
 ```
 
-![](osqnsbu.png){width=600px height=450px}
+![](nxyqoev.png){width=600px height=450px}
 
 ## Expected infections
 
@@ -302,7 +302,7 @@ draw(
 )
 ```
 
-![](icoytvk.png){width=600px height=450px}
+![](pvcbcva.png){width=600px height=450px}
 
 ## Groups
 
@@ -363,7 +363,7 @@ sum(by_group; dims = 2)
 ```ansi
 2×1 Matrix{Float64}:
  10.328837270115429
-  6.4160238287059785
+  6.416023828705979
 ```
 
 Groups can have names in place of the rows and columns of a matrix. Cases can also move between them, and a case infects as the group it is in at the time does. Here `moves` holds the rate of leaving each place for another.
@@ -488,7 +488,7 @@ draw(
 )
 ```
 
-![](ikqtmjw.png){width=600px height=450px}
+![](qxpcssr.png){width=600px height=450px}
 
 ## Forecasting from what is seen
 

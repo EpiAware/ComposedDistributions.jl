@@ -378,7 +378,10 @@ A valid member subtypes `AbstractOneOf`, stores its outcome `names`, and impleme
 ```julia
 using ComposedDistributions, Distributions
 
-r = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
+r = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (death = 0.3, disch = 0.7)
+)
 c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 (r isa ComposedDistributions.AbstractOneOf, c isa ComposedDistributions.AbstractOneOf)
 ```
@@ -605,7 +608,7 @@ ComposedDistributions.TestUtils.test_estimation_dimension
 
 Assert a composed distribution's estimated-parameter dimension matches its table.
 
-`test_estimation_dimension(d)` checks that [`ComposedDistributions.flat_dimension`](/lib/public#ComposedDistributions.flat_dimension)`(d)` equals the number of [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table)`(d)` rows carrying an attached prior (an [`ComposedDistributions.uncertain`](/lib/public#ComposedDistributions.uncertain) spec, or a `Resolve`'s uncertain `branch_probs`) — the flat-vector codec and the table walk must agree on how many free parameters a tree has. A composer node that silently drops an uncertain leaf from the codec (reporting a smaller `flat_dimension` than the table's estimated-row count, rather than raising a loud error for a layout it cannot handle) fails here: [`test_interface`](/developer/extending#ComposedDistributions.TestUtils.test_interface) and [`test_node_interface`](/developer/extending#ComposedDistributions.TestUtils.test_node_interface) both call this, so this is normally exercised through them rather than called directly. Skipped for a bare leaf (`flat_dimension` is defined only over `AbstractComposedDistribution`). Returns the `@testset` object.
+`test_estimation_dimension(d)` checks that [`ComposedDistributions.flat_dimension`](/lib/public#ComposedDistributions.flat_dimension)`(d)` equals the number of [`composed_to_table`](/lib/public#ComposedDistributions.composed_to_table)`(d)` rows carrying an attached prior (an [`ComposedDistributions.uncertain`](/lib/public#ComposedDistributions.uncertain) spec, or a `Resolve`'s uncertain `share`) — the flat-vector codec and the table walk must agree on how many free parameters a tree has. A composer node that silently drops an uncertain leaf from the codec (reporting a smaller `flat_dimension` than the table's estimated-row count, rather than raising a loud error for a layout it cannot handle) fails here: [`test_interface`](/developer/extending#ComposedDistributions.TestUtils.test_interface) and [`test_node_interface`](/developer/extending#ComposedDistributions.TestUtils.test_node_interface) both call this, so this is normally exercised through them rather than called directly. Skipped for a bare leaf (`flat_dimension` is defined only over `AbstractComposedDistribution`). Returns the `@testset` object.
 
 **Examples**
 
@@ -628,7 +631,7 @@ ComposedDistributions.TestUtils.test_rejects_invalid
 
 Assert each composer rejects invalid construction in its inner constructor.
 
-`test_rejects_invalid()` checks that the standard composers validate their structural invariants on every construction path, so a malformed node errors at build time rather than later: `Sequential` needs at least one component, `Resolve` at least two outcomes with branch probabilities in `[0, 1]`, and `Choose` at least two alternatives with unique names. Returns the `@testset` object.
+`test_rejects_invalid()` checks that the standard composers validate their structural invariants on every construction path, so a malformed node errors at build time rather than later: `Sequential` needs at least one component, `Resolve` at least two outcomes with shares in `[0, 1]`, and `Choose` at least two alternatives with unique names. Returns the `@testset` object.
 
 ComposedDistributions.TestUtils.test_leaf_protocol_completeness
 

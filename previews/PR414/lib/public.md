@@ -262,7 +262,10 @@ the concrete type only where the scoring arithmetic differs.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-r = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => Gamma(2.0, 1.5))
+r = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (; death = 0.3)
+)
 r isa ComposedDistributions.AbstractOneOf
 
 # output
@@ -433,8 +436,8 @@ collapse first with [`update`](@ref)).
 Bare `uncertain(tree)` (no `params`/keywords) is built on this marker: it
 promotes every currently-fixed free parameter to `no_prior()`, the explicit
 estimate-everything path with no guessed prior anywhere — including a
-[`Resolve`](@ref)'s branch-probability simplex, which accepts `no_prior()` at
-its `branch_probs` slot exactly like an attached `Dirichlet`.
+[`Resolve`](@ref)'s share simplex, which accepts `no_prior()` at
+its `share` slot exactly like an attached `Dirichlet`.
 
 # Examples
 ```jldoctest
@@ -502,16 +505,18 @@ See also: [`reserved_record_fields`](@ref)
 
 Lower a [`Resolve`](@ref) node to a `Distributions.MixtureModel`.
 
-Returns the `MixtureModel` over the outcome delays weighted by the branch
-probabilities, the marginal time-to-resolution regardless of which outcome
+Returns the `MixtureModel` over the outcome delays weighted by the shares,
+the marginal time-to-resolution regardless of which outcome
 occurs.
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-    :disch => (Gamma(2.0, 1.5), 0.7))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (death = 0.3, disch = 0.7)
+)
 as_mixture(node)
 
 # output
@@ -1372,7 +1377,7 @@ event_names(stay)
 
 # See also
 - [`Compete`](@ref): the composer type
-- [`resolve`](@ref): the fixed-probability sibling constructor (`(delay, prob)`)
+- [`resolve`](@ref): the outcomes have given chances instead
 - `Distributions.probs`: the derived per-cause winning probabilities
 - [`compose`](@ref): the front-end that nests the node as a branch
 
@@ -1431,9 +1436,9 @@ composers, not a new tree type.
 - Tables.jl AUTHORING table, with `name` and `dist` columns: a
   [`Parallel`](@ref) over the rows, the column-table equivalent of a flat
   `NamedTuple`. An optional `chain` column folds rows sharing a non-zero group
-  id into a [`Sequential`](@ref) branch, and an optional `compete`/`prob`
+  id into a [`Sequential`](@ref) branch, and an optional `compete`/`share`
   column pair folds rows sharing a non-zero `compete` id into a
-  [`Resolve`](@ref) node whose `prob` entries are the branch probabilities
+  [`Resolve`](@ref) node with these shares
   (each in ``[0, 1]`` and summing to one per group). One row per branch, a
   whole distribution per `dist` cell: the shape for writing a tree by hand.
 - Tables.jl ROUND-TRIP table, with the `edge`/`param`/`node`/`role`/`value`
@@ -1537,7 +1542,7 @@ point at the one set of param rows. So a node row and a `:param` row at the
 same object can
 legitimately disagree on `edge` — do not join the two by `edge` alone; join a
 leaf's node rows to its param rows by path prefix instead. A `Resolve`'s own
-`branch_probs` param rows are emitted after its children's rows (not
+`share` param rows are emitted after its children's rows (not
 immediately after its own node/attribute rows), so a node's rows are not
 generally contiguous in the table.
 
@@ -2690,7 +2695,7 @@ A leaf must *implement* the univariate `Distributions` interface (`params`,
 `UnivariateDistribution`, so this is a blacklist rather than a whitelist: only
 the shapes the [`compose`](@ref) front ends already spend on something else are
 rejected, and any other object composes with no method defined here. A `Real`
-can be a one_of branch probability, so it is not a child itself; given as a step
+can be a one_of share, so it is not a child itself; given as a step
 it becomes a `Dirac`, a `Tuple`/`AbstractVector` is a chain to lower
 and a `NamedTuple` a subtree to recurse, a `Pair` is an unsplatted outcome, a
 `Symbol`/`AbstractString` is a label, a `Type` is a distribution left
@@ -2719,7 +2724,7 @@ true
 ```jldoctest
 using ComposedDistributions, Distributions
 
-# A branch probability is not a delay.
+# A share is not a delay.
 ComposedDistributions.is_composable(0.5)
 
 # output
@@ -3011,15 +3016,17 @@ ComposedDistributions.named_value_vector(chain, (b_c = 1.0, a_b = 2.5))
 
 Mark a no-event (absorbing) outcome of a [`resolve`](@ref) node.
 
-`resolve(:death => (delay, p), :recover => no_event())` says that the other
-outcome is that nothing happens: it carries the remaining mass and writes no
+`resolve((death = delay, recover = no_event()); share = (; death = 0.3))` says
+that the other outcome is that nothing happens: it carries the remaining mass and writes no
 event time.
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
 
-node = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
+node = resolve(
+    :death => Gamma(2.0, 3.0), :recover => no_event(); share = (; death = 0.3)
+)
 probs(node)
 
 # output
@@ -3173,7 +3180,7 @@ Gamma
 Rebuild a composer node around a new children tuple.
 
 `node_rebuild(node, children)` returns a node of the same type and own fixed
-structure (a `Choose`'s `selector`, a `Resolve`'s branch probabilities) as
+structure (a `Choose`'s `selector`, a `Resolve`'s shares) as
 `node`, with its children replaced by `children` (in the same order as
 [`component_names`](@ref)`(node)`). Part of the public node-extension
 contract, alongside [`node_children`](@ref); see
@@ -3258,7 +3265,9 @@ occurrence probability is the sum of those products.
 ```jldoctest
 using ComposedDistributions, Distributions
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => no_event())
+node = resolve(
+    :death => Gamma(1.5, 1.0), :recover => no_event(); share = (; death = 0.3)
+)
 occurrence_probability(node)
 
 # output
@@ -3431,7 +3440,8 @@ using ComposedDistributions, Distributions
 pathway = sequential(
     :onset_admit => Gamma(2.0, 1.0),
     :admit_outcome => resolve(
-        :death => (Gamma(3.0, 2.0), 0.2), :discharge => Gamma(4.0, 2.0)
+        :death => Gamma(3.0, 2.0), :discharge => Gamma(4.0, 2.0);
+        share = (; death = 0.2)
     )
 )
 mean(outcome_time(pathway, :death))
@@ -3730,8 +3740,8 @@ See also: [`pool_group`](@ref), [`pool`](@ref)
 Drop a branch from a composed distribution (a topology edit).
 
 `prune(d, path)` removes the node addressed by `path` from its parent, changing
-the tree shape. A [`Resolve`](@ref) arm is removed and the remaining branch
-probabilities are renormalised to sum to one, and a `Dirichlet` prior on them
+the tree shape. A [`Resolve`](@ref) arm is removed and the remaining shares
+are renormalised to sum to one, and a `Dirichlet` prior on them
 keeps the weights that are left; a [`Choose`](@ref) alternative (and its rule) or
 a [`Sequential`](@ref)/[`Parallel`](@ref) step is removed. The parent must keep
 at least the minimum number of children (two for `Resolve`/`Choose`, one for
@@ -3752,9 +3762,11 @@ shape); [`update`](@ref) keeps the same shape and replaces contents.
 using ComposedDistributions, Distributions
 using ComposedDistributions: event, prune
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-    :disch => (Gamma(2.0, 1.5), 0.5),
-    :transfer => (Gamma(1.0, 1.0), 0.2))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5),
+    :transfer => Gamma(1.0, 1.0);
+    share = (death = 0.3, disch = 0.5, transfer = 0.2)
+)
 tree = compose((resolution = node, onset = Gamma(1.0, 1.0)))
 tree2 = prune(tree, :resolution, :transfer)
 event_names(event(tree2, :resolution))
@@ -4037,60 +4049,44 @@ reserved_record_fields()
 ## `resolve`
 
 
-Build a fixed-probability [`Resolve`](@ref) node from
-`name => (delay, branch_prob)` outcomes: exactly one outcome resolves, with cause
-independent of timing.
+Build a [`Resolve`](@ref) node: exactly one of several outcomes happens, with a chance that does not depend on when.
 
-Each outcome is `name => (delay, branch_prob)`; the branch probabilities must
-each lie in ``[0, 1]`` and sum to one, and at least two outcomes are required.
+`share` holds the chance of each outcome by its name.
+One of them can be left out, and takes what the others leave.
+Any other missing share is an error.
+For outcomes that race, so that the first to happen wins, use [`compete`](@ref).
 
-The last outcome's probability may be omitted (a bare `name => delay`): it then
-takes the residual `1 - sum(of the others)`, so a probability that is fully
-determined by the rest need not be written out (and cannot disagree with them).
-The leading probabilities must sum to at most one. Omitting any outcome but the
-last, or more than one, is rejected. To omit every probability (a racing-hazard
-node where the winning probability is derived from the hazards) use
-[`compete`](@ref) instead.
+A share is one of:
 
-With two outcomes, the first probability may be a `Beta` prior, for a
-probability to be estimated; the second outcome is then given as a bare delay.
-With more, give every outcome as a bare delay and pass a `Dirichlet` prior as
-`branch_probs`.
-The node's own probabilities are then the means of the prior.
+- a number between 0 and 1; numbers for every outcome add up to 1.
+- a `Beta` prior, for one of two outcomes, when it is to be estimated.
+- a function of a covariate, such as `age -> 1 / (1 + exp(-(age - 60) / 10))`.
+
+A `Dirichlet` prior with one weight per outcome, in order, is given for all of them, as `share = Dirichlet([3, 1, 6])`.
+With a prior the node's own shares are the means of the prior.
+
+A node with a share that is a function depends on the `covariate` keyword's value: [`instantiate`](@ref) evaluates the shares there and scales them to add up to one, with an error if that is not possible.
+The covariate can be a label, such as an age group, as well as a number.
+Until it is instantiated, `probs`, `mean`, `logpdf` and `rand` throw an error.
 
 An outcome can also be a chain of delays, such as a stay on a ward that goes on to intensive care.
 A record then has a time for each event of the chain (see [`event_names`](@ref)), and `logpdf` scores those that were seen.
 Such a node has no single time, so it has no `mean` or `cdf`; `outcome_time(node, name)` gives the time to the end of one outcome.
 
-A branch probability may be a function of a covariate, such as
-`age -> 1 / (1 + exp(-(age - 60) / 10))`.
-The node then depends on the `covariate` keyword's value: [`instantiate`](@ref)
-evaluates the probabilities there and renormalises them to sum to one (a
-residual outcome takes `1 - sum(others)`), with an error if they cannot be.
-The covariate can be a label, such as an age group, as well as a number.
-Until it is instantiated, `probs`, `mean`, `logpdf` and `rand` throw an error.
-
 # Arguments
-- `outcomes`: two or more `name => (delay, branch_prob)` pairs, each giving the
-  outcome name (a `Symbol`), its delay distribution, and the probability that
-  the outcome occurs. The last pair's probability may be omitted (a bare
-  `name => delay`), taking the residual `1 - sum(of the others)`. A single named
-  tuple `(name = (delay, branch_prob), …)` is the equivalent positional spelling
-  for hand-written outcomes; use Pairs for data-driven or computed names.
+- `outcomes`: the delay to each outcome, as a named tuple or as two or more `name => delay` pairs, which suit names made at run time.
 
 # Keyword Arguments
-- `covariate`: the covariate a callable branch probability reads (default
-  `:time`).
-- `branch_probs`: a `Dirichlet` prior for the branch probabilities, with one
-  weight per outcome (default `nothing`).
+- `share`: the chance of each outcome.
+- `covariate`: the covariate that a function in `share` reads (default `:time`).
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
 
-cfr = 0.3
-node = resolve(:death => (Gamma(1.5, 1.0), cfr),
-    :disch => (Gamma(2.0, 1.5), 1 - cfr))
+node = resolve(
+    (death = Gamma(1.5, 1.0), discharge = Gamma(2.0, 1.5)); share = (; death = 0.3)
+)
 mean(node)
 
 # output
@@ -4101,37 +4097,28 @@ mean(node)
 ```jldoctest
 using ComposedDistributions, Distributions
 
-# The equivalent named tuple spelling for hand-written outcomes.
-cfr = 0.3
-node = resolve((death = (Gamma(1.5, 1.0), cfr),
-    disch = (Gamma(2.0, 1.5), 1 - cfr)))
-mean(node)
+# A prior for the chance of death.
+node = resolve(
+    (death = Gamma(1.5, 1.0), discharge = Gamma(2.0, 1.5));
+    share = (; death = Beta(3.0, 7.0))
+)
+probs(node)
 
 # output
 
-2.55
-```
-
-```jldoctest
-using ComposedDistributions, Distributions
-
-# The discharge probability is the residual `1 - cfr`, so it is omitted.
-cfr = 0.3
-node = resolve(:death => (Gamma(1.5, 1.0), cfr),
-    :disch => Gamma(2.0, 1.5))
-mean(node)
-
-# output
-
-2.55
+(death = 0.3, discharge = 0.7)
 ```
 
 ```jldoctest
 using ComposedDistributions, Distributions
 
 # One in five go on to intensive care.
-stay = resolve(:home => (Gamma(2.0, 2.5), 0.8),
-    :worse => sequential(:icu => Gamma(2.0, 1.0), :discharge => Gamma(3.0, 2.0)))
+stay = resolve(
+    (
+        home = Gamma(2.0, 2.5),
+        worse = sequential(:icu => Gamma(2.0, 1.0), :discharge => Gamma(3.0, 2.0)),
+    ); share = (; worse = 0.2)
+)
 event_names(stay)
 
 # output
@@ -4139,25 +4126,11 @@ event_names(stay)
 (:origin, :home, :icu, :discharge)
 ```
 
-```jldoctest
-using ComposedDistributions, Distributions
-
-# A prior for the probability of death.
-node = resolve(:death => (Gamma(1.5, 1.0), Beta(3.0, 7.0)),
-    :disch => Gamma(2.0, 1.5))
-probs(node)
-
-# output
-
-(death = 0.3, disch = 0.7)
-```
-
 # See also
 - [`Resolve`](@ref): the composer type
-- [`compete`](@ref): the racing-hazard sibling constructor (bare delays)
+- [`compete`](@ref): the outcomes race
+- [`no_event`](@ref): an outcome that never happens
 - [`as_mixture`](@ref): the `MixtureModel` lowering
-- [`compose`](@ref): the front-end that nests a `Resolve` as a branch
-- [`Sequential`](@ref), [`Parallel`](@ref): the sibling composers
 
 ## `rewrap_leaf`
 
@@ -4664,7 +4637,7 @@ refused: use [`update`](@ref) for a purely concrete edit.
 
 `uncertain(tree)` (no `params`) marks every currently-fixed free parameter
 [`no_prior`](@ref)`()` — free, no prior chosen yet — including a
-[`Resolve`](@ref)'s branch-probability simplex. ComposedDistributions does not
+[`Resolve`](@ref)'s share simplex. ComposedDistributions does not
 choose a prior (that is DistributionsInference.jl's job): attach one
 afterwards with a targeted `uncertain(tree; param = prior, ...)` call, or by
 editing `composed_to_table(tree)`'s `prior` column and calling
@@ -4824,7 +4797,7 @@ For topology edits that change the tree shape, use [`prune`](@ref) or
 its parameters set from `params`, a nested NamedTuple mirroring the tree: a
 [`Sequential`](@ref)/[`Parallel`](@ref) is keyed by its edge names, a leaf by
 its parameter names (as in [`composed_to_table`](@ref)'s `param` column), and a
-[`Resolve`](@ref) by its outcome names plus an optional `branch_probs` entry. A
+[`Resolve`](@ref) by its outcome names plus an optional `share` entry. A
 censored leaf is transparent: supply only the inner delay's parameters and the
 censoring is carried through.
 
@@ -4842,15 +4815,15 @@ spelling of "distribution in the slot = estimate, value = fix"):
 - an **[`no_prior`](@ref)`()` marker** makes the parameter uncertain with no
   prior chosen yet. `uncertain(tree)` (bare) is the whole-tree escape hatch
   built on this: it marks every currently-fixed free parameter this way,
-  including a [`Resolve`](@ref)'s branch-probability simplex;
+  including a [`Resolve`](@ref)'s share simplex;
 - a **[`pool`](@ref) spec** makes the parameter partially pooled across the
   leaves that name the same group (also a partial update), e.g.
   `update(tree, (onset = (alpha = pool(:district),),))`.
 
-A [`Resolve`](@ref) node's `branch_probs` are a node-level parameter, not a
+A [`Resolve`](@ref) node's `share` are a node-level parameter, not a
 leaf: attach a simplex-valued `Distributions.Dirichlet` (or the
-[`no_prior`](@ref)`()` marker) at the `branch_probs` slot to make them
-uncertain, `update(node, (branch_probs = Dirichlet(ones(K)),))`. The
+[`no_prior`](@ref)`()` marker) at the `share` slot to make them
+uncertain, `update(node, (share = Dirichlet(ones(K)),))`. The
 `Dirichlet` is the prior you write; the codec estimates the node through the
 `Dirichlet`'s K-1 stick-breaking coordinates (labelled `:stick_1 …
 :stick_{K-1}` in [`composed_to_table`](@ref) and a fitted chain), each a
@@ -4860,7 +4833,7 @@ strict `update` from the stick coordinates (as read back from a chain)
 collapses the node to concrete probabilities summing to one (read them with
 `Distributions.probs`). `uncertain(tree)` (bare) marks the simplex
 `no_prior()` per `Resolve`, no prior chosen. Numbers fix them, by outcome or in
-order: `branch_probs = (death = 0.3, disch = 0.7)` or `[0.3, 0.7]`.
+order: `share = (death = 0.3, disch = 0.7)` or `[0.3, 0.7]`.
 
 The numbers of a [`pool`](@ref)'s population are under the pool's name, at the
 top: `update(tree, (district = (sigma = Exponential(0.1),),))`.
@@ -5040,7 +5013,7 @@ its full table) is filtered to its `role == :param` rows first, so passing
 the whole tree straight to `update` still only writes parameters, never a
 `:node`/`:attribute` row. The two exceptions are the parameters that live at
 node level rather than at a leaf: a pooled parameter and an uncertain
-[`Resolve`](@ref)'s branch-probability simplex are both written from their
+[`Resolve`](@ref)'s share simplex are both written from their
 `:attribute` row (which carries the [`pool`](@ref) spec and the `Dirichlet`
 respectively), because their `:param` rows are a projection — a `z` latent,
 a `CentredPoolPrior` marker, stick coordinates — that is not what `update`

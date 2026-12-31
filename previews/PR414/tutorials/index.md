@@ -38,8 +38,10 @@ cfr = 0.12   # case-fatality ratio among admitted cases
 admission = @uncertain compose((
     path = sequential(
         :onset_admit => LogNormal(mu ~ Normal(0.0, 0.2), sigma = 0.4),
-        :admit_outcome => resolve(:death => (Gamma(1.5, 1.0), cfr),
-            :discharge => Gamma(2.0, 1.5))),
+        :admit_outcome => resolve(
+            :death => Gamma(1.5, 1.0), :discharge => Gamma(2.0, 1.5);
+            share = (; death = cfr)
+        )),
     onset_report = truncated(Gamma(1.5, 1.0); upper = 21.0),
     onset_referral = censored(Gamma(1.0, 2.0); upper = 14.0)))
 ```
@@ -79,7 +81,7 @@ logpdf(resolved, record)
 -3.855699061098239
 ```
 
-Its full structure reads as a flat table, keyed by edge and parameter name. The `mu` of `onset_admit` carries the uncertainty prior attached above. Its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre. The death/discharge split shows up as its own `branch_probs` rows.
+Its full structure reads as a flat table, keyed by edge and parameter name. The `mu` of `onset_admit` carries the uncertainty prior attached above. Its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre. The death/discharge split shows up as its own `share` rows.
 
 ```julia
 composed_to_table(admission)
@@ -87,35 +89,35 @@ composed_to_table(admission)
 
 ```ansi
 composed table (27 rows)
-  edge                             param      node        role       value  support      prior           
-  ───────────────────────────────  ─────────  ──────────  ─────────  ─────  ───────────  ────────────────
-                                              Parallel    node                                           
-  path                                        Sequential  node                                           
-  path.onset_admit                            Uncertain   node                                           
-  path.onset_admit                            LogNormal   node                                           
-  path.onset_admit                 mu         LogNormal   param      0.0    (-Inf, Inf)  Normal(0.0, 0.2)
-  path.onset_admit                 sigma      LogNormal   param      0.4    (0.0, Inf)                   
-  path.admit_outcome                          Resolve     node                                           
-  path.admit_outcome.death                    Gamma       node                                           
-  path.admit_outcome.death         alpha      Gamma       param      1.5    (0.0, Inf)                   
-  path.admit_outcome.death         theta      Gamma       param      1.0    (0.0, Inf)                   
-  path.admit_outcome.discharge                Gamma       node                                           
-  path.admit_outcome.discharge     alpha      Gamma       param      2.0    (0.0, Inf)                   
-  path.admit_outcome.discharge     theta      Gamma       param      1.5    (0.0, Inf)                   
-  path.admit_outcome.branch_probs  death      Resolve     param      0.12   (0.0, 1.0)                   
-  path.admit_outcome.branch_probs  discharge  Resolve     param      0.88   (0.0, 1.0)                   
-  onset_report                                Truncated   node                                           
-  onset_report                     lower      Truncated   attribute                                      
-  onset_report                     upper      Truncated   attribute  21.0                                
-  onset_report                                Gamma       node                                           
-  onset_report                     alpha      Gamma       param      1.5    (0.0, Inf)                   
-  onset_report                     theta      Gamma       param      1.0    (0.0, Inf)                   
-  onset_referral                              Censored    node                                           
-  onset_referral                   lower      Censored    attribute                                      
-  onset_referral                   upper      Censored    attribute  14.0                                
-  onset_referral                              Gamma       node                                           
-  onset_referral                   alpha      Gamma       param      1.0    (0.0, Inf)                   
-  onset_referral                   theta      Gamma       param      2.0    (0.0, Inf)                   
+  edge                          param      node        role       value  support      prior           
+  ────────────────────────────  ─────────  ──────────  ─────────  ─────  ───────────  ────────────────
+                                           Parallel    node                                           
+  path                                     Sequential  node                                           
+  path.onset_admit                         Uncertain   node                                           
+  path.onset_admit                         LogNormal   node                                           
+  path.onset_admit              mu         LogNormal   param      0.0    (-Inf, Inf)  Normal(0.0, 0.2)
+  path.onset_admit              sigma      LogNormal   param      0.4    (0.0, Inf)                   
+  path.admit_outcome                       Resolve     node                                           
+  path.admit_outcome.death                 Gamma       node                                           
+  path.admit_outcome.death      alpha      Gamma       param      1.5    (0.0, Inf)                   
+  path.admit_outcome.death      theta      Gamma       param      1.0    (0.0, Inf)                   
+  path.admit_outcome.discharge             Gamma       node                                           
+  path.admit_outcome.discharge  alpha      Gamma       param      2.0    (0.0, Inf)                   
+  path.admit_outcome.discharge  theta      Gamma       param      1.5    (0.0, Inf)                   
+  path.admit_outcome.share      death      Resolve     param      0.12   (0.0, 1.0)                   
+  path.admit_outcome.share      discharge  Resolve     param      0.88   (0.0, 1.0)                   
+  onset_report                             Truncated   node                                           
+  onset_report                  lower      Truncated   attribute                                      
+  onset_report                  upper      Truncated   attribute  21.0                                
+  onset_report                             Gamma       node                                           
+  onset_report                  alpha      Gamma       param      1.5    (0.0, Inf)                   
+  onset_report                  theta      Gamma       param      1.0    (0.0, Inf)                   
+  onset_referral                           Censored    node                                           
+  onset_referral                lower      Censored    attribute                                      
+  onset_referral                upper      Censored    attribute  14.0                                
+  onset_referral                           Gamma       node                                           
+  onset_referral                alpha      Gamma       param      1.0    (0.0, Inf)                   
+  onset_referral                theta      Gamma       param      2.0    (0.0, Inf)                   
 ```
 
 [`event`](/lib/public#ComposedDistributions.event) fetches any node by its dotted path, so the death outcome's delay is reachable directly.

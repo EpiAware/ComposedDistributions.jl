@@ -128,7 +128,7 @@ draw(
 )
 ```
 
-![](hwzxgxm.png){width=600px height=450px}
+![](tnudcux.png){width=600px height=450px}
 
 ## Other pathways
 
