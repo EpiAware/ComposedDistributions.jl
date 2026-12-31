@@ -987,6 +987,10 @@ pdf(d::_HazardCauseDelay, t::Real) = exp(logpdf(d, t))
 # zero mass. Integrated over the same window as `probs`, so beyond it (and at
 # `Inf`) the cdf is the cause's winning probability rather than a wider, less
 # accurate integral.
+# Where a count's masses stop: its quantile at 1 - 1e-12 of its mass. Chosen
+# from its parameters, like a node count, it carries no derivative.
+_points_end(count) = _component_quad_window(count)
+
 cdf(d::_HazardCauseDelay, t::Real) = _chosen_again(_cause_cdf, d, t)
 function _cause_cdf(d::_HazardCauseDelay, t::Real)
     point = _point_mass(d.node.delays[d.cause])
@@ -1001,8 +1005,7 @@ function _cause_cdf(d::_HazardCauseDelay, t::Real)
     # 1e-12 of its mass, as the race's window can reach far beyond it.
     count = d.node.delays[d.cause]
     if _has_no_density(count)
-        far = _just_after(_component_quad_window(count))
-        stop = min(_just_after(t), hi, far)
+        stop = min(_just_after(t), hi, _just_after(_points_end(count)))
         return _sum_points(one, d, minimum(d), stop)
     end
     t <= lo && return zero(float(t))
