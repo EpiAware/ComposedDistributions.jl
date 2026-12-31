@@ -1459,7 +1459,7 @@ start at `origin`, and for one delay the result is the date of its event.
   chains, leaf delays and `Resolve` or `Compete` nodes.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
-# Keyword arguments
+# Keyword Arguments
 - `origin`: the time of the tree's first event (default `0.0`).
 
 # Examples

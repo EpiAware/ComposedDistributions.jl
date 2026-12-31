@@ -42,6 +42,12 @@ the authoring shape puts a whole distribution in a cell, the round-trip shape
 one scalar per row. A table carrying both column sets is refused as ambiguous.
 Only the round-trip shape is an inverse; the authoring shape has none.
 
+# Keyword Arguments
+- `names`: for a matrix, the names of its rows' branches (default
+  `:branch_1`, `:branch_2`, ...).
+- `step_names`: for a matrix, the names of the steps within each row of
+  several columns (default `:step_1`, `:step_2`, ...).
+
 # Contract
 
 `compose` *always* returns a composer, never a bare univariate leaf.
