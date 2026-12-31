@@ -602,6 +602,19 @@ end
     )
     @test lower(chain(a, b), Expectation; max_delay = 20, cutoff = 0.1) isa
         NamedTuple
+
+    # A wide delay is judged by its whole mass, not by a mass on each lag of
+    # its own: it has hundreds of millions of them, and the check ran out of
+    # memory before it threw.
+    wide = LogNormal(5.0, 4.0)
+    @test_throws r"through Gamma.* then LogNormal.*leaves out" lower(
+        chain(a, wide), Expectation; max_delay = 20
+    )
+    # Within `cutoff`, with a tail as long.
+    long_tail = LogNormal(-130.0, 40.0)
+    @test lower(chain(a, long_tail), Expectation; max_delay = 20) isa
+        NamedTuple
+
     short_steps = chain(Gamma(2.0, 4.0), Gamma(2.0, 4.0))
     @test_throws ArgumentError lower(short_steps, Expectation; max_delay = 30)
     @test length(
