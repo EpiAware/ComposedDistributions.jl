@@ -2078,20 +2078,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
     # The same with a count in the race, whose survival steps down each day, and
     # the mean and variance of that race.
+    counted_race(θ) = compete(
+        :death => Exponential(θ[1]), :recover => Poisson(θ[2])
+    )
     _push!(
         "Hidden event before a race with a count, and its moments",
-        θ -> begin
-            race = compete(
-                :death => Exponential(θ[3]), :recover => Poisson(θ[4])
-            )
-            tree = sequential(
-                :infect_onset => Gamma(θ[1], θ[2]), :onset_end => race
-            )
-            record = (
-                infect = 0.0, onset = missing, death = 6.7, recover = missing,
-            )
-            logpdf(tree, record) + mean(race) + var(race)
-        end,
+        θ -> logpdf(
+            sequential(
+                :infect_onset => Gamma(θ[1], θ[2]),
+                :onset_end => counted_race(θ[3:4])
+            ), (infect = 0.0, onset = missing, death = 6.7, recover = missing)
+        ) + mean(counted_race(θ[3:4])) + var(counted_race(θ[3:4])),
         [2.0, 1.0, 5.0, 4.0], ()
     )
     # Events so far out that their densities multiply to nothing, and that the
