@@ -256,6 +256,8 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
   [`during`](@ref) a step of the parent's course.
   With `groups`, each of these three can be a vector with one for each group,
   or a named tuple when the groups have names.
+
+# Keyword Arguments
 - `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
   gap between ancestor arrivals.
 - `groups`: a square matrix of how the potential children of one individual of
