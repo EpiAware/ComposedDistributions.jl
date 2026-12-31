@@ -9,7 +9,7 @@ JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 ComposedDistributions = {path = "../.."}
 ConvolvedDistributions = {rev = "50dd8aceaec2e9a1fd80be0920699bbb970940a7", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
 EpiAwareADTools = {rev = "91a833f27be16241a8141ae5a8efe3baf3086837", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
-EpiAwarePackageTools = {rev = "f0c0d3a398b7ee0f7f671c6525dd7221a3585f74", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+EpiAwarePackageTools = {rev = "f90f6e769bfb5fd8035956096f26f4243714eab3", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 
 [compat]
 ConvolvedDistributions = "0.5"
