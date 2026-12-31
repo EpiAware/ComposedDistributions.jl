@@ -16,8 +16,8 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _event_breaks, _event_breaks_after, _moving_points, _hazard_starts,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _time_at, _settle,
     _fitted, _tree_index, _parent_events, _data_table, _count_cutoff,
-    _points_end, _score_type, _DataTable, _TreeIndex, _CountTally, _Family,
-    _TreeTable, _is_resolved, _is_too_short, _run_plan, _plan_gradient,
+    _points_end, _days_of, _score_type, _DataTable, _TreeIndex, _CountTally,
+    _Family, _TreeTable, _is_resolved, _is_too_short, _run_plan, _plan_gradient,
     _DatePlan, _DayRecords, _StepDays, _TreeGroups, _tree_groups, _TreePaths,
     _read_paths
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
@@ -30,6 +30,7 @@ EnzymeRules.inactive(::typeof(_hazard_bounds), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_marginal_bound), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_panel_breaks), args...) = nothing
 EnzymeRules.inactive(::typeof(_hazard_starts), args...) = nothing
+EnzymeRules.inactive(::typeof(_days_of), args...) = nothing
 EnzymeRules.inactive(::typeof(_has_edge), args...) = nothing
 
 # Whether a time is too short for its step is a yes or no. Left to work this

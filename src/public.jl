@@ -15,12 +15,11 @@ public update
 # ties a leaf across branches; `pool` partially pools a parameter.
 public event, inspect, prune, splice, tie, pool
 
+# What `@events` draws.
+public Pathway
+
 # `draw_priors` puts a draw in place of each prior.
 public draw_priors
-
-# `fill_events(skeleton; name = dist, ...)` fills the holes of an `@events`
-# skeleton and builds the concrete tree.
-public fill_events
 
 # The composer node-extension contract (see
 # `docs/src/developer/extending.md`, "Writing a new composer node"): a new

@@ -46,6 +46,7 @@ using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
 using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
+const HOSPITAL_STAY = @events onset --> admit --> (home | (icu --> out))
 # The lowering of a tree to ComposableRecurrences operators, with the default
 # double interval censoring of each link.
 using ComposableRecurrences: ComposableRecurrences
@@ -913,8 +914,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5], (Constant(day_trees),)
     )
     # The same with the birth a delay that races a count: the count is still
-    # waiting until the day after its value. Followed to day 6: past day 6 the
-    # chance of a birth by then is off by about 6e-5 (#665).
+    # waiting until the day after its value.
     raced_births(θ) = branching(
         Poisson(θ[1]),
         compete(:birth => Gamma(θ[2], θ[3]), :clear => Poisson(θ[4]))
@@ -922,7 +922,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     raced_at = [1.5, 2.0, 1.0, 3.0]
     raced_trees = [
         rand(
-            Xoshiro(s), raced_births(raced_at); max_time = 6.0,
+            Xoshiro(s), raced_births(raced_at); max_time = 10.0,
             observed = :births
         )
             for s in 1:12
@@ -1728,6 +1728,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, rows) -> (d = outcome_chain(θ); sum(r -> logpdf(d, r), rows)),
         [1.5, 1.2, 2.5, 0.3, 1.8, 2.0], (Constant(stay_rows),)
     )
+    # The same tree drawn and then filled in.
+    _push!(
+        "Records of a drawn pathway logpdf",
+        (θ, rows) -> sum(
+            r -> logpdf(
+                uncertain(
+                    HOSPITAL_STAY; admit = Gamma(θ[1], θ[2]),
+                    home = Gamma(2.0, θ[3]), icu = Gamma(θ[5], 1.0),
+                    out = Gamma(3.0, θ[6]), share = (; icu = θ[4])
+                ), r
+            ), rows
+        ), [1.5, 1.2, 2.5, 0.3, 1.8, 2.0],
+        (
+            Constant(
+                (
+                    (
+                        origin = 0.0, admit = 2.0, home = missing, icu = 3.5,
+                        out = 9.0,
+                    ),
+                    (
+                        origin = 0.0, admit = 2.0, home = 6.0, icu = missing,
+                        out = missing, interval = 1.0,
+                    ),
+                )
+            ),
+        )
+    )
     # The same with the first step of the chain in a race.
     _push!(
         "Records of a race for a chain logpdf",
@@ -2076,6 +2103,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), (infect = 0.0, onset = missing, death = 52.0, recover = missing)
         ),
         [50.0, 2.0], ()
+    )
+    # The same with a count in the race, whose survival steps down each day, and
+    # the mean and variance of that race.
+    counted_race(θ) = compete(
+        :death => Exponential(θ[1]), :recover => Poisson(θ[2])
+    )
+    _push!(
+        "Hidden event before a race with a count, and its moments",
+        θ -> logpdf(
+            sequential(
+                :infect_onset => Gamma(θ[1], θ[2]),
+                :onset_end => counted_race(θ[3:4])
+            ), (infect = 0.0, onset = missing, death = 6.7, recover = missing)
+        ) + mean(counted_race(θ[3:4])) + var(counted_race(θ[3:4])),
+        [2.0, 1.0, 5.0, 4.0], ()
     )
     # Events so far out that their densities multiply to nothing, and that the
     # cdf at both ends of a day rounds to one.

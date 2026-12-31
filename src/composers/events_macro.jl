@@ -1,139 +1,162 @@
-# The `@events` macro: a syntax front-end that lowers an operator-diagram of
-# event names to an `EventSkeleton` (events.jl). It rewrites syntax only. The
-# body is walked as pure `Expr` and a constructor call is emitted, with every
-# structural type interpolated as its own object (so the emitted code is
-# hygienic and needs no name resolution in the caller's scope). Lines
-# `name ~ delay` are the keywords of `fill_events`, which fills the skeleton.
-#
-# Operator mapping (parentheses group for precedence):
-#   →  (\to)  chains events into a `Sequential`; a nested `→` chain flattens
-#             into one sequential of all operands.
-#   |         branches into a one_of outcome (a `Resolve`/`Compete` placeholder
-#             the fill resolves).
-#   &         runs branches in `Parallel`.
-# A bare identifier is an event name and becomes a named hole (the fill key).
+# The `@events` macro: a diagram of event names as a `Pathway` (events.jl). It
+# reads names only, so the pathway is made while the macro expands.
 
-# The parts of the macro body: its one diagram, and the `name => delay` of each
-# `name ~ delay` line.
+const _EVENTS_EXAMPLE =
+    "`infection --> onset --> admission --> (death | discharge)`"
+
+# The parts of the macro body: its one diagram, and the group of each line
+# `name = group`.
 function _events_parts(body)
     lines = body isa Expr && body.head === :block ?
         filter(a -> !(a isa LineNumberNode), body.args) : Any[body]
-    diagrams = filter(!_is_tilde, lines)
-    length(diagrams) == 1 || error(
-        "@events: write one diagram, and a line `name ~ delay` for each of " *
-            "its events or for none; got $(length(diagrams)) diagrams"
-    )
-    fills = map(filter(_is_tilde, lines)) do line
-        name, delay = line.args[2], line.args[3]
-        name isa Symbol || error(
-            "@events: `~` follows the name of an event, as in " *
-                "`onset ~ Gamma(2.0, 1.0)`; got `$line`"
+    is_named(line) = line isa Expr && line.head === :(=)
+    for line in lines
+        _is_tilde(line) && error(
+            "@events: a diagram has no delays; give them in " *
+                "`@uncertain pathway begin ... end`, got `$line`"
         )
-        name => delay
+        is_named(line) && !(line.args[1] isa Symbol) && error(
+            "@events: a line names a group, as in " *
+                "`outcome = death | discharge`; got `$line`"
+        )
     end
-    allunique(map(first, fills)) || error(
-        "@events: an event has more than one delay; got " *
-            "$(join(map(first, fills), ", "))"
+    any(line -> occursin("→", string(line)), lines) &&
+        error("@events: the arrow is `-->`, as in $_EVENTS_EXAMPLE")
+    diagrams = filter(!is_named, lines)
+    length(diagrams) == 1 || error(
+        "@events: write one diagram, such as $_EVENTS_EXAMPLE; got " *
+            "$(length(diagrams))"
     )
-    return only(diagrams), fills
+    groups = Dict{Symbol, Any}(line.args for line in filter(is_named, lines))
+    length(groups) == length(lines) - 1 ||
+        error("@events: a group is named on more than one line")
+    return only(diagrams), groups
 end
 
-# Flatten a chain of one infix operator `op` into its operand expressions,
-# splicing nested same-operator calls (so `a → b → c`, whatever the parse
-# associativity, yields the flat operand list `[a, b, c]`). A non-`op` node
-# stops the flatten and is returned as a single operand (lowered separately,
-# possibly recursing into a different operator).
-function _events_flatten(ex, op::Symbol)
-    if ex isa Expr && ex.head === :call && !isempty(ex.args) &&
-            ex.args[1] === op
-        return reduce(
-            vcat,
-            (_events_flatten(a, op) for a in ex.args[2:end]); init = Any[]
-        )
-    end
+# The kind of group an expression is, or `nothing` for anything else.
+function _drawn_kind(ex)
+    ex isa Expr || return nothing
+    ex.head === :--> && return _DrawnChain
+    ex.head === :call && length(ex.args) > 2 || return nothing
+    return get(
+        Dict(:| => _DrawnSplit, :& => _DrawnFork, :compete => _DrawnRace),
+        ex.args[1], nothing
+    )
+end
+_operands(ex) = ex.head === :--> ? ex.args : ex.args[2:end]
+
+# The parts of a group in order. `a --> b --> c` nests, as do `a | b | c` and
+# `a & b & c`.
+function _drawn_parts(ex, kind)
+    _drawn_kind(ex) === kind && return reduce(
+        vcat, (_drawn_parts(x, kind) for x in _operands(ex)); init = Any[]
+    )
     return Any[ex]
 end
 
-# Lower one diagram expression to an `Expr` that builds its spec node. A bare
-# Symbol builds a `_Hole`; a `→` / `|` / `&` call builds a `_SeqSpec` /
-# `_OneOfSpec` / `_ParSpec` over its flattened, recursively lowered operands.
-# The structural types are interpolated as objects, so the emitted call resolves
-# them without reference to the caller's scope.
-function _events_lower(ex)
+# What an expression draws. `used` holds every name met so far, and `groups`
+# those lines not used yet.
+function _drawn(ex, groups, used, name = nothing)
     if ex isa Symbol
-        return Expr(:call, _Hole, QuoteNode(ex))
-    elseif ex isa Expr && ex.head === :call && !isempty(ex.args)
-        op = ex.args[1]
-        if op === :→
-            return _events_group(_SeqSpec, _events_flatten(ex, :→))
-        elseif op === :|
-            return _events_group(_OneOfSpec, _events_flatten(ex, :|))
-        elseif op === :&
-            return _events_group(_ParSpec, _events_flatten(ex, :&))
-        end
+        haskey(groups, ex) &&
+            return _drawn(pop!(groups, ex), groups, _use!(used, ex), ex)
+        ex === :share && error(
+            "@events: an event cannot be named `share`, which gives the " *
+                "chances of outcomes"
+        )
+        _use!(used, ex)
+        return _DrawnEvent{ex}()
     end
-    return _events_bad(ex)
+    kind = _drawn_kind(ex)
+    kind === nothing && _throw_not_drawn(ex)
+    operands = kind === _DrawnRace ? _operands(ex) : _drawn_parts(ex, kind)
+    parts = Tuple([_drawn(x, groups, used) for x in operands])
+    name = something(name, _joined_name(kind, parts))
+    return kind{name, typeof(parts)}(parts)
 end
-
-# Build the `T((lowered_children...,))` constructor call for a group node.
-function _events_group(T, children)
-    return Expr(:call, T, Expr(:tuple, map(_events_lower, children)...))
-end
-
-function _events_bad(ex)
-    error(
-        "@events: unsupported expression `$(ex)`; write event names " *
-            "joined by → (chain), | (one_of) and & (parallel), grouped with " *
-            "parentheses, e.g. `onset → admission → (death | discharge)`"
+function _use!(used, name)
+    name in used && error(
+        "@events: `$name` is in the diagram twice. Two events need two " *
+            "names; for someone who can go back to a place use " *
+            "`branching`, with `groups` by name"
     )
+    return push!(used, name)
+end
+function _throw_not_drawn(ex)
+    return error(
+        "@events: cannot read `$ex`; join the names of events with " *
+            "`-->` (then), `|` (one of, with shares), `compete(a, b)` (the " *
+            "first to happen) and `&` (all), as in $_EVENTS_EXAMPLE"
+    )
+end
+
+function _pathway(body)
+    diagram, groups = _events_parts(body)
+    steps = _drawn_parts(diagram, _DrawnChain)
+    length(steps) > 1 && first(steps) isa Symbol || error(
+        "@events: a diagram starts with the event at time zero, as in " *
+            "$_EVENTS_EXAMPLE; got `$diagram`"
+    )
+    start, used = first(steps), Set{Symbol}()
+    _use!(used, start)
+    haskey(groups, start) &&
+        error("@events: `$start` is at time zero, so it is one event")
+    rest = steps[2:end]
+    next = _drawn(
+        length(rest) == 1 ? only(rest) : Expr(:-->, rest...), groups, used
+    )
+    isempty(groups) || error(
+        "@events: $(join(map(n -> "`$n`", collect(keys(groups))), ", ")) is " *
+            "named on a line and is not in the diagram"
+    )
+    return Pathway(start, next)
 end
 
 @doc """
 
-Build an event tree from a diagram of its events and their delays.
+Draw the events of one person as a [`Pathway`](@ref), with no delays.
 
-A diagram joins the names of the events.
-Each line `name ~ delay` below it gives the delay of the step to that event, and
-`@events` returns the tree.
-With no such lines it returns an [`EventSkeleton`](@ref), a diagram to fill with
-[`fill_events`](@ref)`(skeleton; name = delay, ...)`, so one diagram serves
-several diseases or settings.
+The first event is at time zero.
+The names after it are joined by
 
-A delay is anything [`fill_events`](@ref) takes: a distribution, a plain number,
-a `(delay, probability)` pair, [`no_event`](@ref)`()` or another tree.
-Inside it, `name ~ prior` marks an unknown parameter, as in
-[`@uncertain`](@ref).
-Every event needs a delay, or none has one.
+- `-->` for events in turn;
+- `|` for outcomes of which one happens, with a share each, as in
+  [`resolve`](@ref);
+- `compete(a, b)` for causes of which the first to happen wins, as in
+  [`compete`](@ref);
+- `&` for branches that all happen, as in [`parallel`](@ref).
 
-The operators (parentheses group for precedence):
+Brackets group, and an outcome or a branch can be a chain,
+`(icu --> death) | discharge`.
+A line `name = group` names a group, which is then a step of that name in the
+tree.
+Without one its name is that of its parts, such as `death_or_discharge`.
 
-- `→` (`\\to`, typed `\\to<tab>`) chains events into a [`Sequential`](@ref); a
-  nested `→` chain flattens into one sequential of all events.
-- `|` branches into a one_of outcome. Whether the node becomes a
-  fixed-probability [`Resolve`](@ref) or a racing-hazard [`Compete`](@ref) is
-  decided at fill time by the fill value type (see [`fill_events`](@ref)), so
-  `|` stays one syntax.
-- `&` runs branches in [`Parallel`](@ref).
-
-A bare identifier is an event name and becomes a named hole, the key the fill
-substitutes. A nested one_of or parallel group inside a `→` chain is named
-deterministically from its branches (`_or_` for one_of, `_and_` for parallel,
-e.g. `death | discharge` names its enclosing step `death_or_discharge`); a fill
-names only the branch holes, never the group.
+[`@uncertain`](@ref) gives the events their delays, and
+[`uncertain`](@ref) does the same as a function.
+In a record of the tree the first event is `origin`.
+For someone who can go back to a place, such as a ward, use
+[`branching`](@ref) with `groups` by name.
 
 # Arguments
-- `body`: a diagram, or a `begin ... end` block with one diagram and the delays.
+- `body`: a diagram, or a `begin ... end` block with one and the lines that name
+  its groups.
 
 # Examples
 ```jldoctest
 using ComposedDistributions, Distributions
 
-@events begin
-    onset → admission → (death | discharge)
-    onset ~ Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
-    admission ~ LogNormal(0.5, 0.4)
-    death ~ (Gamma(1.5, 1.0), 0.3)
-    discharge ~ Gamma(2.0, 1.5)
+pathway = @events begin
+    infection --> onset --> admission --> outcome
+    outcome = death | discharge
+end
+
+@uncertain pathway begin
+    onset = Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
+    admission = LogNormal(0.5, 0.4)
+    death = Gamma(1.5, 1.0)
+    death.share = 0.3
+    discharge = Gamma(2.0, 1.5)
 end
 
 # output
@@ -141,38 +164,16 @@ end
 Sequential (3 steps)
 ├─ onset: Gamma(alpha ~ LogNormal(0.7, 0.2), theta = 1.0)
 ├─ admission: LogNormal(0.5, 0.4)
-└─ death_or_discharge: Resolve (2 outcomes)
+└─ outcome: Resolve (2 outcomes)
    ├─ death (p = 0.3): Gamma(1.5, 1.0)
    └─ discharge (p = 0.7): Gamma(2.0, 1.5)
 ```
 
-```jldoctest
-using ComposedDistributions, Distributions
-using ComposedDistributions: fill_events
-
-skeleton = @events onset → admission
-tree = fill_events(
-    skeleton; onset = Gamma(2.0, 1.0), admission = LogNormal(0.5, 0.4)
-)
-event_names(tree)
-
-# output
-
-(:origin, :onset, :admission)
-```
-
 # See also
-- [`EventSkeleton`](@ref): the topology type this builds.
-- [`fill_events`](@ref): fill the holes to build the concrete tree.
+- [`@uncertain`](@ref): gives the events their delays.
 - [`sequential`](@ref), [`parallel`](@ref), [`resolve`](@ref),
-  [`compete`](@ref): the verbs the fill lowers to.
+  [`compete`](@ref): the functions that build the same tree.
 """
 macro events(body)
-    diagram, fills = _events_parts(body)
-    skeleton = Expr(:call, EventSkeleton, _events_lower(diagram))
-    isempty(fills) && return skeleton
-    delays = [Expr(:kw, n, esc(_mark_priors(d))) for (n, d) in fills]
-    return Expr(
-        :call, fill_events, Expr(:parameters, delays...), skeleton
-    )
+    return _pathway(body)
 end

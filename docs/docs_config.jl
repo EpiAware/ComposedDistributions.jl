@@ -14,7 +14,7 @@
 const LIGHT_TUTORIALS = [
     "composing-distributions.jl",
     "competing-outcomes.jl", "linear-chain.jl", "strata-uncertainty.jl",
-    "event-skeletons.jl", "real-time-cfr.jl", "branching-trees.jl",
+    "drawing-trees.jl", "real-time-cfr.jl", "branching-trees.jl",
 ]
 
 # Heavy tutorials (live MCMC fits, multi-backend AD, plotting) are each
@@ -34,7 +34,7 @@ const TUTORIAL_STUBS = [
     "competing-outcomes.md" => "# [Competing outcomes: resolve versus compete](@id competing-outcomes)",
     "linear-chain.md" => "# [Delay chains, additive moments, and collapsing](@id linear-chain)",
     "strata-uncertainty.md" => "# [Multi-strata trees and parameter uncertainty](@id strata-uncertainty)",
-    "event-skeletons.md" => "# [Drawing a tree with `@events`](@id event-skeletons)",
+    "drawing-trees.md" => "# [Drawing a tree with `@events`](@id drawing-trees)",
     "real-time-cfr.md" => "# [Estimating a case fatality ratio in real time](@id real-time-cfr)",
     "branching-trees.md" => "# [Branching trees with `branching`](@id branching-trees)",
 ]
@@ -102,7 +102,7 @@ const TUTORIALS = [
     "Competing outcomes" => "competing-outcomes.md",
     "Delay chains, additive moments, and collapsing" => "linear-chain.md",
     "Multi-strata trees and parameter uncertainty" => "strata-uncertainty.md",
-    "Drawing a tree with @events" => "event-skeletons.md",
+    "Drawing a tree with @events" => "drawing-trees.md",
     "Estimating a case fatality ratio in real time" => "real-time-cfr.md",
     "Branching trees with branching" => "branching-trees.md",
 ]
