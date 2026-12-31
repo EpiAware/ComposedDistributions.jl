@@ -137,7 +137,7 @@ fit_at(30)
 ```
 
 ```ansi
-(T = 30, naive = 0.1278538812785388, fitted = 0.26992676958808887, mean_delay = 9.752501782804721)
+(T = 30, naive = 0.1278538812785388, fitted = 0.2699267695880789, mean_delay = 9.752501782804211)
 ```
 
 At day 30 the naive estimate is well below the true 0.3, while the fitted CFR is close to it, and the fitted mean delay is near the true 12 days.
@@ -163,7 +163,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-![](mouthrd.png){width=700px height=400px}
+![](caacekz.png){width=700px height=400px}
 
 The naive estimate is biased low early, when many recent cases are still within the delay to death. The fitted estimate uses each unresolved case's chance of dying later, so it is close to the truth from the first cut-off.
 
@@ -259,7 +259,7 @@ problem = OptimizationProblem(f, [0.0, 0.0, log(2.0), log(5.0)], age_records)
 ```
 
 ```ansi
-(α = -0.8490692033435878, β = 1.1764990473264958, mean_delay = 12.109807713970348)
+(α = -0.8490692033435868, β = 1.176499047326498, mean_delay = 12.109807713970396)
 ```
 
 The fitted curve follows the true one across ages, from records cut off at day 60.
@@ -283,7 +283,7 @@ axislegend(ax_age; position = :lt)
 fig_age
 ```
 
-![](iyqfhkd.png){width=700px height=400px}
+![](tizfclf.png){width=700px height=400px}
 
 ## Summary
 - `resolve(:death => (delay, cfr), :recover => no_event())` is a death that happens with probability `cfr` after a delay.

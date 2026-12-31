@@ -1136,10 +1136,10 @@ at 0.8 of it after.
 
 `exits` says how else a person stops being susceptible, and leaving that way
 is final.
-Each exit is an `event => law` pair, with `law` the time from when the person
-became susceptible to when they would leave that way: from time 0 for someone
-susceptible at the start, and from when their immunity wanes with
-`returns = true`.
+Each exit is a law by event, given as a named tuple or as `event => law`
+pairs, with the law the time from when the person became susceptible to when
+they would leave that way: from time 0 for someone susceptible at the start,
+and from when their immunity wanes with `returns = true`.
 The exits compete with being caught and with each other.
 A person who leaves has that event, is not caught again and does not start
 the course, so
@@ -1147,7 +1147,7 @@ the course, so
 ```julia
 closed_group(
     Gamma(2.0, 2.0), course, during(:infectious);
-    exits = (:vaccinated => Exponential(60.0),)
+    exits = (; vaccinated = Exponential(60.0))
 )
 ```
 
@@ -1220,8 +1220,13 @@ group, are errors.
   nobody moves.
 - `by_date`: `(; breaks, multipliers)`, the factor on every pair rate by
   date, or `nothing` for none.
-- `exits`: the other ways out of susceptible, `event => law` pairs, or `()`
-  for none.
+- `exits`: the other ways out of susceptible, or `()` for none. For a fit,
+  give a named tuple of laws by event, such as
+  `(; vaccinated = Exponential(θ))`, so that the names are in the law's type
+  however it is passed. `event => law` pairs give the same law but may lose
+  this, and Enzyme can then refuse the gradient with an error: a vector
+  always loses it, and a pair or tuple can when passed on through another
+  function.
 - `by_type`: `(; passes_on)`, the factor on the pair rate from a person of
   each type, or `nothing` for none.
 

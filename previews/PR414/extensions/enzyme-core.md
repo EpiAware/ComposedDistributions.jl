@@ -14,4 +14,4 @@ ComposedDistributionsEnzymeCoreExt.ComposedDistributionsEnzymeCoreExt
 ComposedDistributionsEnzymeCoreExt
 ```
 
-Marks for Enzyme the functions whose results carry no derivative: the window and panel breaks a `Compete` race is integrated on, which outcome a record saw, and records that are read as data. Enzyme then runs them as plain code. A record can only be read as data when none of its times is fitted, so that is checked first and is an error otherwise.
+Marks for Enzyme the functions whose results carry no derivative: the window and panel breaks a `Compete` race is integrated on, whether a time is too short for its step, which outcome a record saw, and records that are read as data. Enzyme then runs them as plain code. A record can only be read as data when none of its times is fitted, so that is checked first and is an error otherwise.
