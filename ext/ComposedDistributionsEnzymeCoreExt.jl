@@ -16,9 +16,10 @@ using ComposedDistributions: _hazard_bounds, _hazard_panel_breaks, _has_edge,
     _event_breaks, _event_breaks_after, _moving_points, _hazard_starts,
     _recorded_outcome, _recorded_outcomes, _recorded_times, _time_at, _settle,
     _fitted, _tree_index, _parent_events, _data_table, _count_cutoff,
-    _score_type, _DataTable, _TreeIndex, _CountTally, _Family, _TreeTable,
-    _is_resolved, _is_too_short, _run_plan, _plan_gradient, _DatePlan,
-    _DayRecords, _StepDays, _TreeGroups, _tree_groups, _TreePaths, _read_paths
+    _points_end, _score_type, _DataTable, _TreeIndex, _CountTally, _Family,
+    _TreeTable, _is_resolved, _is_too_short, _run_plan, _plan_gradient,
+    _DatePlan, _DayRecords, _StepDays, _TreeGroups, _tree_groups, _TreePaths,
+    _read_paths
 using EnzymeCore: Active, Annotation, BatchDuplicated, Const, Duplicated,
     EnzymeRules
 
@@ -140,6 +141,8 @@ EnzymeRules.inactive_type(::Type{_CountTally}) = true
 
 # Where a count sum stops is chosen from the parameters, like a node count.
 EnzymeRules.inactive(::typeof(_count_cutoff), args...) = nothing
+# So is where a count that races a cause stops summing its masses.
+EnzymeRules.inactive(::typeof(_points_end), args...) = nothing
 
 # Whether a law is scored from a plan is read from its support.
 EnzymeRules.inactive(::typeof(_is_resolved), args...) = nothing

@@ -575,6 +575,18 @@ end
     # `width` sets the lag the lengths are counted in.
     @test length(lower(chain, Expectation; width = 0.5).b.kernel) ==
         ceil(Int, quantile(a, 0.999) / 0.5) + 1
+
+    # A count that races a cause is as long as its masses that win, which
+    # sum to its share. Its length was read as zero, as the count has no
+    # density, which cut its kernel to one lag and its share with it.
+    for (count, wait) in (
+            (Poisson(3.0), Gamma(2.0, 1.5)), (Poisson(30.0), Gamma(2.0, 40.0)),
+        )
+        tree = sequential(:a => a, :o => compete(:x => count, :y => wait))
+        share = sum(c -> pdf(count, c) * ccdf(wait, c), 0:500)
+        # Within the cutoff of each of the two steps.
+        @test sum(lower(tree, Expectation).x.kernel) ≈ share atol = 2.0e-3
+    end
 end
 
 @testitem "Expectation lowering: max_delay fixes the kernel length" setup = [
