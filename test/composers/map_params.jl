@@ -6,7 +6,10 @@
     using ComposedDistributions, Distributions
     using EpiAwareADTools: primal_distribution
 
-    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
+    r = resolve(
+        :death => Gamma(2.0, 3.0), :recover => no_event();
+        share = (; death = 0.3)
+    )
     c = compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4))
     s = sequential(:x => Gamma(2.0, 1.0), :y => LogNormal(0.5, 0.4))
     p = parallel(:x => Gamma(2.0, 1.0), :y => r)
@@ -24,12 +27,15 @@ end
 
     θ = ForwardDiff.Dual{Nothing}(2.0, 1.0)
     q = ForwardDiff.Dual{Nothing}(0.3, 1.0)
-    r = resolve(:death => (Gamma(θ, 3.0), q), :recover => no_event())
+    r = resolve(
+        :death => Gamma(θ, 3.0), :recover => no_event(); share = (; death = q)
+    )
     pr = primal_distribution(r)
-    @test eltype(pr.branch_probs) === Float64
+    @test eltype(pr.share) === Float64
     @test params(pr.delays[1]) === (2.0, 3.0)
     @test pr == resolve(
-        :death => (Gamma(2.0, 3.0), 0.3), :recover => no_event()
+        :death => Gamma(2.0, 3.0), :recover => no_event();
+        share = (; death = 0.3)
     )
 end
 
@@ -37,7 +43,10 @@ end
     using ComposedDistributions, Distributions, CensoredDistributions
 
     # Value against direct quadrature of the primary window.
-    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
+    r = resolve(
+        :death => Gamma(2.0, 3.0), :recover => no_event();
+        share = (; death = 0.3)
+    )
     pc = primary_censored(r, Uniform(0.0, 1.0))
     x = 4.5
     window_mass = cdf(Gamma(2.0, 3.0), x) - cdf(Gamma(2.0, 3.0), x - 1.0)
@@ -61,7 +70,10 @@ end
     using ComposedDistributions, Distributions
     using EpiAwareADTools: cdf_ad_safe
 
-    r = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => no_event())
+    r = resolve(
+        :death => Gamma(2.0, 3.0), :recover => no_event();
+        share = (; death = 0.3)
+    )
     @test cdf_ad_safe(r, 4.0) == cdf(r, 4.0)
     @test cdf(r, 4.0) ≈ 0.3 * cdf(Gamma(2.0, 3.0), 4.0)
 end
@@ -86,7 +98,9 @@ end
     using EpiAwareADTools: map_params
 
     g = Gamma(2.0, 3.0)
-    split = resolve(:death => (g, 0.3), :recover => LogNormal(0.5, 0.4))
+    split = resolve(
+        :death => g, :recover => LogNormal(0.5, 0.4); share = (; death = 0.3)
+    )
     race = compete(:death => g, :recover => LogNormal(0.5, 0.4))
     for (d, expected) in (
             shared(:stay, g) => [2.0, 3.0],
@@ -116,7 +130,9 @@ end
     late = 1.0 + Exponential(2.0)
     @test isempty(density_breaks(compete(:a => Gamma(), :b => Gamma(2.0, 1.0))))
     race = compete(:a => gated, :b => late)
-    split = resolve(:a => (gated, 0.4), :b => (late, 0.2), :c => no_event())
+    split = resolve(
+        :a => gated, :b => late, :c => no_event(); share = (a = 0.4, b = 0.2)
+    )
     for node in (race, split, shared(:tie, gated))
         breaks = node isa ComposedDistributions.Shared ? [0.5, 3.0] :
             [0.5, 1.0, 3.0]

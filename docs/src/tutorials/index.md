@@ -42,8 +42,10 @@ cfr = 0.12   # case-fatality ratio among admitted cases
 admission = @uncertain compose((
     path = sequential(
         :onset_admit => LogNormal(mu ~ Normal(0.0, 0.2), sigma = 0.4),
-        :admit_outcome => resolve(:death => (Gamma(1.5, 1.0), cfr),
-            :discharge => Gamma(2.0, 1.5))),
+        :admit_outcome => resolve(
+            :death => Gamma(1.5, 1.0), :discharge => Gamma(2.0, 1.5);
+            share = (; death = cfr)
+        )),
     onset_report = truncated(Gamma(1.5, 1.0); upper = 21.0),
     onset_referral = censored(Gamma(1.0, 2.0); upper = 14.0)))
 ```
@@ -68,7 +70,7 @@ logpdf(resolved, record)
 Its full structure reads as a flat table, keyed by edge and parameter name.
 The `mu` of `onset_admit` carries the uncertainty prior attached above.
 Its reported value, `0.0`, is the `LogNormal` family's own default, which here also happens to be the prior's centre.
-The death/discharge split shows up as its own `branch_probs` rows.
+The death/discharge split shows up as its own `share` rows.
 
 ```@example overview
 composed_to_table(admission)

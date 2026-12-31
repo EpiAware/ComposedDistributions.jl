@@ -11,7 +11,9 @@
         race = compete(:death => Gamma(2.0, x), :recover => Gamma(3.0, 2.0))
         chain = sequential(:onset => delay, :out => race)
         first_steps = compete(:worse => chain, :better => delay)
-        maybe = resolve(:yes => (Gamma(2.0, x), 0.4), :no => (no_event(), 0.6))
+        maybe = resolve(
+            :yes => Gamma(2.0, x), :no => no_event(); share = (; yes = 0.4)
+        )
         by_race = outcome_time(race, :death)
         by_chain = outcome_time(chain, :death)
         return (
@@ -35,6 +37,8 @@
     end
 
     # A chance carries its type too.
-    split = resolve(:a => (Gamma(2.0), dual / 9), :b => Gamma(3.0))
+    split = resolve(
+        :a => Gamma(2.0), :b => Gamma(3.0); share = (; a = dual / 9)
+    )
     @test safe_partype(split) === typeof(dual)
 end

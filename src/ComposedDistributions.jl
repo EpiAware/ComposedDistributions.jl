@@ -189,7 +189,7 @@ export elapsed_between
 # --- includes --------------------------------------------------------------
 
 # The `NoPrior`/`no_prior()` spec marker: first, before every composer type,
-# so `Resolve.jl`'s `branch_prob_prior` and every later file can dispatch on
+# so `Resolve.jl`'s `share_prior` and every later file can dispatch on
 # it directly.
 include("composers/no_prior.jl")
 # The number type a record's score is kept in, shared by the one_of nodes, the

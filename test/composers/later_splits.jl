@@ -102,7 +102,10 @@ end
             :test => test,
             :path => sequential(
                 :icu => icu,
-                :out => resolve(:death => (death, 0.3), :discharge => discharge)
+                :out => resolve(
+                    :death => death, :discharge => discharge;
+                    share = (; death = 0.3)
+                )
             )
         )
     )

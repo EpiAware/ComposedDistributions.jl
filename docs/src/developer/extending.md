@@ -360,7 +360,10 @@ A valid member subtypes `AbstractOneOf`, stores its outcome `names`, and impleme
 ```@example extending
 using ComposedDistributions, Distributions
 
-r = resolve(:death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
+r = resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (death = 0.3, disch = 0.7)
+)
 c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
 (r isa ComposedDistributions.AbstractOneOf, c isa ComposedDistributions.AbstractOneOf)
 ```

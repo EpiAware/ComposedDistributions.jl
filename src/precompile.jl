@@ -11,7 +11,8 @@
                 path = sequential(
                     :onset_admit => delay,
                     :outcome => resolve(
-                        :death => (delay, 0.3), :discharge => other
+                        :death => delay, :discharge => other;
+                        share = (; death = 0.3)
                     )
                 ),
                 onset_report = delay,

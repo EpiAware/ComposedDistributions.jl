@@ -40,7 +40,7 @@ public child_nleaves, child_logpdf, child_rand!
 # implementing the univariate Distributions interface (`params` / `logpdf` /
 # `rand` / `minimum` / `maximum`) composes without subtyping
 # `UnivariateDistribution`, and only the shapes the `compose` front ends already
-# spend on something else (a branch probability, a chain to lower, a row label)
+# spend on something else (a share, a chain to lower, a row label)
 # are rejected. `public` so a leaf that genuinely subtypes one of those -- a
 # `Number`-backed leaf, say -- can opt back in with one method rather than
 # reaching for an internal name.

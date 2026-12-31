@@ -15,10 +15,10 @@ Base.:(==)(a::Parallel, b::Parallel) = _same_law(a.components, b.components)
 function Base.:(==)(a::Resolve, b::Resolve)
     return component_names(a) == component_names(b) &&
         _same_law(a.delays, b.delays) &&
-        a.branch_probs == b.branch_probs &&
-        a.branch_prob_prior == b.branch_prob_prior
+        a.share == b.share &&
+        a.share_prior == b.share_prior
 end
-# A racing-hazard node has no branch probabilities (derived), so its identity is
+# A racing-hazard node has no shares (derived), so its identity is
 # its names and racing delays. A mixture and a racing-hazard node are never
 # equal.
 function Base.:(==)(a::Compete, b::Compete)
@@ -40,9 +40,9 @@ end
 Base.hash(d::Parallel, h::UInt) = _hash_law(d.components, hash(:Parallel, h))
 function Base.hash(c::Resolve, h::UInt)
     return hash(
-        c.branch_prob_prior,
+        c.share_prior,
         hash(
-            c.branch_probs,
+            c.share,
             _hash_law(c.delays, hash(component_names(c), hash(:Resolve, h)))
         )
     )

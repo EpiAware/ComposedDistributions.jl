@@ -99,8 +99,8 @@ end
     ChainRaces,
 ] begin
     share = resolve(
-        :home => (home, 0.5),
-        :worse => sequential(:ward_icu => icu, :icu_out => out)
+        :home => home, :worse => sequential(:ward_icu => icu, :icu_out => out);
+        share = (; home = 0.5)
     )
     for node in (stay, share)
         d = sequential(:onset_admit => admit, :stay => node)

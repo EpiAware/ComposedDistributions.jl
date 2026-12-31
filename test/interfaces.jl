@@ -75,8 +75,8 @@ end
     )
     par = parallel(:admit => Gamma(2.0, 1.0), :notif => LogNormal(1.0, 0.5))
     res = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     com = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     nested = compose(
@@ -546,7 +546,7 @@ end
         chain = sequential(:a => leaf, :b => Gamma(2.0, 1.0))
         @test mean(chain) ≈ m + 2 rtol = 1.0e-5
         @test var(chain) ≈ v + 2 rtol = 1.0e-5
-        split = resolve(:a => (leaf, 0.4), :b => Gamma(2.0, 1.0))
+        split = resolve(:a => leaf, :b => Gamma(2.0, 1.0); share = (; a = 0.4))
         @test mean(split) ≈ 0.4 * m + 1.2 rtol = 1.0e-5
         @test mean(shared(:tag, leaf)) ≈ m rtol = 1.0e-5
     end
@@ -730,7 +730,8 @@ end
     # convolved total, a Resolve or Compete to the time it resolves.
     seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
     res = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     cmp = compete(:death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5))
     for node in (seq, res, cmp)
@@ -755,7 +756,9 @@ end
     end
 
     # A tree that may end with no event lowers to a defective time.
-    defective = resolve(:death => (Gamma(1.5, 1.0), 0.3), :rec => no_event())
+    defective = resolve(
+        :death => Gamma(1.5, 1.0), :rec => no_event(); share = (; death = 0.3)
+    )
     death = Gamma(1.5, 1.0)
     tr = truncated(defective; upper = 10.0)
     @test logpdf(tr, 3.0) ≈ logpdf(death, 3.0) - log(cdf(death, 10.0))

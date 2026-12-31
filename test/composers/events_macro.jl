@@ -214,8 +214,8 @@ end
             :onset => Gamma(2.0, 1.0),
             :admission => LogNormal(0.5, 0.4),
             :death_or_discharge => resolve(
-                :death => (Gamma(1.5, 1.0), 0.3),
-                :discharge => Gamma(2.0, 1.5)
+                :death => Gamma(1.5, 1.0), :discharge => Gamma(2.0, 1.5);
+                share = (; death = 0.3)
             )
         )
     )

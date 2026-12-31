@@ -61,8 +61,10 @@ Here the case-fatality ratio rises over time:
 
 ```@example varying
 cfr(t) = 0.2 + 0.02t
-node = varying(t -> resolve(:death => (Gamma(1.5, 1.0), cfr(t)),
-    :disch => Gamma(2.0, 1.5)))
+node = varying(t -> resolve(
+    :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+    share = (; death = cfr(t))
+))
 
 instantiate(node; time = 10.0)    # a concrete Resolve, CFR = 0.4
 ```

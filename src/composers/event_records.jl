@@ -312,7 +312,7 @@ end
 
 # --- laws between anchors -----------------------------------------------------
 
-# Outcome `i` of a Resolve: its delay scaled by its branch probability.
+# Outcome `i` of a Resolve: its delay scaled by its share.
 struct _OutcomeLaw{D, P} <: UnivariateDistribution{Continuous}
     dist::D
     p::P
@@ -325,7 +325,7 @@ function _uniform_window_mass(L::_OutcomeLaw, w::Real, hi::Real, lo::Real)
 end
 
 function _outcome_sublaw(c::Resolve, ::Val{i}) where {i}
-    return _OutcomeLaw(c.delays[i], c.branch_probs[i])
+    return _OutcomeLaw(c.delays[i], c.share[i])
 end
 _outcome_sublaw(c::Compete, ::Val{i}) where {i} = _HazardCauseDelay(c, i)
 
@@ -1038,7 +1038,7 @@ function _outcome_path(
         leaves, node, chain_obs, outcome_obs, D, ::Val{i}
     ) where {i}
     node isa Resolve && node.delays[i] isa NoEvent &&
-        return _path(leaves, chain_obs, nothing, log(node.branch_probs[i]))
+        return _path(leaves, chain_obs, nothing, log(node.share[i]))
     seen = (chain_obs..., _outcome_block(node, outcome_obs, Val(i))...)
     outcome = node.delays[i]
     if outcome isa Sequential && node isa Compete
@@ -1047,7 +1047,7 @@ function _outcome_path(
     elseif outcome isa Sequential
         # As for a single delay, an outcome with no event before it to time it
         # from says nothing of its probability.
-        logp = _all_unseen(chain_obs) ? nothing : log(node.branch_probs[i])
+        logp = _all_unseen(chain_obs) ? nothing : log(node.share[i])
         return _path((leaves..., outcome.components...), seen, D, logp)
     end
     law = _outcome_sublaw(_first_steps(node), Val(i))

@@ -155,7 +155,10 @@ end
     unsure = uncertain(Gamma(2.0, 1.0); alpha = LogNormal(0.5, 0.2))
     rest = LogNormal(0.5, 0.4)
     chain(a) = sequential(:onset_admit => a, :admit_death => rest)
-    split(a) = resolve(:death => (a, 0.3), :disch => (Gamma(2.0, 1.5), 0.7))
+    split(a) = resolve(
+        :death => a, :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
+    )
     day = Uniform(0.0, 1.0)
     verbs = (
         d -> double_interval_censored(d, day; interval = 1.0),
@@ -190,7 +193,8 @@ end
     # Censoring a tree with a single observed time censors that time.
     seq = Sequential(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
     res = resolve(
-        :death => (Gamma(4.0, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     cmp = compete(:death => Gamma(4.0, 1.0), :disch => Gamma(2.0, 1.5))
     for node in (seq, res, cmp)
@@ -217,7 +221,9 @@ end
 
     # A tree that may end with no event censors a defective time.
     death = Gamma(4.0, 1.0)
-    defective = resolve(:death => (death, 0.3), :rec => no_event())
+    defective = resolve(
+        :death => death, :rec => no_event(); share = (; death = 0.3)
+    )
     pc = primary_censored(defective, Uniform(0.0, 1.0))
     ref = quadgk(s -> 0.3 * pdf(death, 5.0 - s), 0.0, 1.0)[1]
     @test pdf(pc, 5.0) ≈ ref rtol = 1.0e-6

@@ -8,7 +8,7 @@ _joined_partype(laws::Tuple) = promote_type(Float64, map(safe_partype, laws)...)
 EpiAwareADTools.safe_partype(d::AbstractComposedDistribution) =
     _joined_partype(node_children(d))
 EpiAwareADTools.safe_partype(d::Resolve) =
-    _joined_partype((d.delays..., d.branch_probs...))
+    _joined_partype((d.delays..., d.share...))
 EpiAwareADTools.safe_partype(d::Union{_HazardCauseDelay, _OneOfTime}) =
     safe_partype(d.node)
 EpiAwareADTools.safe_partype(d::_DefectiveTime) = safe_partype(d.law)

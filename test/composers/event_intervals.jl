@@ -116,7 +116,9 @@ end
         (
             path = sequential(
                 :onset_admit => G,
-                :outcome => resolve(:death => (E, 0.3), :discharge => G)
+                :outcome => resolve(
+                    :death => E, :discharge => G; share = (; death = 0.3)
+                )
             ),
             onset_report = E,
         )

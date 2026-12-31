@@ -5,9 +5,9 @@ Shared AD gradient scenarios and backend metadata for ComposedDistributions.
 Used by `test/ad/runtests.jl`. One category:
 
 `:marginal` covers the composed `logpdf` of a `Sequential` chain, a `Resolve`
-mixture marginal (differentiating through a covariate branch probability), a
+mixture marginal (differentiating through a covariate share), a
 `Compete` racing-hazard marginal (differentiating through the survival
-product), a `Resolve` whose branch-probability simplex is uncertain
+product), a `Resolve` whose share simplex is uncertain
 (differentiating through the stick-breaking reconstruction), a partially pooled
 parameter (differentiating through the non-centred `exp(mu + tau*z)`
 reconstruction), a `Choose` scored at a selected alternative (differentiating
@@ -214,10 +214,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(step_values),)
     )
 
-    # Resolve mixture marginal: the branch probability is a covariate quantity
+    # Resolve mixture marginal: the share is a covariate quantity
     # (`θ[3]`), so the gradient must flow through the AD-safe `_one_of_logmix`
-    # reduction (not `float.(branch_probs)`). The two delays' shapes and the
-    # branch probability are all differentiated.
+    # reduction (not `float.(share)`). The two delays' shapes and the
+    # share are all differentiated.
     _push!(
         "Resolve mixture marginal logpdf",
         (
@@ -226,8 +226,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ) -> sum(
             x -> logpdf(
                 resolve(
-                    :death => (Gamma(θ[1], 1.0), θ[3]),
-                    :disch => (Gamma(θ[2], 1.5), 1 - θ[3])
+                    :death => Gamma(θ[1], 1.0), :disch => Gamma(θ[2], 1.5);
+                    share = (death = θ[3], disch = 1 - θ[3])
                 ), x
             ), obs
         ),
@@ -245,8 +245,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ) -> sum(
             x -> logpdf(
                 resolve(
-                    :death => (Gamma(θ[1], 1.0), θ[2]),
-                    :none => no_event()
+                    :death => Gamma(θ[1], 1.0), :none => no_event();
+                    share = (; death = θ[2])
                 ), x
             ), obs
         ),
@@ -262,8 +262,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 sequential(
                     :a => LogNormal(0.5, 0.4),
                     :b => resolve(
-                        :fire => (Gamma(θ[1], 1.0), θ[2]),
-                        :none => no_event()
+                        :fire => Gamma(θ[1], 1.0), :none => no_event();
+                        share = (; fire = θ[2])
                     )
                 )
             ), x
@@ -502,7 +502,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         θ -> logpdf(
             compete(:x => late_cause(θ), :y => Gamma(2.0, θ[3])), 0.3
         ) + logpdf(
-            resolve(:x => (late_cause(θ), θ[4]), :y => Gamma(2.0, θ[3])), 0.3
+            resolve(
+                :x => late_cause(θ), :y => Gamma(2.0, θ[3]);
+                share = (; x = θ[4])
+            ), 0.3
         ), [1.2, 0.5, 2.5, 0.3], ()
     )
 
@@ -1166,13 +1169,13 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sequential(
                 :onset => Gamma(2.0, θ[2]),
                 :close => resolve(
-                    :stay => (Exponential(2.0), 0.7),
-                    :leave => (Exponential(3.0), 0.3)
+                    :stay => Exponential(2.0), :leave => Exponential(3.0);
+                    share = (stay = 0.7, leave = 0.3)
                 )
             ),
             resolve(
-                :birth => (Gamma(2.0, θ[3]), 0.6),
-                :none => (Exponential(4.0), 0.4)
+                :birth => Gamma(2.0, θ[3]), :none => Exponential(4.0);
+                share = (birth = 0.6, none = 0.4)
             );
             seeds = [0.0, 1.5]
         )
@@ -1422,8 +1425,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sequential(
                 :onset_admit => Gamma(θ[1], 1.0),
                 :admit_resolve => resolve(
-                    :death => (Gamma(2.0, θ[2]), 0.3),
-                    :recover => (Gamma(2.0, 1.0), 0.7)
+                    :death => Gamma(2.0, θ[2]), :recover => Gamma(2.0, 1.0);
+                    share = (death = 0.3, recover = 0.7)
                 )
             ),
             rec
@@ -1491,8 +1494,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             obs
         ) -> begin
             node = resolve(
-                :death => (Gamma(θ[1], θ[2]), θ[3]),
-                :recover => (LogNormal(θ[4], 0.4), 0.3), :none => no_event()
+                :death => Gamma(θ[1], θ[2]), :recover => LogNormal(θ[4], 0.4),
+                :none => no_event(); share = (death = θ[3], recover = 0.3)
             )
             law = truncated(node; lower = 30.0)
             sum(x -> logpdf(law, 30.0 + x), obs)
@@ -1521,10 +1524,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     splitting = resolve(
         :death => uncertain(Gamma(1.5, 1.0); alpha = LogNormal(0.5, 0.2)),
         :recover => uncertain(Gamma(2.0, 1.5); alpha = LogNormal(0.5, 0.2));
-        branch_probs = Dirichlet(ones(2))
+        share = Dirichlet(ones(2))
     )
     _push!(
-        "Reconstructed branch probabilities logpdf",
+        "Reconstructed shares logpdf",
         (θ, node, data) -> begin
             fitted_split = reconstruct(node, θ)
             sum(x -> logpdf(fitted_split, x), data)
@@ -1683,7 +1686,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     drawn_model(θ) = sequential(
         :onset_admit => Gamma(θ[1], 1.0),
         :admit_end => resolve(
-            :death => (Gamma(1.5, 1.0), 0.3), :recover => Gamma(2.0, θ[2])
+            :death => Gamma(1.5, 1.0), :recover => Gamma(2.0, θ[2]);
+            share = (; death = 0.3)
         )
     )
     draws = Tuple(rand(Xoshiro(i), drawn_model([1.5, 2.0])) for i in 1:6)
@@ -1700,10 +1704,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     outcome_chain(θ) = sequential(
         :onset_admit => Gamma(θ[1], θ[2]),
         :stay => resolve(
-            :home => (Gamma(2.0, θ[3]), 1 - θ[4]), :worse => (
-                sequential(:icu => Gamma(θ[5], 1.0), :out => Gamma(3.0, θ[6])),
-                θ[4],
-            )
+            :home => Gamma(2.0, θ[3]),
+            :worse => sequential(
+                :icu => Gamma(θ[5], 1.0), :out => Gamma(3.0, θ[6])
+            );
+            share = (home = 1 - θ[4], worse = θ[4])
         )
     )
     unseen_stay = (
@@ -1790,8 +1795,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 :path => sequential(
                     :onset_admit => Gamma(θ[2], 1.5),
                     :admit_out => resolve(
-                        :death => (Gamma(2.0, θ[3]), θ[4]),
-                        :discharge => LogNormal(1.5, 0.4)
+                        :death => Gamma(2.0, θ[3]),
+                        :discharge => LogNormal(1.5, 0.4);
+                        share = (; death = θ[4])
                     )
                 )
             )
@@ -1967,11 +1973,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Resolve with an age-dependent death probability",
         (θ, data) -> begin
             node = resolve(
-                :death => (
-                    Gamma(θ[1], 3.0),
-                    age -> 1 / (1 + exp(-(θ[2] + θ[3] * (age - 60) / 20))),
-                ),
-                :recover => no_event(); covariate = :age
+                :death => Gamma(θ[1], 3.0), :recover => no_event();
+                share = (;
+                    death = age -> 1 /
+                        (1 + exp(-(θ[2] + θ[3] * (age - 60) / 20))),
+                ), covariate = :age
             )
             sum(data) do (r, a)
                 logpdf(instantiate(node; age = a), r)
@@ -2016,8 +2022,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Resolve scoring a vector of drawn records",
         (θ, data) -> logpdf(
             resolve(
-                :death => (Gamma(θ[1], 3.0), 0.3),
-                :recover => Gamma(θ[2], 2.0)
+                :death => Gamma(θ[1], 3.0), :recover => Gamma(θ[2], 2.0);
+                share = (; death = 0.3)
             ),
             data
         ),
@@ -2129,7 +2135,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         θ -> begin
             racing = compete(:a => Gamma(θ[1], θ[2]), :b => LogNormal(1.0, 0.5))
             parted = resolve(
-                :a => (Gamma(θ[1], θ[2]), 0.3), :b => (LogNormal(1.0, 0.5), 0.7)
+                :a => Gamma(θ[1], θ[2]), :b => LogNormal(1.0, 0.5);
+                share = (a = 0.3, b = 0.7)
             )
             quantile(racing, θ[3]) + quantile(parted, θ[3]) +
                 quantile(outcome_time(racing, :a), θ[3]) +
@@ -2153,7 +2160,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             running = compete(
                 :a => Gamma(θ[1], θ[2]), :b => LogNormal(θ[3], 0.5)
             )
-            halved = resolve(:a => (Gamma(θ[1], θ[2]), 0.3), :b => no_event())
+            halved = resolve(
+                :a => Gamma(θ[1], θ[2]), :b => no_event(); share = (; a = 0.3)
+            )
             two_ended = parallel(
                 :x => running, :y => sequential(:z => running, :w => halved)
             )
@@ -2237,7 +2246,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Times that are themselves fitted: in a race's and a split's record, alone
     # and nested, the outcome's time, the origin and the follow-up time.
     race = compete(:die => Exponential(5.0), :leave => Gamma(2.0, 1.5))
-    split = resolve(:die => (Exponential(5.0), 0.3), :leave => Gamma(2.0, 1.5))
+    split = resolve(
+        :die => Exponential(5.0), :leave => Gamma(2.0, 1.5);
+        share = (; die = 0.3)
+    )
     seen(o, t) = (origin = o, die = t, leave = missing)
     for (name, node) in (("Compete", race), ("Resolve", split))
         _push!(
@@ -2274,8 +2286,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     listed_tree(θ) = sequential(
         :onset_admit => LogNormal(θ[1], 0.6),
         :admit_out => resolve(
-            :death => (LogNormal(θ[2], 0.5), exp(θ[3]) / 2),
-            :leave => LogNormal(2.2, 0.4)
+            :death => LogNormal(θ[2], 0.5), :leave => LogNormal(2.2, 0.4);
+            share = (; death = exp(θ[3]) / 2)
         )
     )
     listed_at = [1.2, 1.8, -1.2]
@@ -2376,7 +2388,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Resolve event-time record with follow-up",
         (θ, data) -> begin
             node = resolve(
-                :death => (Gamma(θ[1], 3.0), θ[2]), :recover => no_event()
+                :death => Gamma(θ[1], 3.0), :recover => no_event();
+                share = (; death = θ[2])
             )
             sum(r -> logpdf(node, r), data)
         end,
@@ -2435,7 +2448,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             convolved(
                 Uniform(0.0, 1.0),
                 resolve(
-                    :death => (Gamma(θ[1], 3.0), θ[2]), :recover => no_event()
+                    :death => Gamma(θ[1], 3.0), :recover => no_event();
+                    share = (; death = θ[2])
                 )
             ),
             x
@@ -2482,8 +2496,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Expectation kernels of a split",
         θ -> expected(
             resolve(
-                :death => (Gamma(θ[1], θ[2]), θ[3]),
-                :discharge => (LogNormal(1.0, 0.5), 1 - θ[3])
+                :death => Gamma(θ[1], θ[2]), :discharge => LogNormal(1.0, 0.5);
+                share = (death = θ[3], discharge = 1 - θ[3])
             )
         ),
         [2.0, 1.1, 0.3], ()
@@ -2599,11 +2613,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Expectation kernels of a split with several endpoints",
         θ -> expected(
             resolve(
-                :admitted => (
-                    parallel(:ward => Gamma(θ[1], θ[2]), :test => Gamma(2.0)),
-                    θ[3],
+                :admitted => parallel(
+                    :ward => Gamma(θ[1], θ[2]), :test => Gamma(2.0)
                 ),
-                :discharge => (LogNormal(1.0, 0.5), 1 - θ[3])
+                :discharge => LogNormal(1.0, 0.5);
+                share = (admitted = θ[3], discharge = 1 - θ[3])
             )
         ),
         [2.0, 1.1, 0.3], ()
@@ -2791,7 +2805,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             :path => sequential(
                 :icu => Gamma(θ[5], θ[6]),
                 :out => resolve(
-                    :death => (Gamma(2.0, θ[7]), 0.3), :discharge => Gamma(3.0)
+                    :death => Gamma(2.0, θ[7]), :discharge => Gamma(3.0);
+                    share = (; death = 0.3)
                 )
             )
         )
@@ -2867,7 +2882,7 @@ spread of exactly zero.
 """
 function replay_points()
     return Dict(
-        "Reconstructed branch probabilities logpdf" => [
+        "Reconstructed shares logpdf" => [
             [0.6, 3.0, 0.1], [3.0, 0.7, 0.9], [8.0, 1.0, 0.5],
         ],
         # The cut has to stay on a whole day, after the last admission.
