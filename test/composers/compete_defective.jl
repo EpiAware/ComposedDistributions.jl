@@ -264,6 +264,32 @@ end
     @test probs(leaky).transmit ≈ 0
 end
 
+@testitem "Compete: a cause on whole days holds its masses to a time" begin
+    using ComposedDistributions, Distributions
+
+    # A count wins on a day when the other cause is still waiting then, so
+    # its cdf at `t` is the sum of those masses up to and including `t`. Its
+    # cdf was zero, as it has no density to integrate.
+    count, wait = Poisson(3.0), Gamma(2.0, 1.5)
+    race = compete(:tally => count, :wait => wait)
+    tally = ComposedDistributions._HazardCauseDelay(race, 1)
+    by_hand(t) = sum(c -> pdf(count, c) * ccdf(wait, c), 0:floor(Int, t))
+    @test cdf(tally, -1.0) == 0
+    for t in (0.0, 2.0, 2.5, 3.0, 6.0)
+        @test cdf(tally, t) ≈ by_hand(t)
+    end
+    @test cdf(tally, Inf) ≈ by_hand(60.0)
+    @test exp(logpdf(tally, 2.0)) ≈ pdf(count, 2) * ccdf(wait, 2.0)
+
+    # The sum stops at the count's own far end, not the race's: here a long
+    # tail puts the race's end past 1e18 days.
+    others = (Gamma(20.0, 15.0), LogNormal(15.0, 4.0), Weibull(20.0, 60.0))
+    wide = compete(:tally => Poisson(30.0), map(Pair, (:b, :c, :d), others)...)
+    wins(c) = pdf(Poisson(30.0), c) * prod(o -> ccdf(o, c), others)
+    @test cdf(ComposedDistributions._HazardCauseDelay(wide, 1), Inf) ≈
+        sum(wins, 0:200)
+end
+
 @testitem "Compete: density_breaks splits quadrature at cause discontinuities" begin
     using ComposedDistributions, ConvolvedDistributions, Distributions
     using QuadGK, Test

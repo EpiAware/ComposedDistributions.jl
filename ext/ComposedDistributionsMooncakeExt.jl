@@ -56,7 +56,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     AbstractOneOf, _follow_groups, _score_groups,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
-    _throw_logpdf_dimmismatch, _count_cutoff,
+    _throw_logpdf_dimmismatch, _count_cutoff, _points_end,
     _is_resolved, _run_plan, _plan_gradient, _DatePlan
 using Distributions: DiscreteUnivariateDistribution
 using EpiAwareADTools: Constant, forward_differentiated
@@ -114,6 +114,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_count_cutoff), DiscreteUnivariateDistribution,
 }
+
+# So is where a count that races a cause stops summing its masses.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_points_end), Any}
 
 # Where a tree's rows are is an index.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
