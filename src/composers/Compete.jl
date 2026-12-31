@@ -995,6 +995,10 @@ function _cause_cdf(d::_HazardCauseDelay, t::Real)
         return t < point ? zero(mass) : mass
     end
     lo, hi = _hazard_window(d.node)
+    # A cause on whole days has no density to integrate: its masses, which
+    # `_mass_in` sums for a window, are summed up to and including `t`.
+    _has_no_density(d.node.delays[d.cause]) &&
+        return _sum_points(one, d, minimum(d), min(_just_after(t), hi))
     t <= lo && return zero(float(t))
     return _hazard_panelled_integrate(
         u -> exp(_hazard_cause_logpdf(d.node, d.cause, u)),
