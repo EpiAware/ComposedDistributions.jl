@@ -219,6 +219,10 @@ end
     born_by(t) = sum(c -> pdf(count, c) * ccdf(wait, c), 0:floor(Int, t))
     @test logpdf(on_days, tree) ≈ log(1.2) - 1.2 * born_by(6.0) +
         log(pdf(count, 2) * ccdf(wait, 2.0)) - 1.2 * born_by(4.0)
+    # With no end of follow-up the chance of a birth ever is that of the
+    # race's shares, which a count has no density for: that is refused, and
+    # must stay an error rather than become a number.
+    @test_throws ArgumentError logpdf(on_days, merge(tree, (obs_time = Inf,)))
 
     # The general count term against closed forms: the Poisson one above and
     # the negative binomial `m`-th factorial moment generating function.
