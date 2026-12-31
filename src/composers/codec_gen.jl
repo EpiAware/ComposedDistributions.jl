@@ -250,7 +250,7 @@ function _resolve_unflatten_expr(access, ::Type{T}, ctx::_CodecCtx) where {T}
         push!(keys_out, names[i])
         push!(vals_out, e)
     end
-    bp_expr = if S <: Union{Distributions.Dirichlet, NoPrior}
+    bp_expr = if S <: Union{Distributions.Dirichlet, DefaultPrior}
         K = length(names)
         stick_names = ntuple(k -> Symbol(:stick_, k), K - 1)
         stick_vals = map(1:(K - 1)) do _
@@ -663,7 +663,7 @@ function _resolve_flatten_reads!(
             :($nt_access.$(names[i])), dtypes[i], ctx
         )
     end
-    if S <: Union{Distributions.Dirichlet, NoPrior}
+    if S <: Union{Distributions.Dirichlet, DefaultPrior}
         K = length(names)
         bp_access = :($nt_access.share)
         for k in 1:(K - 1)

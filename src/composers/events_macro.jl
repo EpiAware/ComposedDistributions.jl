@@ -1,6 +1,8 @@
 # The `@events` macro: a diagram of event names as a `Pathway` (events.jl). It
 # reads names only, so the pathway is made while the macro expands.
 
+_is_tilde(ex) = Meta.isexpr(ex, :call, 3) && ex.args[1] === :~
+
 const _EVENTS_EXAMPLE =
     "`infection --> onset --> admission --> (death | discharge)`"
 

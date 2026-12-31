@@ -313,7 +313,7 @@ _share_params(c::Resolve) = _share_params(c, c.share_prior)
 _share_params(c::Resolve, ::Nothing) = c.share
 function _share_params(
         c::Resolve,
-        ::Union{Distributions.Dirichlet, NoPrior}
+        ::Union{Distributions.Dirichlet, DefaultPrior}
     )
     v = _simplex_to_stick(collect(c.share))
     names = _stick_param_names(length(component_names(c)))
@@ -514,172 +514,6 @@ function rewrap_leaf(d::Truncated, inner)
 end
 
 @doc raw"""
-
-The constructor that rebuilds a leaf's free delay from a positional tuple of
-parameter values, in [`leaf_param_names`](@ref) order (excluding any trailing
-[`extra_leaf_params`](@ref), which `_update_leaf` splits off and re-attaches
-around the rebuild).
-
-The base identity returns the inner delay's type constructor, which is right
-for a Distributions.jl family whose `params` are its constructor arguments.
-
-A leaf type whose free parameters are not its native constructor arguments
-needs a different rebuild. [`rebuild_leaf`](@ref) is the extension point for
-that — an ordinary method taking the leaf and the value tuple, with no
-constructor-identity contract to keep — and should be overridden first. Only
-override `leaf_ctor` itself when the constructor value is also needed on its
-own, e.g. as half of a tied group's identity (see [`leaf_signature`](@ref)).
-
-# Arguments
-- `leaf`: the leaf whose free delay is rebuilt.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-ctor = ComposedDistributions.leaf_ctor(Gamma(2.0, 1.0))
-ctor(3.0, 1.5)
-
-# output
-
-Gamma distribution
-Parameters:
-  α = 3.0
-  θ = 1.5
-```
-
-# See also
-- [`rebuild_leaf`](@ref): the value-tuple rebuild `_update_leaf` actually
-  calls; override this first for a non-native leaf.
-- [`leaf_signature`](@ref): the tie-identity pairing this constructor feeds.
-- [`free_leaf`](@ref): peel to the inner free delay.
-- [`rewrap_leaf`](@ref): re-apply the fixed structure around a rebuilt delay.
-"""
-function leaf_ctor(leaf)
-    inner = free_leaf(leaf)
-    # A bare leaf: its own type constructor rebuilds it. Reached only when no
-    # override applies, since an override is the more specific method.
-    _peeled(leaf, inner) || return Base.typename(typeof(leaf)).wrapper
-    # A wrapper (`Truncated`, `Uncertain`, `Shared`, a censored or modified
-    # leaf): recurse rather than read the peeled type directly, so an inner
-    # leaf's override is honoured through the wrapper. `leaf_param_names` peels
-    # and then dispatches `param_names` for the same reason; the two must agree
-    # or a wrapped leaf would report one set of names and rebuild from another.
-    return leaf_ctor(inner)
-end
-
-@doc raw"""
-
-Rebuild a leaf's free delay from a positional tuple of parameter values, in
-[`leaf_param_names`](@ref) order (excluding any trailing
-[`extra_leaf_params`](@ref), which `_update_leaf` splits off and re-attaches
-around the rebuild).
-
-This is the reconstruction hook `_update_leaf` actually calls: `update`, the
-`unflatten` then `update` posterior read-back, `uncertain`'s pinning path, and
-a tied leaf's rebuild all go through it. The default peels one
-[`free_leaf`](@ref) layer at a time and recurses, so an override on the inner
-leaf is reached through any wrapper (`Truncated`, `Uncertain`, `Shared`, a
-censored or modified leaf), exactly like [`leaf_ctor`](@ref)'s own peeling.
-Once the leaf is its own free delay, the default composes `leaf_ctor` with the
-value tuple, `leaf_ctor(leaf)(vals...)`, so a native-family leaf needs no
-method here. Where that constructor takes a `check_args` keyword, the rebuild
-passes `check_args = false`: a proposal at the support boundary (a parameter
-underflowed to zero during AD or HMC) then gives a non-finite log density
-rather than throwing. The user-facing constructors keep their checks.
-
-A leaf type whose free parameters are not its native constructor arguments —
-a moment-parameterised wrapper reporting a mean and a standard deviation
-rather than a shape and a scale, or a type carrying its family in a type
-parameter the bare constructor cannot infer positionally — overrides this
-directly instead of `leaf_ctor`. Unlike `leaf_ctor`, `rebuild_leaf` carries no
-egal-stability contract (see [`leaf_signature`](@ref) for that one): an
-ordinary method is enough, no callable struct required. Because the default
-peels down to the free delay before dispatching, such an override is honoured
-whether the leaf is used bare or under `truncated`, `uncertain`, `shared`, or
-any other wrapper.
-
-# Arguments
-- `leaf`: the leaf whose free delay is rebuilt.
-- `vals`: the leaf's native parameter values, positional, in
-  [`leaf_param_names`](@ref) order.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-ComposedDistributions.rebuild_leaf(Gamma(2.0, 1.0), (3.0, 1.5))
-
-# output
-
-Gamma distribution
-Parameters:
-  α = 3.0
-  θ = 1.5
-```
-
-# See also
-- [`leaf_ctor`](@ref): the constructor this default rebuild composes.
-- [`leaf_signature`](@ref): the tie-identity pairing, kept separate from
-  reconstruction.
-"""
-function rebuild_leaf(leaf, vals::Tuple)
-    inner = free_leaf(leaf)
-    _peeled(leaf, inner) || return _unchecked_build(leaf_ctor(leaf), vals)
-    return rebuild_leaf(inner, vals)
-end
-
-# Build without the argument check where the constructor supports it, so a
-# sampler or AD proposal at the support boundary (a parameter underflowed to
-# zero, say) gives a non-finite log density rather than throwing mid-gradient.
-# User-facing constructors keep their validation.
-function _unchecked_build(ctor, vals::Tuple)
-    _ctor_has_check_args(ctor, vals) && return ctor(vals...; check_args = false)
-    return ctor(vals...)
-end
-
-@doc raw"""
-
-Leaf-level distribution-valued parameter specs, or `nothing` for a fixed leaf.
-
-The uncertain-spec protocol: a `NamedTuple` of a leaf's distribution-valued
-parameters (its attached priors), keyed by parameter name, or `nothing` when
-the leaf carries no attached prior. The base identity returns `nothing`, and a
-`Truncated` peels to its untruncated inner delay's specs (the truncation
-bounds are fixed structure, not free parameters). [`Uncertain`](@ref) reports
-its own specs (see Uncertain.jl), and a leaf-wrapper type (censoring in
-CensoredDistributions, the modifiers in ModifiedDistributions) adds its own
-method dispatching on its own type and forwarding to its inner delay's specs,
-so an uncertain prior attached under a wrapper still reaches
-[`composed_to_table`](@ref)'s `prior` column. Without a forwarding method the
-attached prior is silently dropped and the parameter is treated as fixed.
-
-# Arguments
-- `leaf`: the (possibly wrapped) leaf distribution to inspect.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-ComposedDistributions.uncertain_specs(Gamma(2.0, 1.0)) === nothing
-
-# output
-
-true
-```
-
-# See also
-- [`free_leaf`](@ref), [`rewrap_leaf`](@ref): the sibling leaf-wrapper hooks.
-- [`leaf_detail_lines`](@ref): the sibling extension hook for `inspect`
-  rendering.
-- [`has_uncertain`](@ref): the boolean check built on this protocol.
-"""
-@inline function uncertain_specs(leaf)
-    inner = _peel(leaf)
-    return _peeled(leaf, inner) ? uncertain_specs(inner) : nothing
-end
-
-@doc raw"""
 The extra, modifier-owned parameters of a leaf, keyed by name.
 
 A `NamedTuple` mapping each extra-parameter name to a `(value, support)`
@@ -756,245 +590,7 @@ function set_extra_leaf_params(d::Truncated, vals::NamedTuple)
     )
 end
 
-# Whether a leaf distribution constructor `ctor` accepts a `check_args` keyword
-# for the sampled value tuple `vals`. `_unchecked_build` uses it so leaf
-# reconstruction skips the argument check (a sampler probing an out-of-support
-# point yields a non-finite log density rather than throwing mid-gradient) only
-# where the family supports it.
-#
-# Decided by dispatch, with no method-table reflection on the AD path (Mooncake
-# forward has no rule for the `hasmethod` lookup): when the package loads, one
-# `true` method is defined for each Distributions family whose constructor
-# takes a `check_args` keyword, so method selection settles the answer at
-# compile time. A family outside that set, or a callable `leaf_ctor` instance,
-# falls back to `false` and is built with its checks.
-_ctor_has_check_args(ctor, vals::Tuple) = false
-for T in unique(
-        T for T in (getfield(Distributions, n) for n in names(Distributions))
-            if T isa Type && T <: Distributions.Distribution &&
-            any(m -> :check_args in Base.kwarg_decl(m), methods(T))
-    )
-    @eval _ctor_has_check_args(::Type{<:$T}, ::Tuple) = true
-end
-
 # --- parameter-name introspection for leaves -------------------------------
-
-# Greek-letter fieldnames (`α`, `θ`, ...) transliterated to their English
-# spelling, generation-time-only (called from inside `_derived_param_names`'s
-# `@generated` body, never at runtime). Julia's parser already normalises
-# identifiers to NFC, so no `Unicode` dependency is needed here; every
-# fieldname of every constructible exported univariate family in
-# Distributions.jl is either plain ASCII or one of these single characters.
-# Anything not in the map passes through unchanged -- a non-ASCII `Symbol` is a
-# legal `NamedTuple` key, so pass-through is safe, just less friendly.
-const _GREEK_TO_LATIN = Dict{Char, String}(
-    'α' => "alpha", 'β' => "beta", 'γ' => "gamma", 'δ' => "delta",
-    'ε' => "epsilon", 'ζ' => "zeta", 'η' => "eta", 'θ' => "theta",
-    'ι' => "iota", 'κ' => "kappa", 'λ' => "lambda", 'μ' => "mu",
-    'ν' => "nu", 'ξ' => "xi", 'ο' => "omicron", 'π' => "pi",
-    'ρ' => "rho", 'σ' => "sigma", 'ς' => "sigma", 'τ' => "tau",
-    'υ' => "upsilon", 'φ' => "phi", 'χ' => "chi", 'ψ' => "psi",
-    'ω' => "omega",
-    'Α' => "Alpha", 'Β' => "Beta", 'Γ' => "Gamma", 'Δ' => "Delta",
-    'Ε' => "Epsilon", 'Ζ' => "Zeta", 'Η' => "Eta", 'Θ' => "Theta",
-    'Ι' => "Iota", 'Κ' => "Kappa", 'Λ' => "Lambda", 'Μ' => "Mu",
-    'Ν' => "Nu", 'Ξ' => "Xi", 'Ο' => "Omicron", 'Π' => "Pi",
-    'Ρ' => "Rho", 'Σ' => "Sigma", 'Τ' => "Tau", 'Υ' => "Upsilon",
-    'Φ' => "Phi", 'Χ' => "Chi", 'Ψ' => "Psi", 'Ω' => "Omega"
-)
-
-@doc raw"""
-
-Spell a parameter name in Latin letters.
-
-Each Greek letter in `name` becomes its English spelling (`α` to `alpha`,
-`θ` to `theta`); other characters pass through unchanged, and a plain ASCII
-name is returned as it is. This is how the parameter table names a leaf's
-parameters from its field names.
-
-# Arguments
-- `name`: a field or parameter name.
-
-# Examples
-```jldoctest
-using ComposedDistributions
-
-ComposedDistributions.transliterate_param_name(:α),
-ComposedDistributions.transliterate_param_name(:μ_log)
-
-# output
-
-(:alpha, :mu_log)
-```
-"""
-function transliterate_param_name(s::Symbol)
-    str = String(s)
-    isascii(str) && return s
-    buf = IOBuffer()
-    for c in str
-        write(buf, get(_GREEK_TO_LATIN, c, string(c)))
-    end
-    return Symbol(String(take!(buf)))
-end
-
-# The type-domain derivation. `D` is the leaf type, `P` the type of
-# `params(leaf)` (a `Tuple` type); both are `Const` at every call site, so the
-# body below -- Base type reflection only, nothing user-extensible -- runs
-# once per `(D, P)` pair at specialization time and the generated method body
-# is a literal tuple of `Symbol`s. `fieldcount(P)` (not `length(params(d))`)
-# is what keeps the arity in the type domain.
-#
-# Falls back to positional `:param_1, :param_2, ...` whenever the leaf's own
-# fields don't line up 1:1 with its `params` in order: too few fields, a
-# fieldtype mismatch at some slot, or (after transliteration) a name collision.
-# That fallback is intentionally silent -- see `param_names`'s docstring for
-# how a leaf whose fields do not line up overrides this.
-@generated function _derived_param_names(::Type{D}, ::Type{P}) where {D, P}
-    n = fieldcount(P)
-    positional = ntuple(i -> Symbol(:param_, i), n)
-    n == 0 && return :(())
-    fns = fieldnames(D)
-    length(fns) < n && return :($positional)
-    for i in 1:n
-        fieldtype(D, i) === fieldtype(P, i) || return :($positional)
-    end
-    names = ntuple(i -> transliterate_param_name(fns[i]), n)
-    length(unique(names)) == n || return :($positional)
-    return :($names)
-end
-
-@doc raw"""
-
-The scalar parameter names of a leaf distribution, matched positionally to
-`params(leaf)`.
-
-Distributions.jl exposes parameter values through `params` but not their names,
-so the names are derived from the leaf's own type: the first `N` fieldnames of
-`typeof(leaf)`, transliterated (Greek letters to their English spelling), where
-`N` is the arity of `params(leaf)`. This works with no method of its own for
-any type whose fields line up 1:1 with `params`, in order -- the common case for
-a Distributions.jl-conforming family. A leaf whose fields don't line up (either
-because the arity is short, or because a field's declared type disagrees with
-the matching `params` slot, or because two transliterated names collide) falls
-back to `:param_1, :param_2, ...`. A wrapper (`Truncated`, `Uncertain`,
-`Shared`, a censoring/modifier layer) reports its inner leaf's names, read
-through `get_dist`.
-
-A leaf type whose free parameters are not aligned with its own fields overrides
-this explicitly, in step with [`leaf_ctor`](@ref): the two together fix the
-coordinates that `composed_to_table`, `uncertain` and the flat codec work in. A
-moment-parameterised wrapper naming a mean and a standard deviation, rather
-than a shape and a scale, is the motivating case. The override returns a
-constant tuple: names that depend on a value make `unflatten` and `reconstruct`
-type-unstable.
-
-# Arguments
-- the leaf distribution whose parameter names are read.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-ComposedDistributions.param_names(Gamma(2.0, 1.0))
-
-# output
-
-(:alpha, :theta)
-```
-
-# See also
-- [`leaf_ctor`](@ref): the matching rebuild.
-- `get_dist`: the peel a wrapper's own names follow.
-"""
-function param_names(d)
-    inner = _peel(d)
-    _peeled(d, inner) && return param_names(inner)
-    return _derived_param_names(typeof(d), typeof(params(d)))
-end
-# Its first field is another distribution, not its shape.
-param_names(::Distributions.InverseGamma) = (:alpha, :theta)
-
-@doc raw"""
-
-The range each parameter of a leaf distribution can take, matched to
-`params(leaf)`.
-
-`param_supports(leaf)` returns a tuple with a `(lower, upper)` pair for each
-parameter. A parameter whose range is not known has `nothing` in its place.
-
-The common `Distributions.jl` families have their ranges here. For any other
-type each entry is `nothing`, so that code needing a bound can stop instead of
-using a wrong one. Give a type its ranges with a method:
-
-```julia
-ComposedDistributions.param_supports(::MyDelay) = ((0.0, Inf), (-Inf, Inf))
-```
-
-A wrapper (`Truncated`, `Uncertain`, `Shared`, a censoring or modifier layer)
-has the ranges of its inner leaf.
-
-# Arguments
-- the leaf distribution whose parameter ranges are read.
-
-# Examples
-```jldoctest
-using ComposedDistributions, Distributions
-
-ComposedDistributions.param_supports(LogNormal(1.5, 0.4))
-
-# output
-
-((-Inf, Inf), (0.0, Inf))
-```
-
-# See also
-- [`param_names`](@ref): the names of the same parameters.
-- [`composed_to_table`](@ref): lists each range in its `support` column.
-"""
-function param_supports(d)
-    inner = _peel(d)
-    _peeled(d, inner) && return param_supports(inner)
-    return map(_ -> nothing, params(d))
-end
-
-const _REAL_LINE = (-Inf, Inf)
-const _POSITIVE = (0.0, Inf)
-const _UNIT = (0.0, 1.0)
-for (families, supports) in (
-        (
-            (
-                :Normal, :LogNormal, :LogitNormal, :NormalCanon, :Cauchy,
-                :Laplace, :Logistic, :Gumbel, :Levy,
-            ),
-            (_REAL_LINE, _POSITIVE),
-        ),
-        (
-            (
-                :Gamma, :Erlang, :Weibull, :InverseGamma, :InverseGaussian,
-                :Frechet, :LogLogistic, :Pareto, :Beta, :BetaPrime,
-                :FDist, :Skellam,
-            ),
-            (_POSITIVE, _POSITIVE),
-        ),
-        (
-            (:Exponential, :Rayleigh, :Chi, :Chisq, :TDist, :Poisson),
-            (_POSITIVE,),
-        ),
-        ((:Geometric, :Bernoulli), (_UNIT,)),
-        ((:NegativeBinomial, :Binomial), (_POSITIVE, _UNIT)),
-        ((:Uniform,), (_REAL_LINE, _REAL_LINE)),
-        (
-            (:GeneralizedExtremeValue, :GeneralizedPareto, :SkewNormal),
-            (_REAL_LINE, _POSITIVE, _REAL_LINE),
-        ),
-        ((:Dirac,), (_REAL_LINE,)),
-    )
-    for T in families
-        # An older Distributions has fewer of these.
-        isdefined(Distributions, T) || continue
-        @eval param_supports(::Distributions.$T) = $supports
-    end
-end
 
 @doc raw"""
 The estimable parameter names of a (possibly wrapped) leaf.
@@ -1038,6 +634,10 @@ function leaf_param_names(leaf)
     # append after the delay params, in `extra_leaf_params` order.
     return (names..., keys(extra_leaf_params(leaf))...)
 end
+# `nothing` where InferenceAdapters does not know that a type is a law.
+_param_ranges(leaf) = something(
+    param_supports(leaf), map(_ -> nothing, params(leaf))
+)
 
 @doc raw"""
 
@@ -1082,46 +682,9 @@ ComposedDistributions.leaf_signature(Gamma(2.0, 1.0))
 """
 function leaf_signature(leaf)
     inner = free_leaf(leaf)
-    fam = _peeled(leaf, inner) ? first(leaf_signature(inner)) : leaf_ctor(leaf)
+    fam = _peeled(leaf, inner) ? first(leaf_signature(inner)) :
+        Base.typename(typeof(leaf)).wrapper
     return (fam, leaf_param_names(leaf))
-end
-
-# A diagnostic, never a name selector: `_derived_param_names` decides labels
-# from the type alone (unconditionally, so names never depend on values), and
-# this catches the one thing the type-level rule cannot see -- a
-# contract-conforming type whose field ORDER differs from its `params` order
-# with matching field *types* (so the type-level structural check passes but
-# the field at slot `i` does not actually hold `params(free)[i]`). Restricted
-# to `Real`-valued slots so a vector-parameter leaf cannot trip it spuriously.
-# Called where the values are already in hand (`Uncertain`'s inner
-# constructor) and by `TestUtils`'s conformance check; never from
-# `param_names`/`leaf_param_names`/`_update_leaf`/`_walk_rows!`, which must
-# stay on the gradient path with no runtime branch to shield from Mooncake. A
-# plain `throw` (never `@warn`, never `try`/`catch`) keeps it AD-safe even if
-# it is ever reached from a differentiated path.
-function _check_leaf_param_alignment(free)
-    fs = fieldnames(typeof(free))
-    tvals = params(free)
-    n = length(tvals)
-    n == 0 && return nothing
-    length(fs) < n && return nothing
-    # Names given by a method of `param_names` do not come from the fields.
-    param_names(free) == _derived_param_names(typeof(free), typeof(tvals)) ||
-        return nothing
-    for i in 1:n
-        v = tvals[i]
-        v isa Real || continue
-        getfield(free, fs[i]) === v && continue
-        throw(
-            ArgumentError(
-                "$(typeof(free)) has parameters $(tvals) whose order does " *
-                    "not match its field order $(fs[1:n]); define " *
-                    "`ComposedDistributions.param_names` (and `leaf_ctor` in " *
-                    "step with it) for $(typeof(free))"
-            )
-        )
-    end
-    return nothing
 end
 
 # The values matching `leaf_param_names(leaf)` positionally: the free delay's
@@ -1799,14 +1362,13 @@ function _share_rows!(
     return nothing
 end
 
-# The marker case: same stick-coordinate rows, but with no `Dirichlet` to
-# factor into per-stick `Beta`s, so every row's `prior` is the marker itself
-# (free, no prior chosen yet).
-function _share_rows!(sink, c::Resolve, edge, ::NoPrior)
+# Marked as a default where the prior of the probabilities is.
+function _share_rows!(sink, c::Resolve, edge, prior::DefaultPrior)
     v = _simplex_to_stick(collect(c.share))
+    betas = map(DefaultPrior, _dirichlet_stick_betas(prior.law))
     names = _stick_param_names(length(component_names(c)))
     for k in eachindex(names)
-        _push_param!(sink, edge, names[k], Resolve, v[k], (0.0, 1.0), NoPrior())
+        _push_param!(sink, edge, names[k], Resolve, v[k], (0.0, 1.0), betas[k])
     end
     return nothing
 end
@@ -1880,7 +1442,7 @@ function _walk_rows!(sink, seen, leaf, path)
         )
     )
     vals = (native..., map(e -> e.value, extras)...)
-    sups = (param_supports(inner)..., map(e -> e.support, extras)...)
+    sups = (_param_ranges(inner)..., map(e -> e.support, extras)...)
     edge = tag === nothing ? edge_path : tag
     tag === nothing || push!(seen, tag)
     leaf_kind = node_kind(inner)
@@ -1915,10 +1477,10 @@ function _update_leaf(leaf, vals::Tuple)
     # extras by name. Inert (no split) when the leaf has no extras.
     extras = extra_leaf_params(leaf)
     k = length(extras)
-    k == 0 && return rewrap_leaf(leaf, rebuild_leaf(leaf, vals))
+    k == 0 && return rewrap_leaf(leaf, rebuild_leaf(free_leaf(leaf), vals))
     native = vals[1:(end - k)]
     extra_vals = vals[(end - k + 1):end]
-    rebuilt = rewrap_leaf(leaf, rebuild_leaf(leaf, native))
+    rebuilt = rewrap_leaf(leaf, rebuild_leaf(free_leaf(leaf), native))
     return set_extra_leaf_params(
         rebuilt,
         NamedTuple{keys(extras)}(extra_vals)
@@ -2308,6 +1870,7 @@ end
 # extend this generic (their own files, `Pool.jl`/`no_prior.jl`) rather than
 # widening the `Union` here, since neither is a `Distribution`.
 _has_distribution_value(x::Distribution) = true
+_has_distribution_value(::DefaultPrior) = true
 _has_distribution_value(x::NamedTuple) = any(_has_distribution_value, values(x))
 _has_distribution_value(::Any) = false
 
@@ -2316,7 +1879,7 @@ _has_distribution_value(::Any) = false
 # the type of `params` wherever that type fixes it, so `update` is type-stable;
 # an abstract field type falls back to the values.
 function _merge_flag(T::Type)
-    T <: Union{Distribution, Pool, NoPrior} && return true
+    T <: Union{Distribution, Pool, DefaultPrior} && return true
     if T <: NamedTuple
         isconcretetype(T) || return nothing
         flags = map(_merge_flag, fieldtypes(T))
@@ -2380,7 +1943,7 @@ function _update_share(
         bp = params.share
         # A `Dirichlet`/`no_prior()` attaches a spec, making the simplex
         # uncertain.
-        bp isa Union{Distributions.Dirichlet, NoPrior} &&
+        bp isa Union{Distributions.Dirichlet, DefaultPrior} &&
             return Resolve(names, delays, c.share, bp)
         # Concrete values pin the probabilities, exactly as a `Real`
         # value pins a leaf parameter in merge mode: set them from the supplied
@@ -2394,8 +1957,8 @@ function _update_share(
         throw(
             ArgumentError(
                 "update(Resolve, ...): a `share` update in merge " *
-                    "mode must be a `Dirichlet` over the outcomes or " *
-                    "`no_prior()` (making the simplex uncertain) or the " *
+                    "mode must be a `Dirichlet` over the outcomes " *
+                    "(making the simplex uncertain) or the " *
                     "probability of each outcome (fixing them); " *
                     "got a $(typeof(bp))"
             )
@@ -2547,7 +2110,7 @@ end
 
 # Validate a merge NamedTuple: every key must be a parameter of the leaf, and
 # every value a `Real` (fix) or a spec (`_is_spec_value`, `Uncertain.jl`: a
-# `UnivariateDistribution`, a `pool(...)` group, or `no_prior()`). A missing
+# `UnivariateDistribution` or a `pool(...)` group). A missing
 # key is fine (that parameter is left untouched).
 function _check_merge_keys(updates::NamedTuple, expected::Tuple, what)
     for k in keys(updates)
@@ -2564,8 +2127,8 @@ function _check_merge_keys(updates::NamedTuple, expected::Tuple, what)
             ArgumentError(
                 "update($what, ...): the value for $(repr(k)) must be a " *
                     "number (a fixed value), a univariate distribution " *
-                    "(its prior), `pool(...)` (partial pooling) or " *
-                    "`no_prior()` (free, no prior yet); got a $(typeof(v))"
+                    "(its prior) or `pool(...)` (partial pooling); got a " *
+                    "$(typeof(v))"
             )
         )
     end
@@ -2914,81 +2477,6 @@ function _table_to_nested_updates(table)
     end
     return _freeze_tree(tree)
 end
-
-# --- uncertain(tree): the estimate-everything front door -------------------
-#
-# ComposedDistributions does not choose priors (that is
-# DistributionsInference.jl's job; see the package docstring), so bare
-# `uncertain(tree)` (Uncertain.jl) needs a way to mark every currently-fixed
-# free parameter estimated with no prior guessed. `_estimate_all` builds that
-# nested NamedTuple: it walks the parameter rows and inserts a `NoPrior` marker
-# for each unset row with `_nest_insert!`.
-
-# One `no_prior()` marker per currently-fixed row (`prior === nothing`); an
-# already-estimated row (a real prior, `pool(...)`, or an existing `no_prior()`
-# marker) is left untouched, so the result promotes only what is left to
-# promote. Reads `_param_rows` (the internal parameter-only projection), not
-# the public `composed_to_table`, because the latter also carries `:node`/
-# `:attribute` rows whose `prior` column is always `nothing` — walking those
-# too would misfire this loop on non-parameter rows.
-function _estimate_all(d::AbstractComposedDistribution)
-    tbl = _param_rows(d)
-    edges = Tables.getcolumn(tbl, :edge)
-    params_col = Tables.getcolumn(tbl, :param)
-    priors = Tables.getcolumn(tbl, :prior)
-    tree = Dict{Symbol, Any}()
-    for i in eachindex(edges)
-        priors[i] === nothing || continue
-        _nest_insert!(tree, _split_edge(edges[i]), params_col[i], NoPrior())
-    end
-    nt = _freeze_tree(tree)
-    return _attach_share_estimates(nt, d)
-end
-
-# A `Resolve`'s `share` is a node-level parameter, not a leaf row: the
-# generic per-row walk above marks its per-outcome informational rows
-# individually (one `no_prior()` per outcome, mirroring how a fixed node's
-# rows are laid out — see `_share_rows!`), which is the wrong SHAPE for
-# `update`'s merge mode (it expects one marker/prior at the whole
-# `share` slot, not a NamedTuple keyed by outcome). This pass walks the
-# tree alongside the assembled NamedTuple and replaces that sub-object with
-# the single `no_prior()` marker at each `Resolve` with no attached spec,
-# leaving an already-uncertain node's spec (and hence no `share` key in
-# `nt` at all, since none of its stick rows are unset) untouched. `Compete`
-# (winning probability derived) and `Choose` (data-selected) have no
-# node-level probability parameter, so nothing is touched for them.
-function _attach_share_estimates(nt::NamedTuple, d)
-    ks = keys(nt)
-    vals = map(ks) do k
-        if k === :share && d isa Resolve
-            d.share_prior === nothing ? NoPrior() : nt[k]
-        else
-            child = _composer_child_node(d, k)
-            child === nothing ? nt[k] :
-                _attach_share_estimates(nt[k], child)
-        end
-    end
-    return NamedTuple{ks}(vals)
-end
-_attach_share_estimates(x, d) = x
-
-# The child tree node under name `k`, or `nothing` when `k` is a leaf
-# parameter name (not a child node), so the estimate-everything walk above
-# stops descending.
-function _composer_child_node(d::Union{Sequential, Parallel}, k::Symbol)
-    names = component_names(d)
-    i = findfirst(==(k), names)
-    return i === nothing ? nothing : d.components[i]
-end
-function _composer_child_node(c::AbstractOneOf, k::Symbol)
-    i = findfirst(==(k), component_names(c))
-    return i === nothing ? nothing : c.delays[i]
-end
-function _composer_child_node(d::Choose, k::Symbol)
-    i = findfirst(==(k), component_names(d))
-    return i === nothing ? nothing : d.alternatives[i]
-end
-_composer_child_node(::Any, ::Symbol) = nothing
 
 # --- name introspection ----------------------------------------------------
 

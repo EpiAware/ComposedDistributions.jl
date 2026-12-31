@@ -101,7 +101,7 @@ public validate_pool_groups, validate_tree_names
 # a mean and a standard deviation rather than a shape and a scale — overrides
 # both, so a prior lands on the moment rather than on the native parameter that
 # only implies it.
-public param_names, param_supports, leaf_ctor
+public param_names, param_supports
 
 # The reconstruction/tie-identity split: `_update_leaf` (the
 # value-tuple rebuild `update`, `reconstruct` and `uncertain`'s pinning path
@@ -174,13 +174,12 @@ public FromEvent
 
 # Spell a parameter name in Latin letters, as the parameter table does, so
 # packages that name parameters the same way share one rule.
-public transliterate_param_name
 
 # Types an extension dispatches on: a custom covariate context subtypes
 # `AbstractContext`, and a fitting package checks a parameter's spec for the
 # `NoPrior` marker. Users build both through verbs (`instantiate(tree; ...)`,
 # `no_prior()`).
-public AbstractContext, NoPrior
+public AbstractContext, Uncertain
 
 # The individuals of a branching tree whose children are not fully seen, the
 # tree variate, and the law of a tree observed to a horizon.

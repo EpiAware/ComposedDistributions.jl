@@ -306,13 +306,13 @@ end
 # marker carries no outcome count of its own, so it skips the length check a
 # `Dirichlet` needs.
 _validate_share_prior(::Nothing, ::Int) = nothing
-_validate_share_prior(::NoPrior, ::Int) = nothing
+_validate_share_prior(prior::DefaultPrior, k::Int) =
+    _validate_share_prior(prior.law, k)
 function _validate_share_prior(prior, k::Int)
     prior isa Distributions.Dirichlet || throw(
         ArgumentError(
             "the share prior must be a `Dirichlet` over the " *
-                "$k outcomes, or no_prior() (free, no prior yet); got a " *
-                "$(typeof(prior))"
+                "$k outcomes; got a $(typeof(prior))"
         )
     )
     length(prior) == k || throw(
@@ -333,6 +333,8 @@ end
 Base.size(::_Weights{K}) where {K} = (K,)
 Base.@propagate_inbounds Base.getindex(w::_Weights, i::Int) = w.values[i]
 _without_array(prior, ::Val) = prior
+_without_array(prior::DefaultPrior, k::Val) =
+    DefaultPrior(_without_array(prior.law, k))
 function _without_array(prior::Distributions.Dirichlet, ::Val{K}) where {K}
     weights = ntuple(k -> prior.alpha[k], Val(K))
     return Distributions.Dirichlet(_Weights(weights); check_args = false)
@@ -531,7 +533,7 @@ end
 # What the shares are, from their types alone. Before Julia knows the names of
 # the outcomes it follows every kind that is left, and the code for a prior
 # makes it lose the type of a node that is built inside a `sum`.
-_share_kind(::Union{Distributions.Dirichlet, NoPrior}) = Val(:prior)
+_share_kind(::Union{Distributions.Dirichlet, DefaultPrior}) = Val(:prior)
 @generated function _share_kind(::NamedTuple{K, S}) where {K, S}
     holds(T) = any(P -> P <: T, fieldtypes(S))
     return holds(Function) ? Val(:functions) :
@@ -584,12 +586,7 @@ function _with_share(
     return Resolve{names}(delays, share, prior)
 end
 _prior_centre(prior::Distributions.Dirichlet) = prior.alpha ./ prior.alpha0
-_prior_centre(::NoPrior) = throw(
-    ArgumentError(
-        "no_prior() gives `resolve` no shares to start from; give each " *
-            "outcome a share and attach it with `uncertain`"
-    )
-)
+_prior_centre(prior::DefaultPrior) = _prior_centre(prior.law)
 function _with_share(
         ::Val{:split_prior}, ::Val{names}, delays, share, covariate
     ) where {names}
@@ -1132,31 +1129,11 @@ Base.@constprop :aggressive function Base.rand(
     return rand(default_rng(), c; outcome)
 end
 
-# `share` refuses to draw when its attached prior is still `no_prior()`
-# (estimated, no prior chosen yet), naming the node, exactly like `Uncertain`'s
-# leaf-level guard (`Uncertain.jl`) refuses an unresolved parameter spec — the
-# same silent-draw failure the guard prevents there. A fixed node
-# (`share_prior === nothing`) or one carrying a resolved `Dirichlet`
-# draws from `share`; only the unresolved marker
-# refuses.
-function _check_share_resolved(c::Resolve)
-    c.share_prior isa NoPrior || return nothing
-    throw(
-        ArgumentError(
-            "cannot draw from $(c): share is marked no_prior() (free, " *
-                "no prior chosen yet); attach a prior with uncertain(tree; " *
-                "share = prior, ...) or update(tree, table) before " *
-                "drawing, or collapse first with update(tree, params)"
-        )
-    )
-end
-
 # The scalar marginal draw of a terminal Resolve (its share-weighted
 # mixture time-to-resolution, discarding which outcome fired). Used by the plain
 # flat value path (`child_rand!`), where a Resolve child is one value slot, and
 # wherever the marginal time alone is wanted.
 function _one_of_marginal_rand(rng::AbstractRNG, c::Resolve)
-    _check_share_resolved(c)
     # A no-event outcome has no time, so the draw is `missing` when it wins.
     any(_is_no_event, c.delays) && return _rand_outcome(rng, c)[2]
     return rand(rng, as_mixture(c))
@@ -1180,7 +1157,6 @@ end
 function _rand_outcome end
 
 function _rand_outcome(rng::AbstractRNG, c::Resolve)
-    _check_share_resolved(c)
     i = _sample_branch(rng, c.share)
     names = component_names(c)
     # A no-event win yields `missing` (no event time recorded); a real outcome
@@ -1231,7 +1207,6 @@ end
 # The same when an outcome is a chain, whose steps each have an event.
 function _chain_outcome_record(rng::AbstractRNG, c::AbstractOneOf)
     _check_outcomes(c)
-    c isa Resolve && _check_share_resolved(c)
     names = _flat_event_names(c)
     T = float(_one_of_record_eltype(c))
     times = Vector{Union{Missing, T}}(missing, length(names))

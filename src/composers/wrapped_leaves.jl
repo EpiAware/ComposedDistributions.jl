@@ -79,20 +79,6 @@ end
 # parameter. Mirrors Uncertain.jl's `truncated(d::Uncertain, ...)` method set
 # exactly, one method per upstream `censored` signature shape.
 
-function Distributions.censored(
-        d::Uncertain, lower::T,
-        upper::T
-    ) where {T <: Real}
-    return Uncertain(censored(d.template, lower, upper), d.specs)
-end
-function Distributions.censored(d::Uncertain, lower::Real, ::Nothing)
-    return Uncertain(censored(d.template, lower, nothing), d.specs)
-end
-function Distributions.censored(d::Uncertain, ::Nothing, upper::Real)
-    return Uncertain(censored(d.template, nothing, upper), d.specs)
-end
-Distributions.censored(d::Uncertain, ::Nothing, ::Nothing) = d
-
 # --- truncated()/censored() on a whole composed tree -----------------------
 #
 # A tree with a single observed time (a chain's total, or the time a

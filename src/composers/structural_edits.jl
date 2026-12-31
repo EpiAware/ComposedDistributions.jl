@@ -221,7 +221,9 @@ end
 
 # The prior of the outcomes that are kept, given that none of the others
 # happens: a `Dirichlet` with the weights that are left.
-_keep_prior(prior::Union{Nothing, NoPrior}, keep) = prior
+_keep_prior(prior::Nothing, keep) = prior
+_keep_prior(prior::DefaultPrior, keep) =
+    DefaultPrior(_keep_prior(prior.law, keep))
 _keep_prior(prior::Distributions.Dirichlet, keep) =
     Distributions.Dirichlet(prior.alpha[keep])
 function _keep_prior(prior, keep)

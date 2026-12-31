@@ -284,9 +284,7 @@ end
 function _check_params(d)
     @testset "params / composed_to_table" begin
         @test_nowarn params(d)
-        @test_nowarn _each_real_leaf(
-            ComposedDistributions._check_leaf_param_alignment, d
-        )
+        @test_nowarn _each_real_leaf(InferenceAdapters.parameter_rows, d)
         if d isa AbstractComposedDistribution
             tbl = composed_to_table(d)
             @test Tables.istable(tbl)
@@ -905,7 +903,7 @@ function test_leaf_protocol_completeness(
 
         # uncertain_specs: an attached prior on the wrapped leaf must survive
         # into composed_to_table's prior column and has_uncertain.
-        uleaf = uncertain(leaf; NamedTuple{(param,)}((prior,))...)
+        uleaf = uncertain(leaf, param => prior)
         wrapped = wrap(uleaf)
         @testset "uncertain_specs (prior survives the wrapper)" begin
             specs = uncertain_specs(wrapped)

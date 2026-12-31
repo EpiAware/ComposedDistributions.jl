@@ -20,8 +20,6 @@ function map_params(g::G, d::TruncatedTree{on}) where {G, on}
     return TruncatedTree{on, typeof(tree)}(tree)
 end
 map_params(::G, d::NoEvent) where {G} = d
-map_params(g::G, d::Uncertain) where {G} =
-    Uncertain(map_params(g, d.template), d.specs)
 map_params(g::G, d::Varying) where {G} =
     Varying(d.f, d.covariate, map_params(g, d.reference))
 map_params(g::G, d::Shared{tag}) where {G, tag} =

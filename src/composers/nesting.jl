@@ -72,6 +72,8 @@ is_composable(::Any) = true
 # `Dirac(1.5)`. A leaf that is a `Number` and says it composes stays
 # as it is.
 _as_leaf(x) = x
+# An unknown number is a fixed value with a prior for it.
+_as_leaf(d::Uncertain{<:Any, <:Real}) = Uncertain(_as_leaf(d.template), d.specs)
 _as_leaf(x::Real) = is_composable(x) ? x : _fixed_leaf(x)
 _as_leaf(x::Union{Bool, Missing}) = _throw_not_a_value(x)
 function _fixed_leaf(x)

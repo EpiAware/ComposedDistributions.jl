@@ -175,6 +175,55 @@ function uncertain(pathway::Pathway; share::NamedTuple = (;), delays...)
     return Sequential{events}((tree,))
 end
 
+# The lines of `@uncertain pathway begin ... end`: a path to a law for `~`, and
+# to a `Known` or a number for `=`.
+function uncertain(pathway::Pathway, line::Pair, lines::Pair...)
+    delays, shares = Pair{Symbol, Any}[], Pair{Symbol, Any}[]
+    for (path, given) in (line, lines...)
+        steps = path isa Symbol ? (path,) : path
+        known = given isa Union{Real, InferenceAdapters.Known}
+        value = given isa InferenceAdapters.Known ? given.value : given
+        if steps isa Tuple{Symbol}
+            known || _throw_not_a_prior(only(steps))
+            push!(delays, only(steps) => value)
+        elseif steps isa Tuple{Symbol, Symbol} && last(steps) === :share
+            value isa Distribution && known && _throw_known_share(first(steps))
+            push!(shares, first(steps) => value)
+        else
+            _throw_not_a_line(steps)
+        end
+    end
+    _check_once(first.(delays), "")
+    _check_once(first.(shares), ".share")
+    return uncertain(pathway; share = (; shares...), delays...)
+end
+function _check_once(names, word)
+    i = findfirst(i -> names[i] in names[1:(i - 1)], eachindex(names))
+    i === nothing || throw(
+        ArgumentError("`$(names[i])$word` is given on more than one line")
+    )
+    return nothing
+end
+@noinline _throw_not_a_line(steps) = throw(
+    ArgumentError(
+        "a line is a delay, `onset = Gamma(2.0, 1.0)`, or a share, " *
+            "`death.share = 0.3` or `death.share ~ Beta(3, 7)`; got " *
+            "`$(join(steps, "."))`"
+    )
+)
+@noinline _throw_not_a_prior(name) = throw(
+    ArgumentError(
+        "a delay is given by `=`, as in `$name = Gamma(2.0, 1.0)`; `~` marks " *
+            "a parameter inside it, or a share"
+    )
+)
+@noinline _throw_known_share(name) = throw(
+    ArgumentError(
+        "the prior of a share is given by `~`, as in " *
+            "`$name.share ~ Beta(3, 7)`; `=` gives a share that is known"
+    )
+)
+
 _filled(::_DrawnEvent{name}, delays, shares) where {name} = delays[name]
 _filled(g::_DrawnChain, delays, shares) =
     Sequential{map(_drawn_name, g.parts)}(_filled_parts(g, delays, shares))

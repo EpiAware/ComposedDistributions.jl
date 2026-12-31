@@ -87,7 +87,7 @@ function Pool{group, noncentred}(population::P) where {
     }
     return Pool{group, noncentred, P}(population)
 end
-_start_value(name, prior::Pool) = _start_value(name, prior.population)
+InferenceAdapters.is_prior(::Pool) = true
 
 @doc """
 The pooling-group name (`Symbol`) of a [`Pool`](@ref) spec.
@@ -136,9 +136,9 @@ pool_noncentred(::Pool{group, noncentred}) where {
 # are both estimated (weakly-informative priors), reparameterised non-centred.
 function _default_pool_population()
     return uncertain(
-        Distributions.LogNormal(0.0, 1.0);
-        mu = Distributions.Normal(0.0, 1.0),
-        sigma = Distributions.truncated(
+        Distributions.LogNormal(0.0, 1.0),
+        :mu => Distributions.Normal(0.0, 1.0),
+        :sigma => Distributions.truncated(
             Distributions.Normal(0.0, 1.0); lower = 0.0
         )
     )
@@ -422,7 +422,7 @@ function _pool_hyper_rows!(sink, p::Pool)
     inner = free_leaf(tmpl)
     pnames = leaf_param_names(tmpl)
     vals = params(inner)
-    for (pname, v, sup) in zip(pnames, vals, param_supports(inner))
+    for (pname, v, sup) in zip(pnames, vals, _param_ranges(inner))
         # A leaf's parameter names are `Symbol`s by contract, but the element
         # type of `leaf_param_names(tmpl)` is not inferable for a population
         # template whose type is not concrete here. The assertion states the

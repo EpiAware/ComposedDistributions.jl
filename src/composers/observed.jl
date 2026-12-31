@@ -486,19 +486,18 @@ function _draw_concrete(rng::AbstractRNG, d::AbstractComposedDistribution, memo)
     return node_rebuild(d, map(draw, node_children(d)))
 end
 function _draw_concrete(rng::AbstractRNG, c::Resolve, memo)
-    _check_share_resolved(c)
     delays = map(x -> _draw_concrete(rng, x, memo), c.delays)
     prior = c.share_prior
-    probs = prior === nothing ? c.share : Tuple(rand(rng, prior))
+    probs = prior === nothing ? c.share :
+        Tuple(rand(rng, prior_law(prior)))
     return Resolve(component_names(c), delays, probs, nothing)
 end
 function _draw_concrete(rng::AbstractRNG, u::Uncertain, memo)
-    _check_priors_chosen(u)
     return _uncertain_leaf(
         u.template, map(s -> _draw_parameter(rng, s, memo), u.specs)
     )
 end
-_draw_parameter(rng, prior, memo) = rand(rng, prior)
+_draw_parameter(rng, prior, memo) = rand(rng, prior_law(prior))
 function _draw_parameter(rng, p::Pool{group}, memo) where {group}
     population = get!(memo, group) do
         return _draw_concrete(rng, p.population, memo)

@@ -88,6 +88,10 @@ const _CompositeLeaf = Union{Convolved, _PairLeaf}
 # `logccdf_ad_safe` is called by the racing-hazard node and both it and
 # `ccdf_ad_safe` are extended for `Compete` (the methods are defined
 # fully-qualified in Compete.jl, so the module name is imported too).
+import InferenceAdapters: param_names, param_supports, rebuild_leaf,
+    uncertain, uncertain_specs
+using InferenceAdapters: InferenceAdapters, @uncertain, DefaultPrior,
+    Uncertain, is_prior, prior_law
 import EpiAwareADTools: map_params
 using EpiAwareADTools: EpiAwareADTools, ccdf_ad_safe, cdf_ad_safe,
     Constant, forward_differentiated, logccdf_ad_safe, logcdf_ad_safe,
@@ -144,7 +148,6 @@ export uncertain, has_uncertain, @uncertain
 # estimated without choosing a prior for it (prior choice is
 # DistributionsInference.jl's job, not this package's). Bare `uncertain(tree)`
 # applies it to every currently-fixed free parameter.
-export no_prior
 
 # `@events` draws the events of one person with no delays, and `@uncertain`
 # gives them their delays.
@@ -188,7 +191,6 @@ export elapsed_between
 # The `NoPrior`/`no_prior()` spec marker: first, before every composer type,
 # so `Resolve.jl`'s `share_prior` and every later file can dispatch on
 # it directly.
-include("composers/no_prior.jl")
 # The number type a record's score is kept in, shared by the one_of nodes, the
 # named outputs and `branching`.
 include("composers/score_type.jl")
@@ -226,7 +228,6 @@ include("composers/Shared.jl")
 include("composers/Uncertain.jl")
 # The `@uncertain` syntax front-end over the positional `uncertain` family
 # form: pure `Expr` rewriting, so it loads right after the constructor it emits.
-include("composers/uncertain_macro.jl")
 # Drawing a tree with `@events`, after `uncertain`, which fills it in.
 include("composers/events.jl")
 include("composers/events_macro.jl")
