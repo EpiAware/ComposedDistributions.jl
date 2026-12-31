@@ -71,7 +71,7 @@ draw(
 )
 ```
 
-![](ihgjnve.png){width=600px height=450px}
+![](gctftgj.png){width=600px height=450px}
 
 ## What a treatment changes
 
@@ -105,7 +105,7 @@ draw(
 )
 ```
 
-![](unnpsku.png){width=600px height=450px}
+![](qlrrumg.png){width=600px height=450px}
 
 Use `resolve` when you know the split, and `compete` when it should follow from the delays.
 
@@ -137,7 +137,7 @@ draw(
 )
 ```
 
-![](gsgryxt.png){width=600px height=450px}
+![](jkskzqy.png){width=600px height=450px}
 
 With more than two outcomes, give each its delay and pass a `Dirichlet` prior.
 
@@ -219,7 +219,7 @@ mean(outcome_time(race, :icu)), mean(outcome_time(race, :discharge))
 ```
 
 ```ansi
-(3.9257294429708227, 9.925729442970823)
+(3.9257294429708223, 9.925729442970823)
 ```
 
 ## At the end of a longer path

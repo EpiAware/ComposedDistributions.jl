@@ -92,7 +92,7 @@ draw(
 )
 ```
 
-![](pkqhulj.png){width=600px height=450px}
+![](rceyphd.png){width=600px height=450px}
 
 ## Score a data set
 
@@ -113,7 +113,7 @@ draw(
 )
 ```
 
-![](zhviiyh.png){width=600px height=450px}
+![](dinlovr.png){width=600px height=450px}
 
 To fit a tree, use [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/).
 
