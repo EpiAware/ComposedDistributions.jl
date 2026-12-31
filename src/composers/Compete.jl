@@ -968,8 +968,10 @@ function quantile(d::_HazardCauseDelay, p::Real)
     return quantile(d.node, _mass_level(d.node, q))
 end
 
-Base.minimum(d::_HazardCauseDelay) = minimum(d.node.delays[d.cause])
-Base.maximum(d::_HazardCauseDelay) = maximum(d.node.delays[d.cause])
+# The cause is picked by number, so its ends would be a whole number for a
+# count and a decimal for a delay; they are always decimals.
+Base.minimum(d::_HazardCauseDelay) = float(minimum(d.node.delays[d.cause]))
+Base.maximum(d::_HazardCauseDelay) = float(maximum(d.node.delays[d.cause]))
 function insupport(d::_HazardCauseDelay, x::Real)
     return insupport(d.node.delays[d.cause], x)
 end

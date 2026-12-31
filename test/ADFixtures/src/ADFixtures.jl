@@ -909,6 +909,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.5], (Constant(day_trees),)
     )
+    # The same with the birth a delay that races a count: the count is still
+    # waiting until the day after its value. Followed to day 6: past day 6 the
+    # chance of a birth by then is off by about 6e-5 (#665).
+    raced_births(θ) = branching(
+        Poisson(θ[1]),
+        compete(:birth => Gamma(θ[2], θ[3]), :clear => Poisson(θ[4]))
+    )
+    raced_at = [1.5, 2.0, 1.0, 3.0]
+    raced_trees = [
+        rand(
+            Xoshiro(s), raced_births(raced_at); max_time = 6.0,
+            observed = :births
+        )
+            for s in 1:12
+    ]
+    _push!(
+        "Branching births that race a count, every number fitted, logpdf",
+        (θ, trees) -> sum(t -> logpdf(raced_births(θ), t), trees), raced_at,
+        (Constant(raced_trees),)
+    )
+    _push!(
+        "Branching births that race a count, some fixed, logpdf",
+        (θ, trees) -> sum(
+            t -> logpdf(raced_births([1.5, θ[1], 1.0, θ[2]]), t), trees
+        ),
+        [2.0, 3.0], (Constant(raced_trees),)
+    )
 
     # An outbreak cut off at day 40, in which a course ends after the cut-off,
     # so it is not seen. Mooncake once could not score such a tree.
