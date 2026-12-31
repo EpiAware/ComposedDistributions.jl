@@ -31,7 +31,7 @@ using ComposedDistributions: ComposedDistributions, AbstractOneOf, Branching,
 using ComposableRecurrences: ComposableRecurrences, Convolution, Depletion,
     Pairwise, PerStratum, Recurrence,
     delay_lags
-using Distributions: ContinuousUnivariateDistribution, mean,
+using Distributions: ContinuousUnivariateDistribution, cdf, mean,
     DiscreteUnivariateDistribution
 
 # --- guards ------------------------------------------------------------------
@@ -471,14 +471,39 @@ function _checked_walk(d, at, rule)
 end
 
 # The whole mass of each event comes from a second walk, whose kernels are
-# single numbers: each delay's mass on lags of its own, holding all but a tenth
-# of `cutoff`. It decides only whether to throw, so it carries no derivative.
+# single numbers: each delay's whole mass. It decides only whether to throw, so
+# it carries no derivative.
 struct _MassRule{R}
     own::R
 end
 function _after(at::_Reached, l, rule::_MassRule)
-    mass = _plain_sum(_link_vector(l, rule.own))
+    mass = _whole_mass(l, rule.own)
     return _Reached((), something(at.kernel, 1.0) * mass)
+end
+# A delay's whole mass, from its distribution function at infinity when its
+# masses are that function censored. Its masses on lags of its own would sum to
+# the same, less at most a tenth of `cutoff`, but a wide delay has too many:
+# LogNormal(5, 4) has 428,613,417. A point, or a leaf with masses of its own,
+# sums its masses on its own lags, as its masses need not add up to its
+# distribution function. The function is read on the law with plain parameters,
+# as it may have no method for an AD number, and the value is only compared, so
+# a gradient never sees it.
+function _whole_mass(l, own)
+    plain = ComposedDistributions._point_mass(l) === nothing &&
+        !_has_own_masses(l)
+    plain || return _plain_sum(_link_vector(l, own))
+    law = EpiAwareADTools.primal_distribution(l)
+    return Float64(ComposedDistributions._break_value(cdf(law, Inf)))
+end
+_whole_mass(l::Shared, own) = _whole_mass(l.dist, own)
+# A cause of a race reaches the share of races it wins, its distribution
+# function at infinity. That share is an integral of each cause's density, so a
+# race with a cause that has none sums the masses as before.
+function _whole_mass(l::_HazardCauseDelay, own)
+    any(ComposedDistributions._has_no_density, l.node.delays) &&
+        return _plain_sum(_link_vector(l, own))
+    law = EpiAwareADTools.primal_distribution(l)
+    return Float64(ComposedDistributions._break_value(cdf(law, Inf)))
 end
 
 _check_left_out(d, at, events, ::_LagRule{Nothing}) = nothing
