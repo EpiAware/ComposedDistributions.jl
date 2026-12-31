@@ -496,12 +496,9 @@ function _whole_mass(l, own)
     return Float64(ComposedDistributions._break_value(cdf(law, Inf)))
 end
 _whole_mass(l::Shared, own) = _whole_mass(l.dist, own)
-# A cause of a race reaches the share of races it wins, its distribution
-# function at infinity. That share is an integral of each cause's density, so a
-# race with a cause that has none sums the masses as before.
+# A cause of a race has masses of its own, which do add up to its distribution
+# function: at infinity, the share of races it wins.
 function _whole_mass(l::_HazardCauseDelay, own)
-    any(ComposedDistributions._has_no_density, l.node.delays) &&
-        return _plain_sum(_link_vector(l, own))
     law = EpiAwareADTools.primal_distribution(l)
     return Float64(ComposedDistributions._break_value(cdf(law, Inf)))
 end
