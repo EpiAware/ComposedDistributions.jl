@@ -31,6 +31,8 @@ To run some items, filter them by file or name.
 julia --project=test -e 'using TestItemRunner; @run_package_tests filter = ti -> occursin("my_feature", ti.filename)'
 ```
 
+Only the test items in files whose name contains `my_feature` run.
+
 ## Format and pre-commit
 
 Code is formatted with [Runic](https://github.com/fredrikekre/Runic.jl), from its own environment in `test/formatter`.

@@ -1,86 +1,63 @@
 # # [Delay chains, additive moments, and collapsing](@id linear-chain)
 #
-# ## Introduction
-#
-# A multi-step delay is a chain: each step adds an independent delay onto the
-# previous event.
-# [`Sequential`](@ref) composes the steps, and the chain is one distribution over
-# the whole origin-to-final gap.
-# When every step is an `Exponential` with the same rate, the total is an Erlang
-# (a `Gamma` with integer shape), the linear chain trick.
-#
-# This tutorial builds a chain, reads its structure and moments, and collapses it
-# to its total.
-# It builds on [Composing distributions](@ref composing-distributions).
+# A patient's path is often several steps in a row, each starting where the last one ended.
+# [`sequential`](@ref) joins the steps, and [`observed_distribution`](@ref) gives the total.
 
 using ComposedDistributions
+using ComposedDistributions: event
 using Distributions
+using AlgebraOfGraphics, CairoMakie
 
-# ## A chain of exponential steps
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+# ## A chain of steps
+
+chain = sequential(
+    :infection_onset => LogNormal(1.5, 0.4),
+    :onset_admit => Gamma(2.0, 1.5),
+    :admit_death => Gamma(3.0, 2.0)
+)
+
+# ## The total
 #
-# We build a four-step chain, each step an `Exponential` with mean `theta`.
-# `sequential` names the steps; a bare `Vector` passed to `compose` is the same
-# chain with default step names.
-
-theta = 1.5
-
-steps = [Symbol("step_", i) => Exponential(theta) for i in 1:4]
-
-chain = sequential(steps...)
-
-# The flat event layout is the origin plus one event per step.
-
-event_names(chain)
-
-# ## Additive moments
-#
-# The overall moments of a chain sum over the steps, so a four-step exponential
-# chain has mean `4 * theta` and variance `4 * theta^2`.
-
-mean(chain), var(chain)
-
-# ## Collapsing to the total
-#
-# [`observed_distribution`](@ref) collapses the chain to the single distribution
-# of its origin-to-final gap, integrating the intermediate events out.
-# For the exponential chain this total is an Erlang, so its moments match
-# `Gamma(4, theta)`.
+# The total is one distribution, with the events in between left out.
+# Each step moves it to the right and widens it.
 
 total = observed_distribution(chain)
 
-(chain_mean = mean(total), gamma_mean = mean(Gamma(4, theta)))
+ts = collect(0.0:0.1:35.0)
+labels = ["infection to onset", "infection to admission", "infection to death"]
+stages = [
+    event(chain, :infection_onset),
+    observed_distribution(
+        sequential(event(chain, :infection_onset), event(chain, :onset_admit))
+    ),
+    total,
+]
+densities = (
+    t = repeat(ts, 3),
+    density = reduce(vcat, [pdf.(stage, ts) for stage in stages]),
+    stage = repeat(labels; inner = length(ts)),
+)
+draw(
+    data(densities) *
+        mapping(
+        :t => "Time since infection (days)", :density => "Density",
+        color = :stage => presorted => ""
+    ) *
+        visual(Lines, linewidth = 2)
+)
 
-# The variance matches too.
+# The mean of the total is the sum of the means of the steps, and the same is true of the variance.
 
-(chain_var = var(total), gamma_var = var(Gamma(4, theta)))
+mean(chain), var(chain)
 
-# A chain of `k` exponential steps of mean `theta` is a `Gamma(k, theta)` delay,
-# the linear chain trick.
-
-# ## Reusing the chain
+# ## The chain inside a larger model
 #
-# A chain is a composer, so it drops into a larger tree as a branch and the same
-# steps can be reused across models.
+# A chain is a delay like any other, so it can be one branch of a larger tree.
 
-tree = compose((incubation = chain, reporting = Exponential(2.0)))
+compose((to_death = chain, infection_report = Gamma(2.0, 3.0)))
 
-event_names(tree)
-
-# ## Summary
-#
-# - A [`Sequential`](@ref) chain composes per-step delays into one distribution
-#   over the whole gap.
-# - The overall `mean` and `var` are additive over the steps.
-# - [`observed_distribution`](@ref) collapses the chain to its convolved total.
-# - A chain of `k` equal exponential steps is a `Gamma(k, theta)`, the linear
-#   chain trick, and the chain nests inside a larger tree.
-#
 # ## Where next
 #
-# - [Competing outcomes](@ref competing-outcomes) shows the disjunctive one_of
-#   nodes.
-# - [Composing distributions](@ref composing-distributions) is the full
-#   walkthrough of every verb.
-# - [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/dev/)
-#   represents a chain like this as an explicit compartmental system for the
-#   CTMC-style algebra.
+# - [Competing outcomes](@ref competing-outcomes) ends a chain in one of several outcomes.
+# - [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/stable/) turns a chain into compartments for an ODE model.

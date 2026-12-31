@@ -20,6 +20,8 @@ updates:
         patterns:
           - "*"
     open-pull-requests-limit: 10
+    reviewers:
+      - "seabbs"
     commit-message:
       prefix: "ci"
       include: "scope"
@@ -43,6 +45,8 @@ updates:
         patterns:
           - "*"
     open-pull-requests-limit: 10
+    reviewers:
+      - "seabbs"
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -100,6 +104,8 @@ updates:
         patterns:
           - "*"
     open-pull-requests-limit: 10
+    reviewers:
+      - "seabbs"
     commit-message:
       prefix: "chore"
       include: "scope"
