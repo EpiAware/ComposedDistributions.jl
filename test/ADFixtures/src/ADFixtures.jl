@@ -914,8 +914,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5], (Constant(day_trees),)
     )
     # The same with the birth a delay that races a count: the count is still
-    # waiting until the day after its value. Followed to day 6: past day 6 the
-    # chance of a birth by then is off by about 6e-5 (#665).
+    # waiting until the day after its value.
     raced_births(θ) = branching(
         Poisson(θ[1]),
         compete(:birth => Gamma(θ[2], θ[3]), :clear => Poisson(θ[4]))
@@ -923,7 +922,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     raced_at = [1.5, 2.0, 1.0, 3.0]
     raced_trees = [
         rand(
-            Xoshiro(s), raced_births(raced_at); max_time = 6.0,
+            Xoshiro(s), raced_births(raced_at); max_time = 10.0,
             observed = :births
         )
             for s in 1:12
@@ -2104,6 +2103,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), (infect = 0.0, onset = missing, death = 52.0, recover = missing)
         ),
         [50.0, 2.0], ()
+    )
+    # The same with a count in the race, whose survival steps down each day, and
+    # the mean and variance of that race.
+    counted_race(θ) = compete(
+        :death => Exponential(θ[1]), :recover => Poisson(θ[2])
+    )
+    _push!(
+        "Hidden event before a race with a count, and its moments",
+        θ -> logpdf(
+            sequential(
+                :infect_onset => Gamma(θ[1], θ[2]),
+                :onset_end => counted_race(θ[3:4])
+            ), (infect = 0.0, onset = missing, death = 6.7, recover = missing)
+        ) + mean(counted_race(θ[3:4])) + var(counted_race(θ[3:4])),
+        [2.0, 1.0, 5.0, 4.0], ()
     )
     # Events so far out that their densities multiply to nothing, and that the
     # cdf at both ends of a day rounds to one.

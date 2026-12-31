@@ -108,7 +108,7 @@ _longest(d::_OutcomeLaw) = _longest(d.dist)
 _inner_edges(d) = _live_breaks(d)
 _inner_edges(d::_OutcomeLaw) = _inner_edges(d.dist)
 _inner_edges(d::_HazardCauseDelay) = _inner_edges(d.node)
-_inner_edges(c::AbstractOneOf) = _density_edges(c)
+_inner_edges(c::AbstractOneOf) = (_density_edges(c)..., _count_days(c)...)
 
 # Whether a delay's density is infinite where it starts, as for a `Gamma` with a
 # shape below one. Read from plain parameters, because the derivative there

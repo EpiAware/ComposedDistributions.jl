@@ -743,7 +743,33 @@ function density_breaks(c::AbstractOneOf)
         _is_no_event(d) && return Float64[]
         return collect(promote(minimum(d), maximum(d), density_breaks(d)...))
     end
-    return filter(x -> lo < _break_value(x) < hi, reduce(vcat, points))
+    days = _count_days(c)
+    return filter(
+        x -> lo < _break_value(x) < hi, reduce(vcat, (points..., days...))
+    )
+end
+
+# The days in `[lo, hi]` on which a count in the race can win, as a tuple of one
+# vector, or an empty one for a race with no count. The race's survival, and so
+# the density of its other causes, steps down on each. The last is when the race
+# is all but over, at the far quantile of the count or, if it is sooner, of a
+# cause that is certain to happen. They are places to cut an integral, chosen
+# from the parameters, and carry no derivative.
+_count_days(::AbstractOneOf, lo = 0.0, hi = Inf) = ()
+_count_days(c::Compete, lo = 0.0, hi = Inf) =
+    _days_of(_counts_in(c.delays), c, lo, hi)
+_counts_in(::Tuple{}) = ()
+function _counts_in(delays::Tuple)
+    later = _counts_in(Base.tail(delays))
+    return _has_no_density(first(delays)) ? (first(delays), later...) : later
+end
+_days_of(::Tuple{}, c, lo, hi) = ()
+@noinline function _days_of(counts::Tuple, c, lo, hi)
+    over = minimum(_plain_law(c).delays) do d
+        certain = _has_no_density(d) || occurrence_probability(d) >= 1
+        return certain ? _component_quad_window(d) : Inf
+    end
+    return _survival_jumps(counts, lo, min(hi, over))
 end
 
 # Where a cause's density can jump, with derivatives: the ends of its support,
@@ -801,8 +827,12 @@ function _hazard_panel_breaks(c::Compete, lo::Float64, hi::Float64)
     breaks = Float64[]
     # From the plain copy, for the same grid on every backend (see
     # `_hazard_bounds`).
-    for d in _plain_law(c).delays
+    plain = _plain_law(c)
+    for d in plain.delays
         append!(breaks, _cause_panel_breaks(d, lo, hi))
+    end
+    for days in _count_days(plain, lo, hi)
+        append!(breaks, filter(x -> lo < x < hi, days))
     end
     sort!(unique!(breaks))
     return breaks

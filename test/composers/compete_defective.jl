@@ -290,6 +290,61 @@ end
         sum(wins, 0:200)
 end
 
+@testitem "Compete: a delay that races a count" begin
+    using ComposedDistributions, Distributions, ModifiedDistributions, QuadGK
+
+    # The delay wins by `t` when it is over by then and by the count's day.
+    by_hand(wait, count, t) =
+        sum(c -> pdf(count, c) * cdf(wait, min(t, c)), 0:200)
+    for (wait, count) in (
+                (Gamma(2.0, 1.5), Poisson(3.0)),
+                (LogNormal(0.0, 1.0), Poisson(1.0)),
+                (LogNormal(3.0, 1.0), Poisson(2.0)),
+                (LogNormal(3.0, 1.0), Poisson(30.0)),
+                (Exponential(5.0), Geometric(0.5)),
+            ), t in (0.5, 1.0, 2.5, 6.0, 7.0, 20.0, Inf)
+        won = ComposedDistributions._HazardCauseDelay(
+            compete(:wait => wait, :tally => count), 1
+        )
+        @test cdf(won, t) ≈ by_hand(wait, count, t)
+    end
+
+    # The time of the race, whose survival steps down on each day.
+    wait, count = Exponential(5.0), Geometric(0.5)
+    race = compete(:wait => wait, :tally => count)
+    over_days(f) = sum(
+        c -> quadgk(u -> f(u) * ccdf(wait, u) * ccdf(count, c), c, c + 1)[1],
+        0:60
+    )
+    @test mean(race) ≈ over_days(one)
+    @test var(race) ≈ over_days(u -> 2u) - over_days(one)^2
+
+    # Two delays, one of which never happens for some, and a count.
+    delay, other = Gamma(2.0, 1.5), LogNormal(1.0, 0.5)
+    three = compete(
+        :wait => thin(delay, 0.6), :other => other, :tally => Poisson(3.0)
+    )
+    first_of(u) = 0.6 * pdf(delay, u) * ccdf(other, u)
+    @test cdf(ComposedDistributions._HazardCauseDelay(three, 1), Inf) ≈ sum(
+        c -> ccdf(Poisson(3.0), c) * quadgk(first_of, c, c + 1)[1], 0:60
+    )
+
+    # The step after an event that was not seen.
+    onset = Gamma(2.0, 1.0)
+    tree = sequential(:onset => onset, :out => race)
+    for seen in (2.3, 6.7)
+        ends = [0.0; filter(<(seen), 1.0:7.0); seen]
+        wins(u) = pdf(onset, seen - u) * pdf(wait, u) * ccdf(count, floor(u))
+        by_hand = sum(
+            quadgk(wins, a, b)[1] for (a, b) in zip(ends, ends[2:end])
+        )
+        record = (
+            origin = 0.0, onset = missing, wait = seen, tally = missing,
+        )
+        @test logpdf(tree, record) ≈ log(by_hand)
+    end
+end
+
 @testitem "Compete: density_breaks splits quadrature at cause discontinuities" begin
     using ComposedDistributions, ConvolvedDistributions, Distributions
     using QuadGK, Test

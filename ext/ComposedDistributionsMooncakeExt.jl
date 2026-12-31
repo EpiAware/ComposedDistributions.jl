@@ -56,7 +56,7 @@ using ComposedDistributions: _split_edge, _flat_event_names, _value_names,
     AbstractOneOf, _follow_groups, _score_groups,
     _throw_unflatten_dimmismatch,
     _throw_as_named_dimmismatch,
-    _throw_logpdf_dimmismatch, _count_cutoff, _points_end,
+    _throw_logpdf_dimmismatch, _count_cutoff, _points_end, _days_of,
     _is_resolved, _run_plan, _plan_gradient, _DatePlan
 using Distributions: DiscreteUnivariateDistribution
 using EpiAwareADTools: Constant, forward_differentiated
@@ -78,6 +78,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_starts), Compete,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_has_edge), Any, Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_days_of), Tuple, Compete, Any, Any,
+}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_hazard_panel_breaks), Compete, Float64, Float64,
 }
