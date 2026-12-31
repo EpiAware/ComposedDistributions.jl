@@ -280,6 +280,14 @@ end
     end
     @test cdf(tally, Inf) ≈ by_hand(60.0)
     @test exp(logpdf(tally, 2.0)) ≈ pdf(count, 2) * ccdf(wait, 2.0)
+
+    # The sum stops at the count's own far end, not the race's: here a long
+    # tail puts the race's end past 1e18 days.
+    others = (Gamma(20.0, 15.0), LogNormal(15.0, 4.0), Weibull(20.0, 60.0))
+    wide = compete(:tally => Poisson(30.0), map(Pair, (:b, :c, :d), others)...)
+    wins(c) = pdf(Poisson(30.0), c) * prod(o -> ccdf(o, c), others)
+    @test cdf(ComposedDistributions._HazardCauseDelay(wide, 1), Inf) ≈
+        sum(wins, 0:200)
 end
 
 @testitem "Compete: density_breaks splits quadrature at cause discontinuities" begin

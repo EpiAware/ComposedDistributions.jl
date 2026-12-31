@@ -996,9 +996,15 @@ function _cause_cdf(d::_HazardCauseDelay, t::Real)
     end
     lo, hi = _hazard_window(d.node)
     # A cause on whole days has no density to integrate: its masses, which
-    # `_mass_in` sums for a window, are summed up to and including `t`.
-    _has_no_density(d.node.delays[d.cause]) &&
-        return _sum_points(one, d, minimum(d), min(_just_after(t), hi))
+    # `_mass_in` sums for a window, are summed up to and including `t`. They
+    # stop at the count's own far quantile, past which it holds no more than
+    # 1e-12 of its mass, as the race's window can reach far beyond it.
+    count = d.node.delays[d.cause]
+    if _has_no_density(count)
+        far = _just_after(_component_quad_window(count))
+        stop = min(_just_after(t), hi, far)
+        return _sum_points(one, d, minimum(d), stop)
+    end
     t <= lo && return zero(float(t))
     return _hazard_panelled_integrate(
         u -> exp(_hazard_cause_logpdf(d.node, d.cause, u)),
