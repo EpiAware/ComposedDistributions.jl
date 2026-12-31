@@ -106,7 +106,7 @@ plt = data(paths) *
 draw(plt)
 ```
 
-![](gbrpmqo.png){width=600px height=450px}
+![](imvwjbd.png){width=600px height=450px}
 
 ## An outbreak
 
@@ -269,7 +269,7 @@ plt = data(infections) *
 draw(plt; axis = (ylabel = "Infections",))
 ```
 
-![](yltbldo.png){width=600px height=450px}
+![](osqnsbu.png){width=600px height=450px}
 
 ## Expected infections
 
@@ -302,7 +302,7 @@ draw(
 )
 ```
 
-![](vuvbeom.png){width=600px height=450px}
+![](icoytvk.png){width=600px height=450px}
 
 ## Groups
 
@@ -488,7 +488,7 @@ draw(
 )
 ```
 
-![](hkchoqr.png){width=600px height=450px}
+![](ikqtmjw.png){width=600px height=450px}
 
 ## Forecasting from what is seen
 

@@ -181,7 +181,7 @@ rebuilt = ComposedDistributions.rewrap_leaf(tr, Normal(1.0, 2.0))
 ```
 
 ```ansi
-(inner = Normal(0.0, 1.0), rebuilt = truncated(Normal(1.0, 2.0), 0.0, nothing), mean = 0.7978845608027302)
+(inner = Normal(0.0, 1.0), rebuilt = truncated(Normal(1.0, 2.0), 0.0, nothing), mean = 0.7978845608027303)
 ```
 
 The inner delay is untruncated, the rebuilt leaf keeps the truncation, and the mean is the truncated one.

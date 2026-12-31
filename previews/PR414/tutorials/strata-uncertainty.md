@@ -75,7 +75,7 @@ draw(
 )
 ```
 
-![](dasypiz.png){width=600px height=450px}
+![](wrgegcu.png){width=600px height=450px}
 
 ## A parameter you do not know
 
@@ -98,7 +98,7 @@ draw(
 )
 ```
 
-![](elzmcue.png){width=600px height=450px}
+![](azqlesg.png){width=600px height=450px}
 
 In a fit that distribution is the prior. A tree with an uncertain leaf cannot be scored until the parameter has a value, which [`update`](/lib/public#ComposedDistributions.update) gives it.
 
@@ -185,7 +185,7 @@ draw(
 )
 ```
 
-![](sttbdee.png){width=600px height=450px}
+![](bxfdmro.png){width=600px height=450px}
 
 `pool(:district, population)` takes a population distribution of your own.
 

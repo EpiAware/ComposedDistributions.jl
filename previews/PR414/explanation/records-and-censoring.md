@@ -53,7 +53,7 @@ logpdf(tree, (onset = 0.0, admit = missing, test = 3.2, death = 9.1))
 ```
 
 ```ansi
--4.685730494368834
+-4.685730494368833
 ```
 
 ## Many records
