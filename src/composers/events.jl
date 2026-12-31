@@ -282,15 +282,18 @@ end
 function _fill(o::_OneOfSpec, fills::NamedTuple)
     names = map(_spec_name, o.branches)
     vals = map(b -> _branch_fill(b, fills), o.branches)
-    outcomes = map(=>, names, vals)
     proby = map(_is_prob_fill, vals)
     if all(proby) || (all(Base.front(proby)) && !last(proby))
         # Every branch a `(dist, prob)` tuple, or every branch but the last (the
         # last taking the residual): a fixed-probability Resolve.
-        return resolve(outcomes...)
+        given = map(v -> _is_prob_fill(v) ? last(v) : nothing, vals)
+        delays = map(v -> _is_prob_fill(v) ? first(v) : v, vals)
+        return resolve(
+            map(=>, names, delays)...; share = NamedTuple{names}(given)
+        )
     elseif !any(proby)
         # Every branch a bare distribution: a racing-hazard Compete.
-        return compete(outcomes...)
+        return compete(map(=>, names, vals)...)
     end
     throw(
         ArgumentError(

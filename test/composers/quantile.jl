@@ -13,8 +13,8 @@
     # Distributions present: the inversion must not reach for a solver.
     script = """
     using ComposedDistributions, Distributions
-    r = resolve(:death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7))
+    r = resolve(:death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7))
     c = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     s = sequential(:onset => Gamma(2.0, 1.0), :death => LogNormal(0.5, 0.4))
     for d in (r, c, s)
@@ -49,8 +49,8 @@ end
     end
 
     r = resolve(
-        :death => (Gamma(1.5, 1.0), 0.3),
-        :disch => (Gamma(2.0, 1.5), 0.7)
+        :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.3, disch = 0.7)
     )
     for p in (0.001, 0.1, 0.25, 0.5, 0.75, 0.9, 0.999)
         q = quantile(r, p)
@@ -105,8 +105,8 @@ end
     # starting point. The bracketed inversion never asks for a mean: it grows
     # a finite bracket from the support by doubling.
     r = resolve(
-        :death => (Cauchy(0.0, 1.0), 0.5),
-        :disch => (Gamma(2.0, 1.5), 0.5)
+        :death => Cauchy(0.0, 1.0), :disch => Gamma(2.0, 1.5);
+        share = (death = 0.5, disch = 0.5)
     )
     c = compete(:death => Cauchy(0.0, 1.0), :recover => Gamma(2.0, 1.5))
     heavy = compete(:heavy => Pareto(0.5, 1.0), :b => Gamma(3.0, 2.0))
@@ -130,7 +130,10 @@ end
 
     # A bounded support needs no bracket growth at all: both ends come
     # straight from the node.
-    b = resolve(:a => (Uniform(0.0, 1.0), 0.5), :b => (Uniform(0.5, 2.0), 0.5))
+    b = resolve(
+        :a => Uniform(0.0, 1.0), :b => Uniform(0.5, 2.0);
+        share = (a = 0.5, b = 0.5)
+    )
     @test minimum(b) == 0.0
     @test maximum(b) == 2.0
     for p in (0.1, 0.5, 0.9)
@@ -192,7 +195,9 @@ end
     race(a) = compete(:x => Gamma(a, 1.5), :y => LogNormal(1.0, 0.5))
     laws = (
         race, a -> outcome_time(race(a), :x),
-        a -> resolve(:x => (Gamma(a, 1.5), 0.3), :y => (Gamma(3.0), 0.7)),
+        a -> resolve(
+            :x => Gamma(a, 1.5), :y => Gamma(3.0); share = (x = 0.3, y = 0.7)
+        ),
         a -> sequential(:x => Gamma(a, 1.5), :y => race(a)),
     )
     for law in laws
@@ -261,13 +266,15 @@ end
 
     rest = Exponential(5.0)
     capped = censored(Gamma(2.0, 1.3); lower = 1.0, upper = 4.0)
-    dies = resolve(:d => (Dirac(2.0), 0.5), :r => (rest, 0.5))
+    dies = resolve(:d => Dirac(2.0), :r => rest; share = (d = 0.5, r = 0.5))
     laws = (
         dies, compete(:d => Dirac(3.0), :r => rest),
         compete(:d => capped, :r => rest),
-        resolve(:d => (capped, 0.6), :r => (rest, 0.4)),
-        resolve(:d => (Poisson(3.0), 0.4), :r => (Poisson(6.0), 0.6)),
-        resolve(:d => (Poisson(3.0), 0.4), :r => (rest, 0.6)),
+        resolve(:d => capped, :r => rest; share = (d = 0.6, r = 0.4)),
+        resolve(
+            :d => Poisson(3.0), :r => Poisson(6.0); share = (d = 0.4, r = 0.6)
+        ),
+        resolve(:d => Poisson(3.0), :r => rest; share = (d = 0.4, r = 0.6)),
         outcome_time(compete(:d => capped, :r => rest), :d),
         sequential(:a => capped, :b => rest),
     )
@@ -296,7 +303,9 @@ end
 
     # The quantile there moves only with the point mass.
     at(θ) = quantile(
-        resolve(:d => (Dirac(θ[1]), θ[2]), :r => (rest, 1 - θ[2])), θ[3]
+        resolve(
+            :d => Dirac(θ[1]), :r => rest; share = (d = θ[2], r = 1 - θ[2])
+        ), θ[3]
     )
     @test ForwardDiff.gradient(at, [2.0, 0.5, 0.45]) == [1.0, 0.0, 0.0]
     top(θ) = quantile(

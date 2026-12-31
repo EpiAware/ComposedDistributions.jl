@@ -30,7 +30,7 @@ end
         @test std(a .- b) ≈ sqrt(2) * 0.5 rtol = 0.03
     end
     # A tie inside an outcome, a sum and the node by itself.
-    split = resolve(:x => (tied, 0.4), :y => tied)
+    split = resolve(:x => tied, :y => tied; share = (; x = 0.4))
     tree = compose((a = tied, out = split))
     x = rand(Xoshiro(1), tree, many)
     out = [coalesce(o.x, o.y) for o in x.out]
@@ -89,7 +89,10 @@ end
         return length(n) > 20 ? var(n) / mean(n) : 1.0
     end
     @test mean(means) ≈ 1 atol = 0.1
-    share = resolve(:birth => (Exponential(1.0), Beta(1, 1)), :no => no_event())
+    share = resolve(
+        :birth => Exponential(1.0), :no => no_event();
+        share = (; birth = Beta(1, 1))
+    )
     lasts = branching(Dirac(400), share)
     born = [
         count(
@@ -148,22 +151,25 @@ end
     open = uncertain(Gamma(2.0, 1.0); alpha = no_prior())
     for d in (
             compose((a = open, b = Gamma(1.0))),
-            resolve(:a => (open, 0.5), :b => open),
+            resolve(:a => open, :b => open; share = (; a = 0.5)),
             branching(Dirac(2), open),
         )
         @test_throws "no prior chosen yet" rand(d)
     end
     share = ComposedDistributions.update(
-        resolve(:a => (Gamma(1.0), 0.5), :b => Gamma(1.0)),
-        (; branch_probs = no_prior())
+        resolve(:a => Gamma(1.0), :b => Gamma(1.0); share = (; a = 0.5)),
+        (; share = no_prior())
     )
-    @test_throws "branch_probs is marked no_prior()" rand(share)
+    @test_throws "share is marked no_prior()" rand(share)
 end
 
 @testitem "a split with a prior for its shares shows it" begin
     using ComposedDistributions, Distributions
     text(d) = sprint(show, MIME("text/plain"), d)
-    two = resolve(:death => (Gamma(1.0), Beta(3, 7)), :home => Gamma(2.0))
+    two = resolve(
+        :death => Gamma(1.0), :home => Gamma(2.0);
+        share = (; death = Beta(3, 7))
+    )
     @test occursin("p ~ Beta(3.0, 7.0)", text(two))
     @test occursin("death (p)", text(two))
     @test occursin("home (1 - p)", text(two))
@@ -171,16 +177,16 @@ end
     @test sprint(show, two) == "Resolve(death | home; p ~ Beta(3.0, 7.0))"
     three = resolve(
         :a => Gamma(1.0), :b => Gamma(1.0), :c => Gamma(1.0);
-        branch_probs = Dirichlet([2, 6, 2])
+        share = Dirichlet([2, 6, 2])
     )
     @test occursin("p ~ Dirichlet([2", text(three))
     @test occursin("b (p[2])", text(three))
     free = ComposedDistributions.update(
-        resolve(:a => (Gamma(1.0), 0.5), :b => Gamma(1.0)),
-        (; branch_probs = no_prior())
+        resolve(:a => Gamma(1.0), :b => Gamma(1.0); share = (; a = 0.5)),
+        (; share = no_prior())
     )
     @test occursin("p ~ no_prior()", text(free))
-    fixed = resolve(:a => (Gamma(1.0), 0.25), :b => Gamma(1.0))
+    fixed = resolve(:a => Gamma(1.0), :b => Gamma(1.0); share = (; a = 0.25))
     @test occursin("a (p = 0.25)", text(fixed))
 end
 
@@ -205,8 +211,10 @@ end
     # Nothing to draw, and what cannot be.
     known = sequential(:a => Gamma(2.0, 1.0))
     @test draw_priors(known) === known
-    chances = resolve(:x => (Gamma(), Beta(3, 7)), :y => Gamma())
-    @test draw_priors(chances).branch_prob_prior === nothing
+    chances = resolve(
+        :x => Gamma(), :y => Gamma(); share = (; x = Beta(3, 7))
+    )
+    @test draw_priors(chances).share_prior === nothing
     @test_throws "no prior chosen yet" draw_priors(
         uncertain(Gamma(2.0, 1.0); alpha = no_prior())
     )

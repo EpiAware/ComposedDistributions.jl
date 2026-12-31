@@ -241,9 +241,10 @@ end
 
     inner = update(
         resolve(
-            :death => (Gamma(1.5, 1.0), 0.3), :disch => (Gamma(2.0, 1.5), 0.7)
+            :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+            share = (death = 0.3, disch = 0.7)
         ),
-        (branch_probs = Dirichlet(ones(2)),)
+        (share = Dirichlet(ones(2)),)
     )
     tree = compose(
         (
@@ -260,12 +261,12 @@ end
     x = [2.2, 0.4]
     nt = unflatten(tree, x)
     @test flatten(tree, nt) == x
-    @test nt.outcome.branch_probs == (stick_1 = 0.4,)
+    @test nt.outcome.share == (stick_1 = 0.4,)
 
     collapsed = reconstruct(tree, x)
     @test collapsed == update(tree, nt)
     r = event(collapsed, :outcome)
-    @test !(r.branch_prob_prior isa Dirichlet)   # collapsed to concrete probs
+    @test !(r.share_prior isa Dirichlet)   # collapsed to concrete probs
     p = collect(Distributions.probs(r))
     @test p[1] ≈ 0.4
     @test sum(p) ≈ 1.0
@@ -414,10 +415,10 @@ end
     # Resolve stick-breaking nested in a tree.
     let inner = update(
             resolve(
-                :death => (Gamma(1.5, 1.0), 0.3),
-                :disch => (Gamma(2.0, 1.5), 0.7)
+                :death => Gamma(1.5, 1.0), :disch => Gamma(2.0, 1.5);
+                share = (death = 0.3, disch = 0.7)
             ),
-            (branch_probs = Dirichlet(ones(2)),)
+            (share = Dirichlet(ones(2)),)
         )
         tree = compose(
             (
@@ -433,7 +434,7 @@ end
             outcome = (
                 death = (alpha = 1.5, theta = 1.0),
                 disch = (alpha = 2.0, theta = 1.5),
-                branch_probs = (stick_1 = 0.4,),
+                share = (stick_1 = 0.4,),
             ),
         )
         push!(cases, (tree, x, expected))

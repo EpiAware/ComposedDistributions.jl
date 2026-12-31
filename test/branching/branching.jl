@@ -326,7 +326,9 @@ end
     end
     # A contact that may never happen is one that had not by `obs_time`.
     chance = branching(
-        Poisson(2.0), resolve(:birth => (gt, 0.4), :none => no_event())
+        Poisson(2.0), resolve(
+            :birth => gt, :none => no_event(); share = (; birth = 0.4)
+        )
     )
     for seed in 1:20
         tree = rand(MersenneTwister(seed), chance; max_time = 10.0)
@@ -469,8 +471,10 @@ end
 
     onset, die, recover = LogNormal(1.5, 0.5), Gamma(3.0, 3.0), Gamma(3.0, 2.0)
     race = compete(:death => die, :recover => recover)
-    split = resolve(:death => (die, 0.2), :recover => (recover, 0.8))
-    rare = resolve(:death => (die, 0.2), :never => no_event())
+    split = resolve(
+        :death => die, :recover => recover; share = (death = 0.2, recover = 0.8)
+    )
+    rare = resolve(:death => die, :never => no_event(); share = (; death = 0.2))
     courses = (
         race, split, sequential(:onset => onset, :out => race),
         sequential(:onset => onset, :out => split),
@@ -548,7 +552,9 @@ end
             logccdf(gap, course.recovery)
         return logccdf(gap, h) + logccdf(other, h)
     end
-    split = resolve(:death => (gap, 0.3), :recovery => (other, 0.7))
+    split = resolve(
+        :death => gap, :recovery => other; share = (death = 0.3, recovery = 0.7)
+    )
     function by_split(course, h, parent, shift)
         seen(course.death) && return log(0.3) + logpdf(gap, course.death)
         seen(course.recovery) &&
@@ -583,7 +589,9 @@ end
         return c.outcome === :birth ? logpdf(gap, c.time) :
             logccdf(gap, c.time)
     end
-    parted = resolve(:birth => (gap, 0.6), :escape => (other, 0.4))
+    parted = resolve(
+        :birth => gap, :escape => other; share = (birth = 0.6, escape = 0.4)
+    )
     function by_parted(c, h)
         seen(c.outcome) || return log(0.6 * ccdf(gap, h) + 0.4 * ccdf(other, h))
         return c.outcome === :birth ? log(0.6) + logpdf(gap, c.time) :
@@ -786,7 +794,9 @@ end
     )
     child(name) = compete(:birth => G, :blocked => reads(name))
     course = sequential(
-        :onset => G, :end => resolve(:death => (G, 0.2), :recovery => G)
+        :onset => G, :end => resolve(
+            :death => G, :recovery => G; share = (; death = 0.2)
+        )
     )
     # A course's events, by the kind of course.
     for (law, name) in (

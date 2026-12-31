@@ -16,7 +16,10 @@ The record names which outcome occurred, so it feeds straight back into `logpdf`
 ```@example faq
 using ComposedDistributions, Distributions, Random
 
-node = resolve(:death => (Gamma(1.5, 1.0), 0.3), :recover => Gamma(2.0, 1.5))
+node = resolve(
+    :death => Gamma(1.5, 1.0), :recover => Gamma(2.0, 1.5);
+    share = (; death = 0.3)
+)
 rand(Xoshiro(1), node)
 ```
 
@@ -52,8 +55,8 @@ using LoweredDistributions: lower, Expectation
 tree = sequential(
     :onset_admit => Gamma(2.0, 1.5),
     :outcome => resolve(
-        :death => (LogNormal(1.0, 0.5), 0.2),
-        :discharge => (Gamma(3.0, 1.0), 0.8)
+        :death => LogNormal(1.0, 0.5), :discharge => Gamma(3.0, 1.0);
+        share = (death = 0.2, discharge = 0.8)
     )
 )
 ops = lower(tree, Expectation; max_delay = 40)

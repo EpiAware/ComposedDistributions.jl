@@ -101,8 +101,8 @@ end
             path = sequential(
                 :step_a => LogNormal(0.5, 0.4),
                 :split => resolve(
-                    :left => (Gamma(1.5, 1.0), 0.3),
-                    :right => Gamma(2.0, 1.5)
+                    :left => Gamma(1.5, 1.0), :right => Gamma(2.0, 1.5);
+                    share = (; left = 0.3)
                 )
             ),
             side = Gamma(1.5, 1.0),
@@ -239,7 +239,10 @@ end
 @testitem "one_of batches score as the sum of their records" begin
     using ComposedDistributions, Distributions, Random
 
-    res = resolve(:death => (Gamma(2.0, 3.0), 0.3), :recover => Gamma(3.0, 2.0))
+    res = resolve(
+        :death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0);
+        share = (; death = 0.3)
+    )
     cmp = compete(:death => Gamma(2.0, 3.0), :recover => Gamma(3.0, 2.0))
     rng = Xoshiro(3)
     drawn = [rand(rng, res) for _ in 1:20]
@@ -267,7 +270,8 @@ end
     tree = sequential(
         :onset_admit => LogNormal(1.2, 0.6),
         :admit_out => resolve(
-            :death => (LogNormal(1.8, 0.5), 0.3), :leave => LogNormal(2.2, 0.4)
+            :death => LogNormal(1.8, 0.5), :leave => LogNormal(2.2, 0.4);
+            share = (; death = 0.3)
         )
     )
     rows = [
@@ -289,7 +293,10 @@ end
     Record = NamedTuple{(:origin, :death, :recover), NTuple{3, seen}}
     delays = (death = Gamma(2.0, 3.0), recover = Gamma(3.0, 2.0))
     race = compete(:death => delays.death, :recover => delays.recover)
-    split = resolve(:death => (delays.death, 0.3), :recover => delays.recover)
+    split = resolve(
+        :death => delays.death, :recover => delays.recover;
+        share = (; death = 0.3)
+    )
     columns = (origin = seen[], death = seen[], recover = seen[])
     for node in (race, split)
         @test logpdf(node, Record[]) === 0.0

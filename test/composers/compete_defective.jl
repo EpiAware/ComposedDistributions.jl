@@ -422,7 +422,7 @@ end
     )
     @test median(at(1.0e-12)) ≈ 1.0e-12 * median(at(1.0)) rtol = 1.0e-8
     brief = thin(Gamma(2.0, 1.0e-12), 0.5)
-    short = resolve(:a => (brief, 0.4), :b => Gamma(2.0, 1.0))
+    short = resolve(:a => brief, :b => Gamma(2.0, 1.0); share = (; a = 0.4))
     @test mean(outcome_time(short, :a)) ≈ 2.0e-12 rtol = 1.0e-6
 end
 

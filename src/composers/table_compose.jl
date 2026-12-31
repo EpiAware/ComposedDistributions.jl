@@ -10,10 +10,10 @@
 #
 # Every composer node, every leaf and every leaf-wrapper layer emits one. The
 # four edges that are NOT tree positions -- a `shared` leaf's tag edge, a pool
-# group's hyperparameter edge, a `Resolve`'s `<edge>.branch_probs` block and a
+# group's hyperparameter edge, a `Resolve`'s `<edge>.share` block and a
 # non-centred pooled parameter's `<leaf>.<param>` latent -- emit only `:param`
 # rows. So the two synthetic edges that otherwise look exactly like children
-# (`<edge>.branch_probs` and `<leaf>.<param>`) fall out of the child search on
+# (`<edge>.share` and `<leaf>.<param>`) fall out of the child search on
 # their own, rather than being matched by name and hoped for. Getting that
 # wrong would build a WRONG TREE rather than throw, so it is worth having the
 # structure decide it rather than a rule.
@@ -281,7 +281,7 @@ function _build_from_table(ix::_TableIndex, edge::Symbol)
         children = Tuple(_build_from_table(ix, last(k)) for k in kids)
         # The node's own `:attribute` rows win over a node-level parameter
         # block of the same name: an uncertain `Resolve` records its exact
-        # probabilities as an attribute BECAUSE its `branch_probs` param rows
+        # probabilities as an attribute BECAUSE its `share` param rows
         # are stick coordinates, so the attribute is the better of the two.
         node_attrs = merge(_node_level_params(ix, edge), attrs[1])
         return from_table(layers[1], names, children, node_attrs)
@@ -318,7 +318,7 @@ function _layer_rows(ix::_TableIndex, edge::Symbol)
 end
 
 # A node's own parameter block, if the table records one at a child-shaped
-# edge that is not a tree position (a `Resolve`'s `<edge>.branch_probs`).
+# edge that is not a tree position (a `Resolve`'s `<edge>.share`).
 # Returned as `blockname = (paramname = value, ...)` to merge into the node's
 # attributes. Generic rather than `Resolve`-specific so a downstream node with
 # its own node-level parameters reads back the same way.

@@ -7,11 +7,11 @@ map_params(g::G, d::AbstractComposedDistribution) where {G} =
     node_rebuild(d, _map_each(g, node_children(d)))
 _map_each(g::G, laws::Tuple) where {G} = map(d -> map_params(g, d), laws)
 
-# A `Resolve`'s branch probabilities are parameters of the node itself.
+# A `Resolve`'s shares are parameters of the node itself.
 function map_params(g::G, c::Resolve) where {G}
     return Resolve(
-        component_names(c), _map_each(g, c.delays), map(g, c.branch_probs),
-        c.branch_prob_prior
+        component_names(c), _map_each(g, c.delays), map(g, c.share),
+        c.share_prior
     )
 end
 

@@ -160,9 +160,8 @@ end
     RecurrenceTrees,
 ] begin
     node = resolve(
-        :death => (Gamma(2.0, 1.0), 0.2),
-        :discharge => (LogNormal(1.0, 0.5), 0.5),
-        :none => (no_event(), 0.3)
+        :death => Gamma(2.0, 1.0), :discharge => LogNormal(1.0, 0.5),
+        :none => no_event(); share = (death = 0.2, discharge = 0.5, none = 0.3)
     )
     tree = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)
     ops = expectation(tree)
@@ -180,8 +179,8 @@ end
 
     # For leaf outcomes, the outcome sum equals censoring the marginal.
     leafnode = resolve(
-        :death => (Gamma(2.0, 1.0), 0.4),
-        :discharge => (LogNormal(1.0, 0.5), 0.6)
+        :death => Gamma(2.0, 1.0), :discharge => LogNormal(1.0, 0.5);
+        share = (death = 0.4, discharge = 0.6)
     )
     marginal = masses(as_mixture(leafnode), lags)
     @test masses(leafnode, lags) ≈ marginal
@@ -235,7 +234,9 @@ end
     lowered(d) = lower(d, Expectation; max_delay = 20, cutoff = nothing)
     @inferred lowered(root)
     @inferred lowered(tree)
-    split = resolve(:worse => (chain, 0.3), :recover => recover)
+    split = resolve(
+        :worse => chain, :recover => recover; share = (; worse = 0.3)
+    )
     @inferred lowered(
         sequential(:onset => onset, :out => split, :after => Exponential(1.0))
     )
@@ -256,14 +257,16 @@ end
     @test kernel(ops.x) ≈ after
 
     # A first step that may not happen races as one delay.
-    maybe = resolve(:yes => (first_step, 0.6), :no => (no_event(), 0.4))
+    maybe = resolve(
+        :yes => first_step, :no => no_event(); share = (; yes = 0.6)
+    )
     unsure = compete(:worse => maybe, :recover => recover)
     @test keys(expectation(unsure)) == (:worse, :recover)
     @test_throws "is a split" expectation(
         sequential(:onset => onset, :out => unsure)
     )
     nested = compete(
-        :worse => resolve(:a => (chain, 0.5), :b => (onset, 0.5)),
+        :worse => resolve(:a => chain, :b => onset; share = (; a = 0.5)),
         :recover => recover
     )
     @test_throws "a chain that starts with one" expectation(nested)
@@ -316,8 +319,8 @@ end
     x = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0, 1.0, 0.0, 0.0]
     function total(θ)
         node = resolve(
-            :death => (Gamma(θ[1], 1.0), θ[3]),
-            :discharge => (LogNormal(θ[2], 0.5), 1 - θ[3])
+            :death => Gamma(θ[1], 1.0), :discharge => LogNormal(θ[2], 0.5);
+            share = (death = θ[3], discharge = 1 - θ[3])
         )
         tree = sequential(:onset_admit => Gamma(1.5, 1.0), :outcome => node)
         ops = expectation(tree)
@@ -342,19 +345,15 @@ end
     # A Resolve with a chain outcome and a nested Resolve outcome: the
     # kernels must line up with event_names, not just match in number.
     inner = resolve(
-        :z => (Gamma(1.0, 1.0), 0.4),
-        :x => (Gamma(2.0, 1.0), 0.6)
+        :z => Gamma(1.0, 1.0), :x => Gamma(2.0, 1.0); share = (z = 0.4, x = 0.6)
     )
     node = resolve(
-        :ad => (Gamma(1.5, 1.0), 0.5),
-        :chain => (
-            sequential(
-                :ad_burial => LogNormal(0.5, 0.4),
-                :burial_w => Gamma(3.0, 1.0)
-            ),
-            0.3,
+        :ad => Gamma(1.5, 1.0),
+        :chain => sequential(
+            :ad_burial => LogNormal(0.5, 0.4),
+            :burial_w => Gamma(3.0, 1.0)
         ),
-        :later => (inner, 0.2)
+        :later => inner; share = (ad = 0.5, chain = 0.3, later = 0.2)
     )
     tree = sequential(:onset_admit => Gamma(2.0, 1.0), :outcome => node)
     ops = expectation(tree)
@@ -372,11 +371,14 @@ end
 ] begin
     using Distributions: Dirichlet
 
-    # A Resolve whose branch probabilities carry a prior is uncertain.
+    # A Resolve whose shares carry a prior is uncertain.
     using ComposedDistributions: update
     priored = update(
-        resolve(:a => (Gamma(1.0, 1.0), 0.5), :b => (Gamma(2.0, 1.0), 0.5)),
-        (branch_probs = Dirichlet(2, 1.0),)
+        resolve(
+            :a => Gamma(1.0, 1.0), :b => Gamma(2.0, 1.0);
+            share = (a = 0.5, b = 0.5)
+        ),
+        (share = Dirichlet(2, 1.0),)
     )
     @test_throws ArgumentError expectation(priored)
     @test_throws ArgumentError masses(priored, lags)
@@ -393,8 +395,8 @@ end
 
     # A composite Resolve outcome keeps the per-link chain in the kernel.
     node = resolve(
-        :a => (sequential(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0)), 0.4),
-        :b => (Gamma(3.0, 1.0), 0.6)
+        :a => sequential(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0)),
+        :b => Gamma(3.0, 1.0); share = (a = 0.4, b = 0.6)
     )
     @test masses(node, lags) ≈
         0.4 .* masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags) .+
@@ -414,7 +416,9 @@ end
         :b_c => sequential(:c_d => LogNormal(0.5, 0.4), :d_e => Gamma(1.0, 1.0))
     )
     @inferred masses(chain, lags)
-    node = resolve(:a => (Gamma(1.0, 1.0), 0.4), :b => (Gamma(3.0, 1.0), 0.6))
+    node = resolve(
+        :a => Gamma(1.0, 1.0), :b => Gamma(3.0, 1.0); share = (a = 0.4, b = 0.6)
+    )
     @inferred masses(node, lags)
 end
 
@@ -648,7 +652,9 @@ end
     @test n_lags(1.1, 0.1) == 12
 
     # An outcome of a root one_of, and its race, have the same length.
-    split = resolve(:death => (b, 0.2), :discharge => (a, 0.8))
+    split = resolve(
+        :death => b, :discharge => a; share = (death = 0.2, discharge = 0.8)
+    )
     @test all(op -> length(op.kernel) == 15, fixed(split; max_delay = 14))
     race = compete(:death => b, :discharge => a)
     @test all(op -> length(op.kernel) == 15, fixed(race; max_delay = 14))
@@ -657,7 +663,11 @@ end
     # tree at every evaluation infers, as Enzyme needs.
     lowered(tree) = lower(tree, Expectation; max_delay = 20, cutoff = nothing)
     @inferred lowered(chain(a, b))
-    @inferred lowered(resolve(:death => (b, 0.2), :recover => no_event()))
+    @inferred lowered(
+        resolve(
+            :death => b, :recover => no_event(); share = (; death = 0.2)
+        )
+    )
     @inferred lowered(race)
     @inferred lowered(
         sequential(:onset_admit => race, :admit_x => Exponential(2.0))
@@ -831,7 +841,9 @@ end
 ] begin
     # The step starts from whichever outcome happened, so its kernel is the
     # node's own kernel, the sum over outcomes, convolved with the step.
-    split = resolve(:c => (Gamma(1.0, 1.0), 0.3), :d => (Gamma(2.0, 1.0), 0.7))
+    split = resolve(
+        :c => Gamma(1.0, 1.0), :d => Gamma(2.0, 1.0); share = (c = 0.3, d = 0.7)
+    )
     race = compete(:c => Gamma(1.0, 2.0), :d => Gamma(2.0, 1.0))
     for node in (split, race)
         tree = sequential(
@@ -845,7 +857,10 @@ end
     end
 
     # A no-event outcome sends nothing on.
-    lost = resolve(:c => (Gamma(1.0, 1.0), 0.4), :none => (no_event(), 0.6))
+    lost = resolve(
+        :c => Gamma(1.0, 1.0), :none => no_event();
+        share = (c = 0.4, none = 0.6)
+    )
     tree = sequential(:o => lost, :z => Gamma(1.5, 1.0))
     @test sum(expectation(tree)[end].kernel) ≈ 0.4 rtol = 1.0e-6
 end
@@ -854,7 +869,10 @@ end
     RecurrenceTrees,
 ] begin
     chain = sequential(:x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0))
-    root = resolve(:death => (chain, 0.2), :recover => (Gamma(3.0, 1.0), 0.8))
+    root = resolve(
+        :death => chain, :recover => Gamma(3.0, 1.0);
+        share = (death = 0.2, recover = 0.8)
+    )
     ops = expectation(root)
     @test keys(ops) == (:death, :recover)
     two = masses((Gamma(1.0, 1.0), Gamma(2.0, 1.0)), lags)
@@ -866,7 +884,8 @@ end
     A, B, C = Gamma(1.0, 1.0), Gamma(2.0, 1.0), Gamma(3.0, 1.0)
     branches = parallel(:a => A, :b => B)
     fork = resolve(
-        :hosp => (sequential(:x => C, :y => branches), 0.3), :home => C
+        :hosp => sequential(:x => C, :y => branches), :home => C;
+        share = (; hosp = 0.3)
     )
     ops = lower(fork, Expectation; max_delay = lags - 1, cutoff = nothing)
     @test keys(ops) == (:x, :a, :b, :home)
@@ -875,7 +894,7 @@ end
     @test kernel(ops.home) ≈ 0.7 .* masses(C, lags)
     @inferred lower(fork, Expectation; max_delay = 9, cutoff = nothing)
     @test_throws "more than one event named :a" expectation(
-        resolve(:hosp => (branches, 0.3), :a => C)
+        resolve(:hosp => branches, :a => C; share = (; hosp = 0.3))
     )
 end
 
@@ -941,7 +960,9 @@ end
     calls = Ref(0)
     tree = sequential(
         :a_b => CountedLeaf(calls),
-        :b_c => resolve(:x => (Gamma(1.0, 1.0), 0.3), :y => Gamma(2.0, 1.0)),
+        :b_c => resolve(
+            :x => Gamma(1.0, 1.0), :y => Gamma(2.0, 1.0); share = (; x = 0.3)
+        ),
         :c_d => Gamma(3.0, 1.0)
     )
     ops = lower(tree, Expectation; max_delay = 30, cutoff = nothing)
@@ -1053,7 +1074,7 @@ end
         births(thin(H, 0.7), blocked(G, :parent_course)),
         0.7 .* race(:birth => G, :blocked => H) .+ 0.3 .* never
     )
-    split = resolve(:x => (H, 0.4), :y => G)
+    split = resolve(:x => H, :y => G; share = (; x = 0.4))
     @test agree(
         births(split, blocked(G, :parent_x)),
         0.4 .* race(:birth => G, :blocked => H) .+ 0.6 .* never
@@ -1153,7 +1174,8 @@ end
     )
     # A chance that reads the event.
     chance = resolve(
-        :birth => (G, t -> 0.6), :none => no_event(); covariate = :parent_course
+        :birth => G, :none => no_event();
+        share = (; birth = t -> 0.6), covariate = :parent_course
     )
     @test agree(births(H, chance), 0.6 .* never)
 

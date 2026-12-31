@@ -28,18 +28,19 @@
     end
 
     fixed_resolve = resolve(
-        :death => (Gamma(2.0, 3.5), 0.3),
-        :discharge => (Gamma(1.0, 8.0), 0.7)
+        :death => Gamma(2.0, 3.5), :discharge => Gamma(1.0, 8.0);
+        share = (death = 0.3, discharge = 0.7)
     )
     uncertain_resolve = update(
         resolve(
-            :death => (Gamma(2.0, 3.5), 0.3),
-            :discharge => (Gamma(1.0, 8.0), 0.7)
+            :death => Gamma(2.0, 3.5), :discharge => Gamma(1.0, 8.0);
+            share = (death = 0.3, discharge = 0.7)
         ),
-        (branch_probs = Dirichlet(ones(2)),)
+        (share = Dirichlet(ones(2)),)
     )
     noevent_resolve = resolve(
-        :event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6)
+        :event => Gamma(1.5, 1.0), :none => no_event();
+        share = (event = 0.4, none = 0.6)
     )
     inc = shared(:inc, Gamma(2.0, 1.0))
     shared_tree = choose(
@@ -167,10 +168,13 @@ end
         sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         parallel(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         resolve(
-            :death => (Gamma(2.0, 3.5), 0.3),
-            :discharge => (Gamma(1.0, 8.0), 0.7)
+            :death => Gamma(2.0, 3.5), :discharge => Gamma(1.0, 8.0);
+            share = (death = 0.3, discharge = 0.7)
         ),
-        resolve(:event => (Gamma(1.5, 1.0), 0.4), :none => (no_event(), 0.6)),
+        resolve(
+            :event => Gamma(1.5, 1.0), :none => no_event();
+            share = (event = 0.4, none = 0.6)
+        ),
         compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         choose(:index => Gamma(2.0, 1.0), :sourced => LogNormal(0.5, 0.4)),
         choose(
@@ -423,8 +427,8 @@ end
         sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         parallel(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         resolve(
-            :death => (Gamma(2.0, 3.5), 0.3),
-            :discharge => (Gamma(1.0, 8.0), 0.7)
+            :death => Gamma(2.0, 3.5), :discharge => Gamma(1.0, 8.0);
+            share = (death = 0.3, discharge = 0.7)
         ),
         choose(
             :index => inc,
@@ -498,8 +502,8 @@ end
 
     inc = shared(:inc, Gamma(2.0, 1.0))
     fixed = resolve(
-        :mild => (Gamma(2.0, 1.0), 0.7),
-        :severe => (LogNormal(0.5, 0.4), 0.3)
+        :mild => Gamma(2.0, 1.0), :severe => LogNormal(0.5, 0.4);
+        share = (mild = 0.7, severe = 0.3)
     )
     fixtures = Dict(
         :plain => sequential(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
@@ -515,8 +519,8 @@ end
         ),
         :compete => compete(:a => Gamma(2.0, 1.0), :b => LogNormal(0.5, 0.4)),
         :no_event => resolve(
-            :event => (Gamma(1.5, 1.0), 0.4),
-            :none => (no_event(), 0.6)
+            :event => Gamma(1.5, 1.0), :none => no_event();
+            share = (event = 0.4, none = 0.6)
         ),
         :resolve_fixed => fixed,
         # The two node-level shapes: an uncertain `Resolve`'s simplex prior
@@ -524,9 +528,9 @@ end
         # as does a pooled parameter's spec, under both parameterisations.
         :resolve_dirichlet => update(
             fixed,
-            (branch_probs = Dirichlet([1.0, 1.0]),)
+            (share = Dirichlet([1.0, 1.0]),)
         ),
-        :resolve_no_prior => update(fixed, (branch_probs = no_prior(),)),
+        :resolve_no_prior => update(fixed, (share = no_prior(),)),
         :pool_noncentred => compose(
             (
                 w = uncertain(Gamma(2.0, 1.0); alpha = pool(:d)),
@@ -664,23 +668,23 @@ end
     # An uncertain `Resolve`'s simplex prior rides its own attribute row; a
     # fixed one has none (its per-outcome probabilities are `:param` rows).
     fixed = resolve(
-        :mild => (Gamma(2.0, 1.0), 0.7),
-        :severe => (LogNormal(0.5, 0.4), 0.3)
+        :mild => Gamma(2.0, 1.0), :severe => LogNormal(0.5, 0.4);
+        share = (mild = 0.7, severe = 0.3)
     )
     utbl = composed_to_table(
         update(
             fixed,
-            (branch_probs = Dirichlet([1.0, 1.0]),)
+            (share = Dirichlet([1.0, 1.0]),)
         )
     )
     @test utbl.value[
         findfirst(
-            i -> utbl.param[i] == :branch_prob_prior, eachindex(utbl.edge)
+            i -> utbl.param[i] == :share_prior, eachindex(utbl.edge)
         ),
     ] isa
         Dirichlet
     ftbl2 = composed_to_table(fixed)
-    @test !any(==(:branch_prob_prior), ftbl2.param)
+    @test !any(==(:share_prior), ftbl2.param)
 end
 
 @testitem "update infers a concrete tree from concrete values" begin

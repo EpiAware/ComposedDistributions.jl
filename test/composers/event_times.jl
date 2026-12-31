@@ -163,6 +163,9 @@ end
 
     @test_throws ArgumentError event_times(Gamma(2.0, 1.0), (a = 1.0,))
     @test_throws ArgumentError event_increments(Gamma(2.0, 1.0), (a = 1.0,))
-    bare = resolve(:left => (Gamma(1.5, 1.0), 0.3), :right => Gamma(2.0, 1.5))
+    bare = resolve(
+        :left => Gamma(1.5, 1.0), :right => Gamma(2.0, 1.5);
+        share = (; left = 0.3)
+    )
     @test_throws ArgumentError event_times(bare, (origin = 1.0,))
 end
