@@ -59,16 +59,25 @@ backend_entries = ADFixtures.backends()
 scenario_list = ADFixtures.scenarios();
 # A package can keep the page cheap by benchmarking a subset: an optional
 # `ADFixtures.benchmark_scenario_names()` returns the scenario names to keep,
-# and the managed page itself stays unedited.
+# and the managed page itself stays unedited. The page then says how many of
+# the registry's scenarios it times.
+selection_note = ""
 if isdefined(ADFixtures, :benchmark_scenario_names)
     keep_names = Set(String.(ADFixtures.benchmark_scenario_names()))
+    n_registry = length(scenario_list)
     scenario_list = filter(s -> s.name in keep_names, scenario_list)
+    if length(scenario_list) < n_registry
+        selection_note = "This page times $(length(scenario_list)) of the " *
+            "$(n_registry) scenarios that the gradient tests cover; the " *
+            "full list is in [`test/ADFixtures`]" *
+            "(https://github.com/EpiAware/ComposedDistributions.jl/tree/main/test/ADFixtures)."
+    end
 end;
 ```
 
 ## Benchmark
 
-`DifferentiationInterfaceTest.benchmark_differentiation` measures every (backend, scenario) pair the registry supports. Where the package's benchmark suite already measures those pairs, this page renders that run's published results. Otherwise it measures them itself while the docs build runs. Combinations declared broken or skipped in the registry are excluded from their backend's rows. They show up as reduced scenario coverage in the `Scenarios` column below, rather than as timings of gradients that are wrong or crash. The figures are the prepared per-call cost. Each is the fastest of the recorded samples, whether this build measured it or read it from the benchmark run. DifferentiationInterface prepares each backend once, recording a tape for ReverseDiff and compiling a rule for Enzyme and Mooncake. We time the reused operator, so that one-off preparation is excluded. Where this build measures them, garbage collection is paused inside each timed sample, so timings exclude it. Bytes allocated are still reported. This matches repeated use such as an MCMC run, where preparation is amortised over many gradient calls. Each backend's time and allocations are then divided by the baseline backend's value on the same scenario. The baseline (ForwardDiff wherever the registry has it) sits at 1.0 by construction. Values below 1.0 are faster (or lighter), and values above 1.0 are slower (or heavier). Timings use short per-measurement budgets so the page stays cheap to build. Treat small differences as indicative rather than exact.
+`DifferentiationInterfaceTest.benchmark_differentiation` measures each backend on each timed scenario it supports. A package may time only a selection of its scenarios, which this page then says, while the gradient tests still cover them all. Where the package's benchmark suite already measures those pairs, this page renders that run's published results. Otherwise it measures them itself while the docs build runs. Combinations declared broken or skipped in the registry are excluded from their backend's rows. They show up as reduced scenario coverage in the `Scenarios` column below, rather than as timings of gradients that are wrong or crash. The figures are the prepared per-call cost. Each is the fastest of the recorded samples, whether this build measured it or read it from the benchmark run. DifferentiationInterface prepares each backend once, recording a tape for ReverseDiff and compiling a rule for Enzyme and Mooncake. We time the reused operator, so that one-off preparation is excluded. Where this build measures them, garbage collection is paused inside each timed sample, so timings exclude it. Bytes allocated are still reported. This matches repeated use such as an MCMC run, where preparation is amortised over many gradient calls. Each backend's time and allocations are then divided by the baseline backend's value on the same scenario. The baseline (ForwardDiff wherever the registry has it) sits at 1.0 by construction. Values below 1.0 are faster (or lighter), and values above 1.0 are slower (or heavier). Timings use short per-measurement budgets so the page stays cheap to build. Treat small differences as indicative rather than exact.
 Show benchmark code
 
 ```julia
@@ -359,8 +368,10 @@ no_data_text = "No measurements are available for this build.";
 ```
 
 ```julia
-MarkdownOutput(status_note)
+MarkdownOutput(join(filter(!isempty, [selection_note, status_note]), "\n\n"))
 ```
+
+This page times 8 of the 152 scenarios that the gradient tests cover; the full list is in [`test/ADFixtures`](https://github.com/EpiAware/ComposedDistributions.jl/tree/main/test/ADFixtures).
 
 ### Summary
 
@@ -385,12 +396,12 @@ have_data ? markdown_table(with_crashes(summarise(rel, n_total))) :
 | Backend                | Relative time | Relative allocations | Scenarios |
 |:---------------------- | -------------:| --------------------:| ---------:|
 | ForwardDiff            |           1.0 |                  1.0 |       8/8 |
-| Enzyme reverse         |          2.04 |                  1.1 |       8/8 |
-| Mooncake reverse       |          5.52 |                 2.18 |       8/8 |
-| Mooncake forward       |           6.9 |                 5.54 |       8/8 |
-| ReverseDiff (compiled) |         10.55 |                19.51 |       8/8 |
-| ReverseDiff (tape)     |         10.62 |                19.51 |       8/8 |
-| Enzyme forward         |         23.65 |                13.34 |       8/8 |
+| Enzyme reverse         |          2.02 |                  1.1 |       8/8 |
+| Mooncake reverse       |           5.5 |                 2.18 |       8/8 |
+| Mooncake forward       |          7.13 |                 5.54 |       8/8 |
+| ReverseDiff (compiled) |         10.56 |                19.51 |       8/8 |
+| ReverseDiff (tape)     |         10.63 |                19.51 |       8/8 |
+| Enzyme forward         |         21.68 |                13.34 |       8/8 |
 
 ### Spread across scenarios
 
@@ -456,28 +467,32 @@ fig_relative
 
 ### Per scenario
 
-The same data with one point per scenario, so individual outliers show rather than being summarised. Scenarios are on the horizontal axis and relative cost is on the vertical axis (log scale). Backends are coloured, and the plot is faceted by metric.
+The same data with one point per scenario, so individual outliers show rather than being summarised. Scenarios are on the vertical axis and relative cost is on the horizontal axis (log scale). Backends are coloured, and the plot is faceted by metric.
 Show plotting code
 
 ```julia
+# Scenarios run down the vertical axis, so long names stay readable, and the
+# figure grows with their number.
+scenario_height = max(500, 150 + 20 * length(unique(plot_df.scenario)))
+
 # As above, the axes are skipped entirely when nothing was measured.
 fig_scenarios = if have_data
     draw(
         data(plot_df) *
             mapping(
-            :scenario => "",
             :value => "Cost relative to $baseline",
+            :scenario => "",
             color = :family => "Backend family",
             marker = :mode => "Mode",
             col = :metric => sorter(metric_order)
         ) *
             visual(Scatter, markersize = 11);
-        figure = (size = (1600, 800),),
-        axis = (yscale = log10, xticklabelrotation = pi / 4),
-        facet = (; linkyaxes = :none)
+        figure = (size = (1400, scenario_height),),
+        axis = (xscale = log10, yreversed = true),
+        facet = (; linkxaxes = :none)
     )
 else
-    fig = Figure(size = (1600, 800))
+    fig = Figure(size = (1400, scenario_height))
     Label(fig[1, 1], no_data_text; tellwidth = false)
     fig
 end;

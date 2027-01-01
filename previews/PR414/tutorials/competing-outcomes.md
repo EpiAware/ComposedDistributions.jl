@@ -71,7 +71,7 @@ draw(
 )
 ```
 
-![](vpziqzs.png){width=600px height=450px}
+![](xmlgmlx.png){width=600px height=450px}
 
 ## What a treatment changes
 
@@ -105,7 +105,7 @@ draw(
 )
 ```
 
-![](emeciqg.png){width=600px height=450px}
+![](oweiggg.png){width=600px height=450px}
 
 Use `resolve` when you know the split, and `compete` when it should follow from the delays.
 
@@ -137,7 +137,7 @@ draw(
 )
 ```
 
-![](akzvmtg.png){width=600px height=450px}
+![](jcbkdck.png){width=600px height=450px}
 
 With more than two outcomes, give each its delay and pass a `Dirichlet` prior.
 

@@ -165,7 +165,7 @@ axislegend(ax; position = :rb)
 fig
 ```
 
-![](biqrpbm.png){width=700px height=400px}
+![](ieliwab.png){width=700px height=400px}
 
 The naive estimate is biased low early, when many recent cases are still within the delay to death. The fitted estimate uses each unresolved case's chance of dying later, so it is close to the truth from the first cut-off.
 
@@ -285,7 +285,7 @@ axislegend(ax_age; position = :lt)
 fig_age
 ```
 
-![](moxsoxz.png){width=700px height=400px}
+![](bwohiog.png){width=700px height=400px}
 
 ## Summary
 - `resolve(:death => delay, :recover => no_event(); share = (; death = cfr))` is a death that happens with probability `cfr` after a delay.

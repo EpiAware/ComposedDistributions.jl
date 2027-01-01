@@ -717,6 +717,8 @@ Right-censoring at an observation time is the tree record's `obs_time`, and
   [`during`](@ref) a step of the parent's course.
   With `groups`, each of these three can be a vector with one for each group,
   or a named tuple when the groups have names.
+
+# Keyword Arguments
 - `seeds`: `nothing`, a vector of ancestor times, or the distribution of the
   gap between ancestor arrivals.
 - `groups`: a square matrix of how the potential children of one individual of
@@ -1459,6 +1461,12 @@ the authoring shape puts a whole distribution in a cell, the round-trip shape
 one scalar per row. A table carrying both column sets is refused as ambiguous.
 Only the round-trip shape is an inverse; the authoring shape has none.
 
+# Keyword Arguments
+- `names`: for a matrix, the names of its rows' branches (default
+  `:branch_1`, `:branch_2`, ...).
+- `step_names`: for a matrix, the names of the steps within each row of
+  several columns (default `:step_1`, `:step_2`, ...).
+
 # Contract
 
 `compose` *always* returns a composer, never a bare univariate leaf.
@@ -1957,7 +1965,7 @@ start at `origin`, and for one delay the result is the date of its event.
   chains, leaf delays and `Resolve` or `Compete` nodes.
 - `draw`: a drawn record of per-step values, as `rand(d)` returns.
 
-# Keyword arguments
+# Keyword Arguments
 - `origin`: the time of the tree's first event (default `0.0`).
 
 # Examples
